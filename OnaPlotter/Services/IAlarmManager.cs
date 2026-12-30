@@ -3,42 +3,28 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// Owns the active alarm stack shown in the top banner plus the state
-/// needed to evaluate alarms: per-target snooze, moored-vessel auto-mute,
-/// the debounce clock, and a short ring-buffer history of dismissed /
-/// auto-cleared alarms. The component (MainLayout) is responsible for
-/// rendering the banner and driving the audio side-effect via
-/// <see cref="OnAlarmChanged"/>.
+/// The alarms that stand, what the helm did about them (dismiss, mute,
+/// snooze), and the history of those that ended. MainLayout draws the banner
+/// from it and drives the sound by <see cref="OnAlarmChanged"/>.
 /// </summary>
 public interface IAlarmManager : ISnoozeLedger
 {
-    /// <summary>All currently-active alarms, ordered by severity descending,
+    /// <summary>The alarms the banner shows, ordered by severity descending,
     /// then life-safety alarms first (<see cref="AlarmInfo.IsLifeSafety"/>),
-    /// then by time to event, then by rule priority ascending. Capped so a
-    /// stuck condition cannot flood the banner; lower-priority alarms fall
-    /// off when the cap is exceeded. Silent CPA warnings have a cap of their own and don't take
-    /// a slot from the others.</summary>
+    /// then by time to the event (those without one last), then by rule
+    /// priority ascending. Capped, so that they can't bury the chart; silent
+    /// CPA warnings have a cap of their own and take no slot from the
+    /// others.</summary>
     IReadOnlyList<AlarmInfo> ActiveAlarms { get; }
 
-    /// <summary>Uncapped active set, same ordering as
-    /// <see cref="ActiveAlarms"/>. <see cref="ActiveAlarms"/> is a UI
-    /// concern (banner stack capped at <c>MaxActiveAlarms</c> so a
-    /// stuck condition can't flood the viewport); cross-plotter
-    /// publishers and any other downstream that needs to see EVERY
-    /// firing alarm should iterate this collection instead. Without
-    /// this distinction, a 4th simultaneous alarm would never be
-    /// published to other plotters because the cap (a UI affordance)
-    /// would silently filter it out at the sync boundary.</summary>
+    /// <summary>Every alarm that stands, in the order of
+    /// <see cref="ActiveAlarms"/>, for whatever must not miss one the banner
+    /// has no room for.</summary>
     IReadOnlyList<AlarmInfo> AllActiveAlarms { get; }
 
-    /// <summary>Same set as <see cref="AllActiveAlarms"/> but paired
-    /// with the originating <see cref="IAlarmRule"/>. Used by
-    /// cross-plotter publishers to ask each rule for its own
-    /// <see cref="IAlarmRule.GetPublishPath"/> mapping rather than
-    /// reverse-engineering it from the alarm title - so a new
-    /// rule can declare its publish path on the rule itself, and
-    /// the publisher needs no knowledge of any specific rule's
-    /// title taxonomy.</summary>
+    /// <summary><see cref="AllActiveAlarms"/>, each with the rule that raised
+    /// it, which says where the alarm is published
+    /// (<see cref="IAlarmRule.GetPublishPath"/>).</summary>
     IReadOnlyList<(AlarmInfo Info, IAlarmRule Rule)> AllActiveEntries { get; }
 
     /// <summary>How many alarms are currently hidden by the cap on
@@ -47,8 +33,7 @@ public interface IAlarmManager : ISnoozeLedger
     /// reveal another beneath. Zero when the stack is under cap.</summary>
     int HiddenAlarmsCount { get; }
 
-    /// <summary>Targets the user has silenced, newest first. Each entry
-    /// includes a label and expiry so the UI can render a countdown chip.</summary>
+    /// <summary>The snoozed targets, the one that ends first in front.</summary>
     IReadOnlyList<SnoozedTarget> SnoozedTargets { get; }
 
     /// <summary>True while the rule stays quiet after the helm dismissed
@@ -80,12 +65,11 @@ public interface IAlarmManager : ISnoozeLedger
     event Action? OnAlarmsChanged;
 
     /// <summary>
-    /// Fires alarm evaluation across all configured sources (depth, CPA,
-    /// wind shift). Internally debounced so calling at 3 Hz is free. Pass
-    /// the current navigation snapshot; settings come from the manager's own
-    /// dependencies. The AIS snapshot is pulled from
-    /// <paramref name="vessels"/> only when an evaluation is actually due, so
-    /// a throttled call doesn't pay for building it.
+    /// Asks every rule for its alarms and brings the stack up to date. Does
+    /// nothing when the last evaluation was less than
+    /// <see cref="AlarmManager.EvaluationIntervalMs"/> ago, so any change of
+    /// data may call it; <paramref name="vessels"/> is asked only when one is
+    /// due.
     /// </summary>
     void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels);
 
@@ -115,7 +99,7 @@ public interface IAlarmManager : ISnoozeLedger
     /// tick can re-raise the alarm.</summary>
     Task UnsnoozeAsync(string targetKey);
 
-    /// <summary>Default snooze duration. Exposed so the UI can show "Snooze 10 m".</summary>
+    /// <summary>How long a snooze lasts, by the helm's setting.</summary>
     int SnoozeDurationMinutes { get; }
 
     /// <summary>Ids of every registered rule, in priority order.
@@ -126,8 +110,7 @@ public interface IAlarmManager : ISnoozeLedger
 
     /// <summary>Loads persisted snooze state from
     /// <see cref="IKeyValueStore"/>. Called once at app startup; safe
-    /// to call again (no-op after the first). Failures (no storage,
-    /// malformed JSON) degrade silently so a bad cache never blocks
-    /// the rest of the app's boot.</summary>
+    /// to call again (no-op after the first). Storage that cannot be read
+    /// is logged, and no snooze is in force.</summary>
     Task InitializeAsync();
 }

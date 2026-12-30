@@ -100,7 +100,7 @@ internal sealed class AtlasRoomSchedule
         Changed = false;
     }
 
-    /// <summary>After a compaction that left labels out: a repack in the new
+    /// <summary>After a compaction that left lower labels out: a repack in the new
     /// order is due at the end of the hold.</summary>
     public void TryAgain() => DueBy(_nextTrialMs);
 

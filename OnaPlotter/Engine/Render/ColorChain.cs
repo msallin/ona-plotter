@@ -147,10 +147,10 @@ public sealed class ColorChain
         return length;
     }
 
-    /// <summary>Whether the 4 x 5 <paramref name="m"/> maps every colour of
-    /// the 0..1 cube (alpha included) into it: each row's least and most,
-    /// over the cube's corners, within 0..1.</summary>
-    public static bool StaysInCube(ReadOnlySpan<double> m)
+    // Whether the 4 x 5 `m` maps every colour of the 0..1 cube (alpha
+    // included) into it: each row's least and most, over the cube's corners,
+    // within 0..1.
+    private static bool StaysInCube(ReadOnlySpan<double> m)
     {
         for (int row = 0; row < ColorMatrixLayout.Rows; row++)
         {

@@ -134,9 +134,9 @@ public sealed class MapCamera
     /// release.</summary>
     public const double ZoomSnap = 0.5;
 
-    /// <summary><see cref="Settle"/> re-bases the centre once its X is
-    /// further than this many worlds from 0.</summary>
-    public const double RebaseThresholdWorlds = 2.0;
+    // Settle re-bases the centre once its X is further than this many worlds
+    // from 0.
+    private const double RebaseThresholdWorlds = 2.0;
 
     private WorldPoint _center;
     private double _zoom;

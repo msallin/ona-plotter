@@ -691,7 +691,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             if (changes.DrawOrderChanged)
             {
                 var order = Scene.InDrawOrder();
-                if (_drawOrder.Length < order.Length) _drawOrder = new int[Math.Max(order.Length, _drawOrder.Length * 2)];
+                Buffers.EnsureCapacityDiscarding(ref _drawOrder, order.Length);
                 for (int i = 0; i < order.Length; i++) _drawOrder[i] = order[i].Handle.Value;
                 Debug.Assert(GroupsAreContiguous(order), "a coverage group is split in the draw order (FakeGlBridge checks it in every test build)");
                 _bridge.SetDrawOrder(_drawOrder.AsSpan(0, order.Length));

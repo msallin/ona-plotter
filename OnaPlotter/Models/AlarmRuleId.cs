@@ -5,8 +5,9 @@ namespace OnaPlotter.Models;
 /// Used for persistence (<c>DisabledAlarmRules</c>), the per-rule
 /// Settings toggles, the manager's dismiss / cooldown keys and any UI
 /// branching on "which kind of alarm is this". Display text lives on
-/// <see cref="AlarmInfo.Title"/> and may change freely; this enum may not
-/// be renamed without migrating the persisted keys.
+/// <see cref="AlarmInfo.Title"/> and may change freely, and so may the names
+/// here: what is stored is <see cref="AlarmRuleIds.PersistedKey"/>, which may
+/// not.
 /// <para>
 /// When adding a new value:
 /// 1. Add it here.
@@ -69,10 +70,9 @@ public enum AlarmRuleId
 public static class AlarmRuleIds
 {
     /// <summary>
-    /// Key stored in <c>disabledAlarmRules.v1</c>. The strings equal the
-    /// historical rule titles so settings persisted before the id existed
-    /// keep switching off the same rules. Null for ids that cannot be
-    /// disabled by the helm. Unique per id.
+    /// Key stored in <c>disabledAlarmRules.v1</c>, unique per id. A changed
+    /// one would switch the rule on again for a helm that has it off. Null for
+    /// ids the helm cannot switch off.
     /// </summary>
     public static string? PersistedKey(this AlarmRuleId id) => id switch
     {
@@ -116,10 +116,9 @@ public static class AlarmRuleIds
         return keys;
     }
 
-    /// <summary>The ids that form one dismiss-cooldown family with
-    /// <paramref name="id"/>: the local CPA rule and the server plugins'
-    /// CPA alarms judge the same boats, so dismissing one keeps all of them
-    /// down for that boat. Every other id is its own family.</summary>
+    /// <summary>The ids a dismiss of <paramref name="id"/> covers too: the
+    /// local CPA rule and the server plugins' CPA alarms judge the same boats.
+    /// Empty for an id that stands alone.</summary>
     public static ReadOnlySpan<AlarmRuleId> CooldownFamily(this AlarmRuleId id) => id.IsCpa() ? CpaFamily : default;
 
     /// <summary>True for the CPA alarm from any source: this plotter's

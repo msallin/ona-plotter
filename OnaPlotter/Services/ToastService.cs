@@ -85,8 +85,8 @@ public sealed class ToastService : IToastService
     public void Info(string message) => Show(message, ToastLevel.Info);
 
     /// <summary>Adds a toast with an action button (e.g. "Undo" after a
-    /// destructive operation). The action runs asynchronously; any
-    /// exception is swallowed so a flaky restore doesn't crash the UI.</summary>
+    /// destructive operation). MainLayout runs the action; when it fails, it
+    /// logs that and says so in a toast.</summary>
     public Guid ShowAction(string message, string actionLabel, Func<Task> action,
         ToastLevel level = ToastLevel.Info, int durationSec = 6)
     {

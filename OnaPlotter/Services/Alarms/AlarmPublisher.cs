@@ -272,6 +272,8 @@ public sealed class AlarmPublisher : IAsyncDisposable
         bool isDanger = alarm.Severity == AlarmSeverity.Danger;
         var payload = new NotificationPayload(
             State: isDanger ? "alarm" : "warn",
+            // The server ignores it on a raise and states its own, with sound:
+            // a warning sounds on the other plotters too.
             Method: isDanger ? ["visual", "sound"] : ["visual"],
             Message: alarm.Message);
         int link = _link;

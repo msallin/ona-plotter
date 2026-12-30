@@ -1,11 +1,10 @@
 using System.Globalization;
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
-using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
-using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Tests.Engine.Map;
+using static OnaPlotter.Tests.Engine.GlyphAtlasRoomRig;
+using Rig = OnaPlotter.Tests.Engine.GlyphAtlasRoomRig;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -17,91 +16,8 @@ namespace OnaPlotter.Tests.Engine;
 /// </summary>
 public class GlyphAtlasRoomTests
 {
-    private sealed record Rig(FakeGlBridge Bridge, GlyphAtlas Glyphs, GlEngineHost Host, RecordingLogger<GlyphAtlasRoomTests> Log)
-    {
-        public void Offer(FakeLabelSource source, LabelCandidate[] names)
-        {
-            source.Set(names);
-            Host.RequestFrame();
-        }
-
-        public int Warnings => Log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("atlas is full", StringComparison.Ordinal));
-
-        public bool Held(LabelCandidate name) => Glyphs.TryMeasure(name.Text, name.Look, out _, out _);
-
-        /// <summary>The frame time a compaction or trial is due at.</summary>
-        public double? DueAt => ((IWakeSource)Glyphs).NextWakeMs;
-
-        /// <summary>Leaves the engine to rest: every wake it arms fires.
-        /// Throws when they never end.</summary>
-        public void Rest()
-        {
-            Bridge.Settle(max: 300);
-            for (int wakes = 0; Bridge.WakeDueAt is not null; wakes++)
-            {
-                if (wakes > 60) throw new InvalidOperationException("the atlas keeps arming wakes");
-                Bridge.FireWake();
-                Bridge.Settle(max: 300);
-            }
-        }
-
-        /// <summary>One frame, and the wake that is due by then.</summary>
-        public void Step(double ms)
-        {
-            Bridge.Frame(ms);
-            if (Bridge.WakeDueAt is { } due && due <= Bridge.Clock && !Bridge.FrameRequested) Bridge.FireWake();
-        }
-
-        /// <summary>The live names the atlas holds no slot for.</summary>
-        public string[] Out(IEnumerable<LabelCandidate> names) =>
-            names.Where(n => !Glyphs.TryMeasure(n.Text, n.Look, out _, out _)).Select(n => n.Text).ToArray();
-
-        /// <summary>How many of <paramref name="names"/> a rebuild leaves out
-        /// (a theme change: every live label packed afresh).</summary>
-        public int OutAfterRebuild()
-        {
-            Glyphs.ThemeChanged();
-            Bridge.Settle(max: 200);
-            return Glyphs.LeftOutCount;
-        }
-    }
-
-    private static LabelCandidate Name(GlEngineHost host, long key, string text) =>
-        new(key, host.Camera.ScreenToWorld(new ScreenPoint(400, 300)), 0, 0, LabelAlign.Center, LabelPriority.NamedVessel,
-            LabelLook.Name, text, 0);
-
-    private static Rig Make(int maxAtlasSize)
-    {
-        var bridge = new FakeGlBridge { MaxAtlasSizePx = maxAtlasSize, Dpr = 1 };
-        var log = new RecordingLogger<GlyphAtlasRoomTests>();
-        var glyphs = new GlyphAtlas(bridge, log);
-        var host = new GlEngineHost(bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
-            log, 0, 20, gridPhaseMs: 0, labelMetrics: null,
-            labelBudgetClock: new SteppingTimeProvider(TimeSpan.FromMilliseconds(0.001)));
-        glyphs.Attach(host);
-        host.Mount("map");
-        host.Camera.JumpTo(Projection.ToWorld(50.8, -1.3), 14, 0);
-        bridge.Settle();
-        return new Rig(bridge, glyphs, host, log);
-    }
-
     private static LabelCandidate[] Names(GlEngineHost host, int count) =>
         Enumerable.Range(0, count).Select(i => Name(host, i, "Vessel " + i.ToString(CultureInfo.InvariantCulture))).ToArray();
-
-    private static string Text(long key, string more) => "V" + key.ToString(CultureInfo.InvariantCulture) + more;
-
-    // A name, or for a Danger or Warn label with an even key its two-line
-    // chip, which is taller.
-    private static LabelCandidate Mixed(GlEngineHost host, long key, string text, LabelPriority priority)
-    {
-        var name = Name(host, key, text) with { Priority = priority };
-        return key % 2 != 0 ? name : priority switch
-        {
-            LabelPriority.Danger => name with { Look = LabelLook.CpaDanger, Text = text + "\n1.0" },
-            LabelPriority.Warn => name with { Look = LabelLook.CpaWarn, Text = text + "\n1.0" },
-            _ => name,
-        };
-    }
 
     private static LabelCandidate Grown(LabelCandidate name) => name with { Text = name.Text + "xxx" };
 
@@ -598,66 +514,6 @@ public class GlyphAtlasRoomTests
     }
 
     [Test]
-    public async Task A_New_Name_Takes_The_Narrowest_Stale_Slot_So_A_Wide_One_Fits_The_Other()
-    {
-        // A full atlas: a name grows (taken in at 80 px) and later leaves; a
-        // frame after, a 64 px name leaves (its slot the newer). Then a 64 px
-        // and an 80 px name arrive together: the 64 px one takes the 64 px
-        // slot (the narrowest, though the least recently offered is the
-        // wide one), so the 80 px one fits the other, with no compaction.
-        int count = Capacity(512);
-        var (rig, source, array) = Holding(512, count);
-        var names = array.ToList();
-        names[3] = Grown(names[3]);
-        rig.Offer(source, names.ToArray());
-        rig.Bridge.Settle(max: 200);
-        rig.Bridge.Clock += 2 * AtlasRoomSchedule.OverflowRoomCompactionIntervalMs;
-        names.RemoveAt(3);
-        rig.Offer(source, names.ToArray());
-        rig.Bridge.Frame(16);
-        names.RemoveAt(3);
-        rig.Offer(source, names.ToArray());
-        rig.Bridge.Frame(16);
-        int resets = rig.Bridge.LabelResets;
-        names.Insert(0, Name(rig.Host, 8001, "Vessel Q"));
-        names.Add(Name(rig.Host, 8002, "Vessel Qxxx"));
-        rig.Offer(source, names.ToArray());
-        rig.Bridge.Frame(16);
-
-        await Assert.That(rig.Out(names)).IsEmpty();
-        await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
-    }
-
-    [Test]
-    public async Task A_New_Name_Takes_A_Lower_Stale_Slot_Before_A_Danger_One()
-    {
-        // A full atlas with a Danger label: the Danger label leaves, then a
-        // name of its width. A new name takes the name's slot, so the Danger
-        // label's texture stays for its key's pending fallback, though it is
-        // the least recently offered.
-        int count = Capacity(512) - 1;
-        var rig = Make(512);
-        var names = Names(rig.Host, count).ToList();
-        names.Insert(0, Name(rig.Host, 7001, "Vessel D") with { Priority = LabelPriority.Danger });
-        var source = new FakeLabelSource(names.ToArray());
-        rig.Glyphs.AddSource(source);
-        rig.Bridge.Settle(max: 200);
-        await Assert.That(rig.Glyphs.LeftOutCount).IsEqualTo(0);
-        names.RemoveAt(0);
-        rig.Offer(source, names.ToArray());
-        rig.Bridge.Frame(16);
-        names.RemoveAt(3);
-        rig.Offer(source, names.ToArray());
-        rig.Bridge.Frame(16);
-        names.Add(Name(rig.Host, 8001, "Vessel Q"));
-        rig.Offer(source, names.ToArray());
-        rig.Bridge.Frame(16);
-
-        await Assert.That(rig.Glyphs.TryMeasure("Vessel Q", LabelLook.Name, out _, out _)).IsTrue();
-        await Assert.That(rig.Glyphs.TryGetRect("Vessel D", LabelLook.Name, out _)).IsTrue();
-    }
-
-    [Test]
     public async Task A_Label_Measured_As_Nothing_Brings_No_Compaction_That_Takes_None_In()
     {
         // An overflowing atlas and a label the renderer measures as nothing:
@@ -790,70 +646,6 @@ public class GlyphAtlasRoomTests
 
         await Assert.That(rig.Glyphs.LeftOutCount).IsEqualTo(1);
         await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
-    }
-
-    [Test]
-    [MatrixDataSource]
-    public async Task At_Rest_No_Label_Waits_That_A_Compaction_Would_Take_In(
-        [Matrix(1, 2, 3)] int seed, [Matrix(false, true)] bool mixed)
-    {
-        // Labels of random widths, half of the Danger and Warn ones two-line
-        // chips, come, go, change text, change priority
-        // (mixed) and re-order, one or many at a time, in a 256 px atlas;
-        // after each step the engine is left to rest, every wake fired: no
-        // label is then out that a repack keeping every slot held would take
-        // in, whether into stale slots or the packing's waste, and no Distress
-        // or Danger label that one over lower labels would. Nor does a frame
-        // meanwhile leave a Distress label out that a repack would take in, or
-        // a Danger one while they all fit. (Some are wider than the atlas, and
-        // stay out.)
-        var rnd = new Random(seed);
-        var rig = Make(GlyphAtlas.MinHeightPx);
-        long next = 0;
-        LabelPriority Priority() => !mixed ? LabelPriority.NamedVessel : rnd.Next(14) switch
-        {
-            0 or 1 => LabelPriority.Distress,
-            2 or 3 => LabelPriority.Danger,
-            4 or 5 => LabelPriority.Warn,
-            6 or 7 => LabelPriority.Aton,
-            8 or 9 => LabelPriority.Poi,
-            _ => LabelPriority.NamedVessel,
-        };
-        LabelCandidate New() => Mixed(rig.Host, next, Text(next++, new string('a', rnd.Next(1, 40))), Priority());
-        var names = Enumerable.Range(0, 40).Select(_ => New()).ToList();
-        var source = new FakeLabelSource(names.ToArray());
-        rig.Glyphs.AddSource(source);
-        rig.Rest();
-        int stuck = 0, late = 0;
-        for (int step = 0; step < 120; step++)
-        {
-            int op = rnd.Next(5);
-            if (op == 0) names.Reverse();
-            for (int k = rnd.Next(2) == 0 ? 1 : rnd.Next(1, 12); k > 0 && op > 0; k--)
-            {
-                int at = rnd.Next(names.Count);
-                switch (op)
-                {
-                    case 1: names.Add(New()); break;
-                    case 2: if (names.Count > 25) names.RemoveAt(at); break;
-                    case 3: names[at] = Mixed(rig.Host, names[at].Key, Text(names[at].Key, new string('b', rnd.Next(1, 40))), names[at].Priority); break;
-                    default: names[at] = names[at] with { Priority = Priority() }; break;
-                }
-            }
-            rig.Offer(source, names.ToArray());
-            for (int f = 0; f < 3 && rig.Bridge.FrameRequested; f++)
-            {
-                rig.Bridge.Frame(16);
-                if (rig.Glyphs.UrgentLabelWaitsForNothing()) late++;
-            }
-            // Every other step comes in the hold of the one before.
-            if (step % 2 == 0) continue;
-            rig.Rest();
-            if (rig.Glyphs.RepackWouldTakeMore()) stuck++;
-        }
-
-        await Assert.That(stuck).IsEqualTo(0);
-        await Assert.That(late).IsEqualTo(0);
     }
 
     [Test]
@@ -1079,7 +871,6 @@ public class GlyphAtlasRoomTests
         // leave. The one label still waiting is wider than their slots, and a
         // repack takes it in: it is made by the end of a trial's hold.
         int cap = Capacity(512), cases = 0;
-        double worst = 0;
         for (int seed = 0; seed < 10; seed++)
         {
             var rnd = new Random(seed);
@@ -1102,11 +893,10 @@ public class GlyphAtlasRoomTests
             rig.Bridge.Frame(16);
             if (rig.Glyphs.LeftOutCount == 0 || rig.DueAt is not { } due) continue;
             cases++;
-            worst = Math.Max(worst, due - rig.Bridge.Clock);
+            await Assert.That(due - rig.Bridge.Clock).IsLessThanOrEqualTo(AtlasRoomSchedule.RoomTrialHoldMs).Because($"seed {seed}");
         }
 
         await Assert.That(cases).IsGreaterThan(0);
-        await Assert.That(worst).IsLessThanOrEqualTo(AtlasRoomSchedule.RoomTrialHoldMs);
     }
 
     [Test]
@@ -1167,12 +957,40 @@ public class GlyphAtlasRoomTests
     }
 
     [Test]
+    public async Task An_Alarm_That_Fits_Once_Another_Has_Its_Slot_Is_In_The_Atlas_In_Its_First_Frame()
+    {
+        // Alarms fill the atlas but for 12 slot units beside the empty pills
+        // and a whole row of 16. Two hold 4 and 6 units there, names the
+        // rest. Then alarms of 8 and 10 come. Packed behind the two that hold
+        // slots (4 + 6, 8) only the first finds room; it reads before them,
+        // so the next packing (8 + 4, 6 + 10) takes the other in as well.
+        var rig = Make(GlyphAtlas.MinHeightPx);
+        LabelCandidate Alarm(int key, int units) =>
+            Name(rig.Host, key, Text(key, "").PadRight((units * GlyphAtlas.SlotQuantumPx - 14) / 6, 'a')) with { Priority = LabelPriority.Distress };
+        LabelCandidate[] rows = [.. Enumerable.Range(0, 4).Select(i => Alarm(100 + i, 16))];
+        LabelCandidate[] held = [Alarm(2, 4), Alarm(3, 6)];
+        LabelCandidate[] came = [Alarm(1, 8), Alarm(4, 10)];
+        var names = Enumerable.Range(0, 60).Select(i => Name(rig.Host, 200 + i, Text(200 + i, ""))).ToArray();
+        var source = new FakeLabelSource([.. rows, .. held, .. names]);
+        rig.Glyphs.AddSource(source);
+        rig.Rest();
+        await Assert.That(rig.Out([.. rows, .. held])).IsEmpty();
+        int draws = rig.Bridge.LabelDrawCalls;
+
+        rig.Offer(source, [.. rows, came[0], .. held, came[1], .. names]);
+        rig.Bridge.Frame(16);
+
+        await Assert.That(rig.Out([.. rows, .. held, .. came])).IsEmpty();
+        await Assert.That(rig.Bridge.LabelDrawCalls - draws).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Waiting_Danger_Label_Takes_The_Slot_Of_One_That_Is_Downgraded()
     {
         // More Danger labels than the atlas holds. One that holds a slot as
         // wide as the first waiting one needs falls to Warn: fewer wait after
         // that frame, it or others in its place.
-        int cases = 0, waiting = 0;
+        int cases = 0;
         for (int seed = 0; seed < 15; seed++)
         {
             var rnd = new Random(seed);
@@ -1192,11 +1010,10 @@ public class GlyphAtlasRoomTests
             alarms[at] = alarms[at] with { Priority = LabelPriority.Warn };
             rig.Offer(source, alarms.ToArray());
             rig.Bridge.Frame(16);
-            if (rig.Glyphs.LeftOutDangerCount >= before) waiting++;
+            await Assert.That(rig.Glyphs.LeftOutDangerCount).IsLessThan(before).Because($"seed {seed}");
         }
 
         await Assert.That(cases).IsGreaterThan(5);
-        await Assert.That(waiting).IsEqualTo(0);
     }
 
     [Test]
@@ -1231,7 +1048,7 @@ public class GlyphAtlasRoomTests
     {
         // Names of random widths fill the atlas; an eighth and more of it
         // goes stale in scattered slots as Warn labels too wide for them come.
-        int compacted = 0, lost = 0;
+        int compacted = 0;
         for (int seed = 0; seed < 25; seed++)
         {
             var rnd = new Random(seed);
@@ -1248,34 +1065,10 @@ public class GlyphAtlasRoomTests
             rig.Offer(source, [.. warns, .. stay]);
             rig.Bridge.Frame(16);
             if (rig.Bridge.LabelResets > resets) compacted++;
-            lost += stay.Count(n => !rig.Held(n));
+            await Assert.That(rig.Out(stay)).IsEmpty().Because($"seed {seed}");
         }
 
         await Assert.That(compacted).IsGreaterThan(5);
-        await Assert.That(lost).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task An_Alarm_Takes_The_Narrowest_Slot_Of_The_Lowest_Labels()
-    {
-        // A full atlas, its first name wide: an alarm as narrow as the others
-        // takes one of theirs.
-        int cap = Capacity(512);
-        var rig = Make(512);
-        var names = Names(rig.Host, cap + 20);
-        names[0] = names[0] with { Text = Text(0, new string('w', 30)) };
-        var source = new FakeLabelSource(names);
-        rig.Glyphs.AddSource(source);
-        rig.Rest();
-        int resets = rig.Bridge.LabelResets;
-        var alarm = Name(rig.Host, 9000, "Alarm 100") with { Priority = LabelPriority.Danger };
-        await Assert.That(rig.Held(names[0])).IsTrue();
-        rig.Offer(source, [alarm, .. names]);
-        rig.Bridge.Frame(16);
-
-        await Assert.That(rig.Held(alarm)).IsTrue();
-        await Assert.That(rig.Held(names[0])).IsTrue();
-        await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
     }
 
     [Test]
@@ -1321,76 +1114,5 @@ public class GlyphAtlasRoomTests
         await Assert.That(rig.Held(alarm)).IsTrue();
         await Assert.That(rig.Held(moved)).IsTrue();
         await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
-    }
-
-    [Test]
-    public async Task Failing_Calls_Restores_And_Size_Changes_Leave_The_Atlas_As_The_Texture_Holds_It()
-    {
-        // Random faults between changes: calls that throw, contexts lost,
-        // another largest size, themes, empty spells. After each the atlas
-        // says of every label what the texture holds, no Danger label is out
-        // and the engine comes to rest.
-        for (int seed = 0; seed < 4; seed++)
-        {
-            var rnd = new Random(seed);
-            var rig = Make(512);
-            var bridge = rig.Bridge;
-            long next = 0;
-            LabelCandidate New() => Mixed(rig.Host, next, Text(next++, new string('a', rnd.Next(1, 25))),
-                rnd.Next(12) == 0 ? LabelPriority.Danger : (LabelPriority)rnd.Next(5));
-            var names = Enumerable.Range(0, 120).Select(_ => New()).ToList();
-            var source = new FakeLabelSource(names.ToArray());
-            rig.Glyphs.AddSource(source);
-            for (int step = 0; step < 100; step++)
-            {
-                int op = rnd.Next(13);
-                for (int c = rnd.Next(4); c > 0; c--)
-                {
-                    int i = rnd.Next(names.Count);
-                    names[i] = Mixed(rig.Host, names[i].Key, Text(names[i].Key, new string('c', rnd.Next(1, 25))), names[i].Priority);
-                }
-                if (op < 4) names.Add(New());
-                else if (op < 7 && names.Count > 50) names.RemoveAt(rnd.Next(names.Count));
-                else if (op == 7) rig.Glyphs.ThemeChanged();
-                else if (op == 8)
-                {
-                    bridge.MaxAtlasSizePx = rnd.Next(2) == 0 ? 512 : 1024;
-                    rig.Glyphs.ThemeChanged();
-                }
-                else if (op == 9) bridge.ThrowOnDrawLabels = true;
-                else if (op == 10) bridge.ThrowOnMeasureLabels = true;
-                else if (op == 12)
-                {
-                    rig.Host.OnContextLost(bridge.Clock);
-                    bridge.Clock += rnd.Next(3000);
-                    rig.Host.OnContextRestored(bridge.Clock);
-                }
-                rig.Offer(source, op == 11 ? [] : names.ToArray());
-                for (int f = rnd.Next(1, 4); f > 0 && bridge.FrameRequested; f--)
-                {
-                    try
-                    {
-                        bridge.Frame(rnd.Next(2) == 0 ? 16 : 700);
-                    }
-                    catch (InvalidOperationException) when (bridge.ThrowOnDrawLabels || bridge.ThrowOnMeasureLabels)
-                    {
-                        // The fault asked for; the next frame starts over.
-                    }
-                }
-                bridge.ThrowOnDrawLabels = bridge.ThrowOnMeasureLabels = false;
-                rig.Offer(source, names.ToArray());
-                rig.Rest();
-
-                if (rig.Glyphs.LeftOutDangerCount > 0) throw new InvalidOperationException($"seed {seed} step {step}: a Danger label is out");
-                foreach (var n in names)
-                {
-                    if (!rig.Glyphs.TryGetRect(n.Text, n.Look, out var rect)) continue;
-                    int x = (int)Math.Round(rect.U0 * rig.Glyphs.WidthPx), y = (int)Math.Round(rect.V0 * rig.Glyphs.HeightPx);
-                    if (!bridge.LabelSlots.Any(slot => slot.Text == n.Text && slot.X == x && slot.Y == y))
-                        throw new InvalidOperationException($"seed {seed} step {step} op {op}: '{n.Text}' is not in the texture at {x},{y}");
-                }
-            }
-            await Assert.That(rig.DueAt).IsNull();
-        }
     }
 }

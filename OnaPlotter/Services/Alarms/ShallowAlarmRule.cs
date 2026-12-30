@@ -55,8 +55,7 @@ public sealed class ShallowAlarmRule : SingleAlarmRule
         // HUD shows), then transducer, then surface. Dead (> 30 s old)
         // sources are skipped: a frozen sounder neither raises nor holds
         // a SHALLOW banner, the same policy AnchorDragAlarmRule applies
-        // to a frozen radius. Depth loss itself is surfaced by the HUD
-        // staleness badge rather than a separate alarm.
+        // to a frozen radius. DEPTH LOST tells the helm (DepthLostAlarmRule).
         var d = ctx.Data.FreshGroundingDepth;
 
         if (_dismissedDepth is { } dismissed)
@@ -72,8 +71,8 @@ public sealed class ShallowAlarmRule : SingleAlarmRule
 
         if (d is null || d >= threshold) return null;
         _alarmDepth = d.Value;
-        // SHALLOW is happening now - TTI=0 pins it above any pending
-        // danger alarm (a CPA still 5min out).
+        // It is happening now: a time of 0 ranks it before a CPA that is
+        // still minutes away.
         var unit = ctx.Units.Depth;
         return new AlarmInfo(
             RuleId: Id,
