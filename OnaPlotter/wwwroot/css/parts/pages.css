@@ -1,0 +1,185 @@
+/* What the pages outside the chart share: frame, cards, waiting and empty states. */
+
+/* .app-page-header and gutter shared by the instrument and tooling pages. */
+.app-page {
+    /* Readable line length, and the Wind page's two columns still fit. */
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0.5rem 0;
+}
+.app-page-header {
+    margin-bottom: 1.25rem;
+}
+.app-page-header h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+    margin: 0 0 0.25rem;
+    letter-spacing: -0.01em;
+    color: var(--sk-text);
+}
+.app-page-subtitle {
+    margin: 0;
+    color: var(--sk-text-muted);
+    font-size: 0.875rem;
+    max-width: 820px;
+}
+
+/* One class, so section headers don't drift between pages. */
+.page-section-header {
+    color: var(--sk-text-muted);
+    font-size: 0.8rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    font-weight: 500;
+    margin: 0;
+}
+
+.card {
+    background-color: var(--sk-surface);
+    /* Without it Bootstrap's .card colour gives black on black. */
+    color: var(--sk-text);
+    border: 1px solid var(--sk-border);
+    transition: background-color 0.15s ease;
+}
+
+.card:hover {
+    background-color: var(--sk-surface-hover);
+}
+
+/* Lifts white cards off the page in sun; none on dark, where it costs GPU for
+   nothing. */
+.theme-effective-light .card {
+    box-shadow:
+        0 1px 2px rgba(15, 23, 42, 0.06),
+        0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+.night-mode-global .card {
+    background: var(--sk-surface);
+    border-color: var(--sk-border);
+    color: var(--sk-text);
+}
+
+/* Bootstrap's weight 300 reads wispy in sun; 500 matches .hud-value. */
+.card .display-6 {
+    font-size: 2rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--sk-text);
+}
+
+.card .card-subtitle {
+    color: var(--sk-text-muted) !important;
+    text-transform: uppercase;
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+}
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .card .display-6 { font-size: 1.2rem; line-height: 1.1; }
+}
+
+/* The three weights every large number uses; tabular digits keep columns still. */
+.metric-xl {
+    font-size: 3rem;
+    font-weight: 700;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+}
+.metric-lg {
+    font-size: 1.6rem;
+    font-weight: 600;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+.metric-md {
+    font-size: 1.1rem;
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* Smaller metrics, so a phone shows more than one section. */
+    .metric-xl { font-size: 1.6rem; line-height: 1; }
+}
+
+.empty-state {
+    padding: 2rem 1rem;
+    text-align: center;
+    color: var(--sk-text-muted);
+    border: 1px dashed rgba(255, 255, 255, 0.08);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.02);
+}
+.empty-state-compact {
+    padding: 0.75rem 0.5rem;
+    border: none;
+    background: transparent;
+    text-align: left;
+}
+.empty-state-title {
+    font-size: 0.95rem;
+    color: var(--sk-text);
+    font-weight: 500;
+    margin-bottom: 0.25rem;
+}
+.empty-state-compact .empty-state-title { font-size: 0.85rem; font-weight: 400; }
+.empty-state-message {
+    font-size: 0.8rem;
+    line-height: 1.4;
+    max-width: 36rem;
+    margin: 0 auto;
+}
+.empty-state-extra { margin-top: 0.75rem; }
+
+/* The dots are pure CSS, so it renders before JS has started. */
+.loading-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0;
+    color: var(--sk-text-muted);
+    font-size: 0.85rem;
+}
+.loading-dots {
+    display: inline-flex;
+    gap: 3px;
+}
+.loading-dots > span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--sk-accent);
+    animation: loading-bounce 1.2s ease-in-out infinite;
+}
+.loading-dots > span:nth-child(2) { animation-delay: 0.2s; }
+.loading-dots > span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes loading-bounce {
+    0%, 60%, 100% { opacity: 0.3; transform: translateY(0); }
+    30%           { opacity: 1;   transform: translateY(-3px); }
+}
+
+/* Waiting for data (SailSteer / WindRose), over the SVG so the page doesn't look broken. */
+.instrument-empty-state {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+    padding: 18px 28px;
+    /* Panel tokens: a dark box would hide its muted text in the light theme. */
+    background: var(--panel-bg);
+    color: var(--panel-text-muted);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    text-align: center;
+    font-size: 0.9rem;
+    box-shadow: var(--panel-shadow);
+}
+.instrument-empty-state strong {
+    display: block;
+    color: var(--panel-text);
+    margin-bottom: 6px;
+    font-size: 1rem;
+}

@@ -3,8 +3,9 @@ using System.Text.RegularExpressions;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// The app's stylesheet for the tests that hold code and rules together. Its
-/// comments are gone, so that a test never finds what only a comment says.
+/// The app's stylesheet, its parts in the order app.css imports them, for the
+/// tests that hold code and rules together. Its comments are gone, so that a
+/// test never finds what only a comment says.
 /// </summary>
 internal static class AppCss
 {
@@ -17,11 +18,16 @@ internal static class AppCss
     // "font-size: 11px;" -> name "font-size", value "11px".
     private static readonly Regex Declaration = new(@"(?<![\w-])(?<name>[\w-]+)\s*:\s*(?<value>[^;]+?)\s*(?:;|$)", RegexOptions.Compiled);
 
-    public static string Text { get; } = WithoutComments(RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css"));
+    // "@import './parts/hud.css';" -> "./parts/hud.css"
+    private static readonly Regex Import = new(@"@import '(?<part>[^']+)';", RegexOptions.Compiled);
 
-    /// <summary>The rules outside every at-rule, in the file's order: each
+    public static string Text { get; } = WithoutComments(Import.Replace(Read("app.css"), m => Read(m.Groups["part"].Value)));
+
+    /// <summary>The rules outside every at-rule, in the sheet's order: each
     /// selector of a list with its body.</summary>
     public static IReadOnlyList<(string Selector, string Body)> Rules { get; } = TopLevelRules(Text);
+
+    private static string Read(string path) => RepoFiles.Read("OnaPlotter", "wwwroot", "css", path);
 
     public static string WithoutComments(string source) => Comment.Replace(source, "");
 

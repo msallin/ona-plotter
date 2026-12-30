@@ -71,7 +71,7 @@ internal sealed class DistanceRings
 
     /// <summary>Ring <paramref name="ring"/>'s radius in metres (0 is the
     /// innermost).</summary>
-    public double RadiusMeters(int ring) => BaseNm * (ring + 1) * Format.MetersPerNm;
+    public double RadiusMeters(int ring) => Unit.NauticalMiles.ToSi(BaseNm * (ring + 1));
 
     /// <summary>Ring <paramref name="ring"/>'s label ("0.5 nm"), built once
     /// per change of the settings and the unit.</summary>

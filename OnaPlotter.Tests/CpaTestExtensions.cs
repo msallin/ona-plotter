@@ -21,6 +21,6 @@ internal static class CpaTestExtensions
     {
         /// <summary>Separation now, by the position the zones judge.</summary>
         public double CurrentDistanceNm =>
-            Math.Sqrt(passage.TargetEastM * passage.TargetEastM + passage.TargetNorthM * passage.TargetNorthM) / Format.MetersPerNm;
+            Math.Sqrt(passage.TargetEastM * passage.TargetEastM + passage.TargetNorthM * passage.TargetNorthM) / Unit.MetersPerNm;
     }
 }

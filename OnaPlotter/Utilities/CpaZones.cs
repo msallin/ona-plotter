@@ -77,12 +77,12 @@ public static class CpaZones
     /// <summary>Along the coast (default): warn 0.5 nm / 12 min, alarm
     /// 0.25 nm / 6 min, passing 50 m.</summary>
     public static readonly ZoneSet Coastal = new(
-        new Zone(0.5 * Format.MetersPerNm, 12 * 60), new Zone(0.25 * Format.MetersPerNm, 6 * 60), 50);
+        new Zone(0.5 * Unit.MetersPerNm, 12 * 60), new Zone(0.25 * Unit.MetersPerNm, 6 * 60), 50);
 
     /// <summary>Open water: warn 1 nm / 20 min, alarm 0.5 nm / 10 min,
     /// passing 100 m.</summary>
     public static readonly ZoneSet Offshore = new(
-        new Zone(1.0 * Format.MetersPerNm, 20 * 60), new Zone(0.5 * Format.MetersPerNm, 10 * 60), 100);
+        new Zone(1.0 * Unit.MetersPerNm, 20 * 60), new Zone(0.5 * Unit.MetersPerNm, 10 * 60), 100);
 
     /// <summary>Passing distance of a helm-entered set.</summary>
     public const double CustomPassingM = 50;
@@ -106,8 +106,8 @@ public static class CpaZones
         double aNm = Floor(alarmNm, MinCpaNm), aMin = Floor(alarmMin, MinTcpaMin);
         double wNm = Math.Max(Floor(warnNm, MinCpaNm), aNm), wMin = Math.Max(Floor(warnMin, MinTcpaMin), aMin);
         return new ZoneSet(
-            new Zone(wNm * Format.MetersPerNm, wMin * 60),
-            new Zone(aNm * Format.MetersPerNm, aMin * 60),
+            new Zone(Unit.NauticalMiles.ToSi(wNm), wMin * 60),
+            new Zone(Unit.NauticalMiles.ToSi(aNm), aMin * 60),
             CustomPassingM);
     }
 
@@ -118,7 +118,7 @@ public static class CpaZones
     {
         if (area == CpaSailingArea.Custom) return null;
         var z = ForArea(area, 0, 0, 0, 0);
-        return (z.Warn.CpaM / Format.MetersPerNm, z.Warn.TcpaS / 60, z.Alarm.CpaM / Format.MetersPerNm, z.Alarm.TcpaS / 60);
+        return (Unit.NauticalMiles.FromSi(z.Warn.CpaM), z.Warn.TcpaS / 60, Unit.NauticalMiles.FromSi(z.Alarm.CpaM), z.Alarm.TcpaS / 60);
     }
 
     /// <summary>The zones for <paramref name="area"/>; the four numbers
@@ -161,7 +161,7 @@ public static class CpaZones
 
     private static Cpa.Threat Level(in ZoneSet z, in Cpa.Passage p, bool raising)
     {
-        double cpaM = p.CpaNm * Format.MetersPerNm;
+        double cpaM = Unit.NauticalMiles.ToSi(p.CpaNm);
         double tcpaS = p.TcpaMin * 60;
         if (!double.IsFinite(cpaM) || !double.IsFinite(tcpaS)) return Cpa.Threat.None;
         // Raising needs the approach still ahead in time; holding lasts a

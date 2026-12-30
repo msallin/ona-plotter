@@ -17,9 +17,8 @@
                           with the caller's initial value). Enter in
                           the input commits, Esc cancels.
      - ChooseAsync:       message + one button per option + Cancel.
-                          Esc cancels. No primary palette since none
-                          of the N options is the default; helm picks
-                          deliberately.
+                          Esc cancels. All options use the same filled
+                          style, so none looks like the default.
      - MultiChooseAsync:  message + checkbox per option + Export +
                           Cancel. Picks the set of checked options
                           on Export; null on Cancel/Esc.
@@ -80,11 +79,8 @@
             </button>
             @if (question is ChoiceQuestion choice)
             {
-                @* One button per option. No primary palette: each
-                   option is an equally valid pick, so making the
-                   first one "primary" would steer the helm toward
-                   whichever order the caller listed. Outline-style
-                   keeps them visually equal. *@
+                @* All options use the same filled style, so none looks like
+                   the default. *@
                 @foreach (var opt in choice.Options)
                 {
                     <button type="button"

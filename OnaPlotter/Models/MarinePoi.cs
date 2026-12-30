@@ -35,8 +35,7 @@ namespace OnaPlotter.Models;
 /// with editor-only metadata (uid, source, addr:* etc.).</param>
 /// <param name="LastSeenUtc">When the cache last saw this POI in a
 /// fetch response. Drives FIFO eviction once the cache fills past its
-/// cap; also tells the offline path "this was last refreshed N days
-/// ago" for a future stale-data badge.</param>
+/// cap.</param>
 public sealed record MarinePoi(
     string Id,
     double Lat,

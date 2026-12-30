@@ -19,7 +19,7 @@ public sealed class RegionDraft(double lat, double lon, RegionShape shape)
     /// <summary>The sizes of anchorages, watch areas and no-go zones, so that
     /// none has to be typed.</summary>
     public static IReadOnlyList<double> RadiusPresets { get; } =
-        [100, DefaultRadiusMeters, 500, Format.MetersPerNm, 2 * Format.MetersPerNm];
+        [100, DefaultRadiusMeters, 500, Unit.MetersPerNm, 2 * Unit.MetersPerNm];
 
     /// <summary>The id of the region the dialog creates, the same however often
     /// its save is tried.</summary>

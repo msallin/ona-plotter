@@ -1,0 +1,62 @@
+/* The radar card; its buttons are the autopilot card's, resized. */
+
+/* Buttons as on the autopilot card. */
+.radar-hud-panel { min-width: 160px; text-align: center; }
+
+/* Only with more than one radar; the range select's height, so swapping it moves
+   nothing. */
+.radar-hud-picker {
+    width: 100%;
+    font-size: 0.75rem;
+    padding: 2px 6px;
+    min-height: 26px;
+    margin: 4px 0;
+    background: var(--hud-btn-bg);
+    color: var(--hud-ink);
+    border: 1px solid var(--hud-btn-border);
+    border-radius: 4px;
+}
+
+.radar-hud-name {
+    font-size: 0.78rem;
+    color: var(--sk-text-muted);
+    margin: 4px 0 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Buttons sized like the heading nudges, for gloves. */
+.radar-hud-range-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    margin: 6px 0 4px;
+}
+.radar-hud-range-step {
+    padding: 2px 6px;
+    font-weight: 600;
+    font-size: 0.85rem;
+    line-height: 1;
+}
+.radar-hud-range-step:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+.radar-hud-range-value {
+    flex: 1 1 auto;
+    /* The picker's size. */
+    font-size: 0.75rem;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: var(--sk-text);
+    min-width: 60px;
+}
+
+/* The autopilot's spacing. */
+.radar-hud-power { margin-top: 2px; }
+.radar-hud-power-btn {
+    padding: 4px 10px;
+    font-size: 0.8rem;
+}

@@ -1,10 +1,9 @@
 namespace OnaPlotter.Services.Places;
 
 /// <summary>
-/// Provider-agnostic place lookup. The topbar SearchBox debounces
-/// keystrokes and calls into this surface; the implementation is
-/// the wired Photon client (default), with caching and own-data
-/// merging layered on as decorators.
+/// Provider-agnostic place lookup. The search box asks
+/// <c>MergedPlaceSearchService(OwnPlacesSearch, CachingPlaceSearchService(FallbackPlaceSearchService(Photon, Nominatim)))</c>,
+/// in which everything inside is one of these.
 ///
 /// <para>Failure semantics: implementations return an empty list
 /// on transient error (offline, rate-limited, malformed response)

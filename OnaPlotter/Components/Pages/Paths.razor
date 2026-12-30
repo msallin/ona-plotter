@@ -14,6 +14,7 @@
 @inject OnaPlotter.Services.Weather.WeatherForecastStore Weather
 @inject OnaPlotter.Services.Weather.TidalCurrentSource TidalCurrents
 @inject TimeProvider Time
+@inject ILogger<Paths> Logger
 @inject OnaPlotter.Services.Radar.RadarStateStore RadarState
 @inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
 @implements IDisposable
@@ -22,9 +23,8 @@
 
 @* Wrap the page body in .app-page so the heading + tables centre at
    the same max-width gutter Resources / Settings / Wind already use.
-   No inline 820 px caps on the heading and filter - the
-   .app-page-subtitle helper carries that constraint, and the filter
-   input sits under the subtitle so it inherits the same column. *@
+   The filter's 820 px cap is that of .app-page-subtitle above it, so the
+   two stand in one column. *@
 <div class="app-page">
     <header class="app-page-header">
         <h1>SignalK data paths</h1>
@@ -321,7 +321,7 @@
 
     protected override void OnInitialized()
     {
-        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(300), RequestRender, Time);
+        _renderThrottle = new RenderThrottle(TimeSpan.FromMilliseconds(300), RequestRender, Time, Logger);
         SignalkClient.OnDataChanged += RequestThrottledRender;
         // Radar control values don't raise OnDataChanged; the radar rows
         // and the radar group title follow them through the same throttle.

@@ -1,0 +1,57 @@
+/* The chart's context menu. */
+
+.map-context-menu {
+    position: absolute;
+    z-index: var(--z-popup);
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border-radius: 8px;
+    border: 1px solid var(--panel-border);
+    padding: 4px 0;
+    min-width: 160px;
+    box-shadow: var(--panel-shadow);
+    /* --ctx-room (ContextMenuPlacement): a longer menu scrolls, clear of the bar. */
+    max-height: var(--ctx-room, none);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    /* Or the long-press that opened the menu offers to copy its text. */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+.ctx-menu-item {
+    display: block;
+    width: 100%;
+    padding: 8px 14px;
+    background: none;
+    border: none;
+    color: var(--sk-text);
+    font-size: 0.82rem;
+    text-align: left;
+    cursor: pointer;
+    /* iOS applies this per element, so the buttons need it too. */
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+.ctx-menu-item:hover { background: var(--sk-surface-hover); }
+@media (any-pointer: coarse) {
+    .ctx-menu-item { min-height: 44px; padding: 12px 16px; font-size: 0.9rem; }
+}
+.ctx-menu-danger { color: var(--sk-red); }
+.ctx-menu-primary { font-weight: 600; }
+
+/* Short map: three columns, so no action is below a fold. */
+@container map (max-height: 440px) {
+    .map-context-menu {
+        --ctx-width: min(34rem, 100cqi);
+        width: var(--ctx-width);
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        /* Over ContextMenuPlacement's inline position. */
+        top: var(--hud-edge) !important;
+        bottom: auto !important;
+        max-height: calc(100cqb - var(--hud-edge) - var(--panel-bottom));
+    }
+}

@@ -40,7 +40,7 @@ public static class CoordinateParser
 
     private const int MaxParts = 3;
 
-    // The comma that divides a pair, when it is none of those that could be decimal.
+    // No comma divides the pair: each one that can be decimal is.
     private const int None = -1;
 
     /// <summary>Reads one coordinate. A comma between digits is a decimal

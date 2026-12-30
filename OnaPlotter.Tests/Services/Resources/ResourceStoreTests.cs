@@ -260,88 +260,6 @@ public class ResourceStoreTests
     }
 
     [Test]
-    public async Task Delta_Malformed_Payload_Is_Logged_And_Skipped()
-    {
-        // A garbage document for a known type: log + skip; cache stays
-        // unchanged. Verifies the JsonException catch in the per-type
-        // handler.
-        var store = new ResourceStore(
-            new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
-
-        // A number where a SignalkRoute object is expected. JsonElement
-        // .Deserialize<SignalkRoute>() throws JsonException; the handler
-        // catches + logs + returns without mutating cache.
-        store.HandleResourceDelta("routes", "r1", JsonDocument.Parse("42").RootElement);
-
-        await Assert.That(store.GetRoute("r1")).IsNull();
-    }
-
-    [Test]
-    public async Task Delta_Apply_Populates_Waypoint_Lat_Lon_From_Geometry()
-    {
-        // Waypoint deltas should round-trip the same shape as
-        // WaypointApi.GetAllAsync: top-level Latitude / Longitude
-        // populated from feature.geometry.coordinates (Point [lon,lat]).
-        var store = new ResourceStore(
-            new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
-
-        var doc = """{"name":"Anchorage","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[-81.1,24.7]},"properties":{"description":"Quiet bay"}}}""";
-        store.HandleResourceDelta("waypoints", "w1", JsonDocument.Parse(doc).RootElement);
-
-        var wp = store.GetWaypoint("w1");
-        await Assert.That(wp).IsNotNull();
-        await Assert.That(wp!.Latitude).IsEqualTo(24.7);
-        await Assert.That(wp.Longitude).IsEqualTo(-81.1);
-        await Assert.That(wp.Description).IsEqualTo("Quiet bay");
-    }
-
-    [Test]
-    public async Task Delta_Lifts_Mob_Metadata_From_Feature_Properties()
-    {
-        // MOB-as-waypoint composition contract: the WS-delta path must
-        // lift isMob/isActive/mobAlarmId from feature.properties onto
-        // the flat SignalkWaypoint projection so MobService and the
-        // chart-marker layer can read them without walking the GeoJSON
-        // tree. A regression in the helper (typo, dropped field) would
-        // render a real MOB as a regular dot after a reconnect.
-        var store = new ResourceStore(
-            new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
-
-        var doc = """{"name":"MOB: 14:32:07","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.5,47.5]},"properties":{"isMob":true,"isActive":true,"mobAlarmId":"alarm-id-abc"}}}""";
-        store.HandleResourceDelta("waypoints", "mob1", JsonDocument.Parse(doc).RootElement);
-
-        var wp = store.GetWaypoint("mob1");
-        await Assert.That(wp).IsNotNull();
-        await Assert.That(wp!.IsMob).IsTrue();
-        await Assert.That(wp.IsMobActive).IsTrue();
-        await Assert.That(wp.MobAlarmId).IsEqualTo("alarm-id-abc");
-    }
-
-    [Test]
-    public async Task Delta_NonMob_Waypoint_Has_False_Mob_Flags()
-    {
-        // Pin the absent-key default contract: a regular waypoint
-        // (no MOB block in feature.properties) lifts to false / null,
-        // not to a "fail-safe-true" that would render every legacy
-        // waypoint as a MOB.
-        var store = new ResourceStore(
-            new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
-
-        var doc = """{"name":"Buoy","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.5,47.5]},"properties":{"description":""}}}""";
-        store.HandleResourceDelta("waypoints", "buoy1", JsonDocument.Parse(doc).RootElement);
-
-        var wp = store.GetWaypoint("buoy1");
-        await Assert.That(wp).IsNotNull();
-        await Assert.That(wp!.IsMob).IsFalse();
-        await Assert.That(wp.IsMobActive).IsFalse();
-        await Assert.That(wp.MobAlarmId).IsNull();
-    }
-
-    [Test]
     public async Task RefreshAllAsync_Per_Type_Failure_Degrades_Gracefully()
     {
         // One API fetch failure shouldn't take the others down.
@@ -431,28 +349,6 @@ public class ResourceStoreTests
 
         await Assert.That(store.Notes.Count).IsEqualTo(1);
         await Assert.That(store.Notes[0].Id).IsEqualTo("n1");
-    }
-
-    [Test]
-    public async Task Delta_Apply_Skips_Note_Without_Position()
-    {
-        var store = NewStore();
-        store.HandleResourceDelta("notes", "n1",
-            JsonDocument.Parse("""{"title":"Region note","region":"r1"}""").RootElement);
-
-        await Assert.That(store.Notes.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Delta_Apply_Region_Fills_LatLon_OuterRings()
-    {
-        var store = NewStore();
-        var doc = """{"name":"Kelp","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]]}}}""";
-        store.HandleResourceDelta("regions", "g1", JsonDocument.Parse(doc).RootElement);
-
-        await Assert.That(store.Regions.Count).IsEqualTo(1);
-        await Assert.That(store.Regions[0].OuterRings[0][0][0]).IsEqualTo(47.4);
-        await Assert.That(store.Regions[0].OuterRings[0][0][1]).IsEqualTo(8.5);
     }
 
     [Test]

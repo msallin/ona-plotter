@@ -755,7 +755,7 @@ public sealed class AppSettingsService : IAppSettings
 
     /// <summary>Whitelist guard so a corrupted localStorage value
     /// doesn't pin the helm to an invalid duration that the API
-    /// rejects. Falls back to the new "all" default.</summary>
+    /// rejects. Falls back to the "all" default.</summary>
     private static string NormalizeServerTrackDuration(string? raw) => raw switch
     {
         "1h" or "6h" or "1d" or "3d" or "7d" or "all" => raw,

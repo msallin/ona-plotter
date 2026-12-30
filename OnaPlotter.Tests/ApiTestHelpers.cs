@@ -18,6 +18,19 @@ internal static class ApiTestHelpers
             return new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         });
 
+    public static HttpClient NetworkDownClient() =>
+        MockClient(_ => throw new HttpRequestException("DNS fail"));
+
+    /// <summary>HttpClient's own timeout: a TaskCanceledException although the
+    /// caller's token was never cancelled.</summary>
+    public static HttpClient TimeoutClient() =>
+        MockClient(_ => throw new TaskCanceledException("timeout"));
+
+    public static HttpClient MalformedClient() => JsonClient(_ => "{ not json");
+
+    /// <summary>A server a read gets nothing from, in each of the three ways.</summary>
+    public static HttpClient[] FailingClients() => [NetworkDownClient(), TimeoutClient(), MalformedClient()];
+
     /// <summary>The chart API with the vector base map without an address, or as
     /// <paramref name="vectorBase"/> has it.</summary>
     public static ChartApi ChartApi(HttpClient http, OnaPlotter.Services.Map.VectorBaseMap? vectorBase = null) =>

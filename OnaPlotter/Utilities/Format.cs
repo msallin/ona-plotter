@@ -10,12 +10,6 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class Format
 {
-    /// <summary>Conversion factor: meters per second to knots.</summary>
-    public const double MsToKnots = 1.94384;
-
-    /// <summary>Meters per nautical mile.</summary>
-    public const double MetersPerNm = 1852.0;
-
     /// <summary>
     /// Formats an angle in radians as whole degrees 0..359. Rounds before
     /// wrapping so a heading just under north reads "0", never "360".

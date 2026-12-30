@@ -125,7 +125,7 @@ public partial class Map
     /// first change at once and the last one always.</summary>
     private RenderThrottle? _drawingThrottleInstance;
     private RenderThrottle _drawingThrottle =>
-        _drawingThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDrawingChanged, Time);
+        _drawingThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDrawingChanged, Time, Logger);
 
     private void HandleDrawingChanged() => HandleOnRenderer(async () =>
     {

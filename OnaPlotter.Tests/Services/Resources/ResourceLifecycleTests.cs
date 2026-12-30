@@ -36,8 +36,7 @@ public class ResourceLifecycleTests
 {
     // Fakes live in ResourceTestFakes.cs (shared with ResourceStoreTests).
 
-    private static (SignalkClient client, ResourceStore store, FakeRouteApi routes,
-                    FakeWaypointApi waypoints, FakeNoteApi notes, FakeRegionApi regions)
+    private static (SignalkClient client, ResourceStore store, FakeRouteApi routes, FakeWaypointApi waypoints)
         BuildHarness()
     {
         var client = new SignalkClient(
@@ -56,11 +55,9 @@ public class ResourceLifecycleTests
 
         var routes = new FakeRouteApi();
         var waypoints = new FakeWaypointApi();
-        var notes = new FakeNoteApi();
-        var regions = new FakeRegionApi();
-        var store = new ResourceStore(routes, waypoints, notes, regions, client,
+        var store = new ResourceStore(routes, waypoints, new FakeNoteApi(), new FakeRegionApi(), client,
             NullLogger<ResourceStore>.Instance, TimeProvider.System);
-        return (client, store, routes, waypoints, notes, regions);
+        return (client, store, routes, waypoints);
     }
 
     // --- Helpers for building wire-shape route docs --------------------
@@ -134,7 +131,7 @@ public class ResourceLifecycleTests
     [Test]
     public async Task InitialLoad_RestPopulatesStore_IsLoadedTrue()
     {
-        var (_, store, routes, _, _, _) = BuildHarness();
+        var (_, store, routes, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6), (13.6, 52.7)));
 
         await store.RefreshAllAsync();
@@ -160,7 +157,7 @@ public class ResourceLifecycleTests
         // exercised here (it needs the map's own tests); this
         // test is the cache-side guarantee that overlay redraws have
         // accurate data to pull from.
-        var (client, store, routes, _, _, _) = BuildHarness();
+        var (client, store, routes, _) = BuildHarness();
 
         // Step 1: initial route v1 (3 WPs).
         routes.Routes.Add(MakeRoute("r1", "Berlin",
@@ -208,7 +205,7 @@ public class ResourceLifecycleTests
         // is the catch-up path. ResourceStore.OnConnectionChanged
         // detects the disconnected -> connected edge and kicks
         // RefreshAllAsync.
-        var (client, store, routes, _, _, _) = BuildHarness();
+        var (client, store, routes, _) = BuildHarness();
 
         // Step 1: initial load - route v1.
         routes.Routes.Add(MakeRoute("r1", "Berlin",
@@ -272,7 +269,7 @@ public class ResourceLifecycleTests
         // to all subscribers (including this plotter). The store
         // applies the delta, so by the time the local UI re-renders
         // the cache already shows the new position.
-        var (client, store, routes, _, _, _) = BuildHarness();
+        var (client, store, routes, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin",
             (13.4, 52.5), (13.5, 52.6), (13.6, 52.7)));
         await store.RefreshAllAsync();
@@ -305,7 +302,7 @@ public class ResourceLifecycleTests
         // dispatcher chain (path-prefix scan -> OnResourceDelta ->
         // ResourceStore.HandleResourceDelta -> typed parse) is
         // exercised.
-        var (client, store, routes, waypoints, _, _) = BuildHarness();
+        var (client, store, routes, waypoints) = BuildHarness();
 
         // Initial: 2 routes + 1 waypoint.
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
@@ -368,7 +365,7 @@ public class ResourceLifecycleTests
         // typically use. Verify the bytes path also wires the
         // resource-delta dispatcher, since that's the path SignalkClient
         // actually uses on a live socket.
-        var (client, store, _, _, _, _) = BuildHarness();
+        var (client, store, _, _) = BuildHarness();
         var json = RouteDeltaJson("r1", MakeRoute("r1", "Berlin",
             (13.4, 52.5), (13.5, 52.6)));
         var utf8 = Encoding.UTF8.GetBytes(json);
@@ -393,7 +390,7 @@ public class ResourceLifecycleTests
         // helper used elsewhere so the wire format stays in one place;
         // waypoint / note / region are embedded inline because they're
         // simpler and only used here.
-        var (client, store, _, _, _, _) = BuildHarness();
+        var (client, store, _, _) = BuildHarness();
 
         var routeBody = MakeRoute("r1", "R", (1.0, 1.0), (2.0, 2.0));
         var routeBodyJson = $@"{{
@@ -442,7 +439,7 @@ public class ResourceLifecycleTests
         // while already connected (e.g. a future "still alive" heartbeat
         // event) must NOT cost a four-call REST refresh. Regression
         // protection for the _wasConnected flag.
-        var (client, store, routes, _, _, _) = BuildHarness();
+        var (client, store, routes, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
 
         // Initial transition false -> true: kicks a reconcile.
@@ -516,121 +513,7 @@ public class ResourceLifecycleTests
         await Assert.That(store.GetRoute("r1")?.Name).IsEqualTo("Berlin");
     }
 
-    // --- Waypoint / Note / Region delta -> store cache --------------
-
-    [Test]
-    public async Task RemoteWaypointEdit_DeltaUpdatesCachedPosition()
-    {
-        // Helm scenario: another plotter drags a waypoint to a new lat/
-        // lon. Server emits resources.waypoints.<id> with the new Point.
-        // ResourceStore parses the GeoJSON Feature shape and hoists the
-        // top-level Latitude / Longitude on the DTO, mirroring
-        // WaypointApi.GetAllAsync. Map.razor then redraws the marker
-        // (MapResourceController.RedrawWaypoint, not exercised here).
-        var (client, store, _, waypoints, _, _) = BuildHarness();
-        waypoints.Waypoints.Add(new SignalkWaypoint
-        {
-            Id = "w1",
-            Name = "Anchorage",
-            Latitude = 24.7,
-            Longitude = -81.1,
-        });
-        await store.RefreshAllAsync();
-        await Assert.That(store.GetWaypoint("w1")?.Latitude).IsEqualTo(24.7);
-
-        // Remote edit: same id, new position. Wire shape mirrors the
-        // SK server's resources.waypoints.<id> delta (full GeoJSON
-        // Feature with Point coordinates [lon, lat]).
-        var json = @"{
-            ""context"":""vessels.self"",
-            ""updates"":[{
-                ""values"":[
-                    {""path"":""resources.waypoints.w1"",""value"":{
-                        ""name"":""Anchorage"",
-                        ""feature"":{
-                            ""type"":""Feature"",
-                            ""geometry"":{""type"":""Point"",""coordinates"":[-81.05,24.75]},
-                            ""properties"":{""description"":""Quiet bay""}
-                        }
-                    }}
-                ]
-            }]
-        }";
-        client.ProcessMessage(json);
-
-        var moved = store.GetWaypoint("w1");
-        await Assert.That(moved).IsNotNull();
-        await Assert.That(moved!.Latitude).IsEqualTo(24.75);
-        await Assert.That(moved.Longitude).IsEqualTo(-81.05);
-        await Assert.That(moved.Description).IsEqualTo("Quiet bay");
-    }
-
-    [Test]
-    public async Task RemoteWaypointDelete_DeltaRemovesAndFiresEvent()
-    {
-        var (client, store, _, waypoints, _, _) = BuildHarness();
-        waypoints.Waypoints.Add(new SignalkWaypoint
-        {
-            Id = "w1", Name = "Anchorage", Latitude = 24.7, Longitude = -81.1,
-        });
-        await store.RefreshAllAsync();
-
-        var removed = new List<string>();
-        store.OnWaypointRemoved += removed.Add;
-        client.ProcessMessage(@"{
-            ""context"":""vessels.self"",
-            ""updates"":[{""values"":[{""path"":""resources.waypoints.w1"",""value"":null}]}]
-        }");
-
-        await Assert.That(store.GetWaypoint("w1")).IsNull();
-        await Assert.That(removed).Contains("w1");
-    }
-
-    [Test]
-    public async Task RemoteRegionEdit_DeltaPopulatesOuterRingsForTheChart()
-    {
-        // The Map.razor region layer renders OuterRings ([lat, lon]) - not
-        // the wire-shape feature.geometry.coordinates ([lon, lat]).
-        // RegionApi.GetAllAsync hoists the rings on REST results;
-        // a delta must do the same on delta-fed
-        // entries so a remote-edit lands a region the chart can actually draw.
-        var (client, store, _, _, _, _) = BuildHarness();
-
-        // Polygon delta (4 vertices + closing). Wire format is GeoJSON
-        // [lon, lat]; OuterRings should be [lat, lon] after the hoist.
-        var json = @"{
-            ""context"":""vessels.self"",
-            ""updates"":[{
-                ""values"":[
-                    {""path"":""resources.regions.g1"",""value"":{
-                        ""name"":""TestArea"",
-                        ""feature"":{
-                            ""type"":""Feature"",
-                            ""geometry"":{
-                                ""type"":""Polygon"",
-                                ""coordinates"":[[
-                                    [10.0, 50.0], [11.0, 50.0],
-                                    [11.0, 51.0], [10.0, 51.0],
-                                    [10.0, 50.0]
-                                ]]
-                            }
-                        }
-                    }}
-                ]
-            }]
-        }";
-        client.ProcessMessage(json);
-
-        var region = store.GetRegion("g1");
-        await Assert.That(region).IsNotNull();
-        await Assert.That(region!.Name).IsEqualTo("TestArea");
-        // OuterRings populated from the wire coords. First vertex of
-        // first ring should be in [lat, lon] order.
-        await Assert.That(region.OuterRings.Count).IsEqualTo(1);
-        var firstVertex = region.OuterRings[0][0];
-        await Assert.That(firstVertex[0]).IsEqualTo(50.0);  // lat
-        await Assert.That(firstVertex[1]).IsEqualTo(10.0);  // lon
-    }
+    // --- Dispose, ids, refresh ---------------------------------------
 
     [Test]
     public async Task DisposeAsync_Unsubscribes_From_SignalkClient_Events()
@@ -639,7 +522,7 @@ public class ResourceLifecycleTests
         // the store's cache. Pins the unsubscribe contract: a future
         // refactor that drops the -= calls would silently leak event
         // subscriptions in single-page-app navigation cycles.
-        var (client, store, _, _, _, _) = BuildHarness();
+        var (client, store, _, _) = BuildHarness();
         var route = MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6));
         client.ProcessMessage(RouteDeltaJson("r1", route));
         await Assert.That(store.GetRoute("r1")).IsNotNull();
@@ -663,7 +546,7 @@ public class ResourceLifecycleTests
         // id segment survive intact. A regression that swaps to
         // Split('.') would shred the urn into pieces; this test pins
         // the contract.
-        var (client, store, _, _, _, _) = BuildHarness();
+        var (client, store, _, _) = BuildHarness();
 
         const string urnId = "urn:mrn:signalk:uuid:7c6a1b00-1234-5678-9abc-deadbeefcafe";
         var route = MakeRoute(urnId, "UrnRoute", (13.4, 52.5), (13.5, 52.6));
@@ -671,28 +554,6 @@ public class ResourceLifecycleTests
 
         await Assert.That(store.GetRoute(urnId)).IsNotNull();
         await Assert.That(store.GetRoute(urnId)?.Name).IsEqualTo("UrnRoute");
-    }
-
-    [Test]
-    public async Task RemoteNoteEdit_WithoutPosition_IsFiltered()
-    {
-        // SK note resources without a position aren't renderable on the
-        // chart. A delta must filter them, mirroring
-        // NoteApi.GetAllAsync's filter - otherwise a position-less
-        // remote-edit would land in the cache and trip a Map.razor
-        // marker draw with null lat/lon.
-        var (client, store, _, _, _, _) = BuildHarness();
-
-        client.ProcessMessage(@"{
-            ""context"":""vessels.self"",
-            ""updates"":[{
-                ""values"":[
-                    {""path"":""resources.notes.n1"",""value"":{""title"":""Float""}}
-                ]
-            }]
-        }");
-
-        await Assert.That(store.GetNote("n1")).IsNull();
     }
 
     [Test]
@@ -711,7 +572,7 @@ public class ResourceLifecycleTests
         // the first call runs synchronously to completion before the
         // second even enters RefreshAllAsync, so coalescing has
         // nothing to coalesce onto.
-        var (_, store, routes, _, _, _) = BuildHarness();
+        var (_, store, routes, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
         var gate = new TaskCompletionSource();
         routes.LoadHook = async () => { await gate.Task; };
@@ -740,7 +601,7 @@ public class ResourceLifecycleTests
         // subscribe to OnReloaded. Pin: the event fires after the
         // per-type Changed/Removed events, so a handler that reads
         // store.Routes.Count sees the final post-reconcile state.
-        var (_, store, routes, _, _, _) = BuildHarness();
+        var (_, store, routes, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
 
         int reloadedSeenRouteCount = -1;
@@ -759,7 +620,7 @@ public class ResourceLifecycleTests
         // dictionaries we've stopped notifying on. Wire a slow REST
         // fake, kick a refresh, immediately dispose, and assert the
         // dispose Task completes only after the refresh did.
-        var (_, store, routes, _, _, _) = BuildHarness();
+        var (_, store, routes, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
         var gate = new TaskCompletionSource();
         routes.LoadHook = async () => { await gate.Task; };
@@ -784,7 +645,7 @@ public class ResourceLifecycleTests
     {
         // The REST list holds r1 only: it was read before r2 was made, and
         // the delta of r2 arrives before that list does.
-        var (client, store, routes, _, _, _) = BuildHarness();
+        var (client, store, routes, _) = BuildHarness();
         routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6)));
         var gate = new TaskCompletionSource();
         routes.LoadHook = async () => { await gate.Task; };

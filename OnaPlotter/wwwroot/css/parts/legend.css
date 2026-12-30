@@ -1,0 +1,217 @@
+/* The chart's legend and its swatches. */
+
+/* The chart legend, collapsed at the bottom of the Layers panel. */
+.legend-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 8px 0;
+    font-size: 0.72rem;
+}
+.legend-list li {
+    display: grid;
+    grid-template-columns: 24px auto 1fr;
+    gap: 8px;
+    align-items: center;
+    padding: 4px 4px 4px 8px;
+    line-height: 1.25;
+}
+/* No swatch column here, or name and description overlap. */
+.colregs-list li {
+    grid-template-columns: minmax(7em, max-content) 1fr;
+    align-items: start;
+}
+.legend-name {
+    color: var(--sk-text);
+    font-weight: 600;
+    white-space: nowrap;
+}
+.legend-desc { color: var(--sk-text-muted); }
+.legend-swatch {
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: transparent;
+    display: inline-block;
+    flex-shrink: 0;
+}
+/* Swatches stand on deep water, as the chart's theme may differ from the panel's. */
+.legend-list:not(.legend-s57) li {
+    background: linear-gradient(90deg,
+        transparent 4px, var(--legend-ground, transparent) 4px 34px, transparent 34px);
+}
+.legend-list[data-chart-theme="dark"] { --legend-ground: #0a0f13; }
+.legend-list[data-chart-theme="light"] { --legend-ground: #f4fafd; }
+.legend-list[data-chart-theme="high-contrast"] { --legend-ground: #ffffff; }
+/* Flat swatches from the chart's --map-* tokens, so a colour changes in one place. */
+.legend-own        { background: var(--map-own); }
+/* Dashed, like the COG vector. */
+.legend-cog-vector {
+    background: linear-gradient(90deg,
+        transparent 0, transparent 3px,
+        var(--map-cog-vector) 3px, var(--map-cog-vector) 9px,
+        transparent 9px, transparent 15px,
+        var(--map-cog-vector) 15px, var(--map-cog-vector) 21px);
+    height: 4px;
+    align-self: center;
+    border-radius: 2px;
+}
+/* --map-ais-* mirror AisPalette (AisPaletteCssParityTests). */
+.legend-ais-sail       { background: var(--map-ais-sail); }
+.legend-ais-fish       { background: var(--map-ais-fish); }
+.legend-ais-commercial { background: var(--map-ais-commercial); }
+.legend-buddy      { background: var(--map-buddy); }
+.legend-danger     { background: var(--map-danger); }
+/* The warning line's colour (AisColors.WarnLine), apart from --map-danger. */
+.legend-cpa-warn   { background: var(--sev-warn); }
+.legend-sart       { background: var(--sev-danger); }
+.legend-radar      { background: transparent;
+                     border: 2px solid var(--map-radar); }
+.legend-route      { background: transparent;
+                     border-top: 3px solid var(--ann-route);
+                     margin-top: 8px;
+                     height: 4px;
+                     border-radius: 0; }
+.legend-waypoint   { background: var(--ann-waypoint); border-radius: 50%; }
+/* A map pin: the square's fourth corner turned down. */
+.legend-note {
+    background: var(--ann-note);
+    border: 1px solid var(--ann-note-stroke);
+    border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg) scale(0.75);
+}
+.legend-region     { background: var(--ann-region-fill);
+                     border: 1px solid var(--ann-region); }
+
+.legend-current {
+    background: var(--map-current);
+    height: 3px;
+    align-self: center;
+    border-radius: 2px;
+    clip-path: polygon(0 50%, 80% 0, 80% 100%, 0 50%, 100% 50%);
+}
+
+/* On a light ground: the barb's ink is chosen for the chart. */
+.legend-wind {
+    background: var(--map-wind-halo);
+    fill: none;
+    stroke: var(--map-wind);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+/* Likewise. */
+.legend-current-arrow {
+    background: var(--map-current-halo);
+    fill: var(--map-current-ink);
+}
+
+.legend-bearing {
+    background: linear-gradient(90deg,
+        var(--map-bearing) 0 60%,
+        transparent 60% 100%);
+    background-size: 8px 2px;
+    background-repeat: repeat-x;
+    background-position: center;
+    height: 2px;
+    align-self: center;
+}
+/* Round dim dots, as passed legs are drawn. */
+.legend-passed-leg {
+    background: transparent;
+    border-top: 3px dotted var(--map-bearing);
+    margin-top: 8px;
+    height: 4px;
+    border-radius: 0;
+    opacity: 0.5;
+}
+.legend-route-edit {
+    background: transparent;
+    border-top: 3px dashed var(--map-current);
+    margin-top: 8px;
+    height: 4px;
+    border-radius: 0;
+}
+/* The solid leg ahead; .legend-passed-leg is the leg behind. */
+.legend-active-route {
+    background: transparent;
+    border-top: 3px solid var(--map-bearing);
+    margin-top: 8px;
+    height: 4px;
+    border-radius: 0;
+}
+/* The trail's speed colours. */
+.legend-own-trail {
+    background: linear-gradient(90deg,
+        var(--map-speed-slow) 0 33%,
+        var(--map-speed-mid) 33% 66%,
+        var(--map-speed-fast) 66% 100%);
+    height: 3px;
+    align-self: center;
+    border-radius: 2px;
+}
+.legend-active-wp {
+    background: var(--map-bearing);
+    border: 2px solid #fff;
+    border-radius: 50%;
+}
+/* The alarm circle, in the chart's colour. */
+.legend-anchor {
+    background: rgba(var(--sev-ok-rgb), 0.08);
+    border: 1.5px solid var(--map-anchor-ok);
+    border-radius: 50%;
+}
+.legend-mob {
+    background: var(--map-mob);
+    border: 2px solid #fff;
+    border-radius: 50%;
+}
+/* The ruler's dashed line. */
+.legend-measure {
+    background: linear-gradient(90deg,
+        var(--map-measure) 0 50%,
+        transparent 50% 100%);
+    background-size: 6px 2px;
+    background-repeat: repeat-x;
+    background-position: center;
+    height: 2px;
+    align-self: center;
+}
+
+/* The S-57 depth shades; their colours come from the chart. */
+.depth-legend {
+    list-style: none;
+    padding: 0;
+    margin: 4px 0;
+    font-size: 0.7rem;
+}
+.legend-list .depth-legend li,
+.depth-legend li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 1px 0;
+}
+.depth-swatch {
+    width: 22px;
+    height: 12px;
+    flex-shrink: 0;
+    border: 1px solid var(--sk-text-muted);
+}
+.chart-depth-legend { padding: 0 2px 4px 26px; }
+.legend-sounding {
+    color: var(--sk-text);
+    font-weight: 600;
+    font-size: 0.75rem;
+    line-height: 22px;
+    text-align: center;
+}
+.legend-sounding sub { font-size: 0.75em; bottom: -0.2em; }
+.legend-hazard-ring,
+.legend-flare {
+    fill: none;
+    stroke: var(--sk-text);
+    stroke-width: 1.5;
+}
+.legend-hazard-ring ellipse { stroke-dasharray: 2 2; }
+.legend-flare path { fill: var(--sk-text); }

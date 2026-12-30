@@ -1,0 +1,47 @@
+/* Reduced motion. Functional progress (hold fills, spinners) keeps moving. Every
+   infinite animation is listed here; add new ones. Where it is the alarm cue, an
+   outline stands in. */
+@media (prefers-reduced-motion: reduce) {
+    .alarm-banner::after,
+    .hud-threshold.threshold-active,
+    .ctrl-btn-danger.active::after,
+    .ctrl-btn-confirming::after,
+    .anchor-alarm::after,
+    .alarm-log-btn-active::after,
+    .connection-status.stale .connection-dot,
+    .route-panel.route-stopping,
+    .resource-delete-btn.confirming,
+    .loading-dots > span,
+    .touch-coachmark,
+    .welcome-card,
+    .welcome-backdrop,
+    .toast-item,
+    .alarm-log-panel,
+    .ctrl-more-menu,
+    .confirm-dialog,
+    .settings-highlight {
+        animation: none !important;
+    }
+    /* Outlines for alarm cues; the banner's fill is its own. */
+    .hud-threshold.threshold-active {
+        outline: 2px solid var(--sev-danger);
+        outline-offset: 1px;
+        border-radius: 3px;
+    }
+    .ctrl-btn.ctrl-btn-danger.active,
+    .ctrl-btn.ctrl-btn-confirming {
+        outline: 2px solid var(--sev-danger);
+        outline-offset: 1px;
+    }
+    .anchor-alarm,
+    .alarm-log-btn-active {
+        outline: 2px solid var(--sev-danger);
+        outline-offset: -2px;
+    }
+
+    /* No transitions on panels; the chart's motion is the engine's. */
+    .chart-quick-chip,
+    .ctrl-btn {
+        transition: none !important;
+    }
+}

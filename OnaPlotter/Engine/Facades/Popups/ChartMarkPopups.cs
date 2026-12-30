@@ -172,7 +172,7 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
                     S57Fact.Group => facts with { Group = Text(number, text) },
                     S57Fact.Period => facts with { PeriodS = Number(number, text) },
                     S57Fact.Height => facts with { HeightM = Number(number, text) },
-                    S57Fact.Range => facts with { RangeM = Number(number, text) * Format.MetersPerNm },
+                    S57Fact.Range => facts with { RangeM = Unit.NauticalMiles.ToSi(Number(number, text)) },
                     S57Fact.SectorFrom => facts with { SectorFromDeg = Number(number, text) },
                     S57Fact.SectorTo => facts with { SectorToDeg = Number(number, text) },
                     S57Fact.Orientation => facts with { OrientationDeg = Number(number, text) },

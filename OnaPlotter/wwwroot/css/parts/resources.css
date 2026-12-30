@@ -1,0 +1,186 @@
+/* Resources. */
+
+/* Sized so a rolling thumb doesn't hit Delete for View. */
+.resource-actions {
+    display: inline-flex;
+    gap: 6px;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+}
+.resource-actions .btn {
+    min-height: 36px;
+    min-width: 56px;
+}
+@media (any-pointer: coarse) {
+    .resource-actions .btn {
+        min-height: 44px;
+    }
+}
+
+.resource-text-cell {
+    max-width: 360px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Routes stored only while followed, folded under the helm's own. */
+.temporary-routes { margin-top: 16px; }
+.temporary-routes summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    cursor: pointer;
+}
+.temporary-routes summary::before { content: "▸"; margin-right: 8px; }
+.temporary-routes[open] summary::before { content: "▾"; }
+
+/* Above the tabs, so a route activated on another plotter can be stopped from any. */
+.active-route-pin {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.5rem 0.85rem;
+    margin-bottom: 0.85rem;
+    border: 1px solid rgba(var(--sk-accent-rgb), 0.30);
+    border-left: 3px solid rgba(var(--sk-accent-rgb), 0.85);
+    border-radius: 6px;
+    background: rgba(var(--sk-accent-rgb), 0.06);
+    font-size: 0.85rem;
+    flex-wrap: wrap;
+}
+.active-route-pin-body {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+    min-width: 0;
+}
+.active-route-pin-icon {
+    color: rgba(var(--sk-accent-rgb), 0.95);
+    font-size: 1rem;
+    line-height: 1;
+}
+.active-route-pin-name {
+    font-weight: 600;
+    color: var(--sk-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 24rem;
+}
+.active-route-pin-progress,
+.active-route-pin-meta {
+    color: var(--sk-text-muted);
+    font-variant-numeric: tabular-nums;
+    font-size: 0.78rem;
+}
+.active-route-pin-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: nowrap;
+}
+@media (max-width: 600px) {
+    .active-route-pin {
+        padding: 0.4rem 0.6rem;
+        font-size: 0.78rem;
+    }
+    .active-route-pin-name { max-width: 12rem; }
+    .active-route-pin-actions .btn { padding: 0.25rem 0.55rem; font-size: 0.72rem; }
+}
+
+/* Quieter than .badge.bg-secondary, which reads as noise by the active tab. */
+.resources-tabs .resources-tab-count {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 1px 7px;
+    font-size: 0.7rem;
+    font-weight: 500;
+    line-height: 1.4;
+    color: var(--sk-text-muted);
+    background: rgba(var(--sk-accent-rgb), 0.10);
+    border-radius: 999px;
+    font-variant-numeric: tabular-nums;
+}
+.resources-tabs .nav-link.active .resources-tab-count {
+    color: var(--sk-text);
+    background: rgba(var(--sk-accent-rgb), 0.20);
+}
+
+.resources-tabs.nav-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+}
+.resources-tabs.nav-tabs::-webkit-scrollbar { display: none; }
+.resources-tabs .nav-item { flex: 0 0 auto; }
+.resources-tabs .nav-link {
+    color: var(--sk-text-muted);
+}
+.resources-tabs .nav-link:hover,
+.resources-tabs .nav-link.active {
+    color: var(--sk-text);
+}
+
+/* Shares .layer-search's styling. */
+.resources-filter {
+    margin: 0.75rem 0 0.5rem;
+    width: 100%;
+    max-width: 320px;
+    padding: 0.45rem 0.7rem;
+    font-size: 0.9rem;
+    background: var(--sk-surface);
+    border: 1px solid var(--sk-border);
+    border-radius: 6px;
+    color: var(--sk-text);
+}
+.resources-filter:focus {
+    outline: none;
+    border-color: var(--sk-accent);
+    box-shadow: 0 0 0 2px rgba(var(--sk-accent-rgb), 0.2);
+}
+
+.resources-body {
+    margin-top: 1rem;
+}
+
+@media (any-pointer: coarse) {
+    .resources-tabs .nav-link {
+        min-height: 48px;
+        display: flex;
+        align-items: center;
+    }
+}
+
+/* Bootstrap's tabs follow data-bs-theme, which stays "dark" at night. */
+.night-mode-global .resources-tabs.nav-tabs {
+    border-bottom-color: var(--sk-border);
+}
+.night-mode-global .resources-tabs .nav-link {
+    color: var(--sk-text-muted);
+    border-color: transparent;
+}
+.night-mode-global .resources-tabs .nav-link:hover {
+    color: var(--sk-text);
+    border-color: var(--sk-border) var(--sk-border) transparent;
+}
+.night-mode-global .resources-tabs .nav-link.active {
+    color: var(--sk-text);
+    background: var(--sk-surface);
+    border-color: var(--sk-border) var(--sk-border) var(--sk-surface);
+}
+.night-mode-global .resources-filter {
+    background: var(--sk-surface);
+    border-color: var(--sk-border);
+}
+.night-mode-global .resources-body table {
+    color: var(--sk-text);
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--sk-text);
+    --bs-table-border-color: var(--sk-border);
+    --bs-table-hover-bg: var(--sk-surface-hover);
+    --bs-table-hover-color: var(--sk-text);
+}

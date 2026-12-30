@@ -10,18 +10,13 @@ namespace OnaPlotter.Utilities;
 ///
 /// <para>Two sizes are exposed: 20×20 (default, map controls + Resources
 /// rows) and 14×14 via <see cref="Small"/> (topbar buttons, where a
-/// 20-px icon fights the topbar's 32-px-tall row). New consumers
-/// reaching for a 14-px icon should prefer the <c>Small*</c>
-/// pre-rendered constants over calling <see cref="Render"/> with
-/// custom sizes; arbitrary sizes are supported but a non-standard
-/// size is usually a sign of a CSS layout issue better fixed at the
-/// container.</para>
+/// 20-px icon fights the topbar's 32-px-tall row).</para>
 /// </summary>
 public static class Icons
 {
     // Inner-path fragments: just the SVG drawing primitives, no
-    // <svg> wrapper. Render() / Small() / Default() add the wrapper
-    // at the chosen size. Pulled out so the 14-px topbar variants
+    // <svg> wrapper. Render() adds the wrapper at the chosen size.
+    // Pulled out so the 14-px topbar variants
     // share the same path data as the 20-px map-control variants;
     // a glyph fix lands in one place.
     private const string PathFollow = "<circle cx=\"12\" cy=\"12\" r=\"8\"/><circle cx=\"12\" cy=\"12\" r=\"2\" fill=\"currentColor\"/><path d=\"M12 2v3M12 19v3M2 12h3M19 12h3\"/>";
@@ -68,30 +63,26 @@ public static class Icons
     // A clipboard, for the dialog's Paste.
     private const string PathPaste = "<path d=\"M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2\"/><rect x=\"9\" y=\"3\" width=\"6\" height=\"4\" rx=\"1\"/>";
 
-    /// <summary>
-    /// Build the full <c>&lt;svg&gt;</c> wrapper at an arbitrary
-    /// pixel size around the given inner path. Use sparingly; prefer
-    /// the pre-rendered 20-px and <see cref="Small"/> 14-px constants
-    /// to keep the icon size pool small.
-    /// <para>
-    /// SECURITY NOTE: <paramref name="innerPath"/> MUST be a developer-
-    /// controlled literal - never user / server input. The result is
-    /// consumed by callers as <c>@((MarkupString)Icons.X)</c>, which
-    /// bypasses Razor escaping; passing a server-supplied glyph name
-    /// would create an XSS sink. Today every caller passes a private
-    /// const fragment defined in this file, which is safe; the
-    /// signature is public only because the <c>Small</c> nested class
-    /// builds its variants by calling Render with the same private
-    /// path consts. If a future caller wants dynamic icon content,
-    /// add a sanitised overload rather than passing untrusted strings
-    /// here.
-    /// </para>
-    /// </summary>
-    public static string Render(string innerPath, int size) =>
+    // The sidebar's, from Lucide (lucide.dev, MIT), inline so that they show
+    // offline and take the colour of their link.
+    private const string PathNavDashboard = "<path d=\"m12 14 4-4\"/><path d=\"M3.34 19a10 10 0 1 1 17.32 0\"/>";
+    private const string PathNavChart = "<path d=\"M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z\"/><path d=\"M15 5.764v15\"/><path d=\"M9 3.236v15\"/>";
+    private const string PathNavSailSteer = "<circle cx=\"12\" cy=\"12\" r=\"8\"/><path d=\"M12 2v7.5\"/><path d=\"m19 5-5.23 5.23\"/><path d=\"M22 12h-7.5\"/><path d=\"m19 19-5.23-5.23\"/><path d=\"M12 14.5V22\"/><path d=\"M10.23 13.77 5 19\"/><path d=\"M9.5 12H2\"/><path d=\"M10.23 10.23 5 5\"/><circle cx=\"12\" cy=\"12\" r=\"2.5\"/>";
+    private const string PathNavWind = "<path d=\"M12.8 19.6A2 2 0 1 0 14 16H2\"/><path d=\"M17.5 8a2.5 2.5 0 1 1 2 4H2\"/><path d=\"M9.8 4.4A2 2 0 1 1 11 8H2\"/>";
+    private const string PathNavHistory = "<path d=\"M12 6v6l2 1\"/><path d=\"M12.337 21.994a10 10 0 1 1 9.588-8.767\"/><path d=\"m14 18 4 4 4-4\"/><path d=\"M18 14v8\"/>";
+    private const string PathNavStats = "<path d=\"M3 3v16a2 2 0 0 0 2 2h16\"/><path d=\"M7 16h2\"/><path d=\"M7 11h6\"/><path d=\"M7 6h10\"/>";
+    private const string PathNavResources = "<rect width=\"20\" height=\"5\" x=\"2\" y=\"3\" rx=\"1\"/><path d=\"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8\"/><path d=\"M10 12h4\"/>";
+    private const string PathNavSettings = "<path d=\"M10 5H3\"/><path d=\"M12 19H3\"/><path d=\"M14 3v4\"/><path d=\"M16 17v4\"/><path d=\"M21 12h-9\"/><path d=\"M21 19h-5\"/><path d=\"M21 5h-7\"/><path d=\"M8 10v4\"/><path d=\"M8 12H3\"/>";
+    private const string PathNavExpandMenu = "<path d=\"m6 17 5-5-5-5\"/><path d=\"m13 17 5-5-5-5\"/>";
+    private const string PathNavCollapseMenu = "<path d=\"m11 17-5-5 5-5\"/><path d=\"m18 17-5-5 5-5\"/>";
+
+    /// <summary>The <c>&lt;svg&gt;</c> around an inner path. The result is
+    /// rendered as markup, so <paramref name="innerPath"/> must be a literal of
+    /// this file, never text from the server.</summary>
+    private static string Render(string innerPath, int size) =>
         $"<svg width=\"{size}\" height=\"{size}\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">{innerPath}</svg>";
 
-    // 20-px icons (the original public surface). Existing callers
-    // continue to read `Icons.Anchor`, `Icons.Plus`, etc.
+    // Icons at 20 px. Paste is 16 px, for the dialog's button.
     public static readonly string Paste = Render(PathPaste, 16);
     public static readonly string Follow = Render(PathFollow, 20);
     public static readonly string Compass = Render(PathCompass, 20);
@@ -110,6 +101,21 @@ public static class Icons
     public static readonly string Plus = Render(PathPlus, 20);
     public static readonly string X = Render(PathX, 20);
     public static readonly string Help = Render(PathHelp, 20);
+
+    /// <summary>The sidebar's icons. NavMenu's stylesheet sizes them.</summary>
+    public static class Nav
+    {
+        public static readonly string Dashboard = Render(PathNavDashboard, 20);
+        public static readonly string Chart = Render(PathNavChart, 20);
+        public static readonly string SailSteer = Render(PathNavSailSteer, 20);
+        public static readonly string Wind = Render(PathNavWind, 20);
+        public static readonly string History = Render(PathNavHistory, 20);
+        public static readonly string Stats = Render(PathNavStats, 20);
+        public static readonly string Resources = Render(PathNavResources, 20);
+        public static readonly string Settings = Render(PathNavSettings, 20);
+        public static readonly string ExpandMenu = Render(PathNavExpandMenu, 20);
+        public static readonly string CollapseMenu = Render(PathNavCollapseMenu, 20);
+    }
 
     /// <summary>
     /// 14-px variants for the topbar row, where the surrounding chrome

@@ -1,0 +1,18 @@
+@* One entry of the sidebar: an icon and a label, which NavMenu's stylesheet
+   lays out. *@
+<div class="nav-item">
+    <NavLink class="nav-link" href="@Href" Match="Match" title="@Title">
+        <span class="nav-icon" aria-hidden="true">@((MarkupString)Icon)</span>
+        <span class="nav-label">@Title</span>
+    </NavLink>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>The <c>&lt;svg&gt;</c> of one of <see cref="Icons.Nav"/>.</summary>
+    [Parameter, EditorRequired] public string Icon { get; set; } = "";
+
+    [Parameter] public NavLinkMatch Match { get; set; } = NavLinkMatch.Prefix;
+}

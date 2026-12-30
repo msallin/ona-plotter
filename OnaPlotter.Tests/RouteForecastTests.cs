@@ -12,7 +12,7 @@ namespace OnaPlotter.Tests;
 public class RouteForecastTests
 {
     private static readonly DateTime Now = new(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc);
-    private const double SixKnots = 6 / Format.MsToKnots;
+    private const double SixKnots = 6 / Unit.MsToKnots;
 
     // Waypoints due north of (54, 11), 6 nm (0.1 deg) apart.
     private static double[][] North(int count) =>

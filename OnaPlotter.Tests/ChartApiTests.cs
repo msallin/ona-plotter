@@ -296,6 +296,19 @@ public class ChartApiTests
     }
 
     [Test]
+    public async Task GetAllAsync_TransportTimeoutOrMalformed_FallsBackToBuiltIns()
+    {
+        // The helm must keep the built-in basemaps whatever the SK
+        // server does; a timeout or a garbage body must not escape.
+        foreach (var http in ApiTestHelpers.FailingClients())
+        {
+            var api = ApiTestHelpers.ChartApi(http);
+            var charts = await api.GetAllAsync();
+            await Assert.That(charts.Count).IsEqualTo(api.BuiltIns.Count);
+        }
+    }
+
+    [Test]
     public async Task GetAllAsync_Prefers_V1_TilemapUrl_Over_V2_Url_When_Both_Set()
     {
         // SignalkChart.GetTileUrl returns TilemapUrl ?? Url; pin it.

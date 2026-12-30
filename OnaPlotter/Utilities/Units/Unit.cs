@@ -13,7 +13,15 @@ namespace OnaPlotter.Utilities;
 /// <see cref="ServerUnitNames"/>, and a digit count that suits it.</remarks>
 public sealed class Unit
 {
-    public static readonly Unit Knots = new("kn", "knots", 1 / Format.MsToKnots, 1);
+    /// <summary>Knots in a meter per second. A speed is multiplied or divided
+    /// by it where <see cref="Knots"/> could differ in the last digit, and in
+    /// constants.</summary>
+    public const double MsToKnots = 1.94384;
+
+    /// <summary>Meters in a nautical mile, for constants.</summary>
+    public const double MetersPerNm = 1852.0;
+
+    public static readonly Unit Knots = new("kn", "knots", 1 / MsToKnots, 1);
     public static readonly Unit MetersPerSecond = new("m/s", "meters per second", 1, 1);
     public static readonly Unit KilometersPerHour = new("km/h", "kilometers per hour", 1 / 3.6, 1);
     public static readonly Unit MilesPerHour = new("mph", "miles per hour", 0.44704, 1);
@@ -22,7 +30,7 @@ public sealed class Unit
     public static readonly Unit Feet = new("ft", "feet", 0.3048, 1);
     public static readonly Unit Fathoms = new("fm", "fathoms", 1.8288, 1);
 
-    public static readonly Unit NauticalMiles = new("nm", "nautical miles", Format.MetersPerNm, 1, 2);
+    public static readonly Unit NauticalMiles = new("nm", "nautical miles", MetersPerNm, 1, 2);
     public static readonly Unit Kilometers = new("km", "kilometers", 1000, 1, 2);
     public static readonly Unit Miles = new("mi", "miles", 1609.344, 1, 2);
 

@@ -57,7 +57,7 @@ public readonly struct RoutePointProgress
 {
     /// <summary>Below this the times mean nothing (drifting, hove to,
     /// alongside); 0.5 kn.</summary>
-    internal const double MinSpeedMs = 0.5 / Format.MsToKnots;
+    internal const double MinSpeedMs = 0.5 / Unit.MsToKnots;
 
     private readonly double[] _along;
     private readonly int _next;

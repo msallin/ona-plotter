@@ -299,10 +299,8 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
     // Subscribers must handle thread-affinity themselves (Blazor
     // components: InvokeAsync(StateHasChanged) wrap). Removed events
     // fire AFTER the entry is dropped from the cache, so a handler
-    // that re-checks via GetRoute(id) gets null. Custom event
-    // accessors forward to the inner cache so the public surface
-    // stays Action<string>?-shaped (existing subscribers don't need
-    // to change).
+    // that re-checks via GetRoute(id) gets null. Each forwards to the
+    // cache's event.
 
     /// <summary>Fires when a route is created or updated. Argument is
     /// the resource id; the new document is in the cache when this
@@ -422,14 +420,13 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
     /// refresh normally. A resource that a
     /// delta changed while the lists were read keeps the delta's
     /// version, the newer of the two.</para>
-    ///
+    /// </summary>
     /// <param name="cause">Free-form tag describing why the reconcile
     /// fired - "startup", "connect", "page-mount", "manual",
     /// or whatever the caller wants. Surfaces in the structured
     /// reconcile-complete log so a helm reading the journal can tell
     /// "ah, the reconcile that just landed was the connect-edge
     /// one" without correlating timestamps.</param>
-    /// </summary>
     public Task RefreshAllAsync(string cause = "manual")
     {
         // The cause of the one that runs is what gets logged.

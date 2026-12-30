@@ -1,0 +1,836 @@
+/* Design tokens: the look of each theme and of the chart, and the sizes a tier or a
+   mode changes. A rule elsewhere reads them. */
+
+:root {
+    --sk-bg: #0f1117;
+    --sk-surface: #1a1e28;
+    --sk-surface-hover: #242a36;
+    --sk-border: #2e3440;
+    --sk-text: #e2e8f0;
+    --sk-text-muted: #94a3b8;
+    --sk-accent: #60a5fa;
+    --sk-accent-dim: #3b82f6;
+    /* Ink on a solid accent, and on a solid --sev-danger. */
+    --sk-on-accent: #0f172a;
+    --sk-on-danger: #0f172a;
+    --sk-green: #4ade80;
+    --sk-red: #f87171;
+    --sk-orange: #fbbf24;
+    --sk-cyan: #22d3ee;
+    --sk-purple: #c4b5fd;
+
+    /* Severity (traffic light), for every status colour. Bright: safety-critical. */
+    --sev-ok:        #22c55e;
+    --sev-warn:      #f59e0b;
+    --sev-danger:    #ef4444;
+    /* Fills under the same severity's ink, as strong as small text allows. */
+    --sev-ok-bg:     rgba(34, 197, 94, 0.15);
+    --sev-warn-bg:   rgba(245, 158, 11, 0.15);
+    --sev-danger-bg: rgba(239, 68, 68, 0.08);
+
+    /* RGB triplets for rgba(var(--tok-rgb), a); keep in step with the hex tokens. */
+    --sk-accent-rgb:  96, 165, 250;
+    --sev-danger-rgb: 239, 68, 68;
+    --sev-warn-rgb:   245, 158, 11;
+    --sev-ok-rgb:     34, 197, 94;
+
+    /* Alarm banner fills. Theme and night blocks override only where the derived
+       pair would fail contrast. */
+    --alarm-danger-bg: var(--sev-danger);
+    --alarm-danger-fg: #ffffff;
+    --alarm-warn-bg:   var(--sev-warn);
+    --alarm-warn-fg:   #1a1a1a;
+    /* The blink's second shade: black under light ink, white under dark. */
+    --alarm-danger-wash: rgba(0, 0, 0, 0.35);
+    --alarm-warn-wash:   rgba(255, 255, 255, 0.75);
+
+    /* The chart's own colours are in its token blocks, after the theme blocks. */
+
+    /* Sidebar and top bar, apart from the content colours. */
+    --sk-sidebar-bg: linear-gradient(180deg, #0c1929 0%, #162544 100%);
+    --sk-sidebar-border: transparent;
+    --sk-sidebar-text: rgba(255, 255, 255, 0.65);
+    --sk-sidebar-text-active: #ffffff;
+    --sk-sidebar-hover-bg: rgba(255, 255, 255, 0.06);
+    --sk-sidebar-active-bg: rgba(255, 255, 255, 0.10);
+    --sk-top-row-bg: #1a1d23;
+    --sk-top-row-text: #8a919c;
+    --sk-top-row-border: #363b44;
+    --sidebar-shadow: none;
+
+    /* Panels and dialogs in page chrome; a bright card in the light theme. */
+    --panel-bg:          rgba(15, 17, 22, 0.92);
+    --panel-bg-strong:   rgba(16, 20, 28, 0.96);
+    --panel-text:        #e2e8f0;
+    --panel-text-muted:  #94a3b8;
+    /* Less would blend into the chart at the Layers panel's size. */
+    --panel-border:      rgba(255, 255, 255, 0.22);
+    --panel-shadow:      0 12px 24px rgba(0, 0, 0, 0.4);
+
+    /* Route popup, amber accent; the light themes redefine it. */
+    --route-popup-bg:     rgba(34, 24, 14, 0.96);
+    --route-popup-fg:     #e2e8f0;
+    --route-popup-border: rgba(224, 159, 62, 0.55);
+    --route-popup-title:  #f1c47c;
+
+    /* Navigation-light colours, for port / starboard controls. */
+    --nav-port: #dc2626;
+    --nav-stbd: #16a34a;
+
+    /* Z-index tiers, lowest first; use these or a small calc() off one. The
+       alarm tier is never covered by topbar or map chrome; modals cover all. */
+    --z-map-layer: 10;
+    --z-hud: 500;
+    --z-quick-bar: 700;
+    --z-controls: 800;
+    --z-popup: 850;
+    --z-topbar: 1050;
+    --z-alarm: 1100;
+    --z-toast: 1150;
+    --z-modal: 1200;
+    --z-fullscreen: 9999;
+
+    /* <html> pads itself by the safe-area insets, so full-height surfaces derive
+       from --app-height; anything else overflows a standalone PWA. */
+    --safe-top:      env(safe-area-inset-top, 0px);
+    --safe-bottom:   env(safe-area-inset-bottom, 0px);
+    /* The notch and corners of a phone in landscape, for viewport-fixed overlays. */
+    --safe-left:     env(safe-area-inset-left, 0px);
+    --safe-right:    env(safe-area-inset-right, 0px);
+    --topbar-height: 3rem;
+    --app-height:    calc(100dvh - var(--safe-top) - var(--safe-bottom));
+    --content-height: calc(var(--app-height) - var(--topbar-height));
+    /* Viewport-fixed overlays that sit under the topbar. */
+    --below-topbar:  calc(var(--safe-top) + var(--topbar-height));
+
+    /* --ctrl-bar-height must match the bar's rendered height, or the route and
+       anchor cards above it sit inside the bar. Change it with the button padding:
+       touch, compact map and Big screen mode each set their own. */
+    --ctrl-bar-height: 64px;
+    /* The phone alarm banner, outside the map, reads it to clear the bar. */
+    --ctrl-bar-height-compact: 62px;
+    --ctrl-bar-offset: 12px;  /* Distance of the bar from the viewport bottom. */
+    /* Gap between the bar and the centre stack; more lifts the route card high. */
+    --panel-gap: 4px;
+    --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
+
+    /* HUD tokens: HUD rules take padding, radius and colour from these. */
+
+    --hud-edge: 12px;
+    --hud-gap: 8px;
+    --hud-stack-max-w: 280px;
+    /* The route card's six values (DTW, BRG, VMG, TTG, ETA, XTE) in one row. */
+    --hud-stack-bc-max-w: 760px;
+
+    /* A light inner stroke in a dark outer one reads over bright and dark tiles.
+       The background is opaque so the chart under a card need not be painted.
+       The halo is for the search dropdown and range chip, not for contained cards. */
+    --hud-card-bg:         #0E1117;
+    --hud-card-stroke-in:  rgba(255, 255, 255, 0.06);
+    --hud-card-stroke-out: rgba(0, 0, 0, 0.5);
+    --hud-card-radius: 8px;
+    --hud-card-pad-x: 14px;
+    --hud-card-pad-y: 8px;
+    --hud-card-halo: 0 0 16px rgba(0, 0, 0, 0.4);
+
+    --hud-font: 'Inter Variable', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+    --hud-font-label:   clamp(0.65rem, 1.5dvh, 0.75rem);
+    --hud-font-value:   clamp(1.2rem,  3.6dvh, 1.6rem);
+    --hud-font-primary: clamp(1.6rem,  4.8dvh, 2.5rem);
+    /* Route / anchor card values (.route-value); the compact map tier
+       redefines it on .route-panel. */
+    --hud-font-route:   1.1rem;
+    --hud-tnum: tabular-nums slashed-zero;
+
+    /* Monochrome by default: colour means alarm. */
+    --hud-ink:       #E8ECF2;
+    --hud-ink-dim:   rgba(232, 236, 242, 0.62);
+    --hud-ink-stale: rgba(232, 236, 242, 0.50);
+    /* Per theme: a white hairline would vanish on a white card. */
+    --hud-divider:   rgba(255, 255, 255, 0.10);
+    /* Per theme, or the buttons lose their outline on a white card. */
+    --hud-btn-bg:           rgba(255, 255, 255, 0.05);
+    --hud-btn-bg-hover:     rgba(255, 255, 255, 0.12);
+    --hud-btn-border:       rgba(255, 255, 255, 0.12);
+    --hud-btn-border-hover: rgba(255, 255, 255, 0.25);
+
+    --ctrl-bg:          #0A0C12;
+    --ctrl-border:      rgba(255, 255, 255, 0.06);
+    --ctrl-shadow:      0 4px 8px rgba(0, 0, 0, 0.4);
+    --ctrl-sep:         rgba(255, 255, 255, 0.08);
+    --ctrl-ink:         rgba(255, 255, 255, 0.65);
+    --ctrl-hover-bg:    rgba(255, 255, 255, 0.06);
+    --ctrl-hover-ink:   #ffffff;
+    --ctrl-active-bg:   rgba(var(--sk-accent-rgb), 0.2);
+    --ctrl-active-ink:  #ffffff;
+    --ctrl-active-ring: rgba(var(--sk-accent-rgb), 0.35);
+    /* Opaque: .map-btn lies over the chart, and a blur would cost a sample a frame. */
+    --btn-bg:            rgb(30, 34, 44);
+    --btn-border:        rgba(255, 255, 255, 0.1);
+    --btn-ink:           rgba(255, 255, 255, 0.85);
+    --btn-hover-bg:      rgba(45, 50, 62, 0.95);
+    --btn-hover-border:  rgba(255, 255, 255, 0.2);
+    --btn-hover-ink:     var(--btn-ink);
+    --btn-active-bg:     rgba(var(--sk-accent-rgb), 0.25);
+    --btn-active-border: rgba(var(--sk-accent-rgb), 0.5);
+    --btn-active-ink:    #ffffff;
+    /* Quick chart chips: dim and hollow when off, a solid accent when on. */
+    --chip-bg:            rgba(10, 12, 18, 0.55);
+    --chip-border:        rgba(255, 255, 255, 0.12);
+    --chip-ink:           rgba(255, 255, 255, 0.55);
+    --chip-shadow:        none;
+    --chip-hover-border:  rgba(255, 255, 255, 0.35);
+    --chip-active-bg:     var(--sk-accent);
+    --chip-active-border: var(--sk-accent-dim);
+    --chip-active-ink:    var(--sk-on-accent);
+
+    /* Violet means route in the day themes. The hint's tint lies on an opaque
+       surface, legible over any tile without a backdrop blur. */
+    --route-edit-accent:      #c4b5fd;
+    --route-edit-ink:         #e0e7ff;
+    --route-edit-border:      rgba(167, 139, 250, 0.3);
+    --route-edit-rgb:         167, 139, 250;
+    --route-edit-hint-bg:     linear-gradient(rgba(var(--route-edit-rgb), 0.2), rgba(var(--route-edit-rgb), 0.2)), var(--panel-bg-strong);
+    --route-edit-hint-border: rgba(167, 139, 250, 0.4);
+    --route-edit-count-bg:    rgba(167, 139, 250, 0.2);
+    --route-edit-divider:     rgba(255, 255, 255, 0.08);
+    --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
+    --anchor-edit-border:     rgba(148, 163, 184, 0.35);
+    --route-name-bg:          rgba(255, 255, 255, 0.06);
+    --route-name-border:      rgba(255, 255, 255, 0.15);
+
+    --hud-touch-min: 44px;
+}
+
+/* Light theme, for direct sun and polarised sunglasses: opaque panels, muted
+   text at 7:1 (AAA), strong borders (thin pale ones vanish first), dark *-700
+   severity colours, a solid sidebar (gradients band on iPad LCDs in sun). */
+/* On :root, not .page: body takes its background from :root's scope. */
+/* Shared by the light and the high-contrast theme. */
+:root.theme-effective-light {
+    --sk-surface:      #ffffff;
+    --panel-bg:        #ffffff;
+    --panel-bg-strong: #ffffff;
+    --hud-card-bg:     #ffffff;
+
+    /* The dark theme's severity colours wash out on white; these clear 5:1. */
+    --sev-warn:      #b45309;
+    --sev-danger:    #b91c1c;
+    --sev-warn-bg:   rgba(180, 83, 9, 0.07);
+    --sev-danger-bg: rgba(185, 28, 28, 0.14);
+    --sev-warn-rgb:   180, 83, 9;
+    --sev-danger-rgb: 185, 28, 28;
+    /* The dark theme's pastels fade on white too. */
+    --sk-green:  var(--sev-ok);
+    --sk-red:    var(--sev-danger);
+    --sk-orange: var(--sev-warn);
+    --sk-cyan:   #0e7490;
+    --sk-purple: #6d28d9;
+    --sk-on-accent: #ffffff;
+    --sk-on-danger: #ffffff;
+    /* amber-700 needs light ink: #1a1a1a on it is ~3.4:1. */
+    --alarm-warn-fg:  #ffffff;
+    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
+
+    /* A neutral card: an amber one competes with the amber route on the chart. */
+    --route-popup-bg:     #ffffff;
+    --route-popup-fg:     #0f172a;
+    --route-popup-border: #94a3b8;
+    --route-popup-title:  #0f172a;
+
+    /* The control bar is a white pill, like the HUD cards. */
+    --ctrl-bg:         #ffffff;
+    --ctrl-border:     rgba(15, 23, 42, 0.10);
+    --ctrl-shadow:     0 4px 8px rgba(15, 23, 42, 0.20);
+    --ctrl-sep:        rgba(15, 23, 42, 0.10);
+    --ctrl-ink:        rgba(15, 23, 42, 0.70);
+    --ctrl-hover-bg:   rgba(15, 23, 42, 0.06);
+    --ctrl-hover-ink:  var(--sk-text);
+    --ctrl-active-bg:  rgba(var(--sk-accent-rgb), 0.18);
+    --ctrl-active-ink: var(--sk-text);
+    --btn-bg:            var(--sk-surface);
+    --btn-border:        var(--sk-border);
+    --btn-ink:           var(--sk-text);
+    --btn-hover-bg:      var(--sk-surface-hover);
+    --btn-hover-border:  var(--sk-text-muted);
+    --btn-active-bg:     rgba(var(--sk-accent-rgb), 0.20);
+    --btn-active-border: var(--sk-accent);
+    --btn-active-ink:    var(--sk-text);
+    /* Chips read as paper on the chart; no hard blue blob on a pastel chart. */
+    --chip-bg:            rgba(255, 255, 255, 0.85);
+    --chip-border:        rgba(15, 23, 42, 0.20);
+    --chip-ink:           rgba(15, 23, 42, 0.65);
+    --chip-shadow:        0 1px 3px rgba(15, 23, 42, 0.12);
+    --chip-hover-border:  rgba(15, 23, 42, 0.45);
+    --chip-active-bg:     rgba(255, 255, 255, 0.92);
+    --chip-active-border: var(--sk-accent);
+    --chip-active-ink:    var(--sk-accent);
+}
+
+:root.theme-light,
+:root.theme-system.theme-effective-light {
+    --sk-bg: #f8fafc;
+    --sk-surface-hover: #e2e8f0;      /* Visible hover step from the page background. */
+    --sk-border: #94a3b8;             /* Holds up under polarised sunglasses. */
+    --sk-text: #0f172a;               /* ~18:1 on white. */
+    --sk-text-muted: #475569;         /* ~7.7:1, AAA. */
+    /* Over 7:1 on white; sky-700 reads too pale. */
+    --sk-accent: #075985;
+    --sk-accent-dim: #0c4a6e;
+    --sk-accent-rgb: 7, 89, 133;      /* In step for alpha blends. */
+
+    --sev-ok:        #15803d;
+    --sev-ok-bg:     rgba(21, 128, 61, 0.07);
+    --sev-ok-rgb:    21, 128, 61;
+
+    /* A dark sidebar against light content, as on dedicated chartplotters. */
+    --sk-sidebar-bg: #1e293b;
+    --sk-sidebar-border: #0f172a;
+    --sk-sidebar-text: rgba(255, 255, 255, 0.78);
+    --sk-sidebar-hover-bg: rgba(255, 255, 255, 0.10);
+    --sk-sidebar-active-bg: rgba(255, 255, 255, 0.18);
+    /* A step darker than the page, or the bar looks transparent. */
+    --sk-top-row-bg: #f1f5f9;
+    --sk-top-row-text: #334155;        /* Darker, so the menu reaches AAA. */
+    --sk-top-row-border: #94a3b8;      /* Visible separator in sun. */
+
+    /* Opaque, with a strong edge: the chart must not bleed through in sun. */
+    --panel-text:       #0f172a;
+    --panel-text-muted: #475569;
+    --panel-border:     rgba(15, 23, 42, 0.22);
+    --panel-shadow:     0 12px 28px rgba(15, 23, 42, 0.28);
+
+    /* HUD cards turn white with the chrome, or they read as dark stickers. Opaque
+       and contained, so the chart under them is not painted. */
+    --hud-card-stroke-in:  rgba(15, 23, 42, 0.06);
+    --hud-card-stroke-out: rgba(15, 23, 42, 0.40);
+    --hud-card-halo:       0 0 16px rgba(15, 23, 42, 0.18);
+    --hud-ink:             #0f172a;
+    --hud-ink-dim:         rgba(15, 23, 42, 0.70);
+    --hud-ink-stale:       rgba(15, 23, 42, 0.60);
+    --hud-divider:         rgba(15, 23, 42, 0.10);
+    /* Slate on white, so they still read as buttons. */
+    --hud-btn-bg:           rgba(15, 23, 42, 0.04);
+    --hud-btn-bg-hover:     rgba(15, 23, 42, 0.10);
+    --hud-btn-border:       rgba(15, 23, 42, 0.20);
+    --hud-btn-border-hover: rgba(15, 23, 42, 0.40);
+
+    /* The dark theme's violet dissolves on white. */
+    --route-edit-accent:      #6d28d9;
+    --route-edit-ink:         #5b21b6;
+    --route-edit-border:      rgba(109, 40, 217, 0.55);
+    --route-edit-hint-bg:     rgba(237, 233, 254, 0.92);
+    --route-edit-hint-border: rgba(109, 40, 217, 0.45);
+    --route-edit-count-bg:    rgba(109, 40, 217, 0.14);
+    --route-edit-divider:     rgba(15, 23, 42, 0.12);
+    --route-edit-row-hover:   rgba(15, 23, 42, 0.05);
+    --anchor-edit-border:     rgba(15, 23, 42, 0.25);
+    /* Darker than the panel, so the input reads as a field. */
+    --route-name-bg:          rgba(15, 23, 42, 0.04);
+    --route-name-border:      rgba(15, 23, 42, 0.2);
+    /* Lifts the dark sidebar and bar off the bright chart. */
+    --sidebar-shadow:      4px 0 16px rgba(15, 23, 42, 0.10);
+}
+
+/* On a dark OS the light block never matches, so "System" keeps :root's values. */
+/* High-contrast theme, where Light washes out in sun: the light chrome with
+   black ink, navy accent, black borders and deeper shadows. HUD included. */
+:root.theme-high-contrast {
+    --sk-bg: #ffffff;
+    --sk-surface-hover: #e5e7eb;
+    --sk-border: #111827;
+    --sk-text: #000000;
+    --sk-text-muted: #1f2937;
+    --sk-accent: #0b3d91;
+    --sk-accent-dim: #082f70;
+    --sk-accent-rgb: 11, 61, 145;
+
+    /* A step darker than light: that green is under 7:1 on white. */
+    --sev-ok:     #166534;
+    --sev-ok-bg:  rgba(22, 101, 52, 0.14);
+    --sev-ok-rgb: 22, 101, 52;
+
+    --sk-sidebar-bg: linear-gradient(180deg, #1f2937 0%, #0b1120 100%);
+    --sk-sidebar-border: #000000;
+    --sk-sidebar-text: #f9fafb;
+    --sk-sidebar-hover-bg: rgba(255, 255, 255, 0.14);
+    --sk-sidebar-active-bg: rgba(255, 255, 255, 0.22);
+    --sk-top-row-bg: #ffffff;
+    --sk-top-row-text: #000000;
+    --sk-top-row-border: #000000;
+
+    --panel-text:       #000000;
+    --panel-text-muted: #1f2937;
+    --panel-border:     #000000;
+    --panel-shadow:     0 12px 24px rgba(0, 0, 0, 0.35);
+
+    /* HUD cards with black ink and strokes. */
+    --hud-card-stroke-in:  rgba(0, 0, 0, 0.06);
+    --hud-card-stroke-out: rgba(0, 0, 0, 0.65);
+    --hud-card-halo:       0 0 16px rgba(0, 0, 0, 0.30);
+    --hud-ink:             #000000;
+    --hud-ink-dim:         rgba(0, 0, 0, 0.70);
+    --hud-divider:         rgba(0, 0, 0, 0.20);
+    --hud-btn-bg:           rgba(0, 0, 0, 0.05);
+    --hud-btn-bg-hover:     rgba(0, 0, 0, 0.12);
+    --hud-btn-border:       rgba(0, 0, 0, 0.45);
+    --hud-btn-border-hover: rgba(0, 0, 0, 0.75);
+
+    /* Route identity beside the black borders. */
+    --route-edit-accent:      #4c1d95;
+    --route-edit-ink:         #4c1d95;
+    --route-edit-border:      #000000;
+    --route-edit-hint-bg:     #ffffff;
+    --route-edit-hint-border: #000000;
+    --route-edit-count-bg:    rgba(76, 29, 149, 0.16);
+    --route-edit-divider:     #000000;
+    --route-edit-row-hover:   rgba(0, 0, 0, 0.06);
+    --anchor-edit-border:     #000000;
+    --route-name-bg:          #ffffff;
+    --route-name-border:      #000000;
+    --sidebar-shadow:      4px 0 18px rgba(0, 0, 0, 0.18);
+    --hud-ink-stale:       rgba(0, 0, 0, 0.55);
+}
+
+/* Chart tokens: the canvas reads the block its data-chart-theme picks, popups
+   and HTML chrome the page's. Every block holds every token; the engine's start
+   with --map-, --ann- or --sev- (AppCssTokenTests). */
+:root,
+[data-chart-theme="dark"] {
+    /* One amber family for notes, regions and routes, told apart by shape. */
+    --ann-route: #e09f3e;
+    --ann-route-rgb: 224, 159, 62;
+    --ann-waypoint: #c76f51;
+    --ann-note: #c8892e;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #d4a850;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
+    /* MOB and drag alias the danger ink, restated: an alias resolves where defined. */
+    --sev-warn: #f59e0b;
+    --sev-danger: #ef4444;
+    /* Chart symbols; the legend's swatches read them too. */
+    --map-own: #ec4899;
+    --map-cog-vector: #f9a8d4;
+    --map-buddy: #e9c46a;
+    --map-danger: #c4453e;
+    --map-mob: var(--sev-danger);
+    --map-anchor-ok: #4ade80;
+    --map-anchor-drag: var(--sev-danger);
+    --map-radar: #b08d5a;
+    --map-radar-ring: #e2e8f0;
+    --map-radar-ring-label: #cbd5e1;
+    --map-radar-ring-label-active: #e2e8f0;
+    --map-current: #ddd6fe;
+    --map-current-ink: #6d28d9;
+    --map-current-halo: rgba(255, 255, 255, 0.85);
+    --map-wind: #1e3a8a;
+    --map-wind-halo: rgba(255, 255, 255, 0.85);
+    --map-bearing: #22d3ee;
+    --map-bearing-rgb: 34, 211, 238;
+    --map-measure: #e2e8f0;
+    --map-edit: #a78bfa;
+    --map-distance-ring: #e2e8f0;
+    --map-ais-trail: #e2e8f0;
+    --map-passed: #a9b6c9;
+    --map-accent: #60a5fa;
+    --map-label-ink: #e2e8f0;
+    --map-label-edge: #2e3440;
+    --map-name-ink: #e6dfcb;
+    --map-name-water-ink: #9cc3db;
+    --map-name-halo: rgba(20, 24, 28, 0.8);
+    --map-speed-slow: #93c5fd;
+    --map-speed-mid: #4ade80;
+    --map-speed-fast: #fde047;
+    --map-stationary: #cbd5e1;
+    --map-playback: #fbbf24;
+    --map-trip-2: #a78bfa;
+    --map-trip-3: #fbbf24;
+    --map-trip-4: #34d399;
+    --map-trip-5: #bfdbfe;
+    --map-trip-6: #f87171;
+    --map-trip-7: #22d3ee;
+    --map-trip-8: #fb923c;
+    /* Ship types of AisPalette, for the legend (AisPaletteCssParityTests). */
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    /* Where no chart covers. */
+    --map-empty: #3d3035;
+    --map-on-bearing: #0f172a;
+    --map-on-edit: #0f172a;
+    /* The rim at the sides of a line: none but over a chart of images. */
+    --map-casing: transparent;
+    --map-distance-ring-label: #cbd5e1;
+}
+
+/* A chart of images can be pale under dark-theme inks: lines, ring labels and
+   dots get an edge there. */
+[data-chart-theme="dark"][data-chart-raster] {
+    --map-casing: rgba(15, 23, 42, 0.9);
+}
+
+:root.theme-effective-light:not(.night-mode-global),
+[data-chart-theme="light"] {
+    --ann-route: #8a3a12;
+    --ann-route-rgb: 138, 58, 18;
+    --ann-waypoint: #9a3412;
+    --ann-note: #8a5a10;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #6b5a00;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
+    --sev-warn: #b45309;
+    --sev-danger: #b91c1c;
+    --map-own: #9d0a78;
+    --map-cog-vector: #9d0a78;
+    --map-buddy: #6b5a00;
+    --map-danger: #b00020;
+    --map-mob: var(--sev-danger);
+    --map-anchor-ok: #0a652a;
+    --map-anchor-drag: var(--sev-danger);
+    --map-radar: #6b4a12;
+    --map-radar-ring: #0f172a;
+    --map-radar-ring-label: #334155;
+    --map-radar-ring-label-active: #0f172a;
+    --map-current: #551a9e;
+    --map-current-ink: #6d28d9;
+    --map-current-halo: rgba(255, 255, 255, 0.85);
+    --map-wind: #1e3a8a;
+    --map-wind-halo: rgba(255, 255, 255, 0.85);
+    --map-bearing: #005a78;
+    --map-bearing-rgb: 0, 90, 120;
+    --map-measure: #0f172a;
+    --map-edit: #5b21b6;
+    --map-distance-ring: #1e293b;
+    --map-ais-trail: #1e293b;
+    --map-passed: #475569;
+    --map-accent: #075985;
+    --map-label-ink: #0f172a;
+    --map-label-edge: #94a3b8;
+    --map-name-ink: #2b2b2b;
+    --map-name-water-ink: #24516e;
+    --map-name-halo: rgba(255, 250, 235, 0.85);
+    --map-speed-slow: #1d4ed8;
+    --map-speed-mid: #0b6b2e;
+    --map-speed-fast: #8a4b00;
+    --map-stationary: #1e293b;
+    --map-playback: #8a4b00;
+    --map-trip-2: #6d28d9;
+    --map-trip-3: #7a5200;
+    --map-trip-4: #046c4e;
+    --map-trip-5: #1d4ed8;
+    --map-trip-6: #b00020;
+    --map-trip-7: #0e6780;
+    --map-trip-8: #a83a0a;
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    --map-empty: #c9bec0;
+    --map-on-bearing: #ffffff;
+    --map-on-edit: #ffffff;
+    --map-casing: transparent;
+    --map-distance-ring-label: #475569;
+}
+
+:root.theme-high-contrast:not(.night-mode-global),
+[data-chart-theme="high-contrast"] {
+    --ann-route: #5c1f00;
+    --ann-route-rgb: 92, 31, 0;
+    --ann-waypoint: #6b1d05;
+    --ann-note: #5a3805;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #3f3500;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
+    --sev-warn: #b45309;
+    --sev-danger: #b91c1c;
+    --map-own: #7a005c;
+    --map-cog-vector: #7a005c;
+    --map-buddy: #3f3500;
+    --map-danger: #7f0012;
+    --map-mob: var(--sev-danger);
+    --map-anchor-ok: #003f16;
+    --map-anchor-drag: var(--sev-danger);
+    --map-radar: #3f2a05;
+    --map-radar-ring: #000000;
+    --map-radar-ring-label: #000000;
+    --map-radar-ring-label-active: #000000;
+    --map-current: #3b0f8c;
+    --map-current-ink: #4c1d95;
+    --map-current-halo: #ffffff;
+    --map-wind: #0b1f5c;
+    --map-wind-halo: #ffffff;
+    --map-bearing: #003a55;
+    --map-bearing-rgb: 0, 58, 85;
+    --map-measure: #000000;
+    --map-edit: #3b0f8c;
+    --map-distance-ring: #000000;
+    --map-ais-trail: #000000;
+    --map-passed: #1e293b;
+    --map-accent: #0b3d91;
+    --map-label-ink: #000000;
+    --map-label-edge: #000000;
+    --map-name-ink: #000000;
+    --map-name-water-ink: #000000;
+    --map-name-halo: #ffffff;
+    --map-speed-slow: #0b2a8c;
+    --map-speed-mid: #003f16;
+    --map-speed-fast: #5a2e00;
+    --map-stationary: #000000;
+    --map-playback: #5a2e00;
+    --map-trip-2: #4c1d95;
+    --map-trip-3: #4a3200;
+    --map-trip-4: #064e3b;
+    --map-trip-5: #1e3a8a;
+    --map-trip-6: #7f0012;
+    --map-trip-7: #164e63;
+    --map-trip-8: #7c2d12;
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    --map-empty: #c9baba;
+    --map-on-bearing: #ffffff;
+    --map-on-edit: #ffffff;
+    --map-casing: transparent;
+    --map-distance-ring-label: #000000;
+}
+
+/* Paler alarm red on a dark chart, told apart also without red or green.
+   Canvas only: the chrome keeps its severity colours. */
+[data-chart-theme="dark"] {
+    --sev-danger: #ff8f86;
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
+}
+
+[data-chart-theme="light"] {
+    --sev-warn: #8a4b00;
+    --sev-danger: #b00020;
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
+}
+
+[data-chart-theme="high-contrast"] {
+    --sev-warn: #5a2e00;
+    --sev-danger: #7f0012;
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
+}
+
+/* ===== Sizes by input, tier and mode ===== */
+
+@media (any-pointer: coarse) {
+    /* The bar grows with its buttons: 56 + 12 padding + 2 border. */
+    :root {
+        --ctrl-bar-height: 70px;
+        --hud-font-label: 0.7rem;
+    }
+}
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* Room for 44px targets. */
+    :root { --topbar-height: 48px; }
+}
+
+.page.page-big-type {
+    /* 64 px button, 12 px padding, 2 px border. */
+    --ctrl-bar-height: 78px;
+    --ctrl-bar-height-compact: 78px;
+    --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
+}
+
+/* The sidebar's width, also for what is fixed to the viewport. 10rem holds every
+   label unwrapped. */
+.page                      { --page-sidebar-width: 10rem; }
+.page.sidebar-collapsed    { --page-sidebar-width: 4rem; }
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* The drawer overlays, so it takes no width. */
+    .page,
+    .page.sidebar-collapsed    { --page-sidebar-width: 0px; }
+}
+
+/* ===== Night ===== */
+
+/* Night mode: red-shifted on every page, one toggle rather than presets. */
+.night-mode-global {
+    --sk-bg: #1a0505;
+    --sk-surface: #200808;
+    --sk-surface-hover: #2a0a0a;
+    --sk-border: #3a1515;
+    --sk-text: #ffcccc;
+    /* Below 0.6 alpha muted labels vanished. */
+    --sk-text-muted: rgba(255, 130, 130, 0.85);
+    --sk-accent: #cc4444;
+    --sk-accent-dim: rgba(255, 120, 120, 0.85);
+    --sk-accent-rgb: 204, 68, 68;
+    --sk-on-accent: #ffffff;
+    --sk-on-danger: #1a0505;
+    --sk-green: #ff9a9a;
+    --sk-red: #ff6060;
+    --sk-orange: #ff8c6a;
+    --sk-cyan: #ff9a6b;
+    --sk-purple: #ff9090;
+
+    /* Pale pink, orange and saturated red: hue and lightness keep the three apart. */
+    --sev-ok: #ff9a9a;
+    --sev-warn: #ffa060;
+    --sev-danger: #ff4a4a;
+    --sev-warn-rgb: 255, 160, 96;
+    --sev-danger-rgb: 255, 74, 74;
+    --sev-ok-rgb: 255, 154, 154;
+    --sev-ok-bg: rgba(255, 154, 154, 0.12);
+    --sev-warn-bg: rgba(255, 160, 96, 0.14);
+    --sev-danger-bg: rgba(255, 74, 74, 0.16);
+
+    /* Dim and solid, so a firing alarm doesn't light up the cockpit. */
+    --alarm-danger-bg: #7a0c0c;
+    --alarm-danger-fg: #ffe0e0;
+    --alarm-warn-bg: #5a2a08;
+    --alarm-warn-fg: #ffcfa8;
+    /* On fills this dim only a near-black wash shows the blink. */
+    --alarm-danger-wash: rgba(0, 0, 0, 0.75);
+    --alarm-warn-wash: rgba(0, 0, 0, 0.75);
+
+    /* The page's surfaces, so no white or blue ink is left. */
+    --hud-card-bg:          #1e0505;
+    --hud-card-stroke-in:   rgba(255, 100, 100, 0.08);
+    --hud-card-stroke-out:  rgba(0, 0, 0, 0.6);
+    --hud-card-halo:        0 0 16px rgba(0, 0, 0, 0.6);
+    --hud-ink:              #ffdddd;
+    --hud-ink-dim:          rgba(255, 130, 130, 0.85);
+    --hud-ink-stale:        rgba(255, 130, 130, 0.75);
+    --hud-divider:          rgba(255, 100, 100, 0.15);
+    --hud-btn-bg:           rgba(255, 100, 100, 0.06);
+    --hud-btn-bg-hover:     rgba(255, 100, 100, 0.14);
+    --hud-btn-border:       rgba(255, 100, 100, 0.25);
+    --hud-btn-border-hover: rgba(255, 100, 100, 0.5);
+    --ctrl-bg:              rgba(30, 5, 5, 0.9);
+    --ctrl-border:          rgba(255, 100, 100, 0.15);
+    --ctrl-shadow:          0 4px 8px rgba(0, 0, 0, 0.4);
+    --ctrl-sep:             rgba(255, 100, 100, 0.15);
+    --ctrl-ink:             rgba(255, 180, 180, 0.7);
+    --ctrl-hover-bg:        rgba(255, 100, 100, 0.1);
+    --ctrl-hover-ink:       #ffd4d4;
+    --ctrl-active-bg:       rgba(200, 60, 60, 0.25);
+    --ctrl-active-ink:      var(--sk-text);
+    --ctrl-active-ring:     rgba(200, 60, 60, 0.5);
+    --btn-bg:               rgba(30, 5, 5, 0.9);
+    --btn-border:           rgba(255, 100, 100, 0.2);
+    --btn-ink:              #ffb8b8;
+    --btn-hover-bg:         var(--btn-bg);
+    --btn-hover-border:     var(--btn-border);
+    --btn-hover-ink:        #ffd4d4;
+    --btn-active-bg:        rgba(180, 40, 40, 0.3);
+    --btn-active-border:    rgba(180, 40, 40, 0.5);
+    --btn-active-ink:       var(--btn-ink);
+    /* The buttons' family; an on chip is filled, as it lies on the chart. */
+    --chip-bg:              var(--btn-bg);
+    --chip-border:          var(--btn-border);
+    --chip-ink:             rgba(255, 184, 184, 0.7);
+    --chip-shadow:          none;
+    --chip-hover-border:    rgba(255, 100, 100, 0.4);
+    --chip-active-bg:       rgb(75, 16, 16);
+    --chip-active-border:   rgba(180, 40, 40, 0.8);
+    --chip-active-ink:      #ffd4d4;
+    /* No violet at night: shape and place say "route edit". */
+    --route-edit-accent:      var(--sk-text);
+    --route-edit-ink:         var(--sk-text);
+    --route-edit-border:      rgba(255, 154, 107, 0.45);
+    --route-edit-hint-bg:     rgba(60, 15, 10, 0.85);
+    --route-edit-hint-border: rgba(255, 154, 107, 0.45);
+    --route-edit-count-bg:    rgba(255, 154, 107, 0.18);
+    --route-edit-divider:     var(--sk-border);
+    --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
+    --anchor-edit-border:     rgba(255, 154, 107, 0.45);
+    --route-name-bg:          rgba(60, 15, 10, 0.6);
+    --route-name-border:      var(--sk-border);
+    --panel-bg:             rgba(30, 5, 5, 0.95);
+    --panel-bg-strong:      #1e0505;
+    --panel-text:           #ffcccc;
+    --panel-text-muted:     rgba(255, 130, 130, 0.85);
+    --panel-border:         rgba(255, 100, 100, 0.25);
+    --panel-shadow:         0 12px 24px rgba(0, 0, 0, 0.6);
+    --route-popup-bg:       rgba(34, 8, 8, 0.96);
+    --route-popup-fg:       #ffcccc;
+    --route-popup-border:   rgba(255, 100, 100, 0.4);
+    --route-popup-title:    #ffb08c;
+    --map-stationary:       rgba(255, 130, 130, 0.7);
+    --sidebar-shadow:       none;
+
+    /* Chart colours are red-shifted too. */
+    --map-bearing: #ff9a6b;
+    /* Twin of --map-bearing for rgba(). */
+    --map-bearing-rgb: 255, 154, 107;
+    --map-current: #ffa07d;
+    /* The night filter leaves land and water near black, but not the barbs. */
+    --map-wind: #ff9a7a;
+    --map-wind-halo: rgba(20, 6, 5, 0.8);
+    --map-current-ink: #ffc27a;
+    --map-current-halo: rgba(20, 6, 5, 0.8);
+    --map-buddy: #ffb06a;
+    --map-anchor-ok: #ff9a9a;
+    --map-own: #ff6f6f;
+    --map-cog-vector: #ffa0a0;
+    /* The radar filter leaves the rings out. */
+    --map-radar-ring: rgba(255, 120, 120, 0.55);
+    --map-radar-ring-label: rgba(255, 130, 130, 0.85);
+    --map-radar-ring-label-active: #ffcccc;
+    --map-name-ink: rgba(255, 150, 130, 0.8);
+    --map-name-water-ink: rgba(255, 130, 110, 0.75);
+    --map-name-halo: rgba(20, 6, 5, 0.8);
+
+    /* No casing at night. */
+    --map-casing: transparent;
+    --map-distance-ring-label: rgba(255, 130, 130, 0.85);
+    --map-on-bearing: #1a0505;
+    --map-on-edit: #ffffff;
+    --map-mob: var(--sev-danger);
+    --map-anchor-drag: var(--sev-danger);
+    --ann-route: #e09f3e;
+    --ann-route-rgb: 224, 159, 62;
+    --ann-waypoint: #c76f51;
+    --ann-note: #c8892e;
+    --ann-note-stroke: #7a5418;
+    --ann-region: #d4a850;
+    --ann-region-fill: rgba(212, 168, 80, 0.18);
+    --ann-region-tint: #d4a850;
+    --map-danger: #c4453e;
+    --map-radar: #b08d5a;
+    --map-measure: #e2e8f0;
+    --map-edit: #a78bfa;
+    --map-distance-ring: #888888;
+    --map-ais-trail: #94a3b8;
+    --map-passed: #64748b;
+    --map-accent: #cc4444;
+    --map-label-ink: #ffcccc;
+    --map-label-edge: #3a1515;
+    --map-speed-slow: #6e1e2d;
+    --map-speed-mid: #be2d23;
+    --map-speed-fast: #eb782d;
+    --map-playback: #fbbf24;
+    --map-trip-2: #a78bfa;
+    --map-trip-3: #fbbf24;
+    --map-trip-4: #34d399;
+    --map-trip-5: #60a5fa;
+    --map-trip-6: #f87171;
+    --map-trip-7: #22d3ee;
+    --map-trip-8: #fb923c;
+    --map-ais-sail: #e28862;
+    --map-ais-fish: #d4a850;
+    --map-ais-commercial: #7d9b76;
+    --map-empty: #2a0808;
+
+    /* MainLayout.razor.css's scoped rules outrank global selectors, so night sets the
+       tokens they read. */
+    --sk-sidebar-bg: linear-gradient(180deg, #200808 0%, #1a0505 100%);
+    --sk-sidebar-border: #3a1515;
+    --sk-sidebar-text: #ffcccc;
+    --sk-sidebar-text-active: #ffdddd;
+    --sk-sidebar-hover-bg: #2a0a0a;
+    --sk-sidebar-active-bg: #3a1515;
+    --sk-top-row-bg: #1a0505;
+    --sk-top-row-border: #3a1515;
+    --sk-top-row-text: #ffcccc;
+}

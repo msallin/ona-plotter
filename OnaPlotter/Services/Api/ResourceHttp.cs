@@ -7,12 +7,8 @@ using OnaPlotter.Services.Json;
 namespace OnaPlotter.Services.Api;
 
 /// <summary>
-/// Shared plumbing for SignalK <c>/resources/*</c> HTTP clients.
-/// Routes, waypoints, notes, and regions all follow the same
-/// dict-keyed-by-id shape on GET and the same URL-encoded DELETE; this
-/// helper factors those two primitives so each resource API stays a
-/// thin layer over its domain-specific concerns (payload shape,
-/// geometry parsing) instead of re-implementing transport semantics.
+/// The plumbing of all clients of the SignalK server's API, not only of its
+/// resources: requests, and the reading of a resource list.
 ///
 /// Every request goes through one failure policy: a non-success
 /// status, transport failure or HttpClient timeout becomes a failed

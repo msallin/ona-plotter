@@ -1,0 +1,213 @@
+/* Popups of notes, waypoints, regions and routes. */
+
+/* Accent matching the pin or polygon. Theme tokens for the text, as fixed colours
+   vanish on one theme; Delete stays quiet until hovered. */
+.resource-popup { --popup-accent: var(--ann-note); }
+.region-popup { --popup-accent: var(--ann-region); }
+.resource-popup .ona-popup-content-wrapper {
+    border-radius: 6px;
+    border: 1px solid var(--popup-accent);
+}
+.resource-popup-inner { padding: 2px 4px; min-width: 180px; }
+.resource-popup-title { font-weight: 600; color: var(--popup-accent); margin-bottom: 4px; }
+
+.resource-popup-body {
+    color: var(--panel-text);
+    font-size: 0.85rem;
+    line-height: 1.35;
+    margin-bottom: 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+/* Reference data; tabular digits keep coordinates comparable. */
+.note-popup-meta {
+    font-size: 0.72rem;
+    color: var(--panel-text-muted);
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 8px;
+    line-height: 1.35;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.note-popup-meta code {
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    font-size: 0.72rem;
+}
+.note-popup-meta-label {
+    color: var(--sk-text-muted);
+    font-weight: 500;
+    margin-right: 4px;
+}
+/* Wraps on a narrow popup. */
+.note-popup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 8px;
+}
+.note-popup-actions .map-btn {
+    font-size: 0.72rem;
+    padding: 3px 10px;
+    min-width: 0;
+}
+@media (any-pointer: coarse) {
+    .note-popup-actions .map-btn {
+        min-height: var(--hud-touch-min);
+        padding: 8px 14px;
+        font-size: 0.85rem;
+    }
+}
+.resource-delete-btn,
+.region-edit-btn {
+    background: transparent;
+    color: var(--sk-text-muted);
+    border: 1px solid rgba(var(--sev-danger-rgb), 0.4);
+    padding: 3px 10px;
+    font-size: 0.72rem;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.resource-delete-btn:hover {
+    background: var(--sev-danger-bg);
+    color: var(--sev-danger);
+    border-color: var(--sev-danger);
+}
+.region-edit-btn { border-color: rgba(var(--sk-accent-rgb), 0.45); }
+.region-edit-btn:hover {
+    background: rgba(var(--sk-accent-rgb), 0.15);
+    color: var(--sk-text);
+    border-color: var(--sk-accent);
+}
+@media (any-pointer: coarse) {
+    .resource-delete-btn,
+    .region-edit-btn { min-height: 44px; padding: 11px 18px; font-size: 0.85rem; }
+}
+/* First tap: full red; a second within 3 s deletes. */
+.resource-delete-btn.confirming {
+    background: var(--sev-danger);
+    color: var(--sk-on-danger);
+    border-color: var(--sev-danger);
+    font-weight: 600;
+    animation: confirm-pulse 0.8s ease-in-out infinite;
+}
+
+@keyframes confirm-pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.75; }
+}
+
+/* Area, coordinates, created; keys dimmer than values. */
+.region-popup-meta {
+    color: var(--panel-text);
+    font-size: 0.78rem;
+    line-height: 1.3;
+    margin-bottom: 2px;
+}
+.region-popup-meta .region-popup-k {
+    color: var(--sk-text-muted);
+    margin-right: 4px;
+}
+/* The alarm banner's colour, so chip and banner read as one; the tint stays faint. */
+.region-popup-hazard {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--sev-danger);
+    background: var(--sev-danger-bg);
+    border: 1px solid rgba(var(--sev-danger-rgb), 0.45);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.7rem;
+    margin-bottom: 4px;
+}
+.region-popup-hazard-bg .resource-popup-title {
+    color: var(--sev-danger);
+}
+
+.region-popup-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+/* ===== Routes ===== */
+
+/* The route's amber, per theme by --route-popup-* tokens. */
+.route-popup .ona-popup-content-wrapper {
+    background: var(--route-popup-bg);
+    color: var(--route-popup-fg);
+    border-radius: 6px;
+    border: 1px solid var(--route-popup-border);
+}
+.route-popup .ona-popup-tip { background: var(--route-popup-bg); }
+/* Two rows of buttons at touch size; narrower breaks "Deactivate". */
+.route-popup-body { padding: 2px 4px; min-width: 260px; }
+.route-popup-title { font-weight: 600; color: var(--route-popup-title); margin-bottom: 2px; }
+.route-popup-meta {
+    color: var(--panel-text-muted);
+    font-size: 0.75rem;
+    margin-bottom: 8px;
+    font-variant-numeric: tabular-nums;
+}
+.route-popup-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.route-activate-btn,
+.route-deactivate-btn,
+.route-points-btn,
+.route-edit-btn,
+.route-delete-btn {
+    background: transparent;
+    white-space: nowrap;
+    /* Muted ink, legible on the dark and the cream card. */
+    color: var(--sk-text-muted);
+    padding: 3px 10px;
+    font-size: 0.72rem;
+    border-radius: 4px;
+    cursor: pointer;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+}
+/* Sized alike, so the buttons are one height. */
+.route-activate-btn,
+.route-deactivate-btn {
+    /* The popup's own ink: amber on cream is not read in sunlight. */
+    color: var(--route-popup-title);
+    border-color: rgba(var(--ann-route-rgb), 0.55);
+}
+.route-activate-btn:hover,
+.route-deactivate-btn:hover {
+    background: rgba(var(--ann-route-rgb), 0.18);
+    color: var(--route-popup-fg);
+    border-color: var(--ann-route);
+}
+.route-points-btn,
+.route-edit-btn { border-color: rgba(var(--sk-accent-rgb), 0.45); color: rgba(var(--sk-accent-rgb), 0.95); }
+.night-mode-global :is(.route-points-btn, .route-edit-btn) { color: var(--route-popup-fg); }
+.route-points-btn:hover,
+.route-edit-btn:hover {
+    background: rgba(var(--sk-accent-rgb), 0.15);
+    border-color: rgba(var(--sk-accent-rgb), 0.8);
+}
+.route-delete-btn { border-color: rgba(var(--sev-danger-rgb), 0.4); }
+.route-delete-btn:hover {
+    background: var(--sev-danger-bg);
+    color: var(--sev-danger);
+    border-color: var(--sev-danger);
+}
+/* As for notes and regions. */
+.route-delete-btn.confirming {
+    background: rgba(var(--sev-danger-rgb), 0.25);
+    color: var(--route-popup-fg);
+    border-color: var(--sev-danger);
+}
+@media (any-pointer: coarse) {
+    .route-activate-btn,
+    .route-deactivate-btn,
+    .route-points-btn,
+    .route-edit-btn,
+    .route-delete-btn { min-height: 44px; padding: 11px 16px; font-size: 0.85rem; }
+}

@@ -69,12 +69,12 @@ public sealed class NominatimPlaceSearchService : IPlaceSearchService
     {
         if (string.IsNullOrWhiteSpace(query)) return [];
 
-        // One request at a time, MinRequestInterval apart. A caller that gives
-        // up leaves the queue, and costs no request.
+        // The usage policy allows one request per second: one at a time,
+        // MinRequestInterval apart. A caller that gives up leaves the queue, and
+        // costs no request.
         await _rateGate.WaitAsync(ct);
         try
         {
-            // On the injected clock, so that a test can drive the wait.
             if (_lastRequest is { } last
                 && MinRequestInterval - _time.GetElapsedTime(last) is var wait && wait > TimeSpan.Zero)
             {

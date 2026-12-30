@@ -1,7 +1,7 @@
 // Finds size-tier overrides in a stylesheet that a later rule silently
 // beats. A rule inside `@container map (max-width: 719px)` (or any other
 // max-width / max-height or coarse-pointer query) adds no specificity,
-// so a base rule that comes later in the file and sets the same property
+// so a base rule that comes later and sets the same property
 // at the same or a higher specificity, or with !important, wins on the
 // very screens the override is for. app.css's convention is to put such
 // overrides behind the base rule, to prefix them with .map-container, or

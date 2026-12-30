@@ -3,11 +3,12 @@ using System.Runtime.CompilerServices;
 namespace OnaPlotter.Services.Places;
 
 /// <summary>
-/// The search box's search: the helm's own places and the online geocoders,
-/// asked side by side. The own ones come first, as the helm who searches
-/// "anchorage cay" almost always means the saved anchorage, not the place of
-/// that name across the ocean; they also come at once, however long the link
-/// takes for the others.
+/// The search box's search,
+/// <c>MergedPlaceSearchService(OwnPlacesSearch, CachingPlaceSearchService(FallbackPlaceSearchService(Photon, Nominatim)))</c>:
+/// the helm's own places and the online geocoders, asked side by side. The own
+/// ones come first, as the helm who searches "anchorage cay" almost always means
+/// the saved anchorage, not the place of that name across the ocean; they also
+/// come at once, however long the link takes for the others.
 /// </summary>
 /// <param name="own">The helm's stored places.</param>
 /// <param name="online">The geocoders.</param>

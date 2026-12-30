@@ -38,10 +38,10 @@ public sealed class LookAhead
     public const double MinGuessErrorDeg = 10;
 
     /// <summary>The boat looks ahead from this speed on, 1.5 kn.</summary>
-    public const double StartMps = 1.5 / Format.MsToKnots;
+    public const double StartMps = 1.5 / Unit.MsToKnots;
 
     /// <summary>Below this speed it no longer does, 0.5 kn.</summary>
-    public const double StopMps = 0.5 / Format.MsToKnots;
+    public const double StopMps = 0.5 / Unit.MsToKnots;
 
     /// <summary>The least distance of the boat from the edges of the free
     /// part, CSS px.</summary>

@@ -44,7 +44,7 @@ public enum LaylineChanges
 public sealed class LaylineGeometry
 {
     /// <summary>Length of every layline: 5 nm.</summary>
-    public const double LengthMeters = 5 * Format.MetersPerNm;
+    public const double LengthMeters = 5 * Unit.MetersPerNm;
 
     private GeoPosition _boat;
     private TackHeadings _tacksRad;

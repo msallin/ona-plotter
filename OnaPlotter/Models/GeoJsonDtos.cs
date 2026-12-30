@@ -4,9 +4,9 @@ namespace OnaPlotter.Models;
 
 // =====================================================================
 // GeoJSON Feature shapes used by ResourceExporter (per-resource exports
-// to RFC 7946) and by the Map / Resources share-blob handlers (system-
-// share-sheet payloads). Named records, so their serialiser is generated
-// at compile time; see OnaGeoJsonContext.
+// to RFC 7946) and by SharedPin (system-share-sheet payloads). Named
+// records, so their serialiser is generated at compile time; see
+// OnaGeoJsonContext.
 //
 // Two flavours of properties bags are needed:
 //
@@ -14,9 +14,9 @@ namespace OnaPlotter.Models;
 //   fields stay in the output (no `DefaultIgnoreCondition`), except the
 //   optional route `coordinatesMeta` block and waypoint `description`,
 //   which are elided so routes / waypoints without them keep their shape.
-// - Share features (Map.razor.cs + Resources.razor share-blobs): nullable
-//   fields with `[JsonIgnore(Condition = WhenWritingNull)]` so a missing
-//   createdAt / name elides.
+// - Share features (SharedPin): nullable fields with
+//   `[JsonIgnore(Condition = WhenWritingNull)]` so a missing createdAt /
+//   name elides.
 //
 // Internal records, exposed to the test project via the existing
 // InternalsVisibleTo entry on OnaPlotter.csproj.
@@ -42,11 +42,11 @@ internal sealed record GeoJsonMultiPolygonGeometry(
 
 // ------------- Export-feature properties bags ------------------------
 //
-// No JsonIgnore on the positional nullable fields: `distance: null`
-// round-trips literally. Eliding those would change the wire shape. The
-// optional add-ons (route coordinatesMeta, waypoint description, region
-// isHazard) are init properties left out when unset, so a resource without them
-// exports exactly the base bag.
+// Positional nullable fields are written as null, except
+// GeoJsonRoutePointMeta.Description. The optional add-ons (route
+// coordinatesMeta, waypoint description, region isHazard) are init
+// properties left out when unset, so a resource without them exports
+// exactly the base bag.
 
 /// <summary>Waypoint export properties: <c>name</c>, plus
 /// <c>description</c> when the waypoint has one (elided otherwise, so a

@@ -1,0 +1,357 @@
+/* History and Stats. */
+
+/* Toolbar (both views), then map or table, then playback and chart picker (map
+   view only). */
+.history-page {
+    display: flex;
+    flex-direction: column;
+    /* As the Map page. */
+    height: var(--content-height);
+    width: 100%;
+    overflow: hidden;
+    /* Isolated: these order the page's own layers and never meet the app's
+       tiers. */
+    isolation: isolate;
+    --z-history-controls: 1;
+    --z-history-table: 2;
+    --z-history-status: 3;
+    --z-history-bar: 4;
+    --z-history-detail: 5;
+}
+/* Under all the page's layers. */
+.history-page .chart-unavailable { z-index: 0; }
+.history-top-bar {
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border-bottom: 1px solid var(--panel-border);
+    padding: 8px 16px;
+    z-index: var(--z-history-bar);
+    flex-shrink: 0;
+}
+.history-body {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+    /* min-height: 0, or the table pushes the controls out of view. */
+    min-height: 0;
+}
+
+/* Load state, at the head of map or table, beside the zoom buttons. */
+.history-status {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100% - 96px);
+    z-index: var(--z-history-status);
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    box-shadow: var(--panel-shadow);
+}
+
+.history-controls {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-history-controls);
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border-radius: 10px;
+    padding: 12px 16px;
+    border: 1px solid var(--panel-border);
+    min-width: min(320px, calc(100% - 24px));
+    max-width: calc(100% - 24px);
+    box-shadow: var(--panel-shadow);
+}
+
+/* Tight, so four buttons fit a row on tablets. */
+.trip-action-btn {
+    padding: 2px 8px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    white-space: nowrap;
+}
+@media (any-pointer: coarse) {
+    .trip-action-btn { min-height: var(--hud-touch-min); padding: 6px 10px; font-size: 0.78rem; }
+}
+
+.history-scrub { width: 100%; }
+
+/* Under the buttons; scrolls with a long chart list. */
+.history-charts-panel {
+    margin-top: 8px;
+    max-height: 240px;
+    max-width: 280px;
+    overflow-y: auto;
+    border-top: 1px solid var(--panel-border);
+    padding-top: 8px;
+    font-size: 0.85rem;
+    color: var(--panel-text);
+}
+
+/* The table covers the map, which stays mounted to keep tiles and viewport. */
+.history-map-hidden {
+    visibility: hidden;
+}
+.history-table-view {
+    position: absolute;
+    inset: 0;
+    background: var(--sk-bg);
+    color: var(--sk-text);
+    padding: 16px 20px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    z-index: var(--z-history-table);
+}
+.history-table-scroll {
+    flex: 1;
+    overflow-y: auto;
+    border: 1px solid var(--sk-border);
+    border-radius: 6px;
+    background: var(--sk-surface);
+}
+.history-trip-table {
+    margin-bottom: 0;
+    font-size: 0.875rem;
+    /* Bootstrap's table colour doesn't always follow our themes. */
+    --bs-table-color: var(--sk-text);
+    --bs-table-bg: transparent;
+    --bs-table-border-color: var(--sk-border);
+}
+.history-trip-table thead th {
+    position: sticky;
+    top: 0;
+    background: var(--sk-surface);
+    z-index: 1;
+    /* Opaque, or rows bleed under the sticky header. */
+}
+
+/* Fields and buttons are 31px at most, too small for a thumb. */
+@media (any-pointer: coarse) {
+    .history-filters .form-select,
+    .history-filters .form-control,
+    .history-filters .btn,
+    .history-controls .form-select {
+        min-height: 44px;
+    }
+    .history-charts-panel input[type="checkbox"],
+    .history-table-view input[type="checkbox"] {
+        width: 24px;
+        height: 24px;
+    }
+    .history-trip-table tbody td {
+        padding-top: 12px;
+        padding-bottom: 12px;
+    }
+}
+
+/* Our accent, not the browser's blue. */
+.history-charts-panel input[type="checkbox"],
+.history-table-view input[type="checkbox"] {
+    accent-color: var(--sk-accent);
+}
+
+#historyMapDiv {
+    width: 100%;
+    height: 100%;
+}
+
+/* Filters on History and Stats. */
+.history-filters .form-select,
+.history-filters .form-control,
+.history-controls .form-select {
+    width: auto;
+}
+.history-window-problem {
+    font-size: 0.85rem;
+    color: var(--sev-warn);
+}
+.history-trips-title {
+    font-size: 1.1rem;
+}
+.history-trip-row {
+    cursor: pointer;
+}
+.history-text-sm {
+    font-size: 0.85rem;
+}
+.history-muted-sm {
+    font-size: 0.85rem;
+    color: var(--sk-text-muted);
+}
+.history-muted-xs {
+    font-size: 0.75rem;
+    color: var(--sk-text-muted);
+}
+.history-charts-item {
+    font-size: 0.85rem;
+    padding: 0.25rem 0;
+}
+.history-empty-msg {
+    font-size: 0.8rem;
+    color: var(--sk-text-muted);
+    padding: 0.25rem 0;
+}
+.history-time-current {
+    font-size: 0.9rem;
+    color: var(--sk-text);
+}
+
+/* An overlay rather than a modal: theme tokens, no backdrop. */
+.history-trip-detail {
+    position: absolute;
+    inset: 12px;
+    /* Inset, so it reads as a panel over the table. */
+    background: var(--panel-bg-strong);
+    color: var(--panel-text);
+    border: 1px solid var(--panel-border);
+    border-radius: 10px;
+    padding: 14px 18px;
+    overflow-y: auto;
+    z-index: var(--z-history-detail);
+    box-shadow: var(--panel-shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.history-trip-detail-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-shrink: 0;
+}
+.history-trip-detail-header .map-btn {
+    font-size: 1.2rem;
+    line-height: 1;
+    padding: 2px 10px;
+}
+.history-trip-detail-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+}
+.history-trip-detail-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--panel-border);
+    padding-top: 12px;
+    flex-shrink: 0;
+}
+/* 4 columns on a tablet down to 2 on a phone. */
+.history-trip-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 12px;
+}
+.trip-stat,
+.trip-window-row > div {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.trip-stat-label {
+    font-size: 0.7rem;
+    color: var(--panel-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+.trip-stat-value {
+    font-size: 1.05rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+.trip-stat-unit {
+    font-size: 0.7rem;
+    color: var(--panel-text-muted);
+    margin-left: 2px;
+}
+
+.trip-section-title {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--panel-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    margin-bottom: 6px;
+}
+
+/* Heading histogram, eight bars; height is the share. */
+.trip-heading-section { display: flex; flex-direction: column; }
+.trip-heading-buckets {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 4px;
+    height: 80px;
+    align-items: end;
+}
+.trip-heading-bucket {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    align-items: center;
+    height: 100%;
+    text-align: center;
+}
+.trip-heading-bucket-bar {
+    width: 70%;
+    min-height: 2px;
+    background: var(--sk-accent);
+    border-radius: 2px 2px 0 0;
+}
+.trip-heading-bucket-label {
+    font-size: 0.7rem;
+    margin-top: 4px;
+    color: var(--panel-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.trip-window-section { display: flex; flex-direction: column; }
+.trip-window-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Compact: each History trip is a card, not a nine-column row scrolled sideways. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .history-trip-table thead { display: none; }
+    .history-trip-table,
+    .history-trip-table tbody { display: block; }
+    .history-trip-table tr.history-trip-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2px 12px;
+        padding: 8px 4px;
+        border-bottom: 1px solid var(--sk-border);
+    }
+    .history-trip-table tr.history-trip-row > td {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        border: 0;
+        padding: 2px 0;
+        text-align: right;
+    }
+    .history-trip-table tr.history-trip-row > td::before {
+        content: attr(data-label);
+        color: var(--sk-text-muted);
+        text-align: left;
+    }
+    .history-trip-table tr.history-trip-row > td.history-trip-actions {
+        grid-column: 1 / -1;
+        justify-content: flex-start;
+    }
+    .history-trip-table tr.history-trip-row > td.history-trip-actions::before { content: none; }
+    .history-trip-table .trip-action-btn { min-height: 44px; padding: 6px 12px; font-size: 0.85rem; }
+}

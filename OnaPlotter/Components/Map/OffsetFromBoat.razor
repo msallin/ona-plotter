@@ -3,6 +3,7 @@
    fields the helm is typing in. Nothing without a live fix. *@
 @inject ISignalkClient Client
 @inject TimeProvider Time
+@inject ILogger<OffsetFromBoat> Logger
 @implements IDisposable
 
 @if (_text is not null)
@@ -21,7 +22,7 @@
 
     protected override void OnInitialized()
     {
-        _throttle = new RenderThrottle(TimeSpan.FromMilliseconds(500), RefreshAndRender, Time);
+        _throttle = new RenderThrottle(TimeSpan.FromMilliseconds(500), RefreshAndRender, Time, Logger);
         // Comes when the fix goes stale, too.
         Client.OnDataChanged += _throttle.Request;
     }

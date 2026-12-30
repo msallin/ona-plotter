@@ -52,7 +52,7 @@ public class FlowLayerTests
         }
     }
 
-    private static float Ms(double knots) => (float)(knots / Format.MsToKnots);
+    private static float Ms(double knots) => (float)(knots / Unit.MsToKnots);
 
     [Test]
     [Arguments(0, 0)]

@@ -39,7 +39,7 @@ internal sealed class CurrentArrows : IFlowLook
         return new FlowMark(SpriteShape.CurrentArrow, 0, symbol.DirectionRad, false, LengthPx(symbol) / LongestPx);
     }
 
-    public static bool IsSlack(in FlowSymbol symbol) => symbol.SpeedMs * Format.MsToKnots < SlackKn;
+    public static bool IsSlack(in FlowSymbol symbol) => symbol.SpeedMs * Unit.MsToKnots < SlackKn;
 
     /// <summary>
     /// How long the arrow of a current is, CSS px.
@@ -48,5 +48,5 @@ internal sealed class CurrentArrows : IFlowLook
     /// </code>
     /// </summary>
     public static float LengthPx(in FlowSymbol symbol) => ShortestPx
-        + (LongestPx - ShortestPx) * (float)Math.Min(symbol.SpeedMs * Format.MsToKnots / LongestFromKn, 1);
+        + (LongestPx - ShortestPx) * (float)Math.Min(symbol.SpeedMs * Unit.MsToKnots / LongestFromKn, 1);
 }

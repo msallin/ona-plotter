@@ -1,0 +1,288 @@
+/* Wind. */
+
+/* One column below 960px, where two would squeeze the rose. From 960px selector on
+   top, rose beside hero, histories below; from 1280px the rose spans two rows.
+   align-items: start keeps a tall rose from stretching the others. */
+.wind-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1rem;
+    align-items: start;
+}
+@media (min-width: 960px) {
+    .wind-grid {
+        grid-template-columns: minmax(380px, 480px) minmax(0, 1fr);
+        grid-template-areas:
+            "selector selector"
+            "rose     hero"
+            "dir      spd";
+        /* The histories share a row; the speed card's invisible headline keeps both charts
+           at one height. */
+    }
+    .card-rose     { grid-area: rose; }
+    .card-selector { grid-area: selector; }
+    .card-hero     { grid-area: hero; }
+    .card-dir      { grid-area: dir; }
+    .card-spd      { grid-area: spd; }
+}
+@media (min-width: 1280px) {
+    .wind-grid {
+        grid-template-columns: minmax(420px, 520px) minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+            "selector selector selector"
+            "rose     hero     hero"
+            "rose     dir      spd";
+    }
+}
+
+/* Centred, as the rose card spans two rows on wide screens. */
+.card-rose .card-body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+/* "?" holds the data coverage for the page; ms-auto puts it at the right. */
+.wind-help-btn {
+    width: 2rem;
+    height: 2rem;
+    font-weight: 600;
+    line-height: 1;
+    padding: 0;
+}
+.wind-help-panel {
+    margin-top: 0.75rem;
+    padding: 0.75rem 1rem;
+    border-left: 3px solid var(--sk-accent);
+    background: rgba(255, 255, 255, 0.025);
+    font-size: 0.85rem;
+    color: var(--sk-text-muted);
+    border-radius: 4px;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+}
+.wind-help-panel strong {
+    color: var(--sk-text);
+    font-weight: 600;
+}
+
+/* The speed card's placeholder for the other card's shift headline. */
+.wind-shift-placeholder {
+    min-height: 1.6rem;
+}
+
+/* Names the dashed curve a boat-speed polar, not wind, and links to SailSteer. */
+.wind-polar-key {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    padding: 0.35rem 0.5rem;
+    font-size: 0.75rem;
+    color: var(--sk-text-muted);
+    flex-wrap: wrap;
+}
+.wind-polar-key-swatch {
+    display: inline-block;
+    width: 22px;
+    height: 0;
+    border-top: 2px dashed var(--sk-cyan);
+    opacity: 0.7;
+    flex-shrink: 0;
+}
+.wind-polar-key-text {
+    flex: 1 1 auto;
+}
+.wind-polar-key-link {
+    color: var(--sk-accent);
+    text-decoration: none;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.wind-polar-key-link:hover {
+    text-decoration: underline;
+}
+
+/* Small tactical badges (SailSteer VMG bar, WindRose chips). */
+.instrument-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: rgba(var(--sk-accent-rgb), 0.12);
+    color: var(--sk-text);
+    border: 1px solid rgba(var(--sk-accent-rgb), 0.35);
+    border-radius: 10px;
+    font-size: 0.78rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+}
+.instrument-badge-label {
+    color: var(--sk-text-muted);
+    text-transform: uppercase;
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+}
+
+.instrument-badge-warn   { border-color: rgba(var(--sev-warn-rgb), 0.55); background: rgba(var(--sev-warn-rgb), 0.12); }
+
+/* SVG text takes the page font. */
+.wind-page svg text {
+    font-family: inherit;
+    font-feature-settings: "tnum" 1, "ss01" 1;
+}
+
+/* Rose and legend side by side; relative for the empty-state overlay. */
+.wind-rose-canvas {
+    position: relative;
+    display: flex;
+    gap: 1rem;
+    align-items: flex-start;
+}
+.wind-rose-svg {
+    width: 100%;
+    height: auto;
+    max-width: 480px;
+}
+.wind-legend {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.4rem;
+    flex-shrink: 0;
+}
+.wind-legend-label {
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: var(--sk-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+}
+
+/* Qualifier above the value, apart from the unit; reserved height, so a dropout
+   doesn't move what follows. */
+.wind-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    min-height: 5rem;
+}
+.wind-hero-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+}
+.wind-hero-eyebrow {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--sk-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+.wind-hero-readouts {
+    display: flex;
+    align-items: baseline;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+}
+.wind-hero-primary,
+.wind-hero-secondary {
+    display: flex;
+    align-items: baseline;
+    gap: 0.4rem;
+}
+.wind-hero-value {
+    font-size: 2.5rem;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--sk-text);
+    font-variant-numeric: tabular-nums;
+}
+.wind-hero-angle {
+    /* Half the value's size. */
+    font-size: 1.25rem;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--sk-text);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.85;
+}
+.wind-hero-unit {
+    font-size: 0.75rem;
+    color: var(--sk-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 500;
+}
+
+/* A grid keeps Gust with Lull and Mean with Var at every width. */
+.wind-badges {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem 0.6rem;
+}
+
+/* Wind shift rate, always rendered so it has one place: strong >= 3 deg/min, mid
+   1..3, weak dimmed, none yet muted italic. */
+.wind-shift-headline {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    font-variant-numeric: tabular-nums;
+    margin: 0.25rem 0 0;
+    flex-wrap: wrap;
+}
+.wind-shift-value {
+    /* Below the chart in weight: it only sums it up. */
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--sk-text);
+    line-height: 1.1;
+}
+.wind-shift-value.wind-shift-strong { color: var(--sev-warn); }
+.wind-shift-value.wind-shift-mid    { color: var(--sk-text); }
+.wind-shift-value.wind-shift-weak   { color: var(--sk-text); opacity: 0.7; }
+.wind-shift-label {
+    font-size: 0.78rem;
+    color: var(--sk-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 500;
+}
+.wind-shift-empty {
+    font-size: 0.85rem;
+    color: var(--sk-text-muted);
+    font-style: italic;
+}
+
+/* Title, sample count and range on one line. */
+.wind-history-section {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.wind-history-svg {
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+}
+/* Too few samples for a chart. */
+.wind-history-empty {
+    margin: 0.25rem 0 0;
+    padding: 1rem 0;
+    text-align: center;
+    color: var(--sk-text-muted);
+    font-size: 0.85rem;
+    font-style: italic;
+}
+
+/* Instrument SVGs draw with tokens; only WindRose's viridis ramp needs a filter,
+   and its lightness order survives it. */
+.night-mode-global .wind-rose-speed {
+    filter: grayscale(1) sepia(1) hue-rotate(-30deg) saturate(2.5) brightness(0.85);
+}

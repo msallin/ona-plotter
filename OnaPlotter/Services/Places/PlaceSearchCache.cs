@@ -36,7 +36,7 @@ public sealed class PlaceSearchCache
     /// bytes each) is roughly 1.5 KB, so 20 entries is &lt; 30 KB.</summary>
     public const int MaxEntries = 20;
 
-    private const double MaxMovedMeters = 100 * Format.MetersPerNm;
+    private const double MaxMovedMeters = 100 * Unit.MetersPerNm;
 
     private readonly IKeyValueStore _kv;
     private readonly ILogger<PlaceSearchCache> _logger;
@@ -117,21 +117,8 @@ public sealed class PlaceSearchCache
                 : new List<CachedQuery>(loaded.Select(SanitiseEntry).Where(e => e is not null)!)!;
             return _entries;
         }
-        // JSException is the localStorage-side failure (private-mode
-        // Safari, quota exhaustion, JS interop disconnect during page
-        // teardown). JsonException is corrupted-payload (browser-
-        // extension tampering, schema skew). Either path degrades
-        // identically: drop the cache to empty so the next PutAsync
-        // overwrites cleanly. Without the JSException catch the
-        // exception escapes into SearchBox.OnInput which then needs
-        // to handle it itself (which it does - catches
-        // OperationCanceledException as the base type).
-        //
-        // OperationCanceledException is INTENTIONALLY NOT caught here:
-        // a fresh-keystroke cancel should propagate up so SearchBox
-        // can return without leaving the dropdown in a half-rendered
-        // state. The cache stays uninitialised; the next non-
-        // cancelled call hydrates cleanly.
+        // Storage failures and corrupt payloads start from an empty cache. A
+        // cancel is not caught: the caller must see it.
         catch (Exception ex) when (ex is Microsoft.JSInterop.JSException
                                      or System.Text.Json.JsonException)
         {

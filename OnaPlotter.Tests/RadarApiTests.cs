@@ -246,13 +246,17 @@ public class RadarApiTests
     }
 
     [Test]
-    public async Task ListTransportFailureOrMalformedBody_ReturnsNull()
+    public async Task Reads_TransportTimeoutOrMalformed_DegradeToNull()
     {
-        var (down, _) = NewApi(new() { [RadarsUrl] = () => throw new HttpRequestException("unreachable") });
-        var (malformed, _) = NewApi(new() { [RadarsUrl] = () => Json("{ not json") });
-
-        await Assert.That(await down.GetAllAsync()).IsNull();
-        await Assert.That(await malformed.GetAllAsync()).IsNull();
+        // A failed list read is null (not an empty list) so the radar
+        // manager keeps the radars and overlays it has.
+        foreach (var http in ApiTestHelpers.FailingClients())
+        {
+            var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+            await Assert.That(await api.GetAllAsync()).IsNull();
+            await Assert.That(await api.GetStateAsync("r1")).IsNull();
+            await Assert.That(await api.GetCapabilitiesAsync("r1")).IsNull();
+        }
     }
 
     [Test]
@@ -597,6 +601,37 @@ public class RadarApiTests
 
         await Assert.That(r.Error).IsEqualTo(RadarApi.WriteAccessError);
         await Assert.That(r.StatusCode).IsEqualTo(403);
+    }
+
+    [Test]
+    public async Task SetControl_PutsWithoutNullFields_AndSurfacesServerError()
+    {
+        // Mayara rejects bodies carrying "auto":null etc. with HTTP 400,
+        // so the PUT body must omit unset optional fields.
+        string? body = null;
+        HttpMethod? method = null;
+        string? url = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            method = req.Method;
+            url = req.RequestUri!.ToString();
+            body = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StringContent("""{"success":false,"error":"Control range value 12000 is not a legal value","controlId":"range"}"""),
+            };
+        });
+        var api = new RadarApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RadarApi>.Instance, TimeProvider.System);
+        var value = new ControlValue { Value = JsonDocument.Parse("12000").RootElement };
+
+        var r = await api.SetControlAsync("r1", "range", value);
+
+        await Assert.That(method).IsEqualTo(HttpMethod.Put);
+        await Assert.That(url).IsEqualTo(ApiTestHelpers.TestBase + SignalKUrls.RadarControl("r1", "range"));
+        await Assert.That(body).IsEqualTo("""{"value":12000}""");
+        await Assert.That(r.Success).IsFalse();
+        await Assert.That(r.Error).IsEqualTo("Control range value 12000 is not a legal value");
+        await Assert.That(r.StatusCode).IsEqualTo(400);
     }
 
     [Test]

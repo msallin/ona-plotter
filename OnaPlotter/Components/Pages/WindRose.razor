@@ -455,7 +455,7 @@
             d => d.WindSpeedTrue, d => d.WindDirectionTrue, rad => Directions.Text(Directions.AsTrue(rad)));
 
         // All that Dispose takes back is set up before the first await.
-        _handleDataThrottle = new RenderThrottle(HandleDataThrottle, HandleSignalkData, Time);
+        _handleDataThrottle = new RenderThrottle(HandleDataThrottle, HandleSignalkData, Time, Logger);
         SignalkClient.OnDataChanged += HandleSignalkDataThrottled;
         // The charts run to now, also while nothing comes in at all.
         _chartClock = Time.CreateTimer(_ => HandleSignalkDataThrottled(), null,

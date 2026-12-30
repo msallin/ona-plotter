@@ -1,0 +1,112 @@
+/* The autopilot card. */
+
+/* The stack places it; no sibling offsets to keep in step. */
+.autopilot-panel { min-width: 140px; text-align: center; }
+/* Editing: state, target and Stby only (HudAutopilotCard). */
+.autopilot-panel.ap-compact { min-width: 0; }
+
+.autopilot-panel.ap-engaged { border: 1px solid rgba(var(--sev-ok-rgb), 0.5); }
+
+.ap-state {
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    margin: 2px 0;
+    color: var(--sev-warn);
+}
+.autopilot-panel.ap-engaged .ap-state { color: var(--sev-ok); }
+
+/* The last word of an autopilot that sends only changes: never like a live one. */
+.hud-last-reported { opacity: 0.65; font-style: italic; }
+.autopilot-panel.ap-unconfirmed .ap-state { font-style: italic; }
+
+.ap-controls {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+    margin: 6px 0 4px;
+}
+/* A wide gap and navigation-light colours: they name a side, not a state. */
+.ap-controls-gap { flex: 0 0 16px; }
+.ap-btn.ap-btn-port { box-shadow: inset 3px 0 0 var(--nav-port); }
+.ap-btn.ap-btn-stbd { box-shadow: inset -3px 0 0 var(--nav-stbd); }
+
+/* --hud-btn-* follow the card, or buttons vanish on a white one. */
+.ap-btn {
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border-radius: 6px;
+    border: 1px solid var(--hud-btn-border);
+    background: var(--hud-btn-bg);
+    color: var(--hud-ink);
+    cursor: pointer;
+    /* Listed properties: the card re-renders every tick. */
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.12s ease;
+    font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) { .ap-btn:hover {
+    background: var(--hud-btn-bg-hover);
+    border-color: var(--hud-btn-border-hover);
+} }
+.ap-btn:active { transform: scale(0.94); }
+
+.ap-modes {
+    display: flex;
+    gap: 3px;
+    justify-content: center;
+}
+
+.ap-mode-btn {
+    padding: 5px 10px;
+    font-size: 0.72rem;
+    font-weight: 500;
+    border-radius: 6px;
+    border: 1px solid var(--hud-btn-border);
+    background: transparent;
+    color: var(--hud-ink-dim);
+    cursor: pointer;
+    /* As .ap-btn. */
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+@media (hover: hover) { .ap-mode-btn:hover { border-color: var(--sk-accent); color: var(--sk-text); } }
+/* More than other card buttons: missing a steering tap is worse than a wider card. */
+@media (any-pointer: coarse) {
+    .ap-btn { padding: 8px 14px; font-size: 0.8rem; }
+    .ap-controls .ap-btn { min-width: 48px; min-height: 48px; }
+    .ap-modes { gap: 8px; }
+    .ap-mode-btn { padding: 8px 12px; font-size: 0.75rem; }
+}
+.ap-mode-btn.active {
+    /* The theme's accent. */
+    background: rgba(var(--sk-accent-rgb), 0.25);
+    border-color: var(--sk-accent);
+    /* Card ink: the faint fill is nearly white on a light card. */
+    color: var(--hud-ink);
+    box-shadow: inset 0 0 0 1px rgba(var(--sk-accent-rgb), 0.3);
+}
+
+/* Hold to engage. */
+.ap-mode-btn.ap-engage-btn {
+    position: relative;
+    overflow: hidden;
+}
+.ap-mode-btn.ap-engage-btn.holding::after {
+    background: rgba(var(--sk-accent-rgb), 0.30);
+}
+
+/* The autopilot's mode buttons, which would stay white at night. */
+.night-mode-global .ap-mode-btn {
+    color: #ffb8b8;
+    border-color: rgba(255, 100, 100, 0.25);
+    background: rgba(30, 5, 5, 0.7);
+}
+.night-mode-global .ap-mode-btn:hover {
+    border-color: rgba(255, 100, 100, 0.5);
+    color: #ffd4d4;
+}
+.night-mode-global .ap-mode-btn.active {
+    background: rgba(200, 60, 60, 0.3);
+    border-color: rgba(200, 60, 60, 0.6);
+    color: var(--sk-text);
+}

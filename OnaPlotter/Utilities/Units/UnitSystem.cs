@@ -65,7 +65,7 @@ public sealed record UnitSystem(Unit Speed, Unit Depth, Unit Length, Unit Distan
     /// <see cref="Distance"/>, or in <see cref="Length"/> below a tenth of a
     /// nautical mile, as harbour limits are.
     /// <code>463 -> "0.25 nm"    50 -> "50 m"</code></summary>
-    public string CpaLimit(double meters) => meters < 0.1 * Format.MetersPerNm
+    public string CpaLimit(double meters) => meters < 0.1 * Unit.MetersPerNm
         ? $"{Length.Text(meters, 0)} {Length.Symbol}"
         : $"{Distance.Brief(meters)} {Distance.Symbol}";
 

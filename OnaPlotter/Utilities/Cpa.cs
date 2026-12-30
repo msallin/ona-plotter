@@ -170,7 +170,7 @@ public static class Cpa
             }
         }
 
-        return new Passage(cpa / Format.MetersPerNm, t / 60.0,
+        return new Passage(Unit.NauticalMiles.FromSi(cpa), t / 60.0,
             bow, ownStationary, rx, ry);
     }
 

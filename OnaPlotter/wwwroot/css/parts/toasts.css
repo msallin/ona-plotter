@@ -1,0 +1,104 @@
+/* Toasts. */
+
+.toast-stack {
+    position: fixed;
+    bottom: calc(var(--safe-bottom) + 20px);
+    right: calc(var(--safe-right) + 20px);
+    z-index: var(--z-toast);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-width: min(360px, calc(100vw - var(--page-sidebar-width, 0px) - 40px));
+    pointer-events: none;
+}
+/* On the chart they drop in under the topbar: the bottom holds bars and cards. */
+.page-map .toast-stack {
+    top: calc(var(--below-topbar) + 8px);
+    bottom: auto;
+    /* Under the alarm banner, which must never be covered. */
+    z-index: calc(var(--z-alarm) - 1);
+}
+/* Below the banner and its snooze chips, whose height varies. */
+.page-map .toast-stack.toast-stack-below-banner {
+    top: calc(var(--below-topbar) + var(--alarm-banner-h, 0px) + 56px);
+}
+/* Compact: from the top; at the bottom a toast covers controls such as Save. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .toast-stack,
+    .page-map .toast-stack,
+    .page-map .toast-stack.toast-stack-below-banner {
+        top: calc(var(--below-topbar) + 8px);
+        bottom: auto;
+        left: calc(var(--page-sidebar-width, 0px) + var(--safe-left) + 8px);
+        right: calc(var(--safe-right) + 8px);
+        max-width: none;
+    }
+}
+
+.toast-item {
+    pointer-events: auto;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    background: var(--panel-bg-strong);
+    border: 1px solid var(--panel-border);
+    color: var(--panel-text);
+    cursor: pointer;
+    box-shadow: var(--panel-shadow);
+    animation: toast-slide-in 0.2s ease-out;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.toast-item .toast-message { flex: 1; }
+
+.toast-action {
+    background: var(--sk-surface-hover);
+    border: 1px solid var(--panel-border);
+    color: var(--sk-accent);
+    padding: 4px 10px;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.toast-action:hover { background: var(--sk-surface-hover); border-color: var(--sk-accent); }
+@media (any-pointer: coarse) {
+    .toast-action { min-height: var(--hud-touch-min); min-width: var(--hud-touch-min); padding: 6px 12px; }
+}
+
+@media (hover: hover) { .toast-item:hover { background: var(--sk-surface-hover); } }
+
+.toast-success { border-left: 3px solid var(--sk-green); }
+.toast-warning { border-left: 3px solid var(--sk-orange); }
+.toast-error   { border-left: 3px solid var(--sk-red); }
+.toast-info    { border-left: 3px solid var(--sk-accent); }
+
+@keyframes toast-slide-in {
+    from { transform: translateX(20px); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* Below the banner when it is back under the topbar (alarmBannerLayout.js publishes
+       its height), so an Undo is never hidden. */
+    .page-map.page-map-bottom-panel .toast-stack,
+    .page-map.page-map-anchor-dragging .toast-stack {
+        top: calc(var(--below-topbar) + var(--alarm-banner-h, 0px) + 8px);
+    }
+}
+
+/* Toasts, readable from the nav station. */
+.page.page-big-type .toast-item {
+    font-size: 1rem;
+    padding: 0.85rem 1.1rem;
+    min-width: 280px;
+}
+.page.page-big-type .toast-action {
+    font-size: 0.95rem;
+    padding: 0.4rem 0.8rem;
+}

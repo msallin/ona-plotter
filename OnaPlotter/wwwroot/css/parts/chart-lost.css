@@ -1,0 +1,100 @@
+/* What stands in while the engine has no chart to show. */
+
+/* Stands in while the engine has no GPU context: one under the HUD tier, so HUD,
+   MOB, topbar and alarms stay usable. It takes the input that lands on it, so no
+   gesture reaches the hidden chart. */
+.relative-plot-fallback {
+    position: absolute;
+    inset: 0;
+    z-index: calc(var(--z-hud) - 1);
+    pointer-events: auto;
+    touch-action: none;
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background: var(--sk-bg);
+}
+.relative-plot-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+/* Placed by relativePlot.js clear of the alarm banner and the plot circle. */
+.relative-plot-legend {
+    position: absolute;
+    left: 8px;
+    top: 64px;
+    max-width: calc(100% - 24px);
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--hud-card-bg);
+    color: var(--hud-ink);
+    font-family: var(--hud-font);
+    font-size: 0.8rem;
+    line-height: 1.35;
+    text-align: center;
+    /* LegendPlan folds and tightens first, keeping MOB and beacon lines. */
+    max-height: 50%;
+    overflow: hidden;
+}
+.relative-plot-legend.relative-plot-dense {
+    font-size: 0.7rem;
+    line-height: 1.25;
+}
+.relative-plot-legend.relative-plot-denser {
+    font-size: 0.6rem;
+    line-height: 1.2;
+}
+.relative-plot-more {
+    color: var(--sk-text-muted);
+}
+.relative-plot-legend[data-layout="side"] {
+    max-width: 28%;
+    text-align: left;
+}
+.relative-plot-title {
+    font-weight: 600;
+}
+.relative-plot-warn {
+    color: var(--sev-warn);
+}
+.relative-plot-mob {
+    color: var(--sev-danger);
+    font-weight: 600;
+}
+/* Without a chart its own chrome has nothing to act on, and would still float
+   over the plot and take keyboard focus. */
+.map-container.chart-engine-lost .ona-map-controls,
+.map-container.chart-engine-lost .ona-range-scale {
+    visibility: hidden;
+}
+
+/* Over the plot and HUD, under the controls, topbar and alarm banner. */
+.chart-unavailable {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: calc(var(--z-hud) + 1);
+    width: min(22rem, calc(100% - 2rem));
+    max-height: calc(100% - 8rem);
+    overflow-y: auto;
+    padding: 1rem;
+    border: 1px solid var(--hud-card-stroke-in);
+    border-radius: var(--hud-card-radius);
+    background: var(--hud-card-bg);
+    color: var(--hud-ink);
+}
+.chart-unavailable-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.1rem;
+}
+.chart-unavailable p {
+    margin: 0 0 0.75rem;
+}
+.chart-unavailable-actions {
+    display: flex;
+    gap: 0.5rem;
+}

@@ -13,7 +13,7 @@ namespace OnaPlotter.Tests.Engine;
 /// </summary>
 public class LookAheadTests
 {
-    private const double W = 1000, H = 600, Knot = 1 / Format.MsToKnots;
+    private const double W = 1000, H = 600, Knot = 1 / Unit.MsToKnots;
 
     private static double Rad(double deg) => deg * Math.PI / 180;
 

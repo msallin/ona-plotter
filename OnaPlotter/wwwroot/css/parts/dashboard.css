@@ -1,0 +1,79 @@
+/* Dashboard. */
+
+/* Dashboard sections are <details>; markup prevents the native toggle, so C#
+   state stays the source of truth. No vertical padding in the summary. */
+.dashboard-section {
+    /* The inner row's mb-4 is the gap. */
+    margin-bottom: 0;
+}
+.dashboard-section:not([open]) { margin-bottom: 0.75rem; }
+/* Below md, Bootstrap would stack one tile per row; a grid keeps two on a phone. */
+@media (max-width: 767.98px) {
+    .dashboard-section .row.g-3 {
+        display: grid;
+        /* 9rem: two tiles fit a 360 px phone. */
+        grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+        gap: 1rem;
+        margin-left: 0;
+        margin-right: 0;
+    }
+    .dashboard-section .row.g-3 > [class*="col-"] {
+        width: auto;
+        max-width: none;
+        padding: 0;
+        margin: 0;
+    }
+    /* On one track, span 2 would add a column and scroll sideways. */
+    .dashboard-section .row.g-3 > .col-md-6:not(.col-sm-6) { grid-column: 1 / -1; }
+}
+.dash-position {
+    white-space: nowrap;
+    font-size: clamp(1.2rem, 2.2vw, 1.8rem);
+    font-variant-numeric: tabular-nums;
+}
+.dashboard-section-summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0;
+    line-height: 1.2;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.dashboard-section-summary::-webkit-details-marker { display: none; }
+.dashboard-section-summary::marker { content: ""; }
+.dashboard-section-summary:hover .page-section-header,
+.dashboard-section-summary:hover .dashboard-section-chevron {
+    color: var(--sk-text);
+}
+.dashboard-section-chevron {
+    color: var(--sk-text-muted);
+    font-size: 0.7rem;
+    line-height: 1;
+}
+
+.dash-unit {
+    font-size: 0.42em;
+    font-weight: 400;
+    color: var(--sk-text-muted);
+    margin-left: 0.18em;
+    vertical-align: baseline;
+    letter-spacing: 0.01em;
+    font-variant-numeric: normal;
+}
+
+.dash-card-primary {
+    border: 1px solid var(--sk-border);
+}
+
+.dash-card-primary .card-body {
+    padding: 1rem 0.5rem;
+}
+
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .dashboard-section .card-body { padding: 0.5rem 0.4rem; }
+    .dashboard-section .card-subtitle { font-size: 0.7rem; }
+}

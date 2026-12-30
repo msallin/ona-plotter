@@ -1,0 +1,183 @@
+/* The chips over the chart: quick chart switches and safety states. */
+
+.chart-quick-bar {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-quick-bar);
+    display: flex;
+    gap: 4px;
+    /* Wraps between the top HUDs: nowrap would hide chips behind them. */
+    flex-wrap: wrap;
+    justify-content: center;
+    pointer-events: auto;
+    /* 180px a side for the top HUDs, with a floor on narrow screens. */
+    max-width: min(90%, calc(100% - 360px));
+    min-width: 12rem;
+}
+
+/* Off is dim and hollow; a glow would blend with sunlit tiles. */
+.chart-quick-chip {
+    /* Drops Safari's native button look. */
+    appearance: none;
+    font: inherit;
+    box-sizing: border-box;
+    line-height: 1.2;
+    margin: 0;
+    padding: 4px 12px;
+    font-size: 0.72rem;
+    border-radius: 14px;
+    border: 1px solid var(--chip-border);
+    background: var(--chip-bg);
+    color: var(--chip-ink);
+    box-shadow: var(--chip-shadow);
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    -webkit-touch-callout: none;
+}
+
+@media (hover: hover) { .chart-quick-chip:hover {
+    border-color: var(--chip-hover-border);
+    color: var(--sk-text);
+} }
+
+/* No dot: it reads poorly at this size. */
+.chart-quick-chip.active {
+    background: var(--chip-active-bg);
+    border-color: var(--chip-active-border);
+    color: var(--chip-active-ink);
+    font-weight: 600;
+}
+/* On the white pill, border and ink show the state, the second pixel drawn inside
+   so the size stays. Not at night, which fills the chip. */
+:root.theme-effective-light:not(.night-mode-global) .chart-quick-chip.active {
+    box-shadow: inset 0 0 0 1px var(--chip-active-border), var(--chip-shadow);
+    font-weight: 700;
+}
+
+/* No display: flex, which would stop the text ellipsizing. */
+@media (any-pointer: coarse) {
+    .chart-quick-chip {
+        min-height: 44px;
+        padding: 10px 14px;
+        font-size: 0.8rem;
+    }
+}
+
+/* Leads the row in Harbor mode, warning-filled: the CPA alarm is muted. */
+.harbor-chip {
+    appearance: none;
+    font: inherit;
+    margin: 0;
+    padding: 4px 12px;
+    border-radius: 14px;
+    border: 2px solid var(--sev-warn);
+    background: rgba(var(--sev-warn-rgb), 0.9);
+    color: #1f2937;
+    font-size: 0.72rem;
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.harbor-chip-label { text-transform: uppercase; letter-spacing: 0.06em; }
+.harbor-chip-detail { font-weight: 500; }
+@media (any-pointer: coarse) {
+    .harbor-chip { min-height: 44px; padding: 10px 14px; font-size: 0.8rem; }
+}
+/* Status lines in the Harbor chip's frame (collision alerts, rotation fallback,
+   chart notice); only a paused plugin's is a button. They scroll with the chips. */
+.collision-quiet-headline { font-weight: 700; }
+div.collision-quiet-chip,
+div.rotation-fallback-chip,
+div.chart-notice-chip { cursor: default; }
+
+/* Compact: the chips get a band along the top, and the top stacks move below it.
+   It scrolls sideways rather than shrink chips under 44px; long names clip. */
+@container map (max-width: 719px) {
+    .map-container .chart-quick-bar {
+        top: var(--hud-edge);
+        left: var(--hud-edge);
+        right: var(--hud-edge);
+        transform: none;
+        max-width: none;
+        min-width: 0;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: none;
+        gap: 6px;
+    }
+    .map-container .chart-quick-bar::-webkit-scrollbar { display: none; }
+    .map-container .chart-quick-chip,
+    .map-container .harbor-chip {
+        flex: 0 0 auto;
+        min-height: 44px;
+        max-width: 12em;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    /* A muted CPA alarm must never scroll out of view. 15em holds "HARBOR CPA muted". */
+    .map-container .harbor-chip {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        max-width: 15em;
+    }
+    /* Flex chips don't ellipsize their own text, so each span does; the detail first. */
+    .map-container .harbor-chip > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .map-container .harbor-chip > span:first-child { flex-shrink: 0; }
+    .map-container .harbor-chip > .harbor-chip-detail { flex-shrink: 1000; }
+
+    .map-container :is(.collision-quiet-chip, .rotation-fallback-chip, .chart-notice-chip) { position: static; max-width: 18em; }
+    /* "switched off" is never cut, as with both alarms off neither line may be; the
+       "active" detail is left to the title on a compact map. */
+    .map-container .collision-quiet-chip > span.collision-quiet-headline { flex-shrink: 1; }
+    .map-container .collision-quiet-chip:not(.collision-quiet-cpa-off) > .harbor-chip-detail { display: none; }
+    .map-container .collision-quiet-chip.collision-quiet-cpa-off { max-width: none; }
+    .map-container .collision-quiet-chip.collision-quiet-cpa-off > span { overflow: visible; }
+}
+/* Compact: chips at phone type size, keeping their 44px box. Big
+   screen mode keeps its sizes. The off fill stays for contrast. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container:not(.big-type) .chart-quick-chip,
+    .map-container:not(.big-type) .harbor-chip {
+        font-size: 0.75rem;
+        padding: 10px;
+    }
+}
+
+/* Editing a route on a compact map: only the safety chips stay. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    /* .harbor-chip covers both safety chips; the collision one carries it too. */
+    .map-container.editing > .chart-quick-bar > .chart-quick-chip { display: none; }
+    .map-container.editing > .chart-quick-bar:not(:has(> .harbor-chip)) { display: none; }
+
+    .map-container > :is(.route-edit-hint, .route-edit-list) {
+        --edit-top: calc(var(--hud-edge) + max(var(--alarm-banner-h, 0px), var(--edit-chip-band, 0px)));
+        /* The stack heights include the HUD gap above. */
+        --edit-room: calc(100cqb - var(--edit-top) - var(--panel-bottom) - var(--edit-bar-h, 0px)
+                          - var(--bc-stack-h, 0px) - max(var(--br-stack-h, 0px), var(--safety-strip-h, 0px)));
+        /* The list's floor: header and one 44px row plus borders and padding (LIST_FLOOR in
+           hud-layout.spec.js). */
+        --edit-list-floor: calc(44px + 2 * 1px + 2 * 4px + 44px);
+    }
+}
+
+/* ===== Big screen ===== */
+
+/* Chips bigger than the touch size, to read from the helm. */
+.page.page-big-type .chart-quick-chip {
+    font-size: 0.92rem;
+    padding: 6px 14px;
+    border-radius: 16px;
+}

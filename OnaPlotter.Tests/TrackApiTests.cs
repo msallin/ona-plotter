@@ -481,6 +481,7 @@ public class TrackApiTests
     }
 
     [Test]
+    [Arguments("{ not json")]
     [Arguments("5")]
     [Arguments("""{"data":[]}""")]
     [Arguments("""{"values":[]}""")]
@@ -492,6 +493,17 @@ public class TrackApiTests
         var answer = await LastHourAsync(HistoryApi(body));
 
         await Assert.That(answer).IsEqualTo(ApiResult<TrackPoint[]>.Fail("malformed response"));
+    }
+
+    [Test]
+    public async Task A_Request_That_Times_Out_Is_A_Failure()
+    {
+        var api = new TrackApi(ApiTestHelpers.TimeoutClient(), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            NullLogger<TrackApi>.Instance);
+
+        var answer = await LastHourAsync(api);
+
+        await Assert.That(answer).IsEqualTo(ApiResult<TrackPoint[]>.Fail("request timed out"));
     }
 
     [Test]

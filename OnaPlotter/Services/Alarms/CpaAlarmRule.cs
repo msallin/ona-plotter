@@ -121,7 +121,7 @@ public sealed class CpaAlarmRule : IAlarmRule
             yield return new AlarmInfo(
                 RuleId: Id,
                 Title: Title,
-                Message: CpaAlarmFormat.Message(name, p.CpaNm * Format.MetersPerNm, p.TcpaMin, suffix, ctx.Units),
+                Message: CpaAlarmFormat.Message(name, Unit.NauticalMiles.ToSi(p.CpaNm), p.TcpaMin, suffix, ctx.Units),
                 Severity: alarm ? AlarmSeverity.Danger : AlarmSeverity.Warn,
                 TargetKey: v.Context,
                 TargetLabel: name,

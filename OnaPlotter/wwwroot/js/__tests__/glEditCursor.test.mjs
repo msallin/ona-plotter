@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { appCssText } from '../../../../scripts/app-css.mjs';
 import { setCrosshair } from '../gl/glEditCursor.js';
 
 test('the measuring class goes on and off the map', () => {
@@ -14,8 +14,7 @@ test('the measuring class goes on and off the map', () => {
     const doc = { getElementById: (id) => (id === 'chart' ? page : null) };
     setCrosshair('chart', true, doc);
     assert.deepEqual([...classes], ['ona-gl-measuring']);
-    const css = readFileSync(new URL('../../css/app.css', import.meta.url), 'utf8');
-    assert.match(css, /\.ona-gl-map\.ona-gl-measuring \.ona-gl-canvas[^{]*\{\s*cursor: crosshair;/);
+    assert.match(appCssText(), /\.ona-gl-map\.ona-gl-measuring \.ona-gl-canvas[^{]*\{\s*cursor: crosshair;/);
     setCrosshair('chart', false, doc);
     assert.equal(classes.size, 0);
 });

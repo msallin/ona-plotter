@@ -24,7 +24,7 @@ public static class SpeedColor
     /// and how far, 0 to 1.</summary>
     public static (bool Upper, double Fraction) RampAt(double sogMs)
     {
-        double kn = sogMs * Format.MsToKnots;
+        double kn = sogMs * Unit.MsToKnots;
         return kn < MidKnots
             ? (false, Math.Max(0, kn / MidKnots))
             : (true, Math.Min((kn - MidKnots) / (FastKnots - MidKnots), 1));

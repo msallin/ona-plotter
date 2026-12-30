@@ -83,7 +83,7 @@ public sealed class VesselListBuilder
             double? distNm = null, brgDeg = null;
             if (ownLat is double oLat && ownLon is double oLon)
             {
-                distNm = GeoMath.HaversineMeters(oLat, oLon, vLat, vLon) / Format.MetersPerNm;
+                distNm = Unit.NauticalMiles.FromSi(GeoMath.HaversineMeters(oLat, oLon, vLat, vLon));
                 brgDeg = GeoMath.BearingDeg(oLat, oLon, vLat, vLon);
             }
 
@@ -99,7 +99,7 @@ public sealed class VesselListBuilder
                 TcpaMin: closing?.TcpaMin,
                 DistanceNm: distNm,
                 Bearing: own.ShowTrue(brgDeg * GeoMath.DegToRad),
-                SogKn: v.SpeedOverGround * Format.MsToKnots,
+                SogKn: v.SpeedOverGround * Unit.MsToKnots,
                 IsBuddy: v.IsBuddy,
                 ColregsLabel: threat.Colregs is { } c ? Colregs.ShortLabel(c.Category) : null,
                 ColregsRole: threat.Colregs?.Role ?? Colregs.Role.None,

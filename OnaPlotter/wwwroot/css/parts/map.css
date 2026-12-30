@@ -1,0 +1,237 @@
+/* The map's box, the chart's canvas and the engine's own chrome. */
+
+.map-container {
+    position: relative;
+    /* html's padding already keeps the bar and MOB clear of the home indicator. */
+    height: var(--content-height);
+    width: 100%;
+    border-radius: 0;
+    /* Clip: a hidden box still scrolls when focus goes past its edge. hidden is
+       for engines without clip. */
+    overflow: hidden;
+    overflow: clip;
+    /* Overlays follow the chart left beside the sidebar, not the viewport. The size
+       is set above, so size containment changes nothing about the box. */
+    container: map / size;
+    /* Or iOS Safari reads a finger drawn down the chart as pull-to-refresh and
+       leaves fullscreen. */
+    overscroll-behavior: none;
+    touch-action: pan-x pan-y;
+}
+
+/* Flush to the edges: no padding steals chart (History likewise). */
+.page-map article.content,
+.page-history article.content {
+    padding: 0 !important;
+}
+
+.map-container .map-viewport {
+    position: relative;
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+}
+.map-container #mapDiv {
+    position: absolute;
+    inset: 0;
+}
+
+/* The chart (js/gl/): grab, grabbing and pointer cursors. */
+.ona-gl-map {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    /* Chrome (gl/glChrome.js) stays at the chart's level, under popups, HUD and controls. */
+    isolation: isolate;
+    background: var(--map-empty);
+    font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
+    font-size: 0.75rem;
+    line-height: 1.5;
+}
+.ona-gl-canvas {
+    /* Where no chart covers. */
+    background: var(--map-empty);
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+}
+.ona-gl-canvas.ona-gl-dragging {
+    cursor: move;
+}
+.ona-gl-map.ona-gl-interactive .ona-gl-canvas {
+    cursor: pointer;
+}
+/* While measuring or editing, a tap adds a point. */
+.ona-gl-map.ona-gl-measuring .ona-gl-canvas,
+.map-container.editing .ona-gl-canvas {
+    cursor: crosshair;
+}
+
+/* Editing: a tap adds or moves a vertex, so the chart must show it. */
+.map-container.editing #mapDiv {
+    outline: 3px solid var(--sk-orange);
+    outline-offset: -3px;
+}
+
+/* A long-press on the chart opens our menu, not the iOS callout. */
+#mapDiv,
+.ona-gl-map {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+}
+
+/* HoldsChart's marker: no room, no taps, a width only while shown (js/holdsChart.js). */
+.holds-chart {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+}
+
+/* gl/glChrome.js: the hover tooltip and History's zoom bar. */
+.ona-map-tooltip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    margin-top: -6px;
+}
+.ona-map-tooltip::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    margin-left: -6px;
+    margin-bottom: -12px;
+    border: 6px solid transparent;
+    border-top-color: #fff;
+}
+.ona-map-zoom {
+    position: absolute;
+    top: 10px;
+    left: 10px;
+    border: 2px solid rgba(0, 0, 0, 0.2);
+    border-radius: 4px;
+    background-clip: padding-box;
+}
+.ona-map-zoom a {
+    display: block;
+    width: 30px;
+    height: 30px;
+    background-color: #fff;
+    border-bottom: 1px solid #ccc;
+    color: black;
+    font: bold 22px/30px "Lucida Console", Monaco, monospace;
+    text-align: center;
+    text-decoration: none;
+    text-indent: 1px;
+}
+.ona-map-zoom a:hover,
+.ona-map-zoom a:focus { background-color: #f4f4f4; }
+.ona-map-zoom a:first-child { border-radius: 2px 2px 0 0; }
+.ona-map-zoom a:last-child {
+    border-radius: 0 0 2px 2px;
+    border-bottom: none;
+}
+.ona-map-zoom a[aria-disabled="true"] {
+    cursor: default;
+    background-color: #f4f4f4;
+    color: #bbb;
+}
+
+/* ODbL wants the OSM / OpenSeaMap credit visible: faint until hovered. */
+.ona-map-attribution {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    background: rgba(10, 12, 18, 0.4);
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 9px;
+    padding: 1px 5px;
+    line-height: 1.2;
+    border-radius: 3px 0 0 0;
+    transition: opacity 180ms ease, color 180ms ease, background-color 180ms ease;
+}
+.ona-map-attribution:hover,
+.ona-map-attribution:focus-within {
+    background: rgba(10, 12, 18, 0.75);
+    color: rgba(255, 255, 255, 0.85);
+}
+.ona-map-attribution a {
+    color: rgba(255, 255, 255, 0.65);
+    text-decoration: none;
+}
+.ona-map-attribution a:hover,
+.ona-map-attribution a:focus { text-decoration: underline; }
+.ona-map-attribution:hover a,
+.ona-map-attribution:focus-within a {
+    color: rgba(255, 255, 255, 0.95);
+}
+@media (max-width: 600px) {
+    .ona-map-attribution { font-size: 8px; padding: 1px 4px; }
+}
+
+/* The range chip, above the centre stack; C# hides it for the route card. */
+.ona-range-scale {
+    position: absolute;
+    /* Above the centre stack, plus a gap. */
+    bottom: calc(var(--panel-bottom) + var(--bc-stack-h, 64px) + 12px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-controls);
+    /* Not opacity: 0 at rest, which would keep a compositor layer for its shadows. */
+    display: none;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 4px 8px;
+    background: var(--hud-card-bg);
+    border: 1px solid var(--hud-card-stroke-in);
+    box-shadow:
+        0 0 0 1px var(--hud-card-stroke-out),
+        var(--hud-card-halo);
+    border-radius: var(--hud-card-radius);
+    color: var(--hud-ink);
+    font-family: var(--hud-font);
+    font-size: 0.7rem;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    user-select: none;
+    opacity: 0;
+}
+.ona-range-scale.visible {
+    display: inline-flex;
+    opacity: 0.95;
+    transition: opacity 0.12s ease-in;
+}
+/* The "before" opacity of a display flip. */
+@starting-style {
+    .ona-range-scale.visible { opacity: 0; }
+}
+.ona-range-scale-hidden {
+    display: none !important;
+}
+
+.ona-range-scale-label {
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+.ona-range-scale-bar {
+    /* A ruler: the line with end ticks as borders, in the ink of the theme. */
+    display: inline-block;
+    height: 6px;
+    background: linear-gradient(currentColor, currentColor) center / 100% 1.5px no-repeat;
+    color: var(--hud-ink);
+    border-left:  1.5px solid currentColor;
+    border-right: 1.5px solid currentColor;
+}
+/* Dimmer than the distance, which is read first. */
+.ona-range-scale-zoom {
+    color: var(--hud-ink-dim);
+    opacity: 0.75;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+}

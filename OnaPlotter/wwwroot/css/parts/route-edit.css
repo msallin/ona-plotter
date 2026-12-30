@@ -1,0 +1,317 @@
+/* Editing a route: bar, hint and waypoint list. */
+
+.route-edit-bar {
+    position: absolute;
+    bottom: var(--panel-bottom);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-controls);
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    /* Opaque: the chart through it reads as part of it. */
+    background: var(--hud-card-bg);
+    border-radius: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--route-edit-border);
+    /* Wraps, so Save and Cancel are always on screen. */
+    flex-wrap: wrap;
+    justify-content: center;
+    width: max-content;
+    max-width: 95%;
+    scrollbar-width: thin;
+}
+.route-edit-bar > .route-name-input {
+    /* The name takes what is left. */
+    flex: 1 1 auto;
+    min-width: 6rem;
+}
+.route-edit-bar > .map-btn,
+.route-edit-bar > .route-edit-stats {
+    flex: 0 0 auto;
+}
+/* Words; glyphs on compact maps. */
+.route-edit-glyph { display: none; }
+
+/* Keeps the checkbox beside its label. */
+.route-edit-hazard {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    font-size: 0.78rem;
+    color: var(--sk-text-muted);
+    cursor: pointer;
+    user-select: none;
+}
+.route-edit-hazard input[type="checkbox"] {
+    margin: 0;
+    cursor: pointer;
+}
+
+.route-edit-hint {
+    position: absolute;
+    /* Below the chart quick bar. */
+    top: 50px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-controls);
+    background: var(--route-edit-hint-bg);
+    color: var(--route-edit-ink);
+    border-radius: 16px;
+    padding: 6px 14px;
+    font-size: 0.8rem;
+    border: 1px solid var(--route-edit-hint-border);
+    pointer-events: none;
+}
+
+.route-edit-stats {
+    font-size: 0.8rem;
+    color: var(--route-edit-accent);
+    font-weight: 500;
+    padding: 0 8px;
+    font-variant-numeric: tabular-nums;
+}
+
+.route-name-input {
+    background: var(--route-name-bg);
+    border: 1px solid var(--route-name-border);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 0.8rem;
+    color: var(--sk-text);
+    width: 150px;
+    outline: none;
+}
+.route-name-input:focus { border-color: var(--sk-accent); }
+
+/* The waypoint list; capped, it scrolls inside. */
+.route-edit-list {
+    position: absolute;
+    top: 130px;
+    right: 10px;
+    /* Above an expanded HUD card (+5): the list is what is being worked on. */
+    z-index: calc(var(--z-controls) + 10);
+    background: var(--hud-card-bg);
+    border-radius: 8px;
+    border: 1px solid var(--route-edit-border);
+    color: var(--sk-text);
+    /* Capped, yet wide enough for the longest coordinate format. */
+    width: fit-content;
+    max-width: 290px;
+    /* Stops above the edit and control bars. */
+    max-height: calc(100cqb - 130px - var(--panel-bottom) - 72px);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    font-size: 0.78rem;
+}
+
+.route-edit-list-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    /* The count goes to the right with margin-left: auto. */
+    padding: 6px 10px;
+    font-weight: 600;
+    color: var(--route-edit-accent);
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+    font-size: 0.72rem;
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--route-edit-divider);
+    width: 100%;
+    cursor: pointer;
+}
+.route-edit-list-header:hover { background: rgba(255, 255, 255, 0.03); }
+.route-edit-list-chevron {
+    flex: 0 0 auto;
+    font-size: 0.85rem;
+    line-height: 1;
+}
+.route-edit-list.labelled:not(.collapsed) { width: 290px; }
+.route-edit-list.collapsed .route-edit-list-header {
+    /* No divider without a list below. */
+    border-bottom: 0;
+}
+.route-edit-list-header > span:nth-child(2) {
+    flex: 0 1 auto;
+}
+.route-edit-list-header .route-edit-list-count {
+    margin-left: auto;
+}
+
+.route-edit-list-count {
+    background: var(--route-edit-count-bg);
+    color: var(--route-edit-ink);
+    border-radius: 10px;
+    padding: 1px 8px;
+    font-size: 0.72rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.route-edit-list-items {
+    list-style: none;
+    margin: 0;
+    padding: 4px 0;
+    overflow-y: auto;
+}
+
+.route-edit-wp-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 10px;
+    font-variant-numeric: tabular-nums;
+}
+.route-edit-wp-row:hover { background: var(--route-edit-row-hover); }
+/* Virtualized: each row exactly RowHeight (RouteEditPanel.razor). */
+#route-edit-list-items .route-edit-wp-row {
+    box-sizing: border-box;
+    height: 44px;
+}
+
+.route-edit-wp-badge {
+    flex: 0 0 auto;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: #a78bfa;
+    color: #1a1206;
+    font-size: 0.7rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.route-edit-wp-coord {
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Name or description under the coordinate; min-width: 0 lets both truncate. */
+.route-edit-wp-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+.route-edit-wp-label {
+    color: var(--panel-text-muted);
+    font-size: 0.75rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.route-edit-wp-remove {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    border-radius: 4px;
+    background: transparent;
+    /* Theme tokens: white alpha vanishes on the light panel. */
+    color: var(--panel-text-muted);
+    border: 1px solid var(--panel-border);
+    font-size: 0.95rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.route-edit-wp-remove:hover,
+.route-edit-wp-remove:focus {
+    background: var(--sev-danger-bg);
+    color: var(--sev-danger);
+    border-color: rgba(var(--sev-danger-rgb), 0.4);
+    outline: none;
+}
+
+/* The remove button stays 44px. */
+@media (any-pointer: coarse) {
+    .route-edit-list { font-size: 0.8rem; }
+    .route-edit-wp-row { padding: 6px 10px; }
+    /* It toggles the list, so it is a touch target. */
+    .route-edit-list-header { min-height: 44px; }
+    .route-edit-wp-remove {
+        width: 44px;
+        height: 44px;
+        font-size: 1.2rem;
+    }
+}
+
+/* Compact editing: the bar wraps so Save and Cancel stay on screen. Hint and
+   list take the top and stop above the lifted cards; on too short a map the list
+   keeps header and one row, which Stby draws over. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .map-container .route-edit-bar {
+        left: var(--hud-edge);
+        right: var(--hud-edge);
+        transform: none;
+        width: auto;
+        max-width: none;
+    }
+    .map-container .route-edit-bar > .route-name-input {
+        flex: 1 1 10rem;
+        min-width: 0;
+        text-overflow: ellipsis;
+    }
+    .map-container .route-edit-bar > .route-edit-stats {
+        font-size: 0.72rem;
+        padding: 0 4px;
+        white-space: nowrap;
+    }
+    .map-container .route-edit-bar > .map-btn {
+        flex: 1 1 auto;
+        min-height: 44px;
+    }
+    .map-container .route-edit-bar > .route-edit-glyph-btn {
+        flex: 0 0 auto;
+        min-width: 44px;
+        padding: 0 10px;
+    }
+    .map-container .route-edit-word { display: none; }
+    .map-container .route-edit-glyph {
+        display: inline;
+        font-size: 1.1rem;
+        line-height: 1;
+    }
+
+    .map-container:has(> .chart-quick-bar > .harbor-chip) > :is(.route-edit-hint, .route-edit-list) {
+        --edit-chip-band: calc(44px + var(--hud-gap));
+    }
+    /* left + right + auto margins: left: 50% would wrap it in half the map. */
+    .map-container .route-edit-hint {
+        top: var(--edit-top);
+        left: var(--hud-edge);
+        right: var(--hud-edge);
+        transform: none;
+        width: fit-content;
+        margin-inline: auto;
+        max-width: calc(100% - 2 * var(--hud-edge));
+    }
+    .map-container .route-edit-list {
+        top: var(--edit-top);
+        right: var(--hud-edge);
+        max-width: calc(100% - 2 * var(--hud-edge));
+        max-height: max(var(--edit-list-floor), min(33cqb, var(--edit-room)));
+    }
+    .map-container .route-edit-list.collapsible:not(.collapsed) {
+        max-height: max(var(--edit-list-floor), min(50cqb, var(--edit-room)));
+    }
+}
+/* 44px rows, as the remove button is. */
+@media (any-pointer: coarse) {
+    @container map (max-width: 719px) or (max-height: 440px) {
+        .map-container .route-edit-wp-row { padding: 0 8px; }
+    }
+}
+
+/* Only the header chip, so the chart and cards show. After the compact list, whose
+   height it drops at the same specificity. */
+.route-edit-list.collapsed {
+    max-height: none;
+    width: auto;
+}

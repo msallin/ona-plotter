@@ -1,0 +1,205 @@
+/* The alarm log: a dropdown under its button, a sheet on phones. */
+
+/* A tap outside closes the log. */
+.alarm-log-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-alarm) - 1);
+    background: transparent;
+}
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .alarm-log-backdrop { background: rgba(0, 0, 0, 0.35); }
+}
+
+/* A dropdown under the Log button, a bottom sheet on phones; the list scrolls
+   under a pinned header. */
+.alarm-log-panel {
+    position: fixed;
+    top: var(--below-topbar);
+    right: 56px;
+    /* Grows with the screen, or alarm messages clip on a wide one. */
+    width: clamp(360px, 28vw, 560px);
+    max-width: calc(100vw - 72px);
+    max-height: calc(var(--content-height) - 16px);
+    z-index: calc(var(--z-alarm) + 1);
+    background: var(--panel-bg-strong);
+    border: 1px solid var(--panel-border);
+    border-radius: 8px;
+    color: var(--panel-text);
+    box-shadow: var(--panel-shadow);
+    display: flex;
+    flex-direction: column;
+    animation: alarm-log-pop 0.18s ease-out;
+}
+/* The snooze chips' query, so drawer and chips agree. Starts below the topbar, so
+   the blinking button stays tappable to close it. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .alarm-log-panel {
+        right: 0;
+        left: 0;
+        bottom: 0;
+        width: 100%;
+        max-width: none;
+        height: auto;
+        max-height: none;
+        border-radius: 0;
+        border: none;
+        padding-bottom: var(--safe-bottom);
+        animation: alarm-log-slide-up 0.22s ease-out;
+    }
+}
+@keyframes alarm-log-pop {
+    from { opacity: 0; transform: translateY(-6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes alarm-log-slide-up {
+    from { transform: translateY(100%); }
+    to   { transform: translateY(0); }
+}
+
+/* No page scroll behind the sheet. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .page.page-alarm-log-open {
+        overflow: hidden;
+        height: var(--app-height);
+    }
+}
+
+.alarm-log-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--panel-border);
+    flex-shrink: 0;
+}
+.alarm-log-close {
+    background: none;
+    border: none;
+    color: var(--panel-text-muted);
+    font-size: 1rem;
+    cursor: pointer;
+    padding: 2px 8px;
+}
+.alarm-log-close:hover { color: var(--panel-text); }
+@media (any-pointer: coarse) {
+    .alarm-log-close { min-height: 44px; min-width: 44px; font-size: 1.2rem; }
+}
+.alarm-log-empty { padding: 20px; color: var(--panel-text-muted); text-align: center; font-size: 0.85rem; }
+.alarm-log-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    flex: 1;
+}
+/* time, title, reason, message on one line */
+.alarm-log-item {
+    display: grid;
+    grid-template-columns: auto auto auto 1fr;
+    gap: 8px;
+    padding: 8px 14px;
+    font-size: 0.78rem;
+    border-bottom: 1px solid var(--panel-border);
+    align-items: baseline;
+}
+/* Phone: time, title and reason, then the message. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .alarm-log-item {
+        grid-template-columns: auto 1fr auto;
+        grid-template-areas:
+            "time  title  reason"
+            "msg   msg    msg";
+        padding: 10px 16px;
+        gap: 4px 8px;
+    }
+    .alarm-log-time { grid-area: time; }
+    .alarm-log-title { grid-area: title; }
+    .alarm-log-reason { grid-area: reason; }
+    .alarm-log-msg { grid-area: msg; padding-top: 2px; }
+}
+.alarm-log-item:last-child { border-bottom: none; }
+/* The history only grows; off-screen rows skip layout and paint (.rawstream-entry). */
+.alarm-log-recent .alarm-log-item {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 36px;
+}
+.alarm-log-time { color: var(--panel-text-muted); font-variant-numeric: tabular-nums; font-size: 0.72rem; }
+.alarm-log-title { color: var(--panel-text); font-weight: 600; }
+/* "x3" on a run of the same alarm. */
+.alarm-log-count {
+    color: var(--panel-text-muted);
+    font-size: 0.7rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 3px;
+    padding: 1px 5px;
+    margin-left: 2px;
+}
+.alarm-log-reason { color: var(--panel-text-muted); font-size: 0.72rem; }
+.alarm-log-msg { color: var(--panel-text-muted); }
+/* By disposition: dismissed, snoozed, cleared by itself. */
+.alarm-log-userdismissed .alarm-log-title { color: var(--sev-danger); }
+.alarm-log-usersnoozed .alarm-log-title { color: var(--sev-warn); }
+.alarm-log-autocleared .alarm-log-title { color: var(--sev-ok); }
+
+/* Compact, so the rows below stay above the fold on a phone. */
+.alarm-log-section-title {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--panel-text-muted);
+    padding: 10px 14px 4px;
+}
+/* Active alarms stand out from history; actions on their own row keep their size
+   on a phone. */
+.alarm-log-active-item {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+        "title    msg"
+        "actions  actions";
+    align-items: baseline;
+    gap: 4px 10px;
+    padding: 12px 14px;
+    border-left: 4px solid transparent;
+}
+.alarm-log-active-danger {
+    background: rgba(var(--sev-danger-rgb), 0.18);
+    border-left-color: var(--sev-danger);
+}
+.alarm-log-active-warn {
+    background: rgba(var(--sev-warn-rgb), 0.18);
+    border-left-color: var(--sev-warn);
+}
+.alarm-log-active-item .alarm-log-title { grid-area: title; font-size: 0.95rem; }
+.alarm-log-active-item .alarm-log-msg { grid-area: msg; color: var(--panel-text); }
+.alarm-log-active-item .alarm-log-active-actions {
+    grid-area: actions;
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+}
+/* Panel ink: the banner's severity ink would vanish on the panel. */
+.alarm-log-active-item .alarm-log-active-actions > button {
+    flex: 1 1 auto;
+    min-width: 130px;
+    background: var(--hud-btn-bg);
+    border-color: var(--panel-border);
+    color: var(--panel-text);
+}
+.alarm-log-active-item .alarm-log-active-actions > button:hover {
+    background: var(--hud-btn-bg-hover);
+}
+.alarm-log-active-item .alarm-log-active-actions > .alarm-action-danger {
+    border-color: var(--sev-danger);
+    color: var(--sev-danger);
+    position: relative;
+    overflow: hidden;
+}
+.alarm-action-danger.alarm-holding::after {
+    background: rgba(var(--sev-danger-rgb), 0.3);
+}
