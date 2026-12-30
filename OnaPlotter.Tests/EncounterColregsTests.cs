@@ -211,6 +211,40 @@ public class EncounterColregsTests
         await Assert.That(LabelsOfAPass(weAreFaster, ownType, null)).Contains(byBearingAlone);
     }
 
+    /// <summary>A boat on our course at 2 m/s that we pass 200 m off, too wide
+    /// for any band, abeam after 300 s.</summary>
+    /// <param name="side">1 for a boat to starboard of us, -1 to port.</param>
+    /// <param name="seconds">When.</param>
+    private static AisVessel PassedWide(int side, int seconds) => Target(900 - 3 * seconds, 200 * side, 0, 2);
+
+    [Test]
+    [Arguments(-1, "CrossingFromPort StandOn")]
+    [Arguments(1, "CrossingFromStarboard GiveWay")]
+    public async Task OurOvertaking_TooWideForABand_StaysOne_ToPastAndClear(int side, string byBearingAlone)
+    {
+        var evaluator = NewEvaluator();
+        var labels = new HashSet<string>();
+        for (int s = 0; s <= 600; s += 10)
+        {
+            labels.Add(Judge(evaluator, PassedWide(side, s), s));
+            await Assert.That(evaluator.Assess(Reported(PassedWide(side, s), s), JudgedOwn, T0.AddSeconds(s)).Threat)
+                .IsEqualTo(Cpa.Threat.None);
+        }
+        await Assert.That(labels).IsEquivalentTo(["Overtaking GiveWay"]);
+        await Assert.That(Read(Own(), PassedWide(side, 290))).IsEqualTo(byBearingAlone);
+    }
+
+    [Test]
+    public async Task ABoatWeOvertake_ThatTurnsToCrossFromStarboard_IsGivenWayToThroughout()
+    {
+        var evaluator = NewEvaluator();
+        var labels = new List<string>();
+        for (int s = 0; s <= 100; s += 10) labels.Add(Judge(evaluator, PassedWide(1, s), s));
+        // From 600 m ahead and 200 m to starboard she steers west.
+        for (int s = 5; s <= 40; s += 5) labels.Add(Judge(evaluator, Target(600 - 5 * s, 200 - 2 * s, 270, 2), 100 + s));
+        await Assert.That(labels.Distinct()).IsEquivalentTo(["Overtaking GiveWay", "CrossingFromStarboard GiveWay"]);
+    }
+
     // --- a crossing keeps its side -------------------------------------------
 
     [Test]

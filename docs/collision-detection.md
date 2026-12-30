@@ -84,22 +84,33 @@ The top banner surfaces the most pressing threat. For CPA it reads:
 
 > CPA  *BOAT NAME*: CPA 0.34nm T -8′ - Crossing (S), Give way
 
-The COLREGS hint after the dash names the encounter and your duty, the same
-as in the popup and the vessel list. It covers Rules 13 to 15 and, by your
-own vessel type in Settings and the target's reported state, Rule 18: you
-give way to a vessel not under command, restricted or fishing, and are never
-told to stand on for one constrained by her draught. Under power you give way to
-one that sails, by her AIS ship type or her reported state. An overtaking stays one
-until past and clear. A crossing is named by the side the boat bears on when it
-first becomes a risk, close to the bow too, and keeps that side while the
-bearing wanders over the bow and until the boat has passed. It does not become an
-overtaking when a turn or an unsteady course takes one boat abaft the other's
-beam: who had to give way still has to. It changes only when the two come to meet
-head-on, or the boat turns back from the other side. Where OnaPlotter's own CPA
-judgement sees no risk (Harbor mode, its CPA alarm switched off, a boat only the
-plugin warns of), the hint goes by the bearing of the moment. There is no hint
-while either boat is stopped or moored, while own position or motion is lost,
-or where no rule fits; Rules 9, 10, 12 and 19 are not covered.
+The COLREGS hint after the dash names the encounter and your duty, the same as
+in the popup and the vessel list. It covers Rules 13 to 15 and, by your own
+vessel type in Settings and the target's reported state, Rule 18: you give way
+to a vessel not under command, restricted or fishing, and are never told to
+stand on for one constrained by her draught. Under power you give way to one
+that sails, by her AIS ship type or her reported state.
+
+Until a boat is a risk the hint goes by the bearing of the moment. From then on
+the encounter settles once the bearing has said the same for 10 seconds, over
+reports of hers at least that far apart, so an unsteady course just then fixes
+no wrong duty. An overtaking of yours, within a mile, settles before that too:
+you keep clear also when you pass wide.
+
+A settled overtaking stays one until past and clear. A crossing is named by the
+side the boat bears on when it first becomes a risk, close to the bow too, and
+keeps that side while the bearing wanders over the bow and until the boat has
+passed. Once settled it does not become an overtaking of you when a turn or an
+unsteady course takes her abaft your beam: if you had to give way you still have
+to. It changes when the two come to meet head-on, when the boat turns back from
+the other side, or when you come up on her from abaft her beam, as after she
+turned onto your course ahead of you: then you overtake her and keep clear.
+
+Where OnaPlotter's own CPA judgement sees no risk (Harbor mode, its CPA alarm
+switched off, a boat that passes well clear or that only the plugin warns of),
+the hint otherwise goes by the bearing of the moment. There is no hint while
+either boat is stopped or moored, while own position or motion is lost, or where
+no rule fits; Rules 9, 10, 12 and 19 are not covered.
 
 ### Two sources: the server plugin first, this plotter for the rest
 
