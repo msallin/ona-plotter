@@ -30,16 +30,11 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// </summary>
 public sealed class ServerNotificationStore
 {
-    /// <summary>Hard cap on active notifications. A buggy plugin
-    /// publishing under unique paths (e.g. <c>notifications.junk.{seq}</c>
-    /// on a counter) could otherwise grow this dictionary without bound
-    /// on a long passage and OOM the WASM heap. 256 is a generous ceiling
-    /// - a vessel with every standard plugin armed simultaneously sees
-    /// less than a dozen active paths in practice. When the cap is hit
-    /// we refuse the new entry rather than evict an existing one; the
-    /// next clean delta will overwrite the placeholder so a transient
-    /// flood doesn't permanently mask real alarms. MOB alarms may fill
-    /// the store to twice this, so other paths cannot crowd one out.</summary>
+    /// <summary>Most notifications kept, so that a plugin that makes up a new
+    /// path for each can't exhaust the browser's memory; a boat with every
+    /// standard plugin has less than a dozen. Past it a new path is refused
+    /// and none that stands is dropped. MOB alarms may fill the store to twice
+    /// this, so other paths cannot crowd one out.</summary>
     public const int MaxActiveNotifications = 256;
 
     private readonly Dictionary<string, ServerNotification> _byPath
@@ -227,8 +222,8 @@ public sealed class ServerNotificationStore
     /// <summary>Apply a notification delta. A value with a state arms; one
     /// without, or "normal"/"cleared", clears. Re-arming an
     /// already-active path with a different message updates the entry
-    /// in-place. Returns true when the active set changed (caller can
-    /// fire an OnChanged event).
+    /// in-place. Returns true when the active set changed;
+    /// <see cref="OnPathChanged"/> has told of it by then.
     /// <para>
     /// <see cref="NotificationValue.Id"/> and
     /// <see cref="NotificationValue.Status"/> are null from servers before
@@ -310,8 +305,6 @@ public sealed class ServerNotificationStore
             string.IsNullOrWhiteSpace(value.Location) ? null : value.Location.Trim());
         if (existing is not null && existing == notif)
         {
-            // Idempotent: same exact notification re-applied. No state
-            // change, no caller event needed.
             return false;
         }
         _byPath[path] = notif;

@@ -430,8 +430,9 @@ binds units 3 to 8 sets 1 active again before the next batch.
 - **`GlyphAtlas`** is the label texture and the placer's `ILabelMetrics`:
   one entry per distinct (text, `LabelLook`), drawn by the browser's text
   engine at the device pixel ratio. Its doc comment holds the rules of room,
-  stale entries, rebuilds, failures and pending labels; `AtlasRoomSchedule`
-  holds when it tries a repack and when it may compact.
+  stale entries, rebuilds, failures and pending labels; `GlyphSlots` picks the
+  slots and packs them, `AtlasRoomSchedule` holds when a repack is tried and
+  when it may compact.
 - **Ownership.** `MapLifetime.Start` makes one per engine, attaches it
   (`Attach(host)`: the Glyphs phase and `ContextRestored`, no host edit) and
   releases it after the session's layers and before the host. The chart
@@ -482,8 +483,9 @@ binds units 3 to 8 sets 1 active again before the next batch.
 - **Label texts.** Layers whose label figures flip take their strings from
   `RecentTexts` (the own ship's vector, the MOB line); the CPA chips format
   only when their figures change (`AisLabelCandidates`).
-- See `GlyphAtlasTests`, `GlyphAtlasRoomTests`, `LabelFlipTests`,
-  `PlacedLabelBatchTests` and `glAtlas.test.mjs`/`glRenderer.test.mjs`.
+- See `GlyphAtlasTests`, `GlyphSlotsTests`, `GlyphAtlasRoomTests`,
+  `GlyphAtlasFuzzTests`, `LabelFlipTests`, `PlacedLabelBatchTests` and
+  `glAtlas.test.mjs`/`glRenderer.test.mjs`.
 
 ### 5.4 Created textures
 

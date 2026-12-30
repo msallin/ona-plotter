@@ -762,6 +762,36 @@ public class AlarmManagerTests
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task TapOnWhatIsAlreadyGone_ChangesNothing()
+    {
+        // A banner or chip can be tapped a moment after its alarm or snooze
+        // ended.
+        var (mgr, _, _) = NewMgrWith();
+        var gone = new AlarmInfo(AlarmRuleId.Cpa, "CPA", "msg", AlarmSeverity.Danger, "vessels.x");
+        int fires = 0;
+        mgr.OnAlarmsChanged += () => fires++;
+
+        await mgr.DismissAsync(gone);
+        mgr.Clear(gone);
+        await mgr.UnsnoozeAsync("vessels.x");
+
+        await Assert.That(fires).IsEqualTo(0);
+        await Assert.That(mgr.DismissedHistory).IsEmpty();
+    }
+
+    [Test]
+    public async Task Snooze_OfAnAlarmWithoutATarget_IsRefused()
+    {
+        var (mgr, _, _) = NewMgrWith(new StubRule("A", 100, AlarmSeverity.Danger));
+        mgr.Evaluate(Nav(), []);
+
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
+
+        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
+        await Assert.That(mgr.SnoozedTargets).IsEmpty();
+    }
+
     // --- snooze ledger read by the chart / vessel list -----------------
 
     [Test]
@@ -1349,6 +1379,23 @@ public class AlarmManagerTests
         await mgr.InitializeAsync();
         await Assert.That(mgr.SnoozedTargets.Count).IsEqualTo(1);
         await Assert.That(mgr.SnoozedTargets[0].TargetKey).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
+    }
+
+    [Test]
+    public async Task InitializeAsync_TellsTheListenersOfRestoredSnoozes()
+    {
+        var kv = new InMemoryKv();
+        var clock = new MutableClock();
+        var before = NewMgrWithKv(kv, clock, new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x"));
+        before.Evaluate(Nav(), []);
+        await before.SnoozeAsync(before.ActiveAlarm!);
+        var mgr = NewMgrWithKv(kv, clock);
+        int snoozedWhenTold = 0;
+        mgr.OnAlarmsChanged += () => snoozedWhenTold = mgr.SnoozedTargets.Count;
+
+        await mgr.InitializeAsync();
+
+        await Assert.That(snoozedWhenTold).IsEqualTo(1);
     }
 
     [Test]

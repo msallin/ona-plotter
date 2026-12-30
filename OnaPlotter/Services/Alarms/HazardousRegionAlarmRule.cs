@@ -10,14 +10,9 @@ namespace OnaPlotter.Services.Alarms;
 /// a polygon over a reef / no-go area / racing exclusion zone, ticks
 /// "hazard", and a Danger banner appears whenever the boat enters it.
 ///
-/// <para>Multi-region semantics: every hazardous region the boat sits
-/// inside emits its own alarm via <see cref="IAlarmRule.CheckMany"/>.
-/// Two overlapping hazards (e.g. "Shipping lane" + "No anchorage")
-/// stack as two banners with distinct titles, so the helm can
-/// dismiss them independently. The shared rule title "HAZARD" is
-/// suffixed with the region's name; the AlarmManager keys on
-/// (title, target) so per-region keys keep dismiss / cooldown state
-/// separate.</para>
+/// <para>Every hazardous region the boat is in is an alarm of its own: the
+/// message names the region, and its id is the target key, so each is
+/// dismissed alone.</para>
 ///
 /// <para>Auto-clear: once the boat exits the region, the alarm
 /// disappears on its own (no helm action required). That matches
@@ -56,11 +51,6 @@ public sealed class HazardousRegionAlarmRule : IAlarmRule
             string label = !string.IsNullOrWhiteSpace(region.Name) ? region.Name!
                 : !string.IsNullOrWhiteSpace(region.Id) ? region.Id
                 : "(unnamed hazard)";
-            // TargetKey = region id so AlarmManager's per-key
-            // dismiss + cooldown state tracks each hazard
-            // independently. A region with no Id (test-fixture
-            // edge case) still produces a stable key from the
-            // label.
             string targetKey = string.IsNullOrEmpty(region.Id) ? label : region.Id;
 
             yield return new AlarmInfo(

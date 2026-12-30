@@ -8,8 +8,8 @@ namespace OnaPlotter.Engine.Render;
 /// one kind of label and waste little.
 /// <para>A shelf takes a slot no more than a quarter shorter than itself,
 /// so a short Name pill never sits in a tall chip shelf. Freed slots are
-/// not tracked here: <see cref="GlyphAtlas"/> hands a stale entry's slot to
-/// a new one itself and compacts when that is not enough.</para>
+/// not tracked here: <see cref="GlyphSlots"/> hands a stale entry's slot to
+/// a new one itself.</para>
 /// <para>Example, width 100: slots 40 x 20, 40 x 20, 40 x 20, 30 x 36 go to
 /// (0, 0), (40, 0), (0, 20) on a second 20-high shelf, and (0, 40) on a
 /// 36-high one; <see cref="UsedHeight"/> is 76.</para>

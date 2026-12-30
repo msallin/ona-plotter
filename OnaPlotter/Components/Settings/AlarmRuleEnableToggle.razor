@@ -1,19 +1,6 @@
-@* Inline enable / disable switch for one alarm rule. Used by the
-   per-alarm cards on the Settings page so the threshold + arm
-   state sit in the same card. Reads from
-   IAppSettings.DisabledAlarmRules and writes through
-   SetAlarmRulesDisabledAsync. It redraws when the settings change: the
-   master switch writes the same one.
-
-   The component is intentionally small (one switch + a one-line
-   semantic). No prose; the surrounding card carries the
-   description so this stays a tight, repeatable affordance.
-
-   Keyed by AlarmRuleId so the persisted key can't drift from the
-   rule it controls; the label is the persisted key (the short
-   uppercase rule name the helm already knows). id is derived from
-   the key so each switch + label pair is uniquely associated even
-   when many of these render on the same page. *@
+@* Settings switch of one alarm rule. The label and the id come from the
+   persisted key, so they are unique on the page. It redraws when the settings
+   change: the master switch writes the same one. *@
 
 @using OnaPlotter.Models
 @implements IDisposable

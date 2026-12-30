@@ -431,7 +431,7 @@ table is where to start.
 | CPA settings                   | `OnaPlotter/Services/AppSettingsService.cs` (`LoadCpaAsync`, `CpaZoneSet`) |
 | Moored classification          | `OnaPlotter/Services/MooredVesselTracker.cs`              |
 | Meaning of `navigation.state`  | `OnaPlotter/Services/NavigationStates.cs`                 |
-| Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeAsync`, snooze ledger) |
+| Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeAsync`); snoozes in `OnaPlotter/Services/Alarms/SnoozeLedger.cs` |
 | CPA alarm rule                 | `OnaPlotter/Services/Alarms/CpaAlarmRule.cs`              |
 | Server plugin alarms           | `OnaPlotter/Services/Alarms/CollisionAlertsAlarmRule.cs`  |
 | Server plugin paths and target keys | `OnaPlotter/Services/ServerNotifications/CollisionAlertPaths.cs` |

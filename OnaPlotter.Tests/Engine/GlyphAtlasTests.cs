@@ -502,7 +502,7 @@ public class GlyphAtlasTests
             rig.Settle();
         }
         await Assert.That(names[50..].Count(c => rig.Glyphs.TryMeasure(c.Text, c.Look, out _, out _)))
-            .IsGreaterThanOrEqualTo(shown - shown / GlyphAtlas.StaleShareForCompaction);
+            .IsGreaterThanOrEqualTo(shown - shown / GlyphSlots.StaleShareForCompaction);
     }
 
     [Test]
@@ -871,16 +871,23 @@ public class GlyphAtlasTests
             .IsEqualTo(Rgba.FromPacked(bridge.ResolveColor("var(--map-bearing, #06b6d4)")).WithOpacity(0.92));
         var water = table.AsSpan((int)LabelLook.WaterName * LabelLooks.Stride, LabelLooks.Stride).ToArray();
         await Assert.That((water[0], water[12], water[14])).IsEqualTo((11d, 1.5, 1d));
-        await Assert.That(Rgba.FromPacked((int)water[13])).IsEqualTo(Rgba.FromPacked(bridge.ResolveColor(LabelLooks.Dark.WaterNameStyle.Halo)));
+        await Assert.That(Rgba.FromPacked((int)water[13])).IsEqualTo(Rgba.FromPacked(bridge.ResolveColor(LabelLooks.Dark.Of(LabelLook.WaterName).Halo)));
         await Assert.That((route[12], route[14])).IsEqualTo((0d, 0d));
         await Assert.That(bridge.Log).Contains("color var(--sev-warn, #f59e0b)");
         await Assert.That(bridge.Log).Contains("color #fecaca");
-        await Assert.That(() => LabelLooks.Dark.Of((LabelLook)LabelLookSet.Count)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new LabelLooks(" ", LabelLooks.Dark.NameStyle, LabelLooks.Dark.CpaDangerStyle, LabelLooks.Dark.CpaWarnStyle,
-            LabelLooks.Dark.VectorStyle, LabelLooks.Dark.RangeRingStyle, LabelLooks.Dark.RadarRingStyle, LabelLooks.Dark.RadarRingActiveStyle,
-            LabelLooks.Dark.RouteWaypointStyle, LabelLooks.Dark.EditNumberStyle, LabelLooks.Dark.MeasureStyle, LabelLooks.Dark.RouteLegStyle,
-            LabelLooks.Dark.MapCityStyle, LabelLooks.Dark.MapNameStyle, LabelLooks.Dark.WaterNameStyle, LabelLooks.Dark.DriftStyle))
-            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    [MatrixDataSource]
+    public async Task Every_Look_Has_A_Style(
+        [Matrix(ChartThemeKind.Dark, ChartThemeKind.Light, ChartThemeKind.Night, ChartThemeKind.HighContrast)] ChartThemeKind kind,
+        [Matrix(false, true)] bool bigType)
+    {
+        var looks = LabelLooks.For(kind, bigType);
+
+        foreach (var look in Enum.GetValues<LabelLook>())
+            await Assert.That(looks.Of(look).FontPx).IsGreaterThan(0).Because($"{look}");
+        await Assert.That(() => looks.Of((LabelLook)LabelLookSet.Count)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -890,18 +897,18 @@ public class GlyphAtlasTests
     {
         var looks = LabelLooks.For(ChartThemeKind.HighContrast, bigType);
 
-        foreach (var box in new[] { looks.NameStyle, looks.VectorStyle, looks.MeasureStyle, looks.RouteLegStyle })
+        foreach (var box in new[] { looks.Of(LabelLook.Name), looks.Of(LabelLook.Vector), looks.Of(LabelLook.Measure), looks.Of(LabelLook.RouteLeg) })
         {
             await Assert.That((box.Fill, box.BorderPx, box.FillOpacity)).IsEqualTo(("#ffffff", 1d, 1d));
             await Assert.That(box.Border).IsEqualTo("var(--map-label-edge, #000000)");
             await Assert.That(box.Text).Contains("#000000");
         }
         // The CPA chips keep their severity's border.
-        await Assert.That((looks.CpaDangerStyle.Fill, looks.CpaWarnStyle.Fill)).IsEqualTo(("#ffffff", "#ffffff"));
-        await Assert.That(looks.CpaDangerStyle.Border).Contains("--sev-danger");
-        await Assert.That(looks.CpaWarnStyle.Border).Contains("--sev-warn");
-        await Assert.That(looks.MapNameStyle.Text).Contains("#000000");
-        await Assert.That(looks.MapNameStyle.Halo).Contains("#ffffff");
+        await Assert.That((looks.Of(LabelLook.CpaDanger).Fill, looks.Of(LabelLook.CpaWarn).Fill)).IsEqualTo(("#ffffff", "#ffffff"));
+        await Assert.That(looks.Of(LabelLook.CpaDanger).Border).Contains("--sev-danger");
+        await Assert.That(looks.Of(LabelLook.CpaWarn).Border).Contains("--sev-warn");
+        await Assert.That(looks.Of(LabelLook.MapName).Text).Contains("#000000");
+        await Assert.That(looks.Of(LabelLook.MapName).Halo).Contains("#ffffff");
     }
 
     [Test]
@@ -913,8 +920,8 @@ public class GlyphAtlasTests
     public async Task Each_Theme_And_Type_Size_Has_Its_Looks(ChartThemeKind kind, bool bigType)
     {
         var looks = LabelLooks.For(kind, bigType);
-        var name = looks.NameStyle;
-        var chip = looks.CpaWarnStyle;
+        var name = looks.Of(LabelLook.Name);
+        var chip = looks.Of(LabelLook.CpaWarn);
 
         // Big type: a name 14 px at 1.15, padding 3 x 7; a CPA chip 14 px,
         // title 15.5 px, padding 5 x 10.

@@ -73,14 +73,10 @@ public sealed class AnchorTideAlarmRule(TimeProvider time) : SingleAlarmRule
     public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.navigation.anchor.tide";
 
-    // Once the helm dismisses ANCHOR TIDE, don't keep re-nagging every
-    // 30s (the manager's default cooldown) - the warning is about a
-    // predicted event hours away, so the helm's "yes, I know" sticks
-    // for that low. It re-arms when the warning gets worse (Warn ->
-    // Danger) or moves to an earlier low, once the dismissed low has
-    // passed (the next night's
-    // low is a new event; a 24 h look-ahead would otherwise let one
-    // dismiss silence a multi-day stay), and when the anchor is lifted.
+    // The warning is of an event hours away, so a dismiss holds for that low
+    // and not just for the manager's cooldown. It ends when the warning gets
+    // worse or moves to an earlier low, when the low has passed (the next
+    // night's is a new event), and when the anchor is lifted.
     private bool _dismissed;
     private AlarmSeverity _dismissedSeverity;
     private DateTime _dismissedLowUtc;

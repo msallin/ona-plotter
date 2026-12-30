@@ -57,50 +57,45 @@ public enum LabelAlign : byte
 /// How a label is drawn: font, padding, colours and line layout. The
 /// placer measures a box by text and look, and the renderer draws it in
 /// that look; neither needs to know which layer offered it.
-/// When adding a look: add it here, and its font, padding and colours
-/// where labels are rasterised.
+/// When adding a look: add it here, move <see cref="LabelLookSet"/>, and give
+/// it a style in <see cref="Render.LabelLooks"/>.
 /// </summary>
 public enum LabelLook : byte
 {
-    /// <summary>The chart-label pill: one line, the 11 px label font. Vessel,
-    /// AtoN and POI names.</summary>
+    /// <summary>The chart-label pill: vessel, AtoN and POI names.</summary>
     Name = 0,
-    /// <summary>A CPA chip with the alarm border: the title in bold on
-    /// the first line, the figures on the second (the 11 px chip
-    /// font).</summary>
+    /// <summary>A CPA chip with the alarm border: the title on the first
+    /// line, the figures on the second.</summary>
     CpaDanger = 1,
     /// <summary>A CPA chip with the warning border, laid out as
     /// <see cref="CpaDanger"/>.</summary>
     CpaWarn = 2,
-    /// <summary>The own COG vector's tip label: a dark 10 px pill with light
-    /// blue ink, the same in every theme.</summary>
+    /// <summary>The own COG vector's tip label, a small pill.</summary>
     Vector = 3,
-    /// <summary>A distance ring's label:
-    /// 10 px bold ink, no box.</summary>
+    /// <summary>A distance ring's label, no box.</summary>
     RangeRing = 4,
-    /// <summary>An inner radar range ring's label:
-    /// 10 px weight 500 in <c>--map-radar-ring-label</c>, no box.</summary>
+    /// <summary>An inner radar range ring's label, no box.</summary>
     RadarRing = 5,
-    /// <summary>The outer (active) radar ring's label: 11 px bold in
-    /// <c>--map-radar-ring-label-active</c>, no box.</summary>
+    /// <summary>The outer (active) radar ring's label, heavier than
+    /// <see cref="RadarRing"/>.</summary>
     RadarRingActive = 6,
-    /// <summary>The active route's next-waypoint label: 11 px semibold
-    /// on the bearing colour, the same in every type size.</summary>
+    /// <summary>The active route's next-waypoint label, on the bearing
+    /// line's colour.</summary>
     RouteWaypoint = 7,
-    /// <summary>The number in an edit handle:
-    /// 11 px bold on the handle's colour, no box.</summary>
+    /// <summary>The number in an edit handle, on the handle's colour, no
+    /// box.</summary>
     EditNumber = 8,
-    /// <summary>A measured leg's label and a drag's distance: 11.5 px in the
-    /// app's ink on a bordered panel.</summary>
+    /// <summary>A measured leg's label and a drag's distance, on a bordered
+    /// panel.</summary>
     Measure = 9,
-    /// <summary>The length of a leg of the route being edited: 10.5 px on a
-    /// small bordered panel.</summary>
+    /// <summary>The length of a leg of the route being edited, on a small
+    /// bordered panel.</summary>
     RouteLeg = 10,
     /// <summary>A city of the map itself: larger than
     /// <see cref="MapName"/>.</summary>
     MapCity = 11,
-    /// <summary>Another name on the map's land: no box, dark ink in a light
-    /// halo.</summary>
+    /// <summary>Another name on the map's land: no box, a halo in the
+    /// land's colour.</summary>
     MapName = 12,
     /// <summary>A name on the map's water: italic, in the ink of the
     /// water.</summary>

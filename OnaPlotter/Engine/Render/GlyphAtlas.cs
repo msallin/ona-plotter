@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Utilities;
@@ -27,8 +28,8 @@ namespace OnaPlotter.Engine.Render;
 /// A change to the label set never rebuilds the atlas, and a frame in which
 /// no source changed crosses nothing to JS and allocates nothing.</para>
 ///
-/// <para><b>Room.</b> Entries sit on shelves (<see cref="GlyphShelves"/>)
-/// in a texture <see cref="MaxWidthPx"/> wide (or the GPU's largest side)
+/// <para><b>Room.</b> Entries sit in slots (<see cref="GlyphSlots"/>) of a
+/// texture <see cref="MaxWidthPx"/> wide (or the GPU's largest side)
 /// whose height grows by rebuilds, up to the GPU's limit
 /// (<see cref="IGlBridge.MaxAtlasSize"/>). An entry no source offers any more
 /// is stale: it keeps its slot until a new entry needs the room. Each new
@@ -54,8 +55,9 @@ namespace OnaPlotter.Engine.Render;
 /// entry is never evicted. The label that lost its slot is placed again in
 /// that frame. With no such slot that fits, the repack is tried in that
 /// frame, and made, over lower labels too, when it takes a Distress label or
-/// all of them in; one that only takes some of the Danger labels in is made
-/// at most once per <see cref="AtlasRoomSchedule.RoomTrialHoldMs"/>.</item>
+/// all of them in, and again while that takes in another; one that only takes
+/// some of the Danger labels in is made at most once per
+/// <see cref="AtlasRoomSchedule.RoomTrialHoldMs"/>.</item>
 /// </list>
 /// A Distress or Danger label is left out only in the cases of
 /// <see cref="LeftOutDangerCount"/>; a full atlas and a left-out
@@ -127,10 +129,6 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// w, h.</summary>
     public const int PlacementStride = 5;
 
-    /// <summary>At the largest size a lower label compacts the atlas only
-    /// when at least this share (1 / n) of it is stale.</summary>
-    public const int StaleShareForCompaction = 8;
-
     /// <summary>Frame time, in ms, the texture outlives the last label: long
     /// enough that a helm zooming out to look ahead and back in, or flicking
     /// the labels off and on, never waits for the labels to be redrawn;
@@ -145,69 +143,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// is left out.</summary>
     public const int EmptyMeasureRetries = 2;
 
-    private sealed class Entry
-    {
-        public string Text = "";
-        public LabelLook Look;
-        public LabelPriority Priority;
-        // Its priority at the end of the scan before.
-        public LabelPriority PriorityBefore;
-        // The scan that last saw a source offer it: the current one means live.
-        public long LastSeen;
-        // Its place in the reading order of that scan.
-        public long Sequence;
-        // The box in device px; 0 until measured.
-        public int W, H;
-        public int SlotX, SlotY, SlotW, SlotH;
-        public bool Resident;
-        public bool Queued;
-        public bool Pill;
-        // Tried without finding room, at that priority: read again when a
-        // slot it fits goes stale or its priority rises.
-        public bool LeftOut;
-        public LabelPriority LeftOutPriority;
-        // Scans that measured it as nothing, and the last one.
-        public int EmptyMeasures;
-        public long EmptyMeasuredAt;
-        public int Index;
-        public AtlasRect Rect;
-
-        public long SlotArea => (long)SlotW * SlotH;
-
-        public bool Measured => W > 0 && H > 0;
-
-        // The slot its box needs, the clear padding included.
-        public int NeededW => (W + 2 * PaddingPx + SlotQuantumPx - 1) / SlotQuantumPx * SlotQuantumPx;
-
-        public int NeededH => H + 2 * PaddingPx;
-    }
-
     private readonly record struct GlyphKey(string Text, LabelLook Look);
-
-    private enum PlaceResult : byte
-    {
-        Placed,
-        LeftOut,
-        NeedsCompaction,
-    }
-
-    // Rebuild order: Distress first, then Danger, then by priority; within
-    // a priority, the order the sources offer them. Cached Comparisons
-    // (List.Sort(IComparer) wraps the comparer in a new delegate per call),
-    // comparing priorities as numbers (Enum.CompareTo boxes both).
-    private static readonly Comparison<Entry> RebuildOrder = static (a, b) =>
-        a.Priority != b.Priority ? (int)b.Priority - (int)a.Priority : a.Sequence.CompareTo(b.Sequence);
-
-    // Compaction order: Distress and Danger by priority, then every lower
-    // label holding a slot, then those that wait, each by priority; within
-    // one the holders first, then reading order. So a compaction in this
-    // order gives no label's slot to one of its priority or lower that had
-    // none, and a waiting lower label that fits only in place of one on the
-    // chart keeps no other out.
-    private static readonly Comparison<Entry> RoomOrder = static (a, b) =>
-        a.Resident != b.Resident && (a.Priority == b.Priority || !(a.Priority.IsNeverDropped() || b.Priority.IsNeverDropped()))
-            ? (a.Resident ? -1 : 1)
-            : RebuildOrder(a, b);
 
     private readonly IGlBridge _bridge;
     private readonly int _texture;
@@ -215,22 +151,16 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private readonly int _heightLimit;
     private readonly ILogger _logger;
     private readonly Action _onContextRestored;
-    private readonly Dictionary<GlyphKey, Entry> _index = [];
-    private readonly List<Entry> _entries = [];
-    private readonly Stack<Entry> _pool = new();
-    private readonly List<Entry> _work = [];
-    private readonly List<Entry> _order = [];
-    // The stale entries holding a slot, as of the last sweep (one taken or
-    // freed since is no longer Resident): what a new label may take.
-    private readonly List<Entry> _staleSlots = [];
+    private readonly Dictionary<GlyphKey, GlyphEntry> _index = [];
+    private readonly List<GlyphEntry> _entries = [];
+    private readonly Stack<GlyphEntry> _pool = new();
+    private readonly List<GlyphEntry> _work = [];
     private readonly List<ILabelSource> _direct = [];
     private readonly List<ILabelSource> _seenSources = [];
     private readonly List<long> _seenVersions = [];
-    private readonly GlyphShelves _shelves = new();
-    // Shelves a compaction is tried on before it is made.
-    private readonly GlyphShelves _trial = new();
+    private readonly GlyphSlots _slots = new();
     private readonly AtlasRoomSchedule _room = new();
-    private readonly Entry?[] _pills = new Entry?[LabelLooks.Count];
+    private readonly GlyphEntry?[] _pills = new GlyphEntry?[LabelLooks.Count];
     private readonly LabelLookMetrics[] _lookMetrics = new LabelLookMetrics[LabelLooks.Count];
     private readonly double[] _lookTable = new double[LabelLooks.Count * LabelLooks.Stride];
     private LabelLooks _looks;
@@ -244,10 +174,6 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private double[] _placements = new double[16 * PlacementStride];
     private GlEngineHost? _host;
     private IFrameStage? _stage;
-    private int _maxWidth = MinHeightPx;
-    private int _maxHeight = MinHeightPx;
-    private int _width;
-    private int _height;
     private double _dpr = 1;
     private long _generation;
     private long _sequence;
@@ -255,7 +181,6 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     // entry behind it has moved up.
     private long _lastSequence;
     private int _live;
-    private long _staleArea;
     private long _builtRatioVersion = -1;
     // Frame time of the scan that found no live label; NaN while one is.
     private double _emptySinceMs = double.NaN;
@@ -303,11 +228,13 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// or left out, a rebuild.</summary>
     public long MetricsVersion { get; private set; }
 
+    private ReadOnlySpan<GlyphEntry> Entries => CollectionsMarshal.AsSpan(_entries);
+
     /// <summary>The looks the labels are drawn in (tests).</summary>
     internal LabelLooks Looks => _looks;
 
     /// <summary>Entries in the texture (live and stale, pills included).</summary>
-    public int ResidentCount { get; private set; }
+    public int ResidentCount => _slots.ResidentCount;
 
     /// <summary>Live labels the atlas has no room for, after the last frame
     /// that changed it.</summary>
@@ -320,9 +247,9 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     public int LeftOutDangerCount { get; private set; }
 
     /// <summary>The texture size in device px; 0 x 0 while none is held.</summary>
-    public int WidthPx => _width;
+    public int WidthPx => _slots.Width;
 
-    public int HeightPx => _height;
+    public int HeightPx => _slots.Height;
 
     /// <summary>
     /// Joins <paramref name="host"/>'s frame: the Glyphs stage, the label
@@ -392,14 +319,9 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
 
     public bool TryMeasure(string text, LabelLook look, out float widthPx, out float heightPx)
     {
-        if (text is not null && _index.TryGetValue(new GlyphKey(text, look), out var e) && e.Resident && !e.Pill)
-        {
-            widthPx = e.Rect.WidthPx;
-            heightPx = e.Rect.HeightPx;
-            return true;
-        }
-        widthPx = heightPx = 0;
-        return false;
+        bool held = TryGetRect(text, look, out var rect);
+        (widthPx, heightPx) = (rect.WidthPx, rect.HeightPx);
+        return held;
     }
 
     /// <exception cref="ArgumentOutOfRangeException">An undefined look.</exception>
@@ -462,9 +384,9 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             }
             // Read after the scan: labels back in this frame keep their slots.
             if (emptyLong && _live == 0) rebuild = true;
-            if (rebuild || (_work.Count > 0 && !_textureHeld)) Rebuild(camera, RebuildOrder, remeasureAll: true);
-            else if (_work.Count > 0) added = AddWork(camera);
-            ConsiderRoom(camera);
+            if (rebuild || (_work.Count > 0 && !_textureHeld)) RebuildAll(camera);
+            else if (_work.Count > 0) added = AddWork();
+            ConsiderRoom();
             // One upload, however often the frame repacked.
             if (Version == version)
             {
@@ -550,7 +472,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     // then the rest in source order; then sweeps what no source offers.
     private void Scan()
     {
-        _generation++;
+        _slots.BeginScan(++_generation);
         _lastSequence = 0;
         int n = SourceCount;
         bool any = false;
@@ -562,7 +484,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         {
             var s = SourceAt(i);
             var candidates = s.LabelCandidates;
-            int prefix = Math.Min(Math.Max(s.DangerCount, 0), candidates.Length);
+            int prefix = LabelLayout.DangerPrefix(s, candidates.Length);
             for (int j = 0; j < candidates.Length; j++)
             {
                 ref readonly var c = ref candidates[j];
@@ -576,7 +498,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private void VisitPrefix(ILabelSource source, LabelPriority priority)
     {
         var candidates = source.LabelCandidates;
-        int prefix = Math.Min(Math.Max(source.DangerCount, 0), candidates.Length);
+        int prefix = LabelLayout.DangerPrefix(source, candidates.Length);
         for (int j = 0; j < prefix; j++)
         {
             ref readonly var c = ref candidates[j];
@@ -595,7 +517,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         var key = new GlyphKey(text, look);
         if (!_index.TryGetValue(key, out var e))
         {
-            e = _pool.Count > 0 ? _pool.Pop() : new Entry();
+            e = _pool.Count > 0 ? _pool.Pop() : new GlyphEntry();
             e.Text = text;
             e.Look = look;
             e.Priority = e.PriorityBefore = priority;
@@ -630,7 +552,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         if (!e.Resident && (!e.LeftOut || e.Priority > e.LeftOutPriority)) Queue(e);
     }
 
-    private void Queue(Entry e)
+    private void Queue(GlyphEntry e)
     {
         if (e.Queued) return;
         e.Queued = true;
@@ -643,13 +565,11 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private void Sweep()
     {
         int live = 0;
-        long area = 0;
         // The widest and tallest slot gone stale in this sweep.
         int newW = 0, newH = 0;
         // Whether a Distress or Danger label holding a slot fell in priority:
         // a waiting one may take its slot now.
         bool demoted = false;
-        _staleSlots.Clear();
         // Backwards: Free moves the last entry, one already looked at, into i.
         for (int i = _entries.Count - 1; i >= 0; i--)
         {
@@ -674,8 +594,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             }
             else
             {
-                area += e.SlotArea;
-                _staleSlots.Add(e);
+                _slots.AddStale(e);
                 if (e.LastSeen == _generation - 1)
                 {
                     newW = Math.Max(newW, e.SlotW);
@@ -688,7 +607,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             // New room: the labels left out that one of the new stale slots
             // could hold are tried again in this frame; all of them once the
             // stale share is due a compaction.
-            bool all = newW > 0 && StaleShareReached(area);
+            bool all = newW > 0 && _slots.StaleShareReached;
             _room.Changed = true;
             for (int i = 0; i < _entries.Count; i++)
             {
@@ -698,43 +617,48 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
                         || (e.NeededW <= newW && e.NeededH <= newH))) Queue(e);
             }
         }
-        _staleArea = area;
         _live = live;
     }
 
     // --- Adding to the texture --------------------------------------------------------
 
-    // The queued entries, by priority, into free room, stale slots or (at
-    // the largest size, Distress and Danger) the slots of lower labels; a
-    // compaction when nothing else fits. Each label looks through every
-    // stale slot (few: the list of them), so no label is kept out of one
-    // that fits it by another that came first. Returns how many it placed,
-    // written for DrawAdded; 0 when it compacted.
-    private int AddWork(MapCamera camera)
+    // The queued entries, by priority, each into a slot of its own
+    // (GlyphSlots.Place); a compaction when one asks for it. Returns how many
+    // it placed, written for DrawAdded; 0 when it compacted.
+    private int AddWork()
     {
-        _work.Sort(RebuildOrder);
+        _work.Sort(GlyphSlots.RebuildOrder);
         Measure(_work, ref _batchTexts);
         PutOff();
         int placed = 0;
-        // Grows while it runs: Take queues the label that lost its slot.
+        // Grows while it runs, by the labels that lose their slots.
         for (int i = 0; i < _work.Count; i++)
         {
             var e = _work[i];
-            switch (Place(e))
+            if (Unmeasured(e)) continue;
+            switch (_slots.Place(e, Entries, out var displaced))
             {
-                case PlaceResult.Placed:
+                case SlotResult.Placed:
                     EnsurePlacements(ref _batchTexts, placed + 1);
                     WritePlacement(_batchTexts, placed++, e);
                     break;
-                case PlaceResult.LeftOut:
+                case SlotResult.LeftOut:
+                    // A repack may still hold it: ConsiderRoom decides after the batch.
                     break;
-                case PlaceResult.NeedsCompaction:
+                case SlotResult.NeedsCompaction:
                     Array.Clear(_batchTexts, 0, placed);
-                    Rebuild(camera, RoomOrder, remeasureAll: false);
+                    ReadLargestSize();
+                    Compact(_slots.LiveInOrder(Entries, GlyphSlots.RoomOrder));
                     return 0;
                 default:
-                    throw new InvalidOperationException($"unknown place result for '{e.Text}'");
+                    throw new InvalidOperationException($"unknown slot result for '{e.Text}'");
             }
+            if (displaced is null) continue;
+            // A live one is placed after `e` in this batch: in free room, a
+            // stale slot too narrow or too short for `e`, or, a Danger label,
+            // in the slot of a lower one.
+            if (displaced.LastSeen == _generation) QueueInOrder(displaced);
+            else Free(displaced);
         }
         return placed;
     }
@@ -752,55 +676,24 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private void DrawAdded(int placed)
     {
         _bridge.DrawLabels(_texture, _dpr, _looks.FontFamily, _lookTable, _batchTexts,
-            _placements.AsSpan(0, placed * PlacementStride), placed, _width, _height, reset: false);
+            _placements.AsSpan(0, placed * PlacementStride), placed, _slots.Width, _slots.Height, reset: false);
         // Sizes move only when something is placed: a live label that lost
         // its slot was placed over.
         MetricsVersion++;
     }
 
-    private PlaceResult Place(Entry e)
-    {
-        if (Unmeasured(e) || TooBig(e)) return PlaceResult.LeftOut;
-        int slotW = e.NeededW, slotH = e.NeededH;
-        if (_shelves.TryAllocate(slotW, slotH, out int x, out int y, out int shelfH))
-        {
-            Assign(e, x, y, slotW, shelfH);
-            return PlaceResult.Placed;
-        }
-        if (StaleVictim(slotW, slotH) is { } stale)
-        {
-            Take(e, stale);
-            return PlaceResult.Placed;
-        }
-        if (_height < _maxHeight) return PlaceResult.NeedsCompaction;
-        if (e.Priority.IsNeverDropped())
-        {
-            if (LiveVictim(slotW, slotH, e.Priority) is { } lower)
-            {
-                Take(e, lower);
-                return PlaceResult.Placed;
-            }
-        }
-        else if (StaleShareReached(_staleArea)) return PlaceResult.NeedsCompaction;
-        // A repack may still hold it: ConsiderRoom decides after the batch.
-        LeaveOut(e);
-        return PlaceResult.LeftOut;
-    }
-
-    private bool StaleShareReached(long staleArea) => staleArea * StaleShareForCompaction >= (long)_width * _height;
-
     // At the largest size, labels left out that a compaction would take in
     // (into stale slots or the packing's waste). A repack is tried first, on
     // spare shelves, once something changed that may let it take one in.
-    //  - It compacts when the repack is worth it (Trial), when the schedule
-    //    allows; a trial or a compaction held back is due then, the host
-    //    waking for it.
+    //  - It compacts when the repack is worth it (GlyphSlots.Trial), when the
+    //    schedule allows; a trial or a compaction held back is due then, the
+    //    host waking for it.
     //  - No hold while a Distress or Danger label waits.
-    private void ConsiderRoom(MapCamera camera)
+    private void ConsiderRoom()
     {
         bool due = _room.IsDue(_frameMs);
         if (!due && !_room.Changed) return;
-        var waiting = Waiting();
+        var waiting = _slots.Waiting(Entries);
         if (waiting.All == 0)
         {
             _room.Cancel();
@@ -812,26 +705,15 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             return;
         }
         _room.TrialStarts(_frameMs);
-        if (!Trial(waiting, out var missed) || !_room.MayCompact(_frameMs, waiting, missed))
-        {
-            _order.Clear();
-            return;
-        }
-        Rebuild(camera, order: null, remeasureAll: false);
+        var packed = _slots.Trial(Entries, waiting, out var missed);
+        if (packed is null || !_room.MayCompact(_frameMs, waiting, missed)) return;
+        // At the size it was tried at: the renderer is not asked again.
+        Compact(packed);
         // The labels just taken in now hold slots, so a repack in the new
-        // order may take in more of those still out.
-        if (missed.All > 0) _room.TryAgain();
-    }
-
-    // Packs the live labels on the spare shelves, in RoomOrder. `missed`: what
-    // a compaction leaves out. Whether it is worth one: no label holding a
-    // slot loses it and one more gets in, or fewer Distress or Danger labels
-    // are out, over lower ones too; _order then holds the labels as packed.
-    private bool Trial(LabelTally waiting, out LabelTally missed)
-    {
-        OrderLive(RoomOrder);
-        missed = Pack(_trial, assign: false, out int heldMissed);
-        return missed.FewerUrgentThan(waiting) || (heldMissed == 0 && missed.All < waiting.All);
+        // order may take in more of those still out: an alarm in this frame.
+        // It ends: only one that leaves fewer alarms out compacts again at once.
+        if (missed.AnyUrgent) ConsiderRoom();
+        else if (missed.All > 0) _room.TryAgain();
     }
 
     /// <summary>Whether a repack tried now would compact, regardless of
@@ -839,10 +721,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// Changes nothing.</summary>
     internal bool RepackWouldTakeMore()
     {
-        var waiting = Waiting();
-        bool more = waiting.All > 0 && Trial(waiting, out _);
-        _order.Clear();
-        return more;
+        var waiting = _slots.Waiting(Entries);
+        return waiting.All > 0 && _slots.Trial(Entries, waiting, out _) is not null;
     }
 
     /// <summary>Whether a Distress label waits that a repack tried now would
@@ -850,79 +730,16 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// for tests that check no frame ends so. Changes nothing.</summary>
     internal bool UrgentLabelWaitsForNothing()
     {
-        var waiting = Waiting();
+        var waiting = _slots.Waiting(Entries);
         if (!waiting.AnyUrgent) return false;
-        Trial(waiting, out var missed);
-        _order.Clear();
+        _slots.Trial(Entries, waiting, out var missed);
         return missed.Distress < waiting.Distress || !missed.AnyUrgent;
-    }
-
-    // The live labels that wait. None below the largest size: there a label
-    // with no room makes the atlas grow.
-    private LabelTally Waiting()
-    {
-        LabelTally waiting = default;
-        if (!AtLargestSize) return waiting;
-        for (int i = 0; i < _entries.Count; i++)
-        {
-            var e = _entries[i];
-            if (Waits(e)) waiting.Add(e.Priority);
-        }
-        return waiting;
-    }
-
-    private bool AtLargestSize => _textureHeld && _height >= _maxHeight;
-
-    // Whether a live label has no slot and only room keeps it out: a repack
-    // could take it in.
-    private bool Waits(Entry e) => e.LastSeen == _generation && !e.Resident && Packable(e);
-
-    // Measured and not too big: a compaction measures nothing, so the trial
-    // and it pack the same entries.
-    private bool Packable(Entry e) => e.Measured && FitsAtlas(e);
-
-    // The live entries into _order, sorted by `order`.
-    private void OrderLive(Comparison<Entry> order)
-    {
-        _order.Clear();
-        for (int i = 0; i < _entries.Count; i++)
-            if (_entries[i].LastSeen == _generation) _order.Add(_entries[i]);
-        _order.Sort(order);
-    }
-
-    // _order onto `shelves` sized to the largest atlas, in order: with
-    // `assign`, into their slots (a rebuild: one unmeasured or too big is
-    // left out, as Place leaves it), else only counted (a compaction tried
-    // first; those are skipped). Returns the entries that found no room, of
-    // them in `heldMissed` those holding a slot now (a trial's count).
-    private LabelTally Pack(GlyphShelves shelves, bool assign, out int heldMissed)
-    {
-        shelves.Reset(_maxWidth, _maxHeight);
-        LabelTally missed = default;
-        heldMissed = 0;
-        for (int i = 0; i < _order.Count; i++)
-        {
-            var e = _order[i];
-            if (assign ? Unmeasured(e) || TooBig(e) : !Packable(e)) continue;
-            int slotW = e.NeededW, slotH = e.NeededH;
-            if (shelves.TryAllocate(slotW, slotH, out int x, out int y, out int shelfH))
-            {
-                if (assign) Assign(e, x, y, slotW, shelfH);
-            }
-            else
-            {
-                missed.Add(e.Priority);
-                if (e.Resident) heldMissed++;
-                if (assign) LeaveOut(e);
-            }
-        }
-        return missed;
     }
 
     // A text the renderer measured as nothing (no live renderer): read and
     // measured again in the next frames, then left out. Counted once a scan
     // (a compaction packs it a second time).
-    private bool Unmeasured(Entry e)
+    private bool Unmeasured(GlyphEntry e)
     {
         if (e.Measured) return false;
         e.W = e.H = 0;
@@ -932,154 +749,84 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             e.EmptyMeasures++;
         }
         if (e.EmptyMeasures <= EmptyMeasureRetries) _retryScan = true;
-        else LeaveOut(e);
+        else e.LeaveOut();
         return true;
-    }
-
-    private bool TooBig(Entry e)
-    {
-        if (FitsAtlas(e)) return false;
-        LeaveOut(e);
-        return true;
-    }
-
-    private bool FitsAtlas(Entry e) => e.NeededW <= _maxWidth && e.NeededH <= _maxHeight;
-
-    // The stale slot that fits a slotW x slotH entry and goes first: a
-    // lower label's before a Distress or Danger one's (their textures are
-    // the pending fallback); in each the narrowest (the best fit, so a wide
-    // slot stays for a wide label), then the least recently offered.
-    private Entry? StaleVictim(int slotW, int slotH)
-    {
-        Entry? best = null;
-        int bestRank = int.MaxValue;
-        for (int i = 0; i < _staleSlots.Count; i++)
-        {
-            var e = _staleSlots[i];
-            // Taken or freed in this frame: no longer resident.
-            if (!e.Resident || e.SlotW < slotW || !GlyphShelves.Fits(e.SlotH, slotH)) continue;
-            int rank = e.Priority.IsNeverDropped() ? 1 : 0;
-            if (best is null || rank < bestRank
-                || (rank == bestRank && (e.SlotW < best.SlotW || (e.SlotW == best.SlotW && e.LastSeen < best.LastSeen))))
-            {
-                best = e;
-                bestRank = rank;
-            }
-        }
-        return best;
-    }
-
-    // The live entry below `below` whose slot fits a slotW x slotH entry and
-    // goes first: the lowest priority, then the narrowest slot; never one
-    // placed in this frame. For a Distress or Danger label at the largest
-    // size.
-    private Entry? LiveVictim(int slotW, int slotH, LabelPriority below)
-    {
-        Entry? best = null;
-        for (int i = 0; i < _entries.Count; i++)
-        {
-            var e = _entries[i];
-            // Pills rank as Distress, so none is ever below `below`.
-            if (!e.Resident || e.Queued || e.LastSeen != _generation || e.Priority >= below
-                || e.SlotW < slotW || !GlyphShelves.Fits(e.SlotH, slotH)) continue;
-            if (best is null || e.Priority < best.Priority || (e.Priority == best.Priority && e.SlotW < best.SlotW)) best = e;
-        }
-        return best;
-    }
-
-    // `e` takes `victim`'s slot (same shelf, same width); the victim goes,
-    // or, live, is placed after `e` in this batch: in free room or a stale
-    // slot too narrow or too short for `e`, or, a Danger label, in the slot
-    // of a lower one.
-    private void Take(Entry e, Entry victim)
-    {
-        int x = victim.SlotX, y = victim.SlotY, w = victim.SlotW, h = victim.SlotH;
-        if (victim.LastSeen == _generation)
-        {
-            Unassign(victim);
-            QueueInOrder(victim);
-        }
-        else Free(victim);
-        Assign(e, x, y, w, h);
     }
 
     // Into the sorted batch, at its place: behind the label being placed,
     // whose priority is higher.
-    private void QueueInOrder(Entry e)
+    private void QueueInOrder(GlyphEntry e)
     {
         int at = _work.Count;
-        while (at > 0 && RebuildOrder(e, _work[at - 1]) < 0) at--;
+        while (at > 0 && GlyphSlots.RebuildOrder(e, _work[at - 1]) < 0) at--;
         e.Queued = true;
         _work.Insert(at, e);
     }
 
     // --- Rebuilding ------------------------------------------------------------------
 
-    // Every live entry into fresh shelves sized to them with a quarter to
-    // spare, for DrawAll to upload at the frame's end; stale entries go. With
-    // no live entry the texture is freed.
-    // A full rebuild (`remeasureAll`: a new ratio, looks, a restore) packs
-    // in RebuildOrder; a compaction in RoomOrder, measuring nothing (AddWork
-    // measured the new ones). No `order`: _order holds the live entries as
-    // ConsiderRoom's trial packed them, and the size is not read again, so
-    // the rebuild packs exactly what was tried.
-    private void Rebuild(MapCamera camera, Comparison<Entry>? order, bool remeasureAll)
+    // Everything afresh (a new ratio, looks, a restore, no labels for long):
+    // every live entry is measured again and packed in RebuildOrder.
+    private void RebuildAll(MapCamera camera)
     {
-        // Ordered while the slots are still known.
-        if (order is not null) OrderLive(order);
+        var order = _slots.LiveInOrder(Entries, GlyphSlots.RebuildOrder);
+        ReleaseSlots();
+        _dpr = camera.DevicePixelRatio > 0 ? camera.DevicePixelRatio : 1;
+        _builtRatioVersion = camera.PixelRatioVersion;
+        _invalid = false;
+        if (order.Count > 0)
+        {
+            ReadLargestSize();
+            _looks.WriteTable(_lookTable, _host!.Theme);
+            foreach (var e in order) e.W = e.H = 0;
+            Measure(order, ref _rebuildTexts);
+        }
+        Repack(order);
+    }
+
+    // The live entries, measured already, in `order`.
+    private void Compact(List<GlyphEntry> order)
+    {
+        ReleaseSlots();
+        Repack(order);
+    }
+
+    // Every slot goes, and with it every stale entry.
+    private void ReleaseSlots()
+    {
         for (int i = _entries.Count - 1; i >= 0; i--)
         {
             var e = _entries[i];
             if (e.LastSeen != _generation) Free(e);
-            else Unassign(e);
+            else _slots.Unassign(e);
         }
-        _staleArea = 0;
-        _staleSlots.Clear();
-
-        _dpr = camera.DevicePixelRatio > 0 ? camera.DevicePixelRatio : 1;
-        _builtRatioVersion = camera.PixelRatioVersion;
-        _invalid = false;
         _room.Rebuilt(_frameMs);
         Version++;
         MetricsVersion++;
-        if (_order.Count == 0)
+    }
+
+    // `order` into a texture sized to it, for DrawAll to upload at the
+    // frame's end; without a live entry the texture is freed.
+    private void Repack(List<GlyphEntry> order)
+    {
+        if (order.Count == 0)
         {
             if (_textureHeld) _bridge.DrawLabels(_texture, _dpr, _looks.FontFamily, _lookTable, _batchTexts, default, 0, 0, 0, reset: true);
             _textureHeld = false;
-            _width = _height = 0;
-            _shelves.Reset(0, 0);
+            _slots.Clear();
             return;
         }
-
-        // Read at every rebuild but one a trial packed for: the GPU may
-        // differ after a restore, and a renderer that is not live answers 0.
-        if (order is not null)
-        {
-            int gpu = Math.Max(MinHeightPx, _bridge.MaxAtlasSize());
-            _maxWidth = Math.Min(MaxWidthPx, gpu);
-            _maxHeight = Math.Min(_heightLimit, gpu);
-        }
-        _looks.WriteTable(_lookTable, _host!.Theme);
-        if (remeasureAll)
-        {
-            for (int i = 0; i < _order.Count; i++) _order[i].W = _order[i].H = 0;
-            Measure(_order, ref _rebuildTexts);
-        }
-
-        // Rects are written once the height is known, below.
-        _width = _height = 0;
-        Pack(_shelves, assign: true, out _);
-        int width = _shelves.Width;
-        int used = _shelves.UsedHeight;
-        int height = Math.Min(_maxHeight, Math.Max(MinHeightPx, (int)Math.Min(int.MaxValue / 2, NextPowerOfTwo(used + used / 4))));
-        _shelves.Resize(height);
-        _width = width;
-        _height = _shelves.Height;
-
-        for (int i = 0; i < _order.Count; i++)
-            if (_order[i].Resident) UpdateRect(_order[i]);
-        _order.Clear();
+        order.RemoveAll(Unmeasured);
+        _slots.Repack(order, _dpr);
         _textureHeld = true;
+    }
+
+    // The GPU may differ after a restore, and a renderer that is not live
+    // answers 0.
+    private void ReadLargestSize()
+    {
+        int gpu = Math.Max(MinHeightPx, _bridge.MaxAtlasSize());
+        _slots.SetLargest(Math.Min(MaxWidthPx, gpu), Math.Min(_heightLimit, gpu));
     }
 
     // Draws every entry into a fresh texture, in one call: after a rebuild,
@@ -1093,7 +840,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         try
         {
             _bridge.DrawLabels(_texture, _dpr, _looks.FontFamily, _lookTable, _rebuildTexts,
-                _placements.AsSpan(0, placed * PlacementStride), placed, _width, _height, reset: true);
+                _placements.AsSpan(0, placed * PlacementStride), placed, _slots.Width, _slots.Height, reset: true);
         }
         finally
         {
@@ -1105,15 +852,15 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
 
     // Measures the entries not measured yet, in one call, through `texts`
     // (grown as needed, cleared after).
-    private void Measure(List<Entry> entries, ref string[] texts)
+    private void Measure(List<GlyphEntry> entries, ref string[] texts)
     {
         int n = 0;
         for (int i = 0; i < entries.Count; i++)
             if (entries[i].W == 0) n++;
         if (n == 0) return;
-        if (texts.Length < n) texts = new string[Math.Max(n, texts.Length * 2)];
-        if (_lookOf.Length < n) _lookOf = new double[Math.Max(n, _lookOf.Length * 2)];
-        if (_sizes.Length < 2 * n) _sizes = new double[Math.Max(2 * n, _sizes.Length * 2)];
+        Buffers.EnsureCapacityDiscarding(ref texts, n);
+        Buffers.EnsureCapacityDiscarding(ref _lookOf, n);
+        Buffers.EnsureCapacityDiscarding(ref _sizes, 2 * n);
         int k = 0;
         for (int i = 0; i < entries.Count; i++)
         {
@@ -1152,50 +899,9 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
 
     private static int DevicePx(double px) => double.IsFinite(px) && px > 0 ? (int)Math.Min(int.MaxValue / 4, Math.Ceiling(px)) : 0;
 
-    private static long NextPowerOfTwo(int n)
+    private void Free(GlyphEntry e)
     {
-        long p = 1;
-        while (p < n) p <<= 1;
-        return p;
-    }
-
-    private void Assign(Entry e, int x, int y, int slotW, int slotH)
-    {
-        e.SlotX = x;
-        e.SlotY = y;
-        e.SlotW = slotW;
-        e.SlotH = slotH;
-        e.Resident = true;
-        e.LeftOut = false;
-        ResidentCount++;
-        if (_height > 0) UpdateRect(e);
-    }
-
-    private void Unassign(Entry e)
-    {
-        if (!e.Resident) return;
-        e.Resident = false;
-        e.Rect = default;
-        ResidentCount--;
-    }
-
-    private void LeaveOut(Entry e)
-    {
-        e.LeftOut = true;
-        e.LeftOutPriority = e.Priority;
-    }
-
-    private void UpdateRect(Entry e)
-    {
-        float x = e.SlotX + PaddingPx, y = e.SlotY + PaddingPx;
-        e.Rect = new AtlasRect(x / _width, y / _height, (x + e.W) / _width, (y + e.H) / _height,
-            (float)(e.W / _dpr), (float)(e.H / _dpr));
-    }
-
-    private void Free(Entry e)
-    {
-        if (e.Resident && e.LastSeen != _generation) _staleArea -= e.SlotArea;
-        Unassign(e);
+        _slots.Unassign(e);
         _index.Remove(new GlyphKey(e.Text, e.Look));
         int last = _entries.Count - 1;
         var moved = _entries[last];
@@ -1216,12 +922,11 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     // Keeps what a batch has written so far.
     private void EnsurePlacements(ref string[] texts, int count)
     {
-        if (_placements.Length < count * PlacementStride)
-            Array.Resize(ref _placements, Math.Max(count, 2 * _placements.Length / PlacementStride) * PlacementStride);
-        if (texts.Length < count) Array.Resize(ref texts, Math.Max(count, texts.Length * 2));
+        Buffers.EnsureCapacityKeeping(ref _placements, count * PlacementStride);
+        Buffers.EnsureCapacityKeeping(ref texts, count);
     }
 
-    private void WritePlacement(string[] texts, int at, Entry e)
+    private void WritePlacement(string[] texts, int at, GlyphEntry e)
     {
         texts[at] = e.Text;
         var p = _placements.AsSpan(at * PlacementStride, PlacementStride);
@@ -1239,14 +944,13 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         // `waiting`: those only the full atlas keeps out, not one too big for
         // any or measured as nothing.
         int leftOut = 0, danger = 0, waiting = 0;
-        bool largest = AtLargestSize;
         for (int i = 0; i < _entries.Count; i++)
         {
             var e = _entries[i];
             if (e.Resident || e.Pill || e.LastSeen != _generation) continue;
             leftOut++;
             if (e.Priority.IsNeverDropped()) danger++;
-            if (largest && Waits(e)) waiting++;
+            if (_slots.Waits(e)) waiting++;
         }
         LeftOutCount = leftOut;
         LeftOutDangerCount = danger;
@@ -1259,7 +963,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         if (waiting > 0)
         {
             _fullClearSinceMs = double.NaN;
-            if (_room.DueAtMs is null && _fullGate.ShouldLog()) LogFull(_logger, _width, _height, _maxHeight, waiting);
+            if (_room.DueAtMs is null && _fullGate.ShouldLog()) LogFull(_logger, _slots.Width, _slots.Height, _slots.MaxHeight, waiting);
         }
         else if (double.IsNaN(_fullClearSinceMs)) _fullClearSinceMs = _frameMs;
         if (danger == 0) _dangerGate.Recover();

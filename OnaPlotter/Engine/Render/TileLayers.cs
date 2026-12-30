@@ -368,7 +368,7 @@ public sealed class TileLayers
             return;
         }
         int need = draw.Length * QuadRecord.Floats;
-        if (_records.Length < need) _records = new float[Math.Max(need, _records.Length * 2)];
+        Buffers.EnsureCapacityDiscarding(ref _records, need);
         // The finest tile's corner: every other draw tile's edges are whole
         // multiples of its size from there.
         var originTile = draw[^1];

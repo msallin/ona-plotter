@@ -4,6 +4,7 @@ using OnaPlotter.Engine.Radar;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Services.Map;
@@ -313,7 +314,7 @@ public class MapSessionTests
         bridge.ClearLog();
         rig.Session.Layers.Style.SetNightMode(true);
         await Assert.That(Named()).IsTrue();
-        await Assert.That(bridge.Log).Contains("drawNames reset").And.Contains("color " + LabelLooks.Dark.MapNameStyle.Text);
+        await Assert.That(bridge.Log).Contains("drawNames reset").And.Contains("color " + LabelLooks.Dark.Of(LabelLook.MapName).Text);
         rig.Session.Layers.Style.SetBigType(true);
         await Assert.That(Named()).IsTrue();
         await Assert.That(bridge.MapNameSlots[0].H).IsGreaterThan(small);
