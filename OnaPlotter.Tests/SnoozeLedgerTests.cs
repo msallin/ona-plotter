@@ -60,19 +60,27 @@ public class SnoozeLedgerTests
         await Assert.That(ledger.SnoozeVersion).IsEqualTo(0);
     }
 
+    public static IEnumerable<Func<Exception>> StorageFaults() =>
+    [
+        () => new JSException("QuotaExceededError"),
+        () => new InvalidOperationException("no browser yet"),
+    ];
+
     [Test]
-    public async Task Load_FromAStorageThatRefuses_StartsEmptyAndSaysSo()
+    [MethodDataSource(nameof(StorageFaults))]
+    public async Task Load_FromAStorageThatRefuses_StartsEmptyAndSaysSo(Exception fault)
     {
-        var ledger = NewLedger(new RefusingKv());
+        var ledger = NewLedger(new RefusingKv(fault));
 
         await Assert.That(await ledger.LoadAsync()).IsFalse();
         await Assert.That(_log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Save_ToAFullStorage_KeepsTheSnoozeAndSaysSo()
+    [MethodDataSource(nameof(StorageFaults))]
+    public async Task Save_ToAStorageThatRefuses_KeepsTheSnoozeAndSaysSo(Exception fault)
     {
-        var ledger = NewLedger(new FullKv());
+        var ledger = NewLedger(new RefusingKv(fault));
         ledger.Add(Target("vessels.x", 5));
 
         await ledger.SaveAsync();
@@ -101,9 +109,10 @@ public class SnoozeLedgerTests
         await Assert.That(reloaded.SnoozedTargets.Select(t => t.TargetKey)).IsEquivalentTo(new[] { "vessels.late" });
     }
 
-    private sealed class RefusingKv : InMemoryKv
+    private sealed class RefusingKv(Exception fault) : InMemoryKv
     {
-        public override Task<string?> GetAsync(string key, CancellationToken ct = default) =>
-            throw new JSException("SecurityError");
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) => throw fault;
+
+        public override Task SetAsync(string key, string value, CancellationToken ct = default) => throw fault;
     }
 }

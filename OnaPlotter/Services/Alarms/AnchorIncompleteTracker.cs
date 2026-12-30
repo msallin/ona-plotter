@@ -15,8 +15,10 @@ namespace OnaPlotter.Services.Alarms;
 /// so a reload mid-gap keeps counting: reloading at minute 4 of a 5 min
 /// window still fires at minute 5, not minute 9. A stored stamp is only
 /// adopted for the same pin (<see cref="AnchorIdentity.IsSamePin"/>), when
-/// it is earlier than the live one, not in the future (clock moved
-/// back) and at most <see cref="MaxAdoptedAge"/> old. The record is also
+/// it is older than the live one (one in the future is not: the clock moved
+/// back) and at most <see cref="MaxAdoptedAge"/> old. Only its age at the
+/// read comes from the wall clock alone; from then on a clock that is set
+/// back delays nothing (<see cref="ClockMoment"/>). The record is also
 /// dropped once settled data shows no anchor at all (the gap ended while
 /// this plotter was closed). Each plotter keeps its own clock; the plugin's own Incomplete
 /// Anchor Alarm is the cross-device backstop.</para>
@@ -54,17 +56,18 @@ public sealed class AnchorIncompleteTracker
     private readonly ILogger<AnchorIncompleteTracker> _logger;
 
     // The pin without a radius that is there now, since when.
-    private AnchorIncompleteRecord? _gap;
+    private Sighting? _gap;
     // The record as read, or as last written here, and its exact text: the
     // only one this tracker may remove. Same-origin tabs share the key, so
     // another tab's newer drop must survive this tab ending an older gap.
-    private AnchorIncompleteRecord? _stored;
+    private Sighting? _stored;
     private string? _storedJson;
     // Until the stored record has been read, nothing is written: a write
     // before the read would replace the earlier stamp with "now".
     private bool _loaded;
-    // When the socket last connected; null while disconnected.
-    private DateTime? _connectedSinceUtc;
+    // When the socket last connected; null while disconnected. On the running
+    // clock alone: no replay lands while the device sleeps.
+    private long? _connectedAt;
 
     public AnchorIncompleteTracker(ISignalkClient client, IKeyValueStore kv, TimeProvider time,
         ILogger<AnchorIncompleteTracker> logger)
@@ -83,12 +86,12 @@ public sealed class AnchorIncompleteTracker
     /// read failed). Tests await it; production never needs to.</summary>
     internal Task Loaded { get; }
 
-    /// <summary>When this plotter first saw the current pin without a
-    /// radius; null while the anchor is armed or not dropped.</summary>
-    public DateTime? IncompleteSinceUtc => _gap?.SinceUtc;
+    /// <summary>How long ago this plotter first saw the current pin without
+    /// a radius; null while the anchor is armed or not dropped.</summary>
+    public TimeSpan? IncompleteFor => _gap?.AgeAt(ClockMoment.Now(_time), _time);
 
     private void OnConnectionChanged() =>
-        _connectedSinceUtc = _client.IsConnected ? _time.GetUtcNow().UtcDateTime : null;
+        _connectedAt = _client.IsConnected ? _time.GetTimestamp() : null;
 
     /// <summary>Reconciles with the client's current data. Runs on every
     /// data change; the alarm rule also calls it before reading, so the
@@ -106,22 +109,22 @@ public sealed class AnchorIncompleteTracker
     /// <summary>While there is no anchor: whether that is known, not only not
     /// told yet.</summary>
     private bool IsSettledWithoutAnchor => _client.Data.Position is not null
-        && _connectedSinceUtc is { } connected
-        && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
+        && _connectedAt is { } connected
+        && _time.GetElapsedTime(connected) >= SettleAfterConnect;
 
     private void Track(double lat, double lon)
     {
-        var now = _time.GetUtcNow().UtcDateTime;
-        if (_gap is not { } gap || !AnchorIdentity.IsSamePin(gap.Latitude, gap.Longitude, lat, lon))
-            _gap = gap = new AnchorIncompleteRecord(lat, lon, now);
+        var now = ClockMoment.Now(_time);
+        if (_gap is not { } gap || !gap.Record.IsAt(lat, lon))
+            _gap = gap = new Sighting(new AnchorIncompleteRecord(lat, lon, now.Utc.UtcDateTime), now, TimeSpan.Zero);
         if (!_loaded) return;
         // The same drop, seen before a reload.
-        if (_stored is { } seen && AnchorIdentity.IsSamePin(seen.Latitude, seen.Longitude, lat, lon)
-            && seen.SinceUtc < gap.SinceUtc && now - seen.SinceUtc <= MaxAdoptedAge)
-            _gap = gap = gap with { SinceUtc = seen.SinceUtc };
-        if (gap == _stored) return;
+        if (_stored is { } seen && seen.Record.IsAt(lat, lon)
+            && seen.AgeAt(now, _time) is var age && age > gap.AgeAt(now, _time) && age <= MaxAdoptedAge)
+            _gap = gap = seen with { Record = gap.Record with { SinceUtc = seen.Record.SinceUtc } };
+        if (gap.Record == _stored?.Record) return;
         _stored = gap;
-        string json = _storedJson = JsonSerializer.Serialize(gap, OnaJsonContext.Default.AnchorIncompleteRecord);
+        string json = _storedJson = JsonSerializer.Serialize(gap.Record, OnaJsonContext.Default.AnchorIncompleteRecord);
         BackgroundKick.Run(() => _kv.SetAsync(StorageKey, json), _logger, "Store anchor-not-armed stamp");
     }
 
@@ -156,15 +159,26 @@ public sealed class AnchorIncompleteTracker
         {
             _logger.LogWarning(ex, "Reading the anchor-not-armed stamp from {Key} failed", StorageKey);
         }
-        _stored = rec;
+        var now = ClockMoment.Now(_time);
+        _stored = rec is null ? null : new Sighting(rec, now, now.Utc.UtcDateTime - rec.SinceUtc);
         _storedJson = rec is null ? null : json;
         _loaded = true;
         // Reconcile against whatever data arrived while the read ran
         // (adopts the stored stamp, or persists the live one).
         Observe();
     }
+
+    /// <summary>A record with its age at one moment, so that it ages on both
+    /// clocks from then on.</summary>
+    private readonly record struct Sighting(AnchorIncompleteRecord Record, ClockMoment At, TimeSpan AgeThen)
+    {
+        public TimeSpan AgeAt(ClockMoment now, TimeProvider time) => AgeThen + now.Since(At, time);
+    }
 }
 
 /// <summary>Persisted first sighting of an anchor pin without an alarm
 /// radius. Example: <c>{"Latitude":54.1,"Longitude":11.2,"SinceUtc":"2026-12-20T18:04:00Z"}</c>.</summary>
-public sealed record AnchorIncompleteRecord(double Latitude, double Longitude, DateTime SinceUtc);
+public sealed record AnchorIncompleteRecord(double Latitude, double Longitude, DateTime SinceUtc)
+{
+    public bool IsAt(double lat, double lon) => AnchorIdentity.IsSamePin(Latitude, Longitude, lat, lon);
+}

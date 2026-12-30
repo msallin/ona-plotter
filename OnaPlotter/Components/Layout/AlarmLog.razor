@@ -1,6 +1,6 @@
-@* The dialog behind the topbar's Notifications button: every banner's alarm with
-   the same actions, and the alarms that are over. A phone's banner shows the top
-   alarm only, so there it is the one list of them. *@
+@* The dialog behind the topbar's Notifications button: every alarm that stands,
+   with the actions of the banner, and the alarms that are over. The banner has
+   room for a few, a phone's for one, so this is the one list of them all. *@
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Alarms
 @inject IJSRuntime JS
@@ -76,8 +76,8 @@
 </div>
 
 @code {
-    /// <summary>The alarms with a banner, the highest first
-    /// (<see cref="IAlarmManager.ActiveAlarms"/>).</summary>
+    /// <summary>Every alarm that stands, with a banner or not, the highest first
+    /// (<see cref="IAlarmManager.AllActiveAlarms"/>).</summary>
     [Parameter, EditorRequired] public IReadOnlyList<AlarmInfo> Active { get; set; } = [];
 
     /// <summary>The alarms that are over, the newest first

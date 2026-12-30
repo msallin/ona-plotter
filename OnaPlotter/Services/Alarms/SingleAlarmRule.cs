@@ -17,6 +17,8 @@ public abstract class SingleAlarmRule : IAlarmRule
 
     public abstract bool AutoClear { get; }
 
+    public virtual bool HoldsBackDismissed => false;
+
     public virtual bool IsWaitingToRearm => false;
 
     /// <summary>Null when there is nothing to tell, else the alarm to raise or

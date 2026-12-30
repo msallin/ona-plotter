@@ -16,15 +16,15 @@ namespace OnaPlotter.Tests;
 public class ServiceClockTests
 {
     [Test]
-    public async Task DeadmanTracker_StartsAtConstruction_AndTouchStampsClock()
+    public async Task DeadmanTracker_CountsFromItsConstruction_AndAgainFromEachTouch()
     {
         var clock = TestClock.New();
         var tracker = new DeadmanTracker(clock);
-        await Assert.That(tracker.LastInteractionUtc).IsEqualTo(TestClock.FixedUtcNow);
-
         clock.Advance(TimeSpan.FromMinutes(7));
+        await Assert.That(tracker.SinceLastInteraction).IsEqualTo(TimeSpan.FromMinutes(7));
+
         tracker.Touch();
-        await Assert.That(tracker.LastInteractionUtc).IsEqualTo(TestClock.FixedUtcNow.AddMinutes(7));
+        await Assert.That(tracker.SinceLastInteraction).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]
@@ -114,12 +114,13 @@ public class ServiceClockTests
         ais.Apply("vessels.urn:mrn:imo:mmsi:1", "navigation.position", DeltaValue.FromPosition(1, 2));
         await Assert.That(ais.GetVessels().Single().LastAisSeen).IsEqualTo(TestClock.FixedUtcNow);
 
-        await Assert.That(sp.GetRequiredService<DeadmanTracker>().LastInteractionUtc).IsEqualTo(TestClock.FixedUtcNow);
+        var deadman = sp.GetRequiredService<DeadmanTracker>();
 
         var toasts = sp.GetRequiredService<IToastService>();
         toasts.Show("x", ToastLevel.Info, durationSec: 1);
         clock.Advance(TimeSpan.FromSeconds(1));
         await Assert.That(toasts.Active.Count).IsEqualTo(0);
+        await Assert.That(deadman.SinceLastInteraction).IsEqualTo(TimeSpan.FromSeconds(1));
 
         await Assert.That(sp.GetRequiredService<TrackBuffer>()).IsNotNull();
     }

@@ -60,8 +60,8 @@ public sealed class AnchorIncompleteAlarmRule : SingleAlarmRule
     public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         _tracker.Observe();
-        if (_tracker.IncompleteSinceUtc is not { } since) return null;
-        double window = ctx.Settings.AnchorIncompleteAlarmMinutes, minutes = (ctx.Now - since).TotalMinutes;
+        if (_tracker.IncompleteFor is not { TotalMinutes: var minutes }) return null;
+        double window = ctx.Settings.AnchorIncompleteAlarmMinutes;
         if (minutes < window) return null;
         var severity = minutes >= 2 * window ? AlarmSeverity.Danger : AlarmSeverity.Warn;
         if (PluginSaysIt(severity)) return null;

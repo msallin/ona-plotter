@@ -18,13 +18,14 @@ public class AnchorIncompleteAlarmRuleTests
     private sealed class Rig
     {
         public FakeSignalkClient Client { get; } = new();
-        public FakeTimeProvider Time { get; } = new(T0);
+        public FakeTimeProvider Time { get; }
         public FakeSettings Settings { get; } = new();
         public ServerNotificationStore Store { get; } = new(TestClock.New());
         public AnchorIncompleteAlarmRule Rule { get; }
 
-        public Rig()
+        public Rig(FakeTimeProvider? time = null)
         {
+            Time = time ?? new FakeTimeProvider(T0);
             var tracker = new AnchorIncompleteTracker(Client, new InMemoryKv(), Time,
                 NullLogger<AnchorIncompleteTracker>.Instance);
             Rule = new AnchorIncompleteAlarmRule(tracker, Store);
@@ -43,8 +44,11 @@ public class AnchorIncompleteAlarmRuleTests
         public AlarmEvaluationContext CtxAfter(double minutes)
         {
             Time.SetUtcNow(T0.AddMinutes(minutes));
-            return new(Client.Data, [], Settings, Time.GetUtcNow().UtcDateTime, _ => false);
+            return CtxNow();
         }
+
+        public AlarmEvaluationContext CtxNow() =>
+            new(Client.Data, [], Settings, Time.GetUtcNow().UtcDateTime, _ => false);
     }
 
     [Test]
@@ -77,6 +81,23 @@ public class AnchorIncompleteAlarmRuleTests
         r.Drop();
         await Assert.That(r.Rule.Check(r.CtxAfter(9.9))!.Severity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(r.Rule.Check(r.CtxAfter(10))!.Severity).IsEqualTo(AlarmSeverity.Danger);
+    }
+
+    [Test]
+    [Arguments(-3600, 299)]  // the clock was an hour ahead and is set right
+    [Arguments(298, 1)]      // the tablet slept, and its running clock with it
+    public async Task Counts_The_Time_That_Passed_Whatever_The_Clocks_Do(int wallStepSeconds, int runningSeconds)
+    {
+        var clock = new SleepingTimeProvider();
+        var r = new Rig(clock);
+        r.Drop();
+        clock.Sleeps(TimeSpan.FromSeconds(wallStepSeconds));
+        r.Time.Advance(TimeSpan.FromSeconds(runningSeconds));
+        await Assert.That(r.Rule.Check(r.CtxNow())).IsNull();
+
+        r.Time.Advance(TimeSpan.FromSeconds(2));
+
+        await Assert.That(r.Rule.Check(r.CtxNow())).IsNotNull();
     }
 
     [Test]

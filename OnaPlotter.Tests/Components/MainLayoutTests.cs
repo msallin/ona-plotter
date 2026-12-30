@@ -152,6 +152,30 @@ public class MainLayoutTests
     }
 
     [Test]
+    public async Task More_Alarms_Than_The_Banner_Has_Room_For_Are_All_Counted_And_Listed()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        string[] stands = ["bilge", "shore", "fridge", "engine", "rudder"];
+        await rig.Cut.InvokeAsync(() =>
+        {
+            foreach (string what in stands)
+            {
+                rig.Time.Advance(TimeSpan.FromSeconds(5));
+                rig.Notifications.Apply($"notifications.electrical.{what}", "warn", what);
+            }
+        });
+
+        await ClickAsync(rig, ".alarm-overflow-wide");
+
+        await Assert.That(rig.Cut.FindAll(".alarm-banner")).Count().IsEqualTo(AlarmManager.MaxActiveAlarms);
+        await Assert.That(rig.Cut.Find(".alarm-log-badge").TextContent).IsEqualTo("5");
+        var rows = rig.Cut.FindAll(".alarm-log-active-item");
+        await Assert.That(rows.Select(r => stands.Single(w => r.QuerySelector(".alarm-log-msg")!.TextContent.Contains(w))))
+            .IsEquivalentTo(stands);
+        await Assert.That(rows.All(r => r.QuerySelector(".alarm-log-active-actions button") is not null)).IsTrue();
+    }
+
+    [Test]
     public async Task The_Moon_Goes_To_Night_And_The_Sun_Back_To_Day()
     {
         await using var rig = await MakeAsync(withMap: false);
@@ -437,8 +461,8 @@ public class MainLayoutTests
 
         rig.Cut.Instance.OnDeadmanTouch();
 
-        await Assert.That(rig.Ctx.Services.GetRequiredService<DeadmanTracker>().LastInteractionUtc)
-            .IsEqualTo(rig.Time.GetUtcNow().UtcDateTime);
+        await Assert.That(rig.Ctx.Services.GetRequiredService<DeadmanTracker>().SinceLastInteraction)
+            .IsEqualTo(TimeSpan.Zero);
     }
 
     public static IEnumerable<Func<(Exception Fault, bool Logged)>> WakeLockFaults() =>

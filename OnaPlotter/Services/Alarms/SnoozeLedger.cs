@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.JSInterop;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
 
@@ -109,7 +108,7 @@ public sealed class SnoozeLedger(IKeyValueStore storage, TimeProvider time, ILog
         {
             logger.LogWarning(ex, "[alarm.snooze] the stored snoozes cannot be read; none is in force");
         }
-        catch (JSException ex)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "[alarm.snooze] the browser storage cannot be read; no snooze is in force");
         }
@@ -127,7 +126,7 @@ public sealed class SnoozeLedger(IKeyValueStore storage, TimeProvider time, ILog
             SnoozedTarget[] targets = [.. _snoozed.Values];
             await storage.SetAsync(StorageKey, JsonSerializer.Serialize(targets, OnaJsonContext.Default.SnoozedTargetArray));
         }
-        catch (JSException ex)
+        catch (Exception ex)
         {
             logger.LogWarning(ex, "[alarm.snooze] the browser storage cannot be written; a reload forgets the snoozes");
         }

@@ -22,7 +22,7 @@ public class AnchorIncompleteTrackerTests
     {
         public FakeSignalkClient Client { get; } = new();
         public InMemoryKv Kv { get; init; } = new();
-        public FakeTimeProvider Time { get; } = new(T0);
+        public FakeTimeProvider Time { get; init; } = new(T0);
         public AnchorIncompleteTracker Tracker { get; private set; } = null!;
 
         public async Task<Rig> StartAsync()
@@ -61,6 +61,15 @@ public class AnchorIncompleteTrackerTests
     private static Task<Rig> NewRig(InMemoryKv? kv = null) =>
         new Rig { Kv = kv ?? new InMemoryKv() }.StartAsync();
 
+    /// <summary>Reloaded at minute 4 of a gap, on a clock that can be
+    /// set.</summary>
+    private static async Task<(Rig Rig, SleepingTimeProvider Clock)> ReloadedAsync()
+    {
+        var clock = new SleepingTimeProvider();
+        var kv = await KvWith(Lat, Lon, clock.GetUtcNow().AddMinutes(-4));
+        return (await new Rig { Kv = kv, Time = clock }.StartAsync(), clock);
+    }
+
     private static async Task<InMemoryKv> KvWith(double lat, double lon, DateTimeOffset since)
     {
         var kv = new InMemoryKv();
@@ -74,15 +83,15 @@ public class AnchorIncompleteTrackerTests
     public async Task Stamps_On_The_Edge()
     {
         var r = await NewRig();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsNull();
+        await Assert.That(r.Tracker.IncompleteFor).IsNull();
 
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
 
         // Later ticks of the same state keep the first stamp.
         r.Time.Advance(TimeSpan.FromMinutes(3));
         r.Client.RaiseDataChanged();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(3));
     }
 
     [Test]
@@ -91,7 +100,7 @@ public class AnchorIncompleteTrackerTests
         var r = await NewRig();
         r.Drop();
         r.SetRadius(40);
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsNull();
+        await Assert.That(r.Tracker.IncompleteFor).IsNull();
     }
 
     [Test]
@@ -100,7 +109,7 @@ public class AnchorIncompleteTrackerTests
         var r = await NewRig();
         r.Drop();
         r.Raise();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsNull();
+        await Assert.That(r.Tracker.IncompleteFor).IsNull();
     }
 
     [Test]
@@ -123,8 +132,24 @@ public class AnchorIncompleteTrackerTests
         var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
         var r = await NewRig(kv);
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(4));
         await Assert.That((await r.StoredAsync())!.SinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+    }
+
+    [Test]
+    public async Task A_Clock_Set_Back_After_A_Reload_Holds_Up_Nothing()
+    {
+        // Set right between the read and the pin, which comes a minute later,
+        // and once more after it.
+        var (r, clock) = await ReloadedAsync();
+        clock.Sleeps(TimeSpan.FromHours(-1));
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        r.Drop();
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(5));
+
+        clock.Sleeps(TimeSpan.FromHours(-1));
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(6));
     }
 
     [Test]
@@ -136,7 +161,7 @@ public class AnchorIncompleteTrackerTests
         var r = await NewRig(kv);
         r.Client.RaiseDataChanged();
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(4));
     }
 
     [Test]
@@ -145,7 +170,7 @@ public class AnchorIncompleteTrackerTests
         var kv = await KvWith(Lat5m, Lon, T0.AddMinutes(-4));
         var r = await NewRig(kv);
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
         await Assert.That((await r.StoredAsync())!.Latitude).IsEqualTo(Lat);
     }
 
@@ -156,7 +181,7 @@ public class AnchorIncompleteTrackerTests
         var kv = await KvWith(Lat, Lon, T0.AddMinutes(30));
         var r = await NewRig(kv);
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]
@@ -171,7 +196,7 @@ public class AnchorIncompleteTrackerTests
 
         r.Raise();
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]
@@ -181,7 +206,7 @@ public class AnchorIncompleteTrackerTests
         await kv.SetAsync(AnchorIncompleteTracker.StorageKey, "{not json");
         var r = await NewRig(kv);
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
     }
 
     /// <summary>The browser refuses every read.</summary>
@@ -197,7 +222,7 @@ public class AnchorIncompleteTrackerTests
         var kv = new UnreadableKv();
         var r = await NewRig(kv);
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
         await Assert.That(kv.Values.Keys).Contains(AnchorIncompleteTracker.StorageKey);
     }
 
@@ -209,7 +234,7 @@ public class AnchorIncompleteTrackerTests
         r.Drop();
         r.Time.Advance(TimeSpan.FromMinutes(7));
         r.Drop(Lat5m);
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(7).UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]
@@ -227,7 +252,7 @@ public class AnchorIncompleteTrackerTests
 
         kv.Release();
         await tracker.Loaded;
-        await Assert.That(tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+        await Assert.That(tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(4));
     }
 
     [Test]
@@ -242,14 +267,14 @@ public class AnchorIncompleteTrackerTests
         client.RaiseDataChanged();
         client.Data.ClearAnchor();
         client.RaiseDataChanged();
-        await Assert.That(tracker.IncompleteSinceUtc).IsNull();
+        await Assert.That(tracker.IncompleteFor).IsNull();
         await Assert.That(kv.Writes).IsEqualTo(0);
 
         kv.Release();
         await tracker.Loaded;
         client.Data.ApplyAnchorPosition(Lat, Lon);
         client.RaiseDataChanged();
-        await Assert.That(tracker.IncompleteSinceUtc).IsEqualTo(T0.AddMinutes(-4).UtcDateTime);
+        await Assert.That(tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(4));
     }
 
     [Test]
@@ -263,8 +288,7 @@ public class AnchorIncompleteTrackerTests
         var kv = await KvWith(Lat, Lon, T0.AddMinutes(-ageMinutes));
         var r = await NewRig(kv);
         r.Drop();
-        var expected = adopted ? T0.AddMinutes(-ageMinutes).UtcDateTime : T0.UtcDateTime;
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(expected);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.FromMinutes(adopted ? ageMinutes : 0));
     }
 
     [Test]
@@ -282,7 +306,7 @@ public class AnchorIncompleteTrackerTests
         await Assert.That(await r.StoredAsync()).IsNull();
 
         r.Drop();
-        await Assert.That(r.Tracker.IncompleteSinceUtc).IsEqualTo(T0.Add(AnchorIncompleteTracker.SettleAfterConnect).UtcDateTime);
+        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]
@@ -294,6 +318,17 @@ public class AnchorIncompleteTrackerTests
         r.Client.Connect();
         r.Client.Data.ApplyPosition(Lat, Lon);
         r.Time.Advance(TimeSpan.FromSeconds(2));
+        r.Client.RaiseDataChanged();
+        await Assert.That(await r.StoredAsync()).IsNotNull();
+    }
+
+    [Test]
+    public async Task A_Clock_Set_Forward_Does_Not_Settle_The_Data()
+    {
+        var (r, clock) = await ReloadedAsync();
+        r.Client.Connect();
+        r.Client.Data.ApplyPosition(Lat, Lon);
+        clock.Sleeps(TimeSpan.FromHours(1));
         r.Client.RaiseDataChanged();
         await Assert.That(await r.StoredAsync()).IsNotNull();
     }
