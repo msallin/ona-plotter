@@ -20,11 +20,11 @@ public class TabHoldsTests
             return identifier == "heldElsewhere" ? new[] { "edit-3" } : null;
         }).Runtime, _log);
 
-        await tabs.SetHeldAsync(["edit-1", "edit-2"]);
-        await Assert.That(await tabs.HeldElsewhereAsync()).IsEquivalentTo(["edit-3"]);
+        await tabs.SetHeldAsync("topic", ["edit-1", "edit-2"]);
+        await Assert.That(await tabs.HeldElsewhereAsync("topic")).IsEquivalentTo(["edit-3"]);
 
         await Assert.That(string.Join(", ", calls)).IsEqualTo(
-            $"import {TabHolds.ModulePath}, setHeld {TabHolds.Name} edit-1+edit-2, heldElsewhere {TabHolds.Name} {TabHolds.WaitMs}");
+            $"import {TabHolds.ModulePath}, setHeld topic edit-1+edit-2, heldElsewhere topic {TabHolds.WaitMs}");
     }
 
     public static IEnumerable<(Func<Exception> Why, int Logged)> Failures() =>
@@ -36,8 +36,8 @@ public class TabHoldsTests
     {
         var tabs = new TabHolds(new ScriptedJs((_, _) => throw why()).Runtime, _log);
 
-        await tabs.SetHeldAsync(["edit-1"]);
-        await Assert.That(await tabs.HeldElsewhereAsync()).IsEmpty();
+        await tabs.SetHeldAsync("topic", ["edit-1"]);
+        await Assert.That(await tabs.HeldElsewhereAsync("topic")).IsEmpty();
 
         await Assert.That(_log.Entries.Count(e => e.Level == LogLevel.Error)).IsEqualTo(logged);
         await Assert.That(_log.Entries.Count).IsEqualTo(logged);

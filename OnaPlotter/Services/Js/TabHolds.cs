@@ -3,19 +3,20 @@ using Microsoft.JSInterop;
 
 namespace OnaPlotter.Services.Js;
 
-/// <summary>What the tabs of the app hold, so that one tab does not offer
-/// what is open in another. <see cref="TabHolds"/> is the browser's.</summary>
+/// <summary>What the tabs of the app hold, so that one tab leaves alone what
+/// is another's. Each topic is apart; all who use one take the same ids for the
+/// same thing. <see cref="TabHolds"/> is the browser's.</summary>
 public interface ITabHolds
 {
     /// <summary>Has the other tabs told that this one holds
-    /// <paramref name="ids"/>, in the place of what it held before. Best
-    /// effort, and never throws.</summary>
-    Task SetHeldAsync(string[] ids);
+    /// <paramref name="ids"/> of <paramref name="topic"/>, in the place of what
+    /// it held before. Best effort, and never throws.</summary>
+    Task SetHeldAsync(string topic, string[] ids);
 
-    /// <summary>The ids that other tabs hold; asking them takes half a second.
-    /// Empty when they cannot be asked. A tab the browser has suspended does
-    /// not answer.</summary>
-    Task<string[]> HeldElsewhereAsync();
+    /// <summary>The ids of <paramref name="topic"/> that other tabs hold;
+    /// asking them takes half a second. Empty when they cannot be asked. A tab
+    /// the browser has suspended does not answer.</summary>
+    Task<string[]> HeldElsewhereAsync(string topic);
 }
 
 /// <summary><see cref="ITabHolds"/> through <c>js/tabHolds.js</c>.</summary>
@@ -27,18 +28,15 @@ public sealed class TabHolds(IJSRuntime js, ILogger<TabHolds> logger) : ITabHold
     /// <summary>Module path below the app base.</summary>
     public const string ModulePath = "./js/tabHolds.js";
 
-    /// <summary>What the ids are of: every tab has to use the same.</summary>
-    public const string Name = "ona.routeEdits";
-
     /// <summary>How long the other tabs have to answer. A tab that is busy
     /// drawing answers late.</summary>
     public const int WaitMs = 500;
 
     private readonly JsModule _module = new(js, ModulePath);
 
-    public Task SetHeldAsync(string[] ids) => CallAsync<object?>("setHeld", null, Name, ids);
+    public Task SetHeldAsync(string topic, string[] ids) => CallAsync<object?>("setHeld", null, topic, ids);
 
-    public Task<string[]> HeldElsewhereAsync() => CallAsync<string[]>("heldElsewhere", [], Name, WaitMs);
+    public Task<string[]> HeldElsewhereAsync(string topic) => CallAsync<string[]>("heldElsewhere", [], topic, WaitMs);
 
     private async Task<T> CallAsync<[DynamicallyAccessedMembers(JsAnswer.ResultMembers)] T>(
         string identifier, T whenFailed, params object?[] args)
