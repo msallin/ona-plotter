@@ -11,16 +11,16 @@ public class RainRadarSourceTests
 {
     private readonly RecordingLogger<RainRadarSource> _log = new();
 
-    private Task<WeatherFrame?> ReadAsync(Func<HttpRequestMessage, HttpResponseMessage> answer, CancellationToken ct = default) =>
+    private Task<RainRadarFrame?> ReadAsync(Func<HttpRequestMessage, HttpResponseMessage> answer, CancellationToken ct = default) =>
         new RainRadarSource(ApiTestHelpers.MockClient(answer), _log).ReadNewestAsync(ct);
 
-    private Task<WeatherFrame?> ReadAsync(string index, HttpStatusCode status = HttpStatusCode.OK) =>
+    private Task<RainRadarFrame?> ReadAsync(string index, HttpStatusCode status = HttpStatusCode.OK) =>
         ReadAsync(_ => new HttpResponseMessage(status) { Content = new StringContent(index) });
 
     private static string Index(string past, string host = "\"https://tiles.example\"") =>
         $$$"""{"version":"2.0","host":{{{host}}},"radar":{"past":{{{past}}},"nowcast":[]}}""";
 
-    private static readonly WeatherFrame Newest =
+    private static readonly RainRadarFrame Newest =
         new("https://tiles.example/v2/radar/new/256/{z}/{x}/{y}/2/1_1.png", new DateTime(2026, 12, 29, 15, 20, 0, DateTimeKind.Utc));
 
     [Test]

@@ -1,0 +1,24 @@
+@* One figure of the trip panel under its label: Si in Unit, Text where it has
+   no unit of the helm's, or the child content. *@
+
+<div class="trip-stat">
+    <span class="trip-stat-label">@Label</span>
+    <span class="trip-stat-value">
+        @if (Unit is { } unit)
+        {
+            @unit.Text(Si) <span class="trip-stat-unit">@unit.Symbol</span>
+        }
+        else
+        {
+            @Text@ChildContent
+        }
+    </span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public double? Si { get; set; }
+    [Parameter] public Unit? Unit { get; set; }
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

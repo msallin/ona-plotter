@@ -9,7 +9,7 @@ namespace OnaPlotter.Engine.Tiles;
 /// textures, both copies (the scene's and the GPU's) for tiles of
 /// records.</param>
 /// <param name="ActiveShare">Fraction of <paramref name="Bytes"/> the active
-/// (top base) chart may fill with tiles, so the other charts and weather keep room.</param>
+/// (top base) chart may fill with tiles, so the other charts and the rain radar keep room.</param>
 /// <param name="MaxRings">Upper bound on the off-screen tile rings per chart.</param>
 public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 {
@@ -19,7 +19,7 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
     /// <summary>
     /// The budget for a client class. 96 MB normally, 48 MB on a slow
     /// client; 70 % for the active chart; at most 3 rings (2 slow).
-    /// For scale: 4 rings of 3 charts and weather are ~200 MB of decoded
+    /// For scale: 4 rings of 3 charts and the rain radar are ~200 MB of decoded
     /// bitmaps on a 2732 x 2048 iPad, and iOS kills a page for that.
     /// </summary>
     public static TileBudget For(bool isSlowClient) => isSlowClient
@@ -95,7 +95,7 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 /// over the budget, least recently used first, which leaves room for the
 /// next ones on the pages there are. While the active chart holds more than
 /// its share, its own least recently used tile goes first, so one chart
-/// cannot push every other chart and the weather layer out. When only
+/// cannot push every other chart and the rain radar out. When only
 /// retained tiles remain the cache stays over budget
 /// (<see cref="IsOverBudget"/>) rather than blank the screen; the ring
 /// derivation keeps that case to a viewport that alone exceeds the budget

@@ -15,7 +15,7 @@ public enum SwapPolicy
     /// or shrunk edition cannot replace a good one.</summary>
     Coverage,
 
-    /// <summary>Weather and other time series: the newest frame wins once
+    /// <summary>The rain radar and other time series: the newest frame wins once
     /// it is in. A 404 means "no data here" and counts as covered, so a
     /// frame with holes, or with no data in view, is a valid picture. A
     /// 404 says nothing about the pyramid either: such a source never

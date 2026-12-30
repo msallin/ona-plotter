@@ -86,13 +86,12 @@ public static class SettingDefaults
         FollowChoices.DefaultLookAheadPercent, FollowChoices.LookAheadPercents[0], FollowChoices.LookAheadPercents[^1]);
     public static readonly NumberRange FollowResumeSeconds = new(
         0, FollowChoices.ResumeSeconds[0], FollowChoices.ResumeSeconds[^1]);
-    public static readonly NumberRange WeatherOverlayOpacity = new(
-        WeatherOpacity.DefaultFraction, WeatherOpacity.MinFraction, WeatherOpacity.MaxFraction);
+    public static readonly NumberRange RainRadarOpacity = new(
+        Utilities.RainRadarOpacity.DefaultFraction, Utilities.RainRadarOpacity.MinFraction, Utilities.RainRadarOpacity.MaxFraction);
     public static readonly NumberRange ChartContrastPercent = new(
-        ChartFilter.DefaultPercent, ChartFilter.MinPercent, ChartFilter.MaxContrastSaturation);
+        ChartFilter.DefaultPercent, ChartFilter.MinPercent, ChartFilter.MaxPercent);
     public static readonly NumberRange ChartSaturationPercent = ChartContrastPercent;
-    public static readonly NumberRange ChartBrightnessPercent = new(
-        ChartFilter.DefaultPercent, ChartFilter.MinPercent, ChartFilter.MaxBrightness);
+    public static readonly NumberRange ChartBrightnessPercent = ChartContrastPercent;
     public static readonly NumberRange ChartUpscaleLevels = new(
         ChartUpscale.DefaultLevels, ChartUpscale.MinLevels, ChartUpscale.MaxLevels);
 

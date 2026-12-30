@@ -214,7 +214,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             Aton = atons,
             MarinePoi = pois,
             Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger, marks)),
-            Weather = context.Own(new WeatherLayer(context.Host, attribution, context.Logger)),
+            RainRadar = context.Own(new RainRadarLayer(context.Host, attribution, context.Logger)),
             Wind = wind,
             Current = context.Own(new CurrentLayer(context.Host, context.Glyphs, above: names.Labels,
                 around: new BothObstacles(new BarbObstacles(context.Host.Camera, wind), marks))),

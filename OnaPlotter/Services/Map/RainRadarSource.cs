@@ -26,7 +26,7 @@ public sealed class RainRadarSource(HttpClient http, ILogger<RainRadarSource> lo
 
     /// <summary>The newest picture there is; null, and logged, when the index
     /// cannot be had or names none. Only a cancel throws.</summary>
-    public async Task<WeatherFrame?> ReadNewestAsync(CancellationToken ct)
+    public async Task<RainRadarFrame?> ReadNewestAsync(CancellationToken ct)
     {
         var index = await ResourceHttp.GetJsonAsync(http, IndexUrl, logger, Newest, ct);
         // A failure without a status is logged already.
@@ -35,7 +35,7 @@ public sealed class RainRadarSource(HttpClient http, ILogger<RainRadarSource> lo
         return index.Value;
     }
 
-    private static WeatherFrame? Newest(JsonElement index)
+    private static RainRadarFrame? Newest(JsonElement index)
     {
         if (Member(index, "host").TextOrNull() is not { } host
             || !Uri.TryCreate(host, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps
@@ -50,7 +50,7 @@ public sealed class RainRadarSource(HttpClient http, ILogger<RainRadarSource> lo
             (newest, path) = (at, p);
         }
         return path is null ? null
-            : new WeatherFrame(host + path + TilePath, DateTimeOffset.FromUnixTimeSeconds(newest).UtcDateTime);
+            : new RainRadarFrame(host + path + TilePath, DateTimeOffset.FromUnixTimeSeconds(newest).UtcDateTime);
     }
 
     // Undefined for what is no object or does not have it.

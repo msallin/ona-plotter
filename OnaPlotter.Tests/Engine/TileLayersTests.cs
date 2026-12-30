@@ -184,7 +184,7 @@ public class TileLayersTests
     {
         var (host, bridge) = Make();
         var chart = host.Tiles.Add("c/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
-        var rain = host.Tiles.Add("w/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.WeatherTiles, 0, 1, policy: SwapPolicy.Freshness);
+        var rain = host.Tiles.Add("w/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.RainRadar, 0, 1, policy: SwapPolicy.Freshness);
         bridge.Frame();
         bridge.LoadAll();
         bridge.Frame();
@@ -225,7 +225,7 @@ public class TileLayersTests
         var (host, bridge) = Make();
         var low = host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
         var high = host.Tiles.Add("b/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 5, 1);
-        // An overlay or weather layer, however high, is never the active chart.
+        // An overlay or rain radar, however high, is never the active chart.
         host.Tiles.Add("s/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.ChartOverlays, 99, 1, policy: SwapPolicy.Freshness);
         bridge.Frame();
         await Assert.That(host.Frame.ActiveSource).IsEqualTo(host.Tiles.SourceOf(high));

@@ -46,7 +46,7 @@ public class MapFrameRingTests
         var (cam, sink, frame) = TwoOrigins();
         Answer(sink, frame, 100);
         await Assert.That(frame.IsOffline(Seamark)).IsTrue();
-        // A new area: its weather tiles never failed, and the probe is one.
+        // A new area: its rain radar tiles never failed, and the probe is one.
         cam.PanByScreen(20_000, 0);
         frame.Tick(1000);
         frame.Tick(30_000);

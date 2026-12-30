@@ -236,6 +236,23 @@ public sealed class StatsPageTests
         await Assert.That(Tile(cut, "Window length")).IsEqualTo("4.0\u00a0h");
     }
 
+    [Test]
+    public async Task Without_A_Trip_The_Page_Names_The_Speed_That_Would_Make_One()
+    {
+        await using var ctx = NewContext();
+        // At rest for the whole window.
+        _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok(
+            [.. Enumerable.Range(0, 25).Select(i => new TrackPoint(
+                TestClock.FixedUtcNow.AddHours(i - 24), 47, 8, 0, null, null, null, null, null))]));
+        var state = ctx.Services.GetRequiredService<StatsPageState>();
+        (state.Resolution, state.Window) = ("1h", state.Window with { Preset = HistoryWindow.PresetOf("1d") });
+        var cut = ctx.Render<Stats>();
+
+        await ComputeAsync(cut);
+
+        await Assert.That(cut.Find(".alert-info code").TextContent).IsEqualTo("0.5 kn");
+    }
+
     private static string Tile(IRenderedComponent<Stats> cut, string title) =>
         cut.FindAll(".card-body").Single(c => c.QuerySelector(".page-section-header")?.TextContent == title)
             .QuerySelector(".metric-lg")!.TextContent.Trim();

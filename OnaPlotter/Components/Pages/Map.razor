@@ -504,9 +504,9 @@
                      ServerTrackDuration="@(_serverTrack?.Duration ?? Settings.ServerTrackDuration)"
                      ServerTrackResolution="@(_serverTrack?.Resolution ?? Settings.ServerTrackResolution)"
                      ServerTrackWithinBounds="@(_serverTrack?.WithinBounds ?? Settings.ServerTrackWithinBounds)"
-                     WeatherOverlayVisible="@(_weather?.Visible ?? false)"
-                     WeatherOverlayStatus="@_weather?.Status"
-                     WeatherOverlayOpacityPercent="@((int)Math.Round(Settings.WeatherOverlayOpacity * 100))"
+                     RainRadarVisible="@(_rainRadar?.Visible ?? false)"
+                     RainRadarStatus="@_rainRadar?.Status"
+                     RainRadarOpacityPercent="RainRadarOpacity.FractionToPercent(Settings.RainRadarOpacity)"
                      AtonsVisible="Settings.AtonsVisible"
                      AisLabelsVisible="Settings.AisLabelsVisible"
                      WindForecastVisible="@(_forecasts?.Wind.Enabled ?? false)"
@@ -540,9 +540,9 @@
                      OnServerTrackDurationChanged="OnServerTrackDurationChanged"
                      OnServerTrackResolutionChanged="OnServerTrackResolutionChanged"
                      OnServerTrackWithinBoundsChanged="OnServerTrackWithinBoundsChanged"
-                     OnToggleWeatherOverlay="@(v => Attempt("Switch the rain radar", () => _weather?.Toggle(v)))"
-                     OnWeatherOpacityPreview="@(p => _weather?.PreviewOpacity(p))"
-                     OnWeatherOpacityCommit="@(p => _weather?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
+                     OnToggleRainRadar="@(v => Attempt("Switch the rain radar", () => _rainRadar?.Toggle(v)))"
+                     OnRainRadarOpacityPreview="PreviewRainRadarOpacity"
+                     OnRainRadarOpacityCommit="@(p => _rainRadar?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
                      OnToggleWindForecast="ToggleWindForecast"
                      OnToggleTidalCurrent="ToggleTidalCurrent"
                      OnToggleAtonsVisible="Settings.SetAtonsVisibleAsync"
@@ -572,16 +572,9 @@
                      OnToggleShowWeatherHud="@(v => Settings.SetShowWeatherHudAsync(v))"
                      OnToggleBigType="@(v => Settings.SetBigTypeAsync(v))"
                      OnToggleExpandAllHud="@(v => Settings.SetExpandAllHudAsync(v))"
-                     ChartContrastPercent="Settings.ChartContrastPercent"
-                     ChartSaturationPercent="Settings.ChartSaturationPercent"
-                     ChartBrightnessPercent="Settings.ChartBrightnessPercent"
-                     OnChartContrastPreview="@(p => _displaySettings?.PreviewChartFilter(p, Settings.ChartSaturationPercent, Settings.ChartBrightnessPercent))"
-                     OnChartContrastCommit="@(p => Settings.SetChartContrastPercentAsync(p))"
-                     OnChartSaturationPreview="@(p => _displaySettings?.PreviewChartFilter(Settings.ChartContrastPercent, p, Settings.ChartBrightnessPercent))"
-                     OnChartSaturationCommit="@(p => Settings.SetChartSaturationPercentAsync(p))"
-                     OnChartBrightnessPreview="@(p => _displaySettings?.PreviewChartFilter(Settings.ChartContrastPercent, Settings.ChartSaturationPercent, p))"
-                     OnChartBrightnessCommit="@(p => Settings.SetChartBrightnessPercentAsync(p))"
-                     OnChartFilterReset="ResetChartFilterAsync"
+                     ChartFilter="MapDisplaySettingsController.FilterOf(Settings)"
+                     OnChartFilterPreview="PreviewChartFilter"
+                     OnChartFilterCommit="CommitChartFilterAsync"
                      ChartsShowAll="chartsShowAll"
                      OnToggleChartsShowAll="OnToggleChartsShowAll" />
     }
@@ -653,10 +646,10 @@
     private AisLayerController? _aisController;
     private AtonLayerController? _atonController;
 
-    // Misc-section overlay controllers (weather radar tiles, server
+    // Misc-section overlay controllers (rain radar tiles, server
     // track polyline). Each owns its slice of state and the
     // page binds the Layers panel against their public properties.
-    private WeatherOverlayController? _weather;
+    private RainRadarController? _rainRadar;
     private ServerTrackController? _serverTrack;
     private ShipTrack? _shipTrack;
     private ChartLayerController? _charts;
@@ -779,8 +772,8 @@
     private bool shortcutsVisible;
     private RaceTimer _raceTimer = default!;
     private AutoNight _autoNight = default!;
-    // Weather overlay + server track state lives in their controllers
-    // (_weather / _serverTrack); markup binds against their Visible /
+    // Rain radar + server track state lives in their controllers
+    // (_rainRadar / _serverTrack); markup binds against their Visible /
     // Duration / WithinBounds properties.
     private List<SignalkChart> availableCharts = [];
     // Radar overlay state (device list, capabilities cache, enabled
@@ -1192,8 +1185,8 @@
         _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);
         _marinePoi = new MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
-        _weather = new WeatherOverlayController(map, Settings, RainRadar, Toasts, Time, Logger);
-        _weather.StatusChanged += Refresh;
+        _rainRadar = new RainRadarController(map, Settings, RainRadar, Toasts, Time, Logger);
+        _rainRadar.StatusChanged += Refresh;
         AttachForecasts(map);
         _displaySettings = new MapDisplaySettingsController(Settings, UnitPreferences, map, ReportFailure);
         // Seed from persisted settings so a helm's last picked window /
@@ -1237,7 +1230,7 @@
             Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
         // Only now are the layers the chart's own. They go with it.
         map.Layers.Charts.DepthShadesChanged += Refresh;
-        map.Layers.Weather.DrawnChanged += _weather.UpdateStatus;
+        map.Layers.RainRadar.DrawnChanged += _rainRadar.UpdateStatus;
         mapInitialized = true;
         // Before the first frame, so the chart never shows in the page's
         // colours first.
@@ -1558,19 +1551,20 @@
         _ = _marinePoi?.OnSettingsChangedAsync();
     }
 
-    /// <summary>Reset every chart-filter channel to identity (100) in
-    /// one batch. Persists all three settings and relies on the usual
-    /// OnSettingsChanged broadcast: each setter's broadcast pushes the
-    /// filter with that channel reset, and the last lands on
-    /// identity.</summary>
-    private async Task ResetChartFilterAsync()
+    private void PreviewRainRadarOpacity(int percent) => _rainRadar?.PreviewOpacity(percent);
+
+    private void PreviewChartFilter(ChartFilter filter) =>
+        _displaySettings?.PreviewChartFilter(filter.Contrast, filter.Saturation, filter.Brightness);
+
+    // Only what differs: each write is one OnSettingsChanged.
+    private async Task CommitChartFilterAsync(ChartFilter filter)
     {
-        await Settings.SetChartContrastPercentAsync(
-            ChartFilter.DefaultPercent);
-        await Settings.SetChartSaturationPercentAsync(
-            ChartFilter.DefaultPercent);
-        await Settings.SetChartBrightnessPercentAsync(
-            ChartFilter.DefaultPercent);
+        if (filter.Contrast != Settings.ChartContrastPercent)
+            await Settings.SetChartContrastPercentAsync(filter.Contrast);
+        if (filter.Saturation != Settings.ChartSaturationPercent)
+            await Settings.SetChartSaturationPercentAsync(filter.Saturation);
+        if (filter.Brightness != Settings.ChartBrightnessPercent)
+            await Settings.SetChartBrightnessPercentAsync(filter.Brightness);
     }
 
     // The layout has set the theme's classes: the chart's colours are read again,
@@ -2747,10 +2741,10 @@
         // straggler doesn't push markers to a chart that is gone.
         if (_marinePoi is not null) await _marinePoi.DisposeAsync();
         _forecasts?.Dispose();
-        _weather?.Dispose();
+        _rainRadar?.Dispose();
         await _raceTimer.DisposeAsync();
         // The engine clears the page's overlays (active route, course
-        // line, laylines, current arrow, weather), unhooks the keyboard
+        // line, laylines, current arrow, rain radar), unhooks the keyboard
         // shortcuts and releases its map.
         _map?.Dispose();
     }

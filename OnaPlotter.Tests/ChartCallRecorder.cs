@@ -41,7 +41,7 @@ internal sealed class ChartCallRecorder
         Aton = Recording(layers.Aton),
         MarinePoi = Recording(layers.MarinePoi),
         Charts = Recording(layers.Charts),
-        Weather = Recording(layers.Weather),
+        RainRadar = Recording(layers.RainRadar),
         Wind = Recording(layers.Wind),
         Current = Recording(layers.Current),
         Waypoints = Recording(layers.Waypoints),

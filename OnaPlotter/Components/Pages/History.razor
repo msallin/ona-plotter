@@ -187,10 +187,10 @@
                                         <td data-label="From">@s.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)</td>
                                         <td data-label="To">@Format.EndTime(s.StartUtc.ToLocalTime(), s.EndUtc.ToLocalTime())</td>
                                         <td class="text-end" data-label="Duration">@Format.TimeToGo(s.Duration.TotalSeconds)</td>
-                                        <td class="text-end" data-label="Distance">@Units.Distance.Text(s.DistanceMetres) @Units.Distance.Symbol</td>
-                                        <td class="text-end" data-label="SOG avg">@(s.SogAvgMs is null ? "—" : $"{Units.Speed.Text(s.SogAvgMs)} {Units.Speed.Symbol}")</td>
-                                        <td class="text-end" data-label="SOG max">@(s.SogMaxMs is null ? "—" : $"{Units.Speed.Text(s.SogMaxMs)} {Units.Speed.Symbol}")</td>
-                                        <td class="text-end" data-label="TWS avg">@(s.WindSpeedAvgMs is null ? "—" : $"{Units.Speed.Text(s.WindSpeedAvgMs)} {Units.Speed.Symbol}")</td>
+                                        <td class="text-end" data-label="Distance">@Format.WithUnit(s.DistanceMetres, Units.Distance)</td>
+                                        <td class="text-end" data-label="SOG avg">@Format.WithUnit(s.SogAvgMs, Units.Speed)</td>
+                                        <td class="text-end" data-label="SOG max">@Format.WithUnit(s.SogMaxMs, Units.Speed)</td>
+                                        <td class="text-end" data-label="TWS avg">@Format.WithUnit(s.WindSpeedAvgMs, Units.Speed)</td>
                                         <td data-label="Type">@(s.IsStationary ? "Stationary" : "Moving")</td>
                                         <td class="text-end history-trip-actions">
                                             @* Action buttons. stopPropagation

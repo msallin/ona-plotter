@@ -9,12 +9,12 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <item><b>The chart filter</b> (<see cref="ChartFilter"/>'s contrast,
 /// saturation and brightness) is on the chart slots,
 /// <see cref="SceneSlot.BaseCharts"/> and
-/// <see cref="SceneSlot.ChartOverlays"/>, never on the weather or the
+/// <see cref="SceneSlot.ChartOverlays"/>, never on the rain radar or the
 /// radar. The base charts take it within the
 /// <see cref="ChartFilterLimits"/> of the look and of what is among them
 /// (<see cref="SetContent"/>).</item>
 /// <item><b>Night mode</b> (the <see cref="AppendNight"/> chain) is on
-/// <see cref="SceneSlot.BaseCharts"/>, <see cref="SceneSlot.WeatherTiles"/>,
+/// <see cref="SceneSlot.BaseCharts"/>, <see cref="SceneSlot.RainRadar"/>,
 /// <see cref="SceneSlot.ChartOverlays"/> and
 /// <see cref="SceneSlot.RadarSweep"/>, after the chart filter, so it
 /// red-shifts the picture the helm has set. Icons, labels and tracks keep
@@ -30,16 +30,12 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// </summary>
 public sealed class SlotColorFilters
 {
-    /// <summary>The slots night mode filters, in the order they are set.</summary>
-    public static ReadOnlySpan<SceneSlot> NightSlots =>
-        [SceneSlot.BaseCharts, SceneSlot.WeatherTiles, SceneSlot.ChartOverlays, SceneSlot.RadarSweep];
-
     private readonly GlEngineHost _host;
     private readonly bool _nightWash;
     private readonly ColorChain _chain = new();
     private readonly float[] _scratch = new float[ColorMatrixLayout.MaxLength];
     // What each slot was last sent, and its length; of the slots up to the
-    // last of NightSlots, the others included.
+    // radar sweep's, the unfiltered ones included.
     private readonly float[][] _sent = new float[(int)SceneSlot.RadarSweep + 1][];
     private readonly int[] _sentLength = new int[(int)SceneSlot.RadarSweep + 1];
 
@@ -60,7 +56,8 @@ public sealed class SlotColorFilters
         }
     }
 
-    public bool Night { get; private set; }
+    // The theme's, as the slots were last set.
+    private bool _night;
 
     /// <summary>The chart filter's percentages, clamped.</summary>
     public ChartFilter Filter { get; private set; } = ChartFilter.None;
@@ -79,13 +76,8 @@ public sealed class SlotColorFilters
     public void FollowTheme()
     {
         var theme = _host.Theme;
-        if (Night != theme.IsNight || _themeVersion != theme.Version) SetNight(theme.IsNight);
-    }
-
-    /// <summary>Night mode on or off; the slots follow at once.</summary>
-    public void SetNight(bool night)
-    {
-        Night = night;
+        if (_night == theme.IsNight && _themeVersion == theme.Version) return;
+        _night = theme.IsNight;
         Apply();
     }
 
@@ -128,10 +120,10 @@ public sealed class SlotColorFilters
     {
         _themeVersion = _host.Theme.Version;
         var look = _host.Theme.Kind;
-        Send(SceneSlot.BaseCharts, Compose(BaseFilter(Night ? ChartThemeKind.Night : look), _nightWash));
+        Send(SceneSlot.BaseCharts, Compose(BaseFilter(_night ? ChartThemeKind.Night : look), _nightWash));
         Send(SceneSlot.ChartOverlays, Compose(Filter, wash: false));
         int length = Compose(ChartFilter.None, wash: false);
-        Send(SceneSlot.WeatherTiles, length);
+        Send(SceneSlot.RainRadar, length);
         Send(SceneSlot.RadarSweep, length);
     }
 
@@ -140,7 +132,7 @@ public sealed class SlotColorFilters
     // The chain of a slot into _scratch. Returns its length.
     private int Compose(ChartFilter filter, bool wash)
     {
-        ComposeChain(filter, wash, Night);
+        ComposeChain(filter, wash, _night);
         return _chain.CopyTo(_scratch);
     }
 

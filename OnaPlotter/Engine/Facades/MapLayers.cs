@@ -324,18 +324,18 @@ public interface ICurrentLayer : IFlowLayer, IShowsUnits;
 /// <param name="TileUrl">The address of its tiles, which is this picture's
 /// alone: its tiles never change.</param>
 /// <param name="TimeUtc">When it rained like this.</param>
-public sealed record WeatherFrame(string TileUrl, DateTime TimeUtc);
+public sealed record RainRadarFrame(string TileUrl, DateTime TimeUtc);
 
-/// <summary>The weather radar tiles.</summary>
-public interface IWeatherLayer
+/// <summary>The rain radar tiles.</summary>
+public interface IRainRadarLayer
 {
     /// <summary>Shows this picture at the given opacity (0..1). While
     /// another one is drawn, that one stays until this one has loaded.</summary>
-    void SetWeatherOverlay(WeatherFrame frame, double opacity);
+    void SetRainRadar(RainRadarFrame frame, double opacity);
 
     /// <summary>The picture on the chart; null while there is none. One that
     /// is still loading behind it does not count.</summary>
-    WeatherFrame? Drawn { get; }
+    RainRadarFrame? Drawn { get; }
 
     /// <summary>Whether <see cref="Drawn"/> covers the view as it is. While
     /// it does not, as during a pan to where no tile is yet, a part without
@@ -349,10 +349,10 @@ public interface IWeatherLayer
 
     /// <summary>Sets the opacity of the picture on the chart, without loading
     /// it anew.</summary>
-    void SetWeatherOverlayOpacity(double opacity);
+    void SetRainRadarOpacity(double opacity);
 
-    /// <summary>Drop the weather overlay layer entirely.</summary>
-    void ClearWeatherOverlay();
+    /// <summary>Takes the rain radar off the chart.</summary>
+    void ClearRainRadar();
 }
 
 /// <summary>Waypoint pins, MOB pins included.</summary>
@@ -706,7 +706,7 @@ public sealed record MapLayers
     public required IAtonLayer Aton { get; init; }
     public required IMarinePoiLayer MarinePoi { get; init; }
     public required IChartLayers Charts { get; init; }
-    public required IWeatherLayer Weather { get; init; }
+    public required IRainRadarLayer RainRadar { get; init; }
     public required IFlowLayer Wind { get; init; }
     public required ICurrentLayer Current { get; init; }
     public required IWaypointLayer Waypoints { get; init; }
@@ -741,7 +741,7 @@ public sealed record MapLayers
     private static MapLayers All(NoOpLayers layers) => new()
     {
         View = layers, RangeScale = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
-        Charts = layers, Weather = layers, Wind = layers, Current = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
+        Charts = layers, RainRadar = layers, Wind = layers, Current = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
         Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };
 }

@@ -104,32 +104,24 @@ public interface IMapDisplaySettings
     /// label renders regardless.</summary>
     bool AisLabelsVisible { get; }
 
-    /// <summary>RainViewer weather overlay opacity, 0.05..0.95
-    /// fraction. The shared
-    /// <see cref="OnaPlotter.Utilities.WeatherOpacity"/> helper holds
-    /// the limits + clamp logic.</summary>
-    double WeatherOverlayOpacity { get; }
+    /// <summary>The rain radar's opacity, a fraction in the
+    /// <see cref="OnaPlotter.Utilities.RainRadarOpacity"/> range.</summary>
+    double RainRadarOpacity { get; }
 
-    /// <summary>Chart-display CSS contrast percentage, 50..200.
-    /// Default 100 (identity, no filter). Helm boosts this when
-    /// raster chart PNGs read washed-out at noon or on a sunlit
-    /// screen. Limits + format string live on
-    /// <see cref="OnaPlotter.Utilities.ChartFilter"/>.</summary>
+    /// <summary>Chart-display CSS contrast, percent in the
+    /// <see cref="OnaPlotter.Utilities.ChartFilter"/> range; 100 is no
+    /// filter. Helm boosts this when raster chart PNGs read washed-out at
+    /// noon or on a sunlit screen.</summary>
     int ChartContrastPercent { get; }
 
-    /// <summary>Chart-display CSS saturation percentage, 50..200.
-    /// Default 100 (identity, no filter). Drop toward 50 to dampen
-    /// over-saturated raster charts; raise toward 150 to pop the
-    /// depth-tinted areas of muddier source PNGs. Same range as
-    /// contrast since both are unbounded multipliers in CSS.</summary>
+    /// <summary>Chart-display CSS saturation, percent, as contrast. Lowered
+    /// to dampen over-saturated raster charts, raised to pop the depth-tinted
+    /// areas of muddier ones.</summary>
     int ChartSaturationPercent { get; }
 
-    /// <summary>Chart-display CSS brightness percentage, 50..150.
-    /// Default 100 (identity, no filter). Tighter range than
-    /// contrast/saturation - past 150 the chart blooms out and
-    /// printed contour lines fade. The helm typically pulls this
-    /// DOWN at night to take chart glare off a dark cockpit, not
-    /// up.</summary>
+    /// <summary>Chart-display CSS brightness, percent, as contrast. The helm
+    /// typically pulls this down at night, to take chart glare off a dark
+    /// cockpit.</summary>
     int ChartBrightnessPercent { get; }
 
     /// <summary>Chart upscale ("overzoom") master flag. On by default:
@@ -325,7 +317,7 @@ public interface IMapDisplaySettings
     Task SetServerTrackWithinBoundsAsync(bool value);
     Task SetAtonsVisibleAsync(bool value);
     Task SetAisLabelsVisibleAsync(bool value);
-    Task SetWeatherOverlayOpacityAsync(double value);
+    Task SetRainRadarOpacityAsync(double value);
     Task SetChartContrastPercentAsync(int value);
     Task SetChartSaturationPercentAsync(int value);
     Task SetChartBrightnessPercentAsync(int value);

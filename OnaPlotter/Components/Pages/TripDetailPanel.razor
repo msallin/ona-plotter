@@ -9,6 +9,8 @@
    its layout-derived stats can be unit-tested via bUnit later, and
    so the History page's @code section doesn't bloat further with
    per-stat formatters. *@
+@using OnaPlotter.Components.History
+@using OnaPlotter.Engine
 @using OnaPlotter.Models
 @using System.Globalization
 @inject ILogger<TripDetailPanel> Logger
@@ -24,100 +26,34 @@
     </div>
 
     <div class="history-trip-detail-body">
-        @* Headline stats grid. Uses display-6 weights to match the
-           Dashboard hero typography so the helm reads the same scale
-           across pages. *@
         <div class="history-trip-stats">
-            <div class="trip-stat">
-                <span class="trip-stat-label">Duration</span>
-                <span class="trip-stat-value">@Format.TimeToGo(Segment.Duration.TotalSeconds)</span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Distance</span>
-                <span class="trip-stat-value">@Units.Distance.Text(Segment.DistanceMetres) <span class="trip-stat-unit">@Units.Distance.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Avg SOG</span>
-                <span class="trip-stat-value">@(Segment.SogAvgMs is null ? "—" : Units.Speed.Text(Segment.SogAvgMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Max SOG</span>
-                <span class="trip-stat-value">@(Segment.SogMaxMs is null ? "—" : Units.Speed.Text(Segment.SogMaxMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Min SOG</span>
-                <span class="trip-stat-value">@(Segment.SogMinMs is null ? "—" : Units.Speed.Text(Segment.SogMinMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            @* True wind: avg + peak speed + circular-mean direction.
-               TWS comes from history when the server has it derived
-               (signalk-derived-data); helms without that plugin see
-               "—" here and the apparent-wind rows tell the story
-               instead. TWD as a compass-from bearing answers
-               "where was the wind coming from?" for the leg. *@
-            <div class="trip-stat">
-                <span class="trip-stat-label">Avg TWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedAvgMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedAvgMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Max TWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedTrueMaxMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedTrueMaxMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Avg TWD</span>
-                <span class="trip-stat-value">@if (Segment.WindDirectionTrueAvgRad is null) { <text>—</text> } else { <DirectionValue Reading="Directions.AsTrue(Segment.WindDirectionTrueAvgRad)" UnitClass="trip-stat-unit" /> }</span>
-            </div>
-            @* Apparent wind: rig-load indicator. On a close-hauled leg
-               AWS reads well above TWS; on a run it reads below. The
-               max value is the leg's "loaded the rig hardest" moment -
-               useful for sail-trim debriefs after a passage. *@
-            <div class="trip-stat">
-                <span class="trip-stat-label">Avg AWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedApparentAvgMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedApparentAvgMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Max AWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedApparentMaxMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedApparentMaxMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            @* Depth aggregates only render when the leg's underlying
-               samples carried at least one environment.depth.belowTransducer
-               reading. No-transducer boats / dry-dock segments fall
-               back to the all-stat-row "—" placeholder via the same
-               null guard. Min before Max because the helm reading
-               this card cares most about the SHALLOWEST moment of
-               the leg (closest to grounding); avg sits first as the
-               typical "what was depth like for this trip" answer. *@
-            <div class="trip-stat">
-                <span class="trip-stat-label">Avg Depth</span>
-                <span class="trip-stat-value">@(Segment.DepthAvgM is null ? "—" : Units.Depth.Text(Segment.DepthAvgM)) <span class="trip-stat-unit">@Units.Depth.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Min Depth</span>
-                <span class="trip-stat-value">@(Segment.DepthMinM is null ? "—" : Units.Depth.Text(Segment.DepthMinM)) <span class="trip-stat-unit">@Units.Depth.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Max Depth</span>
-                <span class="trip-stat-value">@(Segment.DepthMaxM is null ? "—" : Units.Depth.Text(Segment.DepthMaxM)) <span class="trip-stat-unit">@Units.Depth.Symbol</span></span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Points</span>
-                <span class="trip-stat-value">@Segment.PointCount.ToString(CultureInfo.InvariantCulture)</span>
-            </div>
-            <div class="trip-stat">
-                <span class="trip-stat-label">Type</span>
-                <span class="trip-stat-value">@(Segment.IsStationary ? "Stationary" : "Moving")</span>
-            </div>
+            <TripStat Label="Duration" Text="@Format.TimeToGo(Segment.Duration.TotalSeconds)" />
+            <TripStat Label="Distance" Si="Segment.DistanceMetres" Unit="Units.Distance" />
+            <TripStat Label="Avg SOG" Si="Segment.SogAvgMs" Unit="Units.Speed" />
+            <TripStat Label="Max SOG" Si="Segment.SogMaxMs" Unit="Units.Speed" />
+            <TripStat Label="Min SOG" Si="Segment.SogMinMs" Unit="Units.Speed" />
+            <TripStat Label="Avg TWS" Si="Segment.WindSpeedAvgMs" Unit="Units.Speed" />
+            <TripStat Label="Max TWS" Si="Segment.WindSpeedTrueMaxMs" Unit="Units.Speed" />
+            <TripStat Label="Avg TWD">
+                <DirectionValue Reading="Directions.AsTrue(Segment.WindDirectionTrueAvgRad)" UnitClass="trip-stat-unit" />
+            </TripStat>
+            <TripStat Label="Avg AWS" Si="Segment.WindSpeedApparentAvgMs" Unit="Units.Speed" />
+            <TripStat Label="Max AWS" Si="Segment.WindSpeedApparentMaxMs" Unit="Units.Speed" />
+            @* The shallowest is what the helm looks for. *@
+            <TripStat Label="Avg Depth" Si="Segment.DepthAvgM" Unit="Units.Depth" />
+            <TripStat Label="Min Depth" Si="Segment.DepthMinM" Unit="Units.Depth" />
+            <TripStat Label="Max Depth" Si="Segment.DepthMaxM" Unit="Units.Depth" />
+            <TripStat Label="Points" Text="@Segment.PointCount.ToString(CultureInfo.InvariantCulture)" />
+            <TripStat Label="Type" Text="@(Segment.IsStationary ? "Stationary" : "Moving")" />
         </div>
 
-        @* Heading distribution. Helm gets a quick "did we beat or
-           reach?" answer at a glance. 8 cardinal buckets keeps the
-           chart readable at narrow widths; finer bucketing didn't
-           add value in the focus-group review. *@
-        @if (HeadingBuckets is { Count: > 0 })
+        @* Did the trip beat or reach: eight points stay readable when narrow. *@
+        @if (Headings.Count > 0)
         {
             <div class="trip-heading-section">
                 <div class="trip-section-title">Heading distribution</div>
                 <div class="trip-heading-buckets">
-                    @foreach (var bucket in HeadingBuckets)
+                    @foreach (var bucket in Headings)
                     {
                         <div class="trip-heading-bucket"
                              title="@bucket.Label (@bucket.Count points, @bucket.SharePct.ToString("F0", CultureInfo.InvariantCulture)%)">
@@ -149,12 +85,7 @@
         @* Position section.
            - Trip (moving): start + end lat/lon so the helm can read the
              beginning + ending fix without going to the map.
-           - Stationary: a single position rendered as the arithmetic
-             mean of every sample lat/lon. The boat dwells in a small
-             cluster (anchor / berth / drift); arithmetic mean is the
-             right summary because the spread is metres, well clear of
-             antimeridian / pole edge cases that would need a vector
-             average. *@
+           - Stationary: a single position, the mean of the fixes. *@
         <div class="trip-window-section">
             <div class="trip-section-title">Position</div>
             <div class="trip-window-row">
@@ -243,23 +174,11 @@
         Segment.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm",
             CultureInfo.CurrentCulture);
 
-    /// <summary>8-cardinal-bucket heading distribution. Counts
-    /// points into N / NE / E / SE / S / SW / W / NW slots based on
-    /// either CourseOverGround (preferred) or Heading (fallback).
-    /// Returns an empty list when no points carry a usable bearing,
-    /// so the section renders only when the data supports it.</summary>
-    private List<HeadingBucket>? HeadingBuckets => _headingBuckets ??= BuildHeadingBuckets();
-    private List<HeadingBucket>? _headingBuckets;
+    private IReadOnlyList<HeadingShare> Headings => _headings ??= HeadingShares.From(Points);
+    private IReadOnlyList<HeadingShare>? _headings;
 
-    /// <summary>Arithmetic-mean position over the segment's
-    /// <see cref="Points"/>. Used by the stationary-segment Position
-    /// row as the single representative fix. Null when no points are
-    /// available (the panel opened before the points slice loaded);
-    /// the markup renders a dash in that case. The mean is the right
-    /// summary for a stationary cluster: the spread is metres, well
-    /// clear of antimeridian / pole edge cases that would need a
-    /// proper vector average. Cached so a re-render of the panel
-    /// (helm scrolls / resizes) doesn't re-walk the points list.</summary>
+    /// <summary>Mean position over the segment's <see cref="Points"/>,
+    /// the one fix that stands for a stay. Null without points.</summary>
     private (double Lat, double Lon)? AveragePosition => _averagePosition ??= ComputeAveragePosition();
     private (double Lat, double Lon)? _averagePosition;
 
@@ -275,57 +194,21 @@
         // assignments in the properties handle re-build lazily.
         if (_figuresOf == Points) return;
         _figuresOf = Points;
-        _headingBuckets = null;
+        _headings = null;
         _averagePosition = null;
     }
 
     private (double Lat, double Lon)? ComputeAveragePosition()
     {
         if (Points.Count == 0) return null;
-        double sumLat = 0, sumLon = 0;
+        double first = Points[0].Longitude;
+        double sumLat = 0, sumOffset = 0;
         foreach (var p in Points)
         {
             sumLat += p.Latitude;
-            sumLon += p.Longitude;
+            // From the first fix, the short way: a stay may lie on the antimeridian.
+            sumOffset += Projection.NormalizeLongitude(p.Longitude - first);
         }
-        return (sumLat / Points.Count, sumLon / Points.Count);
+        return (sumLat / Points.Count, Projection.NormalizeLongitude(first + sumOffset / Points.Count));
     }
-
-    private List<HeadingBucket> BuildHeadingBuckets()
-    {
-        if (Points.Count == 0) return [];
-        // Bucket centres at 0, 45, 90, ..., 315 degrees. Each point
-        // bucketed by nearest cardinal so a point at 22 degrees
-        // lands in N (0) and a point at 23 degrees in NE.
-        string[] labels = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
-        var counts = new int[8];
-        int total = 0;
-        foreach (var p in Points)
-        {
-            // Course over ground is the navigation truth. Heading is
-            // the boat's nose direction; we'd rather know which way
-            // the trip actually moved.
-            double? bearingRad = p.CourseOverGround ?? p.Heading;
-            if (bearingRad is not double rad) continue;
-            if (!double.IsFinite(rad)) continue;
-            double deg = Angle.Wrap360(rad * GeoMath.RadToDeg);
-            // Round-to-nearest 45 deg cardinal. Adding 22.5 shifts
-            // the boundary so that 23 deg lands in NE rather than N.
-            int bucket = (int)Math.Floor((deg + 22.5) / 45.0) % 8;
-            counts[bucket]++;
-            total++;
-        }
-        if (total == 0) return [];
-        var output = new List<HeadingBucket>(8);
-        for (int i = 0; i < 8; i++)
-        {
-            output.Add(new HeadingBucket(
-                Label: labels[i],
-                Count: counts[i],
-                SharePct: counts[i] / (double)total * 100.0));
-        }
-        return output;
-    }
-
-    private readonly record struct HeadingBucket(string Label, int Count, double SharePct);
 }

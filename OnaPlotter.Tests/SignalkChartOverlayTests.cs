@@ -5,7 +5,7 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pins <see cref="SignalkChart.IsOverlay"/>: seamark overlays draw above
-/// the weather radar, base charts below it. A misclassified base chart
+/// the rain radar, base charts below it. A misclassified base chart
 /// would be drawn over the radar (hiding it); a misclassified overlay
 /// would let rain hide buoys and lights.
 /// </summary>

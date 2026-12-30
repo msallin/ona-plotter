@@ -46,7 +46,7 @@ internal sealed class FakeSettings : IAppSettings
     public bool ChartUpscaleEnabled { get; set; } = SettingDefaults.ChartUpscaleEnabled;
     public int ChartUpscaleLevels { get; set; } = (int)SettingDefaults.ChartUpscaleLevels.Default;
     public string VectorBaseTileUrl { get; set; } = SettingDefaults.VectorBaseTileUrl;
-    public double WeatherOverlayOpacity { get; set; } = SettingDefaults.WeatherOverlayOpacity.Default;
+    public double RainRadarOpacity { get; set; } = SettingDefaults.RainRadarOpacity.Default;
     public int ChartContrastPercent { get; set; } = (int)SettingDefaults.ChartContrastPercent.Default;
     public int ChartSaturationPercent { get; set; } = (int)SettingDefaults.ChartSaturationPercent.Default;
     public int ChartBrightnessPercent { get; set; } = (int)SettingDefaults.ChartBrightnessPercent.Default;
@@ -192,7 +192,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetChartUpscaleEnabledAsync(bool v) { ChartUpscaleEnabled = v; return Task.CompletedTask; }
     public Task SetChartUpscaleLevelsAsync(int v) { ChartUpscaleLevels = v; return Task.CompletedTask; }
     public Task SetVectorBaseTileUrlAsync(string v) { VectorBaseTileUrl = v; return Task.CompletedTask; }
-    public Task SetWeatherOverlayOpacityAsync(double v) { WeatherOverlayOpacity = v; return Task.CompletedTask; }
+    public Task SetRainRadarOpacityAsync(double v) { RainRadarOpacity = v; return Task.CompletedTask; }
     public Task SetChartContrastPercentAsync(int v) { ChartContrastPercent = v; return Task.CompletedTask; }
     public Task SetChartSaturationPercentAsync(int v) { ChartSaturationPercent = v; return Task.CompletedTask; }
     public Task SetChartBrightnessPercentAsync(int v) { ChartBrightnessPercent = v; return Task.CompletedTask; }

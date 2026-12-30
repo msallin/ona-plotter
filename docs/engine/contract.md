@@ -536,7 +536,7 @@ binds units 3 to 8 sets 1 active again before the next batch.
   fragments, so a non-zero alpha offset does not fill the gaps, which show
   the background colour (§9).
 - **Who sets it** is `Layers/Charts/SlotColorFilters`: the chart filter on
-  the chart slots, night mode on the chart, weather and radar slots, the
+  the chart slots, night mode on the chart, rain radar and radar slots, the
   night wash on the base charts of the chart page. Icons, labels, tracks and
   the forecast symbols and the marks of electronic charts (`ChartMarks`) keep
   their C# night palettes, so the alarm colours are never filtered.
@@ -743,14 +743,14 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
 - A URL change is always a new handle, through `ReplaceSource`. The staged
   source loads its visible tiles while the drawn one keeps drawing; a swap
   never reduces what the helm sees. When it takes over (`SwapPolicy`
-  Coverage for charts, Freshness for weather), and when it is stalled, is on
+  Coverage for charts, Freshness for the rain radar), and when it is stalled, is on
   `MapFrame`. A hole filled from a coarser tile stands only against a hole of
   the drawn source, never against a tile it has that is finer than the filler.
   A tile past 5 failures (`SwapCoordinator.StallAfterFailures`) no longer
   holds off `IsSwapStalled`; `MapFrameSwapTests` pins that value.
 - **Rules for its callers:**
   - Label the step or edition from the drawn handle.
-  - Step weather only while no swap is pending.
+  - Step the rain radar only while no swap is pending.
   - Nothing asks for a cancelled address again, so the caller remembers it
     and stages it at the next sign that it may load (`StalledSwapRetry`). A
     settled move counts only after a wait that doubles with every stall of
@@ -990,9 +990,9 @@ the same for the data and the link, once per waking.
   `WaypointLayerTests`.
 - See `MapSessionTests` for the wiring and each layer's tests for its stages.
 
-### 10.0 Charts, weather, filter and night (`Engine/Layers/Charts`)
+### 10.0 Charts, rain radar, filter and night (`Engine/Layers/Charts`)
 
-- **Wiring.** `ChartLayers` is `Charts` and `WeatherLayer` is `Weather`,
+- **Wiring.** `ChartLayers` is `Charts` and `RainRadarLayer` is `RainRadar`,
   over one `MapAttribution`, which also says the unit and datum of the depths
   while an electronic chart is on (`DepthCredit`). They drive `TileLayers`;
   `ChartLayerController` calls only the chart methods. Slots, swap
@@ -1087,9 +1087,9 @@ the same for the data and the link, once per waking.
   chart is. Empty while no electronic chart is on. `DepthShadeLegend` shows them
   under the first such chart in Layers and in the map legend, in the helm's unit
   (`Unit.DepthText`); they say nothing of a draught or of safety.
-- **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
+- **Rain radar** (`RainRadarLayer`): one frame staged at a time (§8.4), under
   `SwapPolicy.Freshness`, native to zoom 7. A frame has an address and a time
-  of its own, and the layer has no clock: `WeatherOverlayController` hands new
+  of its own, and the layer has no clock: `RainRadarController` hands new
   frames over and takes old ones off. `Drawn` is the frame on the chart, never
   the staged one, and `DrawnInFull` is false while its tiles do not cover the
   view as it is: a missing tile is not "no rain". `DrawnChanged` tells when they

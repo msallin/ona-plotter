@@ -19,7 +19,7 @@ namespace OnaPlotter.Services.Map;
 /// thread safe: the page, the chart's frame and the loop share the one WASM
 /// thread.</para>
 /// </summary>
-public sealed class WeatherOverlayController : IDisposable
+public sealed class RainRadarController : IDisposable
 {
     /// <summary>How often the age of the picture is looked at. One that is not
     /// in full on the chart after as long is said to be so.</summary>
@@ -60,12 +60,12 @@ public sealed class WeatherOverlayController : IDisposable
     // Since when the picture on the chart is not there in full.
     private ClockMoment? _loadingSince;
     // The picture that last was: a pan does not make it a new one.
-    private WeatherFrame? _loaded;
+    private RainRadarFrame? _loaded;
     private Trouble _trouble;
     // What of it the helm tapped away.
     private Trouble _tapped;
 
-    public WeatherOverlayController(IMapLayerSource map, IAppSettings settings, RainRadarSource source,
+    public RainRadarController(IMapLayerSource map, IAppSettings settings, RainRadarSource source,
         IToastService toasts, TimeProvider time, ILogger logger)
     {
         _map = map;
@@ -95,53 +95,49 @@ public sealed class WeatherOverlayController : IDisposable
         if (enabled == Visible) return;
         if (enabled)
         {
-            _opacity = _settings.WeatherOverlayOpacity;
+            _opacity = _settings.RainRadarOpacity;
             _run = new CancellationTokenSource();
             Running = RunAsync(_run.Token);
             return;
         }
         Stop();
-        _map.Layers.Weather.ClearWeatherOverlay();
+        _map.Layers.RainRadar.ClearRainRadar();
     }
 
-    /// <summary>
-    /// Slider drag tick: shows the opacity on the chart without
-    /// persisting it, as a drag of one second makes about 20 of them.
-    /// <see cref="CommitOpacityAsync"/> lands the final value on release.
-    /// </summary>
+    /// <summary>Shows the opacity on the chart while the slider is dragged;
+    /// <see cref="CommitOpacityAsync"/> saves it.</summary>
     public void PreviewOpacity(int percent)
     {
         if (!Visible) return;
-        _opacity = WeatherOpacity.PercentToFraction(percent);
-        _map.Layers.Weather.SetWeatherOverlayOpacity(_opacity);
+        _opacity = RainRadarOpacity.PercentToFraction(percent);
+        _map.Layers.RainRadar.SetRainRadarOpacity(_opacity);
     }
 
-    /// <summary>Slider released: persist the final value via
-    /// <see cref="IAppSettings"/> (round-trips to localStorage).</summary>
+    /// <summary>Saves the opacity.</summary>
     public Task CommitOpacityAsync(int percent) =>
-        _settings.SetWeatherOverlayOpacityAsync(WeatherOpacity.PercentToFraction(percent));
+        _settings.SetRainRadarOpacityAsync(RainRadarOpacity.PercentToFraction(percent));
 
     /// <summary>Says anew how old the picture on the chart is: also for
-    /// <see cref="IWeatherLayer.DrawnChanged"/>.</summary>
+    /// <see cref="IRainRadarLayer.DrawnChanged"/>.</summary>
     public void UpdateStatus()
     {
         if (!Visible) return;
-        var weather = _map.Layers.Weather;
+        var chart = _map.Layers.RainRadar;
         var now = ClockMoment.Now(_time);
-        if (weather.Drawn is null || weather.DrawnInFull)
+        if (chart.Drawn is null || chart.DrawnInFull)
         {
             _loadingSince = null;
-            _loaded = weather.Drawn;
+            _loaded = chart.Drawn;
         }
         else _loadingSince ??= now;
         bool incomplete = _loadingSince is { } since && now.Since(since, _time) >= LookInterval;
-        var (trouble, text) = weather.Drawn is { } drawn ? Of(drawn, now.Utc.UtcDateTime, incomplete)
+        var (trouble, text) = chart.Drawn is { } drawn ? Of(drawn, now.Utc.UtcDateTime, incomplete)
             : _failed ? (Trouble.Unavailable, "Rain radar unavailable")
             : (Trouble.None, Loading);
         Tell(trouble, text);
     }
 
-    private (Trouble, string) Of(WeatherFrame drawn, DateTime nowUtc, bool incomplete)
+    private (Trouble, string) Of(RainRadarFrame drawn, DateTime nowUtc, bool incomplete)
     {
         string at = WeatherFormat.Clock(drawn.TimeUtc, nowUtc, _time.LocalTimeZone);
         var age = nowUtc - drawn.TimeUtc;
@@ -218,24 +214,24 @@ public sealed class WeatherOverlayController : IDisposable
     // One the chart has dropped, because it did not load, is handed over again;
     // an index older than the last, from another cache of the service, is not
     // followed back.
-    private void HandOver(WeatherFrame? newest)
+    private void HandOver(RainRadarFrame? newest)
     {
         _failed = newest is null || IsGone(newest);
-        var weather = _map.Layers.Weather;
-        if (_failed || newest == weather.Drawn || newest!.TimeUtc < weather.Drawn?.TimeUtc) return;
-        weather.SetWeatherOverlay(newest, _opacity);
+        var chart = _map.Layers.RainRadar;
+        if (_failed || newest == chart.Drawn || newest!.TimeUtc < chart.Drawn?.TimeUtc) return;
+        chart.SetRainRadar(newest, _opacity);
     }
 
     private bool ClearWhenGone()
     {
-        if (_map.Layers.Weather.Drawn is not { } drawn || !IsGone(drawn)) return false;
-        _map.Layers.Weather.ClearWeatherOverlay();
+        if (_map.Layers.RainRadar.Drawn is not { } drawn || !IsGone(drawn)) return false;
+        _map.Layers.RainRadar.ClearRainRadar();
         // Until a read says otherwise.
         _failed = true;
         return true;
     }
 
-    private bool IsGone(WeatherFrame frame) => _time.GetUtcNow().UtcDateTime - frame.TimeUtc > GoneAfter;
+    private bool IsGone(RainRadarFrame frame) => _time.GetUtcNow().UtcDateTime - frame.TimeUtc > GoneAfter;
 
     private void Tell(Trouble trouble, string? text)
     {

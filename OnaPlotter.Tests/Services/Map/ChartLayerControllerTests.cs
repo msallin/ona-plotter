@@ -242,7 +242,7 @@ public class ChartLayerControllerTests
     [Test]
     public async Task Toggle_On_PassesOverlayFlagFromChart()
     {
-        // OpenSeaMap must be drawn as an overlay (above weather radar);
+        // OpenSeaMap must be drawn as an overlay (above the rain radar);
         // a plain SK chart stays a base chart.
         var (ctrl, layers, _, _, _) = New();
 

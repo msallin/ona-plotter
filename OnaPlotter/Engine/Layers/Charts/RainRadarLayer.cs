@@ -6,12 +6,12 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
-/// The precipitation radar tiles of the chart (<see cref="IWeatherLayer"/>):
-/// one <see cref="SceneSlot.WeatherTiles"/>
+/// The precipitation radar tiles of the chart (<see cref="IRainRadarLayer"/>):
+/// one <see cref="SceneSlot.RainRadar"/>
 /// layer above the base charts and under the overlay charts, native to
 /// zoom <see cref="MaxNativeZoom"/> (RainViewer's last) and stretched up to
-/// <see cref="MaxZoom"/>, at the helm's opacity clamped to
-/// <see cref="MinOpacity"/>..<see cref="MaxOpacity"/> as a whole-layer tint,
+/// <see cref="MaxZoom"/>, at the helm's opacity clamped to the
+/// <see cref="RainRadarOpacity"/> range as a whole-layer tint,
 /// with RainViewer's credit on the attribution line while it shows.
 /// <para><b>Frames.</b> A new frame never blanks the picture: it is
 /// staged behind the drawn frame under <see cref="SwapPolicy.Freshness"/>
@@ -35,7 +35,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// the view or one of them changed, and allocates nothing. Not thread safe;
 /// the page's calls and the frame share the one WASM thread.</para>
 /// </summary>
-public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDisposable
+public sealed class RainRadarLayer : IRainRadarLayer, IFrameStage, IWakeSource, IDisposable
 {
     /// <summary>The last zoom RainViewer draws. For a higher one it answers
     /// with a picture that says "Zoom Level Not Supported", not with a
@@ -45,10 +45,6 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDis
     /// <summary>The highest zoom the frame is drawn at (<c>maxZoom</c>).</summary>
     public const int MaxZoom = 22;
 
-    public const double DefaultOpacity = 0.5;
-    public const double MinOpacity = 0.05;
-    public const double MaxOpacity = 0.95;
-
     /// <summary>The credit.</summary>
     public const string Attribution = "&copy; RainViewer";
 
@@ -57,9 +53,9 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDis
     private readonly ILogger _logger;
     private BatchHandle _batch;
     // The newest frame asked for and the one staged (null: none).
-    private WeatherFrame? _asked;
-    private WeatherFrame? _staged;
-    private double _opacity = DefaultOpacity;
+    private RainRadarFrame? _asked;
+    private RainRadarFrame? _staged;
+    private double _opacity = RainRadarOpacity.DefaultFraction;
     // Whether tiles cover the view, and what that was found of.
     private bool _covers;
     private (ChartTiles? Tiles, long View, long Generation) _coversOf;
@@ -67,7 +63,7 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDis
     private LogGate _stalled = LogGate.UntilRecovered();
     private bool _disposed;
 
-    public WeatherLayer(GlEngineHost host, MapAttribution attribution, ILogger logger)
+    public RainRadarLayer(GlEngineHost host, MapAttribution attribution, ILogger logger)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
@@ -86,20 +82,20 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDis
     /// the drawn one when none is staged; null while cleared.</summary>
     public double? Coverage => _batch.IsNone ? null : _host.Tiles.CoverageOf(_batch);
 
-    public WeatherFrame? Drawn { get; private set; }
+    public RainRadarFrame? Drawn { get; private set; }
 
     public bool DrawnInFull { get; private set; }
 
     public event Action? DrawnChanged;
 
-    public void SetWeatherOverlay(WeatherFrame frame, double opacity)
+    public void SetRainRadar(RainRadarFrame frame, double opacity)
     {
         if (_disposed) return;
-        if (double.IsFinite(opacity)) _opacity = Math.Clamp(opacity, MinOpacity, MaxOpacity);
+        if (double.IsFinite(opacity)) _opacity = RainRadarOpacity.ClampFraction(opacity);
         _asked = frame;
         if (_batch.IsNone)
         {
-            _batch = _host.Tiles.Add(frame.TileUrl, 0, MaxNativeZoom, MaxZoom - MaxNativeZoom, null, SceneSlot.WeatherTiles, 0,
+            _batch = _host.Tiles.Add(frame.TileUrl, 0, MaxNativeZoom, MaxZoom - MaxNativeZoom, null, SceneSlot.RainRadar, 0,
                 _opacity, policy: SwapPolicy.Freshness);
             Drawn = frame;
             _attribution.Add(Attribution);
@@ -109,14 +105,14 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDis
         ApplyOpacity();
     }
 
-    public void SetWeatherOverlayOpacity(double opacity)
+    public void SetRainRadarOpacity(double opacity)
     {
         if (_disposed || !double.IsFinite(opacity)) return;
-        _opacity = Math.Clamp(opacity, MinOpacity, MaxOpacity);
+        _opacity = RainRadarOpacity.ClampFraction(opacity);
         if (!_batch.IsNone) ApplyOpacity();
     }
 
-    public void ClearWeatherOverlay()
+    public void ClearRainRadar()
     {
         if (_disposed || _batch.IsNone) return;
         var batch = _batch;
@@ -174,7 +170,7 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDis
             // again until it is asked for again.
             if (_asked == _staged) _asked = Drawn;
             if (_stalled.ShouldLog())
-                _logger.LogInformation("[weather] a radar frame did not load in full; the previous frame stays");
+                _logger.LogInformation("[rain radar] a radar frame did not load in full; the previous frame stays");
         }
         _staged = null;
         StageIfNew();
@@ -197,7 +193,7 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IWakeSource, IDis
     public void Dispose()
     {
         if (_disposed) return;
-        ClearWeatherOverlay();
+        ClearRainRadar();
         _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveWakeSource(this);

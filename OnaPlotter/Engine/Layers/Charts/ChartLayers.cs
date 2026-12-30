@@ -15,7 +15,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <item><b>Slots and policy.</b> A base chart is a
 /// <see cref="SceneSlot.BaseCharts"/> layer, an overlay chart
 /// (<c>SignalkChart.IsOverlay</c>) a <see cref="SceneSlot.ChartOverlays"/>
-/// layer above the weather. Both take the <see cref="SwapPolicy.Coverage"/>
+/// layer above the rain radar. Both take the <see cref="SwapPolicy.Coverage"/>
 /// policy: a 404 on a visible tile is a hole, not asked again while it is in
 /// view, and two at the native cap downshift the chart
 /// (<c>ChartNativeZoomCalibrator</c>). The tile pyramid, its zoom coercion,
@@ -101,7 +101,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="attribution">The map's attribution line, shared with the
-    /// weather layer.</param>
+    /// rain radar.</param>
     /// <param name="logger">The page's logger.</param>
     /// <param name="depths">What writes the depths of the charts, told the
     /// helm's units.</param>

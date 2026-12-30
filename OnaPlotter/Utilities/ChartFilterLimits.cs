@@ -23,8 +23,8 @@ public readonly record struct ChartFilterLimits(int MinContrast, int MaxContrast
     private const int NightDepthMinBrightness = 80;
 
     /// <summary>Everything the sliders' own range allows.</summary>
-    public static ChartFilterLimits None => new(ChartFilter.MinPercent, ChartFilter.MaxContrastSaturation,
-        ChartFilter.MinPercent, ChartFilter.MaxBrightness);
+    public static ChartFilterLimits None => new(ChartFilter.MinPercent, ChartFilter.MaxPercent,
+        ChartFilter.MinPercent, ChartFilter.MaxPercent);
 
     /// <summary>The limits in the look <paramref name="look"/>.</summary>
     /// <param name="look">The look of the chart.</param>

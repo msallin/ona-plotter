@@ -192,7 +192,7 @@ public sealed class SignalkChart
     /// <summary>
     /// True for a transparent overlay chart (OpenSeaMap seamarks, depth
     /// surveys and the like) rather than a base chart. Overlays are drawn
-    /// above the weather radar and the base charts, so precipitation or an
+    /// above the rain radar and the base charts, so precipitation or an
     /// opaque chart never hides a buoy, light or sounding. The SignalK charts
     /// API has no dedicated overlay field, so it is recognised from the
     /// descriptor:

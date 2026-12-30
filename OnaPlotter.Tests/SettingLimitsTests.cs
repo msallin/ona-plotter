@@ -23,9 +23,9 @@ public class SettingLimitsTests
     [
         new(SettingKeys.FollowLookAheadPercent, 25, 0, 35, s => s.FollowLookAheadPercent, (s, v) => s.SetFollowLookAheadPercentAsync((int)v), IsWhole: true),
         new(SettingKeys.FollowResumeSeconds, 0, 0, 120, s => s.FollowResumeSeconds, (s, v) => s.SetFollowResumeSecondsAsync((int)v), IsWhole: true),
-        new(SettingKeys.WeatherOverlayOpacity, 0.5, 0.05, 0.95, s => s.WeatherOverlayOpacity, (s, v) => s.SetWeatherOverlayOpacityAsync(v)),
-        new(SettingKeys.ChartContrastPercent, 100, 50, 200, s => s.ChartContrastPercent, (s, v) => s.SetChartContrastPercentAsync((int)v), IsWhole: true),
-        new(SettingKeys.ChartSaturationPercent, 100, 50, 200, s => s.ChartSaturationPercent, (s, v) => s.SetChartSaturationPercentAsync((int)v), IsWhole: true),
+        new(SettingKeys.RainRadarOpacity, 0.5, 0.05, 0.95, s => s.RainRadarOpacity, (s, v) => s.SetRainRadarOpacityAsync(v)),
+        new(SettingKeys.ChartContrastPercent, 100, 50, 150, s => s.ChartContrastPercent, (s, v) => s.SetChartContrastPercentAsync((int)v), IsWhole: true),
+        new(SettingKeys.ChartSaturationPercent, 100, 50, 150, s => s.ChartSaturationPercent, (s, v) => s.SetChartSaturationPercentAsync((int)v), IsWhole: true),
         new(SettingKeys.ChartBrightnessPercent, 100, 50, 150, s => s.ChartBrightnessPercent, (s, v) => s.SetChartBrightnessPercentAsync((int)v), IsWhole: true),
         new(SettingKeys.ChartUpscaleLevels, 2, 0, 5, s => s.ChartUpscaleLevels, (s, v) => s.SetChartUpscaleLevelsAsync((int)v), IsWhole: true),
         new(SettingKeys.DepthAlarmThreshold, 2, 0, 50, s => s.DepthAlarmThreshold, (s, v) => s.SetDepthAlarmThresholdAsync(v)),

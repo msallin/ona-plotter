@@ -200,7 +200,7 @@ internal static class MapFrameFixture
     }
 
     // Answers every open request: chart tiles load (or fail with 0 when
-    // the local link is down too), weather tiles fail with 0.
+    // the local link is down too), rain radar tiles fail with 0.
     internal static void Answer(RecordingSink sink, MapFrame frame, double at, bool localDown = false)
     {
         foreach (var (id, key) in sink.Requests.ToList())

@@ -18,7 +18,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <param name="Attribution">The HTML credit in the map's bottom-right corner
 /// while the chart is on it; empty for none, as for the charts of a SignalK
 /// server.</param>
-/// <param name="Overlay">Draws the chart above the weather radar
+/// <param name="Overlay">Draws the chart above the rain radar
 /// (<see cref="OnaPlotter.Models.SignalkChart.IsOverlay"/>); base charts are
 /// drawn below it.</param>
 /// <param name="VectorStyle">The style of a chart of vector tiles

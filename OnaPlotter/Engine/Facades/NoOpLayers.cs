@@ -15,7 +15,7 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="MapLayers.Silent"/>).
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
-    IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
+    IChartLayers, IRainRadarLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
     IRadarLayer, IMapStyleLayer, ICurrentLayer, IRangeScaleLayer
 {
 
@@ -83,7 +83,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetMarinePois(MarinePoiPayload[] pois) { }
     public void SetMarinePoisVisible(bool visible) { }
 
-    // Charts, weather.
+    // Charts, rain radar.
     public void AddChartLayer(ChartSource source) { }
     public void RemoveChartLayer(string id, string? coveredBy = null) { }
     public void SetChartLayerOrder(string[] orderedIds) { }
@@ -92,12 +92,12 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public event Action? DepthShadesChanged { add { } remove { } }
     public ChartFilterLimits BaseFilterLimits => ChartFilterLimits.None;
     public ChartThemeKind Look => ChartThemeKind.Dark;
-    public void SetWeatherOverlay(WeatherFrame frame, double opacity) { }
-    public WeatherFrame? Drawn => null;
+    public void SetRainRadar(RainRadarFrame frame, double opacity) { }
+    public RainRadarFrame? Drawn => null;
     public bool DrawnInFull => false;
     public event Action? DrawnChanged { add { } remove { } }
-    public void SetWeatherOverlayOpacity(double opacity) { }
-    public void ClearWeatherOverlay() { }
+    public void SetRainRadarOpacity(double opacity) { }
+    public void ClearRainRadar() { }
 
     // Flows.
     public void Set(IReadOnlyList<FlowSymbol> symbols) { }

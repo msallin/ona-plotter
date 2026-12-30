@@ -264,12 +264,12 @@ public class RenderPartsTests
 
     [Test]
     [Arguments(SceneSlot.BaseCharts, true)]
-    [Arguments(SceneSlot.WeatherTiles, true)]
+    [Arguments(SceneSlot.RainRadar, true)]
     [Arguments(SceneSlot.ChartOverlays, true)]
     [Arguments(SceneSlot.ChartMarks, false)]
     [Arguments(SceneSlot.RadarSweep, false)]
     [Arguments(SceneSlot.Labels, false)]
-    public async Task Tile_Slots_Are_The_Chart_And_Weather_Slots(SceneSlot slot, bool tile)
+    public async Task Tile_Slots_Are_The_Chart_And_Rain_Radar_Slots(SceneSlot slot, bool tile)
     {
         await Assert.That(SceneBuffers.IsTileSlot(slot)).IsEqualTo(tile);
     }
