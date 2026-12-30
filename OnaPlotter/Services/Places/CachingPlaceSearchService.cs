@@ -15,11 +15,14 @@ public sealed class CachingPlaceSearchService : IPlaceSearchService
 {
     private readonly IPlaceSearchService _inner;
     private readonly PlaceSearchCache _cache;
+    private readonly Func<(double Lat, double Lon)?> _selfPosition;
 
-    public CachingPlaceSearchService(IPlaceSearchService inner, PlaceSearchCache cache)
+    public CachingPlaceSearchService(
+        IPlaceSearchService inner, PlaceSearchCache cache, Func<(double Lat, double Lon)?> selfPosition)
     {
         _inner = inner;
         _cache = cache;
+        _selfPosition = selfPosition;
     }
 
     public async Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)
@@ -27,7 +30,9 @@ public sealed class CachingPlaceSearchService : IPlaceSearchService
         if (string.IsNullOrWhiteSpace(query)) return [];
 
         // Cache hit returns immediately; no debounce / network.
-        var cached = await _cache.TryGetAsync(query, ct);
+        // Read once: the answer is stored under the position it was asked from.
+        var position = _selfPosition();
+        var cached = await _cache.TryGetAsync(query, position, ct);
         if (cached is not null) return cached;
 
         // Miss: ask the live provider, populate, return.
@@ -44,7 +49,7 @@ public sealed class CachingPlaceSearchService : IPlaceSearchService
             // write, which surfaced to the helm as "API request
             // fires but no suggestions appear" (the OnInput catch
             // bailed on the cancellation before _results = results).
-            try { await _cache.PutAsync(query, fresh, CancellationToken.None); }
+            try { await _cache.PutAsync(query, fresh, position, CancellationToken.None); }
             catch (OperationCanceledException) { /* persist gave up; result still returned */ }
         }
         return fresh;

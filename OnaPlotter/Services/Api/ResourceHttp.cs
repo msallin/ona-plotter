@@ -68,7 +68,7 @@ internal static class ResourceHttp
     /// returned map to <c>Dictionary&lt;string, T&gt;</c>. Null on any
     /// failure (non-2xx, transport error, timeout, malformed body) so
     /// callers can early-return with an empty list. Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>'s.
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?, Action{HttpRequestMessage}?)"/>'s.
     /// </summary>
     public static async Task<Dictionary<string, T>?> GetDictAsync<T>(
         HttpClient http, string url, ILogger logger, JsonTypeInfo<Dictionary<string, T>> type,
@@ -81,7 +81,7 @@ internal static class ResourceHttp
     /// <summary>
     /// GETs <paramref name="url"/> and deserialises the body to
     /// <typeparamref name="T"/>. The shared read policy for every
-    /// SignalK client:
+    /// SignalK client and the geocoders:
     /// <list type="bullet">
     ///   <item>2xx: <c>Ok(value)</c> (value may be null for a JSON
     ///   <c>null</c> body).</item>
@@ -99,18 +99,20 @@ internal static class ResourceHttp
     /// <paramref name="revalidate"/> the browser asks the server before it
     /// answers from its HTTP cache. <paramref name="time"/> measures
     /// <paramref name="timeout"/>; null for the system clock.
+    /// <paramref name="prepare"/> adds to the request what a server asks of it.
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
         HttpClient http, string url, ILogger logger, JsonTypeInfo<T> type, CancellationToken ct = default,
-        TimeSpan? timeout = null, bool revalidate = false, TimeProvider? time = null)
+        TimeSpan? timeout = null, bool revalidate = false, TimeProvider? time = null,
+        Action<HttpRequestMessage>? prepare = null)
     {
         return GetCoreAsync(http, url, logger,
             static (content, typeInfo, token) => content.ReadFromJsonAsync(typeInfo, token),
-            type, ct, timeout, revalidate, time);
+            type, ct, timeout, revalidate, time, prepare);
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?, Action{HttpRequestMessage}?)"/>
     /// for bodies whose shape needs hand parsing (multi-shape payloads,
     /// positional history rows). <paramref name="parse"/> runs against
     /// the root element of a document that is disposed afterwards, so
@@ -132,7 +134,7 @@ internal static class ResourceHttp
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?, Action{HttpRequestMessage}?)"/>
     /// for endpoints whose body is not reliably JSON (e.g.
     /// <c>/signalk/v1/api/self</c>, which some servers answer with a
     /// bare, unquoted URN). Returns the raw body text.
@@ -148,7 +150,8 @@ internal static class ResourceHttp
     private static async Task<ApiResult<T>> GetCoreAsync<T, TState>(
         HttpClient http, string url, ILogger logger,
         Func<HttpContent, TState, CancellationToken, Task<T?>> read, TState state,
-        CancellationToken ct, TimeSpan? timeout = null, bool revalidate = false, TimeProvider? time = null)
+        CancellationToken ct, TimeSpan? timeout = null, bool revalidate = false, TimeProvider? time = null,
+        Action<HttpRequestMessage>? prepare = null)
     {
         using var deadline = Deadline(timeout, time);
         using var limited = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline?.Token ?? default);
@@ -157,6 +160,7 @@ internal static class ResourceHttp
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             if (revalidate) request.SetBrowserRequestCache(BrowserRequestCache.NoCache);
+            prepare?.Invoke(request);
             using var response = await http.SendAsync(request, token);
             if (!response.IsSuccessStatusCode)
             {
@@ -284,7 +288,7 @@ internal static class ResourceHttp
     /// <summary>GETs one resource. <paramref name="read"/> makes it of the
     /// answer; null, or what <see cref="IsMalformed"/> knows, when it cannot be one.
     /// Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?)"/>'s.</summary>
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool, TimeProvider?, Action{HttpRequestMessage}?)"/>'s.</summary>
     public static async Task<ApiResult<T>> GetResourceAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, CancellationToken ct) where T : class
     {

@@ -1,5 +1,5 @@
-using System.Text.Json;
 using OnaPlotter.Services.Json;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Places;
 
@@ -29,18 +29,6 @@ namespace OnaPlotter.Services.Places;
 /// </summary>
 public sealed class PhotonPlaceSearchService : IPlaceSearchService
 {
-    /// <summary>Result limit on the Photon URL. 10 fits the
-    /// dropdown without scrolling on a tablet; reaching for more
-    /// would drown the helm in irrelevant matches anyway.</summary>
-    public const int ResultLimit = 10;
-
-    /// <summary>Per-call HTTP cap. Tighter than the shared 8 s
-    /// ambient HttpClient timeout: a search that takes longer than
-    /// 4 s is dead from the helm's POV (they've probably typed
-    /// another character by then). Cancelling early frees the
-    /// inner cancellation token before the dropdown stays empty.</summary>
-    public static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(4);
-
     private const string EndpointBase = "https://photon.komoot.io/api/";
 
     private readonly HttpClient _http;
@@ -63,27 +51,20 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
         _selfPosition = selfPosition;
     }
 
-    public async Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)
+    public Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(query)) return [];
-
-        // Linked CTS so an external cancel (helm typed another
-        // char) wins immediately, but the call also self-times-
-        // out at CallTimeout if Photon is slow.
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(CallTimeout);
+        if (string.IsNullOrWhiteSpace(query)) return Task.FromResult<IReadOnlyList<PlaceResult>>([]);
 
         // Query parameters per photon.komoot.io:
         //   q=<text>          : the helm-typed search string
-        //   limit=N           : cap on results (we render at most 10 in the dropdown)
+        //   limit=N           : cap on results
         //   dedupe            : Photon-side de-duplication so multiple OSM rows for
         //                       the same location collapse to one row (e.g. node +
         //                       way + relation for a city all reduce to one hit).
-        //   osm_tag=place     : restrict to OSM elements tagged place=* (city,
-        //                       town, village, island, harbour, ...) - the helm
-        //                       is looking for navigable destinations, not
-        //                       roads / buildings / POIs that the default
-        //                       Photon ranking otherwise mixes in.
+        //   osm_tag=...       : places (town, island, ...) and what a boat goes
+        //                       to besides: marinas, bays, capes and harbour
+        //                       areas. Several are combined with OR. Without the
+        //                       filter roads and buildings are mixed in.
         //   lat,lon           : OPTIONAL bias by proximity to the helm's current
         //                       fix. Re-ranks results so a "marina" search from
         //                       the Mediterranean returns Mediterranean marinas
@@ -91,9 +72,10 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
         //                       SignalK position fix lands (selfPosition() is null).
         var url = EndpointBase
             + "?q=" + Uri.EscapeDataString(query)
-            + "&limit=" + ResultLimit
+            + "&limit=" + Geocoder.ResultLimit
             + "&dedupe"
-            + "&osm_tag=place";
+            + "&osm_tag=place&osm_tag=leisure:marina&osm_tag=natural:bay"
+            + "&osm_tag=natural:cape&osm_tag=landuse:harbour";
 
         if (_selfPosition?.Invoke() is (double lat, double lon)
             && double.IsFinite(lat) && double.IsFinite(lon))
@@ -102,72 +84,9 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
                 +  "&lon=" + lon.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        HttpResponseMessage response;
-        try
-        {
-            response = await _http.GetAsync(url, timeoutCts.Token);
-        }
-        catch (TaskCanceledException)
-        {
-            // Either the helm typed another char (external ct)
-            // OR Photon was slow (timeoutCts). Either way: empty
-            // list, the next keystroke will retry.
-            _logger.LogInformation("[place] photon timed out / cancelled for query '{Query}'", query);
-            return [];
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogWarning("[place] photon http failed for query '{Query}': {Message}",
-                query, ex.Message);
-            return [];
-        }
-
-        using (response)
-        {
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("[place] photon returned HTTP {StatusCode} for query '{Query}'",
-                    (int)response.StatusCode, query);
-                return [];
-            }
-
-            PhotonResponse? parsed;
-            try
-            {
-                var json = await response.Content.ReadAsStringAsync(timeoutCts.Token);
-                if (string.IsNullOrWhiteSpace(json)) return [];
-                parsed = JsonSerializer.Deserialize(json, OnaJsonContext.Default.PhotonResponse);
-            }
-            // ReadAsStringAsync over a flaky LTE link can drop the
-            // connection mid-body and surface as HttpRequestException
-            // (wrapping IOException) - not JsonException. Without
-            // this widened catch the exception escapes past the
-            // empty-list-on-failure contract into SearchBox.OnInput.
-            catch (Exception ex) when (ex is JsonException
-                                          or HttpRequestException
-                                          or IOException)
-            {
-                _logger.LogWarning("[place] photon read/parse failed for query '{Query}': {Message}",
-                    query, ex.Message);
-                return [];
-            }
-            catch (TaskCanceledException)
-            {
-                // Mid-body cancellation (helm typed another char OR
-                // CallTimeout fired). Same shape as the pre-send
-                // cancellation: empty list, log nothing extra.
-                return [];
-            }
-
-            if (parsed?.Features is null || parsed.Features.Length == 0) return [];
-
-            var results = new List<PlaceResult>(parsed.Features.Length);
-            foreach (var feature in parsed.Features)
-            {
-                if (TryMapFeature(feature) is { } mapped) results.Add(mapped);
-            }
-            return results;
-        }
+        return Geocoder.SearchAsync(
+            _http, url, _logger, OnaJsonContext.Default.PhotonResponse,
+            static response => response.Features, TryMapFeature, ct);
     }
 
     /// <summary>
@@ -179,8 +98,6 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
     internal static PlaceResult? TryMapFeature(PhotonFeature? feature)
     {
         if (feature?.Geometry?.Coordinates is not { Length: >= 2 } coords) return null;
-        if (!double.IsFinite(coords[0]) || !double.IsFinite(coords[1])) return null;
-
         var props = feature.Properties;
         var name = props?.Name;
         if (string.IsNullOrWhiteSpace(name)) return null;
@@ -188,8 +105,7 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
         // GeoJSON convention: [lon, lat].
         double lon = coords[0];
         double lat = coords[1];
-        if (lat < -90.0 || lat > 90.0) return null;
-        if (lon < -180.0 || lon > 180.0) return null;
+        if (!ChartPosition.IsOnGlobe(lat, lon)) return null;
 
         return new PlaceResult(
             Name: name,
@@ -203,8 +119,6 @@ public sealed class PhotonPlaceSearchService : IPlaceSearchService
     /// "Name - City, Country" with each piece optional. Photon
     /// fields are independently nullable, so a small rural place
     /// might have a name but no city; a country still anchors it.
-    /// Type ("marina", "harbour", "city", ...) is rendered by the
-    /// UI separately as a badge so it stays out of the label text.
     /// </summary>
     internal static string BuildDisplayLabel(string name, PhotonProperties? props)
     {

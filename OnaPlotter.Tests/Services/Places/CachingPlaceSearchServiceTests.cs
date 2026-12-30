@@ -21,12 +21,13 @@ public class CachingPlaceSearchServiceTests
         }
     }
 
-    private static (CachingPlaceSearchService svc, CountingInner inner, PlaceSearchCache cache) New()
+    private static (CachingPlaceSearchService svc, CountingInner inner, PlaceSearchCache cache) New(
+        Func<(double Lat, double Lon)?>? selfPosition = null)
     {
         var kv = new InMemoryKv();
         var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
         var inner = new CountingInner();
-        var svc = new CachingPlaceSearchService(inner, cache);
+        var svc = new CachingPlaceSearchService(inner, cache, selfPosition ?? (() => null));
         return (svc, inner, cache);
     }
 
@@ -51,7 +52,7 @@ public class CachingPlaceSearchServiceTests
         await Assert.That(first.Count).IsEqualTo(2);
         await Assert.That(inner.CallCount).IsEqualTo(1);
         // Cache populated.
-        await Assert.That(await cache.TryGetAsync("Berlin")).IsNotNull();
+        await Assert.That(await cache.TryGetAsync("Berlin", null)).IsNotNull();
     }
 
     [Test]
@@ -79,6 +80,42 @@ public class CachingPlaceSearchServiceTests
         // Empty result not cached -> next call hits inner again.
         await svc.SearchAsync("zzzzz");
         await Assert.That(inner.CallCount).IsEqualTo(2);
-        await Assert.That(await cache.TryGetAsync("zzzzz")).IsNull();
+        await Assert.That(await cache.TryGetAsync("zzzzz", null)).IsNull();
+    }
+
+    // A degree of latitude is 60 nautical miles.
+    [Test]
+    [Arguments(40.0, 40.8, 1)] // 48 nm
+    [Arguments(40.0, 42.5, 2)] // 150 nm
+    [Arguments(null, 42.5, 1)] // stored without a fix
+    [Arguments(40.0, null, 1)] // asked without a fix
+    public async Task AnAnswerFromFarAway_IsSearchedForAgain(double? searchedAt, double? askedAt, int searches)
+    {
+        double? boat = searchedAt;
+        var (svc, inner, _) = New(() => boat is { } lat ? (lat, 3.0) : null);
+        inner.NextResults = [Pl("San Juan")];
+        await svc.SearchAsync("San Juan");
+
+        boat = askedAt;
+        await svc.SearchAsync("San Juan");
+
+        await Assert.That(inner.CallCount).IsEqualTo(searches);
+    }
+
+    [Test]
+    public async Task TheSearchFromFarAway_TakesTheOldAnswersPlace()
+    {
+        double lat = 40;
+        var (svc, inner, _) = New(() => (lat, 3.0));
+        inner.NextResults = [Pl("the old coast's")];
+        await svc.SearchAsync("Port");
+        lat = 45;
+        inner.NextResults = [Pl("the new coast's")];
+        await svc.SearchAsync("Port");
+
+        var again = await svc.SearchAsync("Port");
+
+        await Assert.That(again.Single().Name).IsEqualTo("the new coast's");
+        await Assert.That(inner.CallCount).IsEqualTo(2);
     }
 }

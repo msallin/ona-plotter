@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Pois;
 
@@ -46,9 +47,7 @@ public static class OverpassResponseParser
         double? lat = el.Lat ?? el.Center?.Lat;
         double? lon = el.Lon ?? el.Center?.Lon;
         if (lat is null || lon is null) return null;
-        if (!double.IsFinite(lat.Value) || !double.IsFinite(lon.Value)) return null;
-        if (lat.Value < -90 || lat.Value > 90) return null;
-        if (lon.Value < -180 || lon.Value > 180) return null;
+        if (!ChartPosition.IsOnGlobe(lat.Value, lon.Value)) return null;
 
         if (el.Tags is null || el.Tags.Count == 0) return null;
         var categories = MarinePoiTagRules.CategoriesOf(el.Tags);

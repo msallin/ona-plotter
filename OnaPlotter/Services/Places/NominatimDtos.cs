@@ -27,6 +27,4 @@ internal sealed record NominatimResult(
     [property: JsonPropertyName("lat")] string? Lat,
     [property: JsonPropertyName("lon")] string? Lon,
     [property: JsonPropertyName("name")] string? Name,
-    [property: JsonPropertyName("display_name")] string? DisplayName,
-    [property: JsonPropertyName("type")] string? Type,
-    [property: JsonPropertyName("addresstype")] string? AddressType);
+    [property: JsonPropertyName("display_name")] string? DisplayName);

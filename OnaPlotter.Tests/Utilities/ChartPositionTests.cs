@@ -32,6 +32,23 @@ public class ChartPositionTests
     }
 
     [Test]
+    [Arguments(0, 0, true)]
+    [Arguments(90, 180, true)]
+    [Arguments(-90, -180, true)]
+    [Arguments(90.001, 0, false)]
+    [Arguments(-90.001, 0, false)]
+    [Arguments(0, 180.001, false)]
+    [Arguments(0, -180.001, false)]
+    [Arguments(double.NaN, 0, false)]
+    [Arguments(0, double.NaN, false)]
+    [Arguments(double.PositiveInfinity, 0, false)]
+    [Arguments(0, double.NegativeInfinity, false)]
+    public async Task IsOnGlobe_NumbersWithinNinetyAndHalfATurn(double lat, double lon, bool expected)
+    {
+        await Assert.That(ChartPosition.IsOnGlobe(lat, lon)).IsEqualTo(expected);
+    }
+
+    [Test]
     // A chart of Fiji, 25 to 10 degrees south and across the antimeridian.
     [Arguments(-19, 176, -17, 179, true)]
     [Arguments(-19, -179, -17, -176, true)]

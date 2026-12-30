@@ -434,7 +434,6 @@ public class MarinePoiCacheTests
               null,
               {"Id":" ","Lat":40.5,"Lon":-73.5,"Categories":[1],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
               {"Id":"n2","Lat":200.0,"Lon":-73.5,"Categories":[1],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
-              {"Id":"n3","Lat":1e999,"Lon":-73.5,"Categories":[1],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
               {"Id":"n4","Lat":40.5,"Lon":-73.5,"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
               {"Id":"n5","Lat":40.5,"Lon":-73.5,"Categories":[],"tags":{},"LastSeenUtc":"2026-05-07T12:00:00Z"},
               {"Id":"n6","Lat":40.5,"Lon":-73.5,"Categories":[1],"LastSeenUtc":"2026-05-07T12:00:00Z"}

@@ -75,7 +75,6 @@ public class OverpassResponseParserTests
     [Test]
     // a road petrol station, should the query ever let one through
     [Arguments(1, 40d, -74d, "amenity", "fuel")]
-    [Arguments(30, double.NaN, 5.0, "leisure", "marina")]
     [Arguments(31, 200.0, 5.0, "leisure", "marina")]
     public async Task AnElementThatIsNoMarinePoi_IsDropped(int id, double lat, double lon, string key, string value)
     {
