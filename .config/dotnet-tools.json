@@ -3,7 +3,7 @@
   "isRoot": true,
   "tools": {
     "mutato": {
-      "version": "0.9.14",
+      "version": "0.9.15",
       "commands": [
         "mutato"
       ],
