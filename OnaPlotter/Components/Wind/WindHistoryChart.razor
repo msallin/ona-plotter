@@ -77,7 +77,7 @@
           .Append(' ').Append(Height).Append("\">");
         AppendGrid(sb, yMin, yMax, view, speedUnit);
         AppendMean(sb, PlotY(series.Mean, yMin, yMax));
-        AppendSeries(sb, series.Vertices, yMin, yMax, timeSpanSecs, filled: view == WindChartView.Speed);
+        AppendSeries(sb, series.Vertices, yMin, yMax, timeSpanSecs, view);
         AppendTimeAxis(sb, timeSpanSecs);
         sb.Append("</svg>");
         return new MarkupString(sb.ToString());
@@ -119,39 +119,59 @@
         AppendSvgText(sb, Width - 60, 14, "mean", "var(--sk-text-muted)", AxisFontSize, anchor: "start");
     }
 
-    /// <summary>The data's line. A speed chart also fills the area below it, so
-    /// the helm tells the two charts apart from the corner of an eye; below a
-    /// direction an area would mean nothing.</summary>
+    /// <summary>The data's line. A direction that leaves the chart at one edge
+    /// goes on at the other, with no line across. A speed chart also fills the
+    /// area below the line, so the helm tells the two charts apart from the
+    /// corner of an eye; below a direction an area would mean nothing.</summary>
     private static void AppendSeries(System.Text.StringBuilder sb, IReadOnlyList<TimeSeriesSample> vertices,
-        double yMin, double yMax, double timeSpanSecs, bool filled)
+        double yMin, double yMax, double timeSpanSecs, WindChartView view)
     {
         DateTime oldest = vertices[0].Time;
         double X(DateTime time) => Pad + PlotW * ((time - oldest).TotalSeconds / timeSpanSecs);
 
-        var points = new System.Text.StringBuilder(vertices.Count * 12);
-        foreach (var vertex in vertices)
+        string Points(int start, int end)
         {
-            if (points.Length > 0) points.Append(' ');
-            points.Append(Coord(X(vertex.Time))).Append(',').Append(Coord(PlotY(vertex.Value, yMin, yMax)));
+            var points = new System.Text.StringBuilder((end - start) * 12);
+            for (int i = start; i < end; i++)
+            {
+                if (i > start) points.Append(' ');
+                points.Append(Coord(X(vertices[i].Time))).Append(',').Append(Coord(PlotY(vertices[i].Value, yMin, yMax)));
+            }
+            return points.ToString();
         }
-        string line = points.ToString();
 
-        if (filled)
+        if (view == WindChartView.Direction)
         {
-            // The line's vertices, then down from the last one and back to the
-            // plot's bottom-left corner. 0.28 opacity reads as an area chart;
-            // much fainter reads as visual noise.
-            string bottom = Coord(Pad + PlotH);
-            sb.Append("<polygon style=\"fill: var(--sk-accent); opacity: 0.28;\" points=\"")
-              .Append(line).Append(' ')
-              .Append(Coord(X(vertices[^1].Time))).Append(',').Append(bottom)
-              .Append(' ')
-              .Append(Coord(Pad)).Append(',').Append(bottom)
-              .Append("\" />");
+            int start = 0;
+            for (int i = 1; i <= vertices.Count; i++)
+            {
+                if (i < vertices.Count && Math.Abs(vertices[i].Value - vertices[i - 1].Value) <= 180) continue;
+                string part = Points(start, i);
+                // A line needs two points, also to be a dot.
+                AppendLine(sb, i - start > 1 ? part : $"{part} {part}");
+                start = i;
+            }
+            return;
         }
-        sb.Append("<polyline fill=\"none\" style=\"stroke: var(--sk-accent);\" stroke-width=\"1.5\" opacity=\"0.9\" points=\"")
-          .Append(line).Append("\" />");
+
+        string line = Points(0, vertices.Count);
+        // The line's vertices, then down from the last one and back to the
+        // plot's bottom-left corner. 0.28 opacity reads as an area chart;
+        // much fainter reads as visual noise.
+        string bottom = Coord(Pad + PlotH);
+        sb.Append("<polygon style=\"fill: var(--sk-accent); opacity: 0.28;\" points=\"")
+          .Append(line).Append(' ')
+          .Append(Coord(X(vertices[^1].Time))).Append(',').Append(bottom)
+          .Append(' ')
+          .Append(Coord(Pad)).Append(',').Append(bottom)
+          .Append("\" />");
+        AppendLine(sb, line);
     }
+
+    // Round caps: a line without length is a dot.
+    private static void AppendLine(System.Text.StringBuilder sb, string points) =>
+        sb.Append("<polyline fill=\"none\" style=\"stroke: var(--sk-accent);\" stroke-width=\"1.5\" stroke-linecap=\"round\" opacity=\"0.9\" points=\"")
+          .Append(points).Append("\" />");
 
     private static void AppendTimeAxis(System.Text.StringBuilder sb, double timeSpanSecs)
     {

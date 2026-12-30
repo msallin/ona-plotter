@@ -11,7 +11,7 @@ namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
 /// Pins the server-track contract: fetch + push on enable
-/// or duration change, only the new end on a refresh and a later visit,
+/// or duration change, only the new end on a refresh and a later visit, the whole window now and then,
 /// no re-fetch on within-bounds toggle, "all" asks for a hundred years,
 /// an empty or failed result clears the drawn track and tells the helm which
 /// of the two it was, but keeps the toggle ON.
@@ -84,7 +84,9 @@ public class ServerTrackControllerTests
     private readonly FakeBaseUrl _server = new();
     private readonly ServerTrackStore _store;
 
-    public ServerTrackControllerTests() => _store = new(_server);
+    private readonly FakeSignalkClient _link = new();
+
+    public ServerTrackControllerTests() => _store = new(_server, _link, _time);
 
     /// <summary>The controller of one visit; all visits share the store.</summary>
     /// <param name="behind">How far the server's clock is behind this
@@ -721,7 +723,7 @@ public class ServerTrackControllerTests
         var (ctrl, layer, api, _) = New();
         var answer = api.Pending = new();
 
-        var visit = ctrl.ToggleAsync(true);
+        var visit = ctrl.StartAsync();
         await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(4);
 
@@ -740,7 +742,7 @@ public class ServerTrackControllerTests
         var (ctrl, layer, api, toasts) = New();
         api.Result = failed ? null : [];
 
-        await ctrl.ToggleAsync(true);
+        await ctrl.StartAsync();
 
         await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
         await Assert.That(layer.Clears).IsEqualTo(0);
@@ -755,7 +757,7 @@ public class ServerTrackControllerTests
         var (ctrl, layer, api, _) = New();
         api.Result = [At(Minute, 7), At(TimeSpan.Zero, 8)];
 
-        await ctrl.ToggleAsync(true);
+        await ctrl.StartAsync();
 
         await Assert.That(api.Calls.Single().span).IsEqualTo(TimeSpan.FromDays(1));
         await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
@@ -775,7 +777,7 @@ public class ServerTrackControllerTests
         await ctrl.SetResolutionAsync(resolution);
         api.Result = api.Recent = [At(Minute, 7), At(TimeSpan.Zero, 8)];
 
-        await ctrl.ToggleAsync(true);
+        await ctrl.StartAsync();
 
         await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
         await Assert.That(Latitudes(layer)).IsEquivalentTo([7.0, 8], CollectionOrdering.Matching);
@@ -800,5 +802,129 @@ public class ServerTrackControllerTests
 
         await Assert.That(layer.ServerSets).IsEmpty();
         await Assert.That(other.Calls[1].span).IsEqualTo(TimeSpan.FromDays(1));
+    }
+
+    // --- A track that began short ------------------------------------------
+
+    /// <summary>A visit that drew the points 2, 3 and 4 of a server whose
+    /// archive had not started yet. It has since, with a point 1 from 23 hours
+    /// ago.</summary>
+    private async Task<(ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, FakeToastService toasts)> NewShortAsync()
+    {
+        var made = New();
+        made.api.Result = [.. Enumerable.Range(2, 3).Select(i => At((4.5 - i) * Minute, i))];
+        await made.ctrl.StartAsync();
+        made.api.Result = [At(TimeSpan.FromHours(23), 1), .. made.api.Result];
+        return made;
+    }
+
+    private static readonly TimeSpan Day = TimeSpan.FromDays(1);
+
+    [Test]
+    public async Task Switched_Off_And_On_A_Short_Track_Is_Completed_And_Drawn_Meanwhile()
+    {
+        var (ctrl, layer, api, _) = await NewShortAsync();
+        await ctrl.ToggleAsync(false);
+        var answer = api.Pending = new();
+
+        var switched = ctrl.ToggleAsync(true);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([2.0, 3, 4], CollectionOrdering.Matching);
+
+        answer.SetResult(api.Result);
+        await switched;
+        await Assert.That(api.Calls[^1].span).IsEqualTo(Day);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task The_First_Load_After_A_New_Link_Completes_The_Track_And_The_Next_Asks_For_The_End()
+    {
+        var (ctrl, layer, api, _) = await NewShortAsync();
+        _link.Disconnect();
+        _link.Connect();
+
+        await RefreshAsync(ctrl);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
+        await RefreshAsync(ctrl);
+
+        await Assert.That(api.Calls.Skip(1).Select(c => c.span == Day)).IsEquivalentTo([true, false], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(-1, false)]
+    [Arguments(0, true)]
+    public async Task The_Whole_Window_Is_Read_Again_After_A_Day(int seconds, bool whole)
+    {
+        // A window longer than the day, or nothing would be left of the points.
+        var (ctrl, _, api, _) = New();
+        await ctrl.SetDurationAsync("7d");
+        api.Result = [At(2 * Minute, 2), At(Minute, 3)];
+        await ctrl.StartAsync();
+        api.Result = [At(TimeSpan.FromDays(5), 1), .. api.Result];
+
+        _time.Advance(Day + TimeSpan.FromSeconds(seconds));
+        await ctrl.RefreshIfDueAsync();
+
+        await Assert.That(api.Calls[^1].span == TimeSpan.FromDays(7)).IsEqualTo(whole);
+        await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Whole_Read_Without_Points_Keeps_The_Track_And_Is_Tried_Again(bool failed)
+    {
+        var (ctrl, layer, api, toasts) = await NewShortAsync();
+        var complete = api.Result;
+        api.Result = failed ? null : [];
+        await ctrl.ToggleAsync(true);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([2.0, 3, 4], CollectionOrdering.Matching);
+        await Assert.That((layer.Clears, toasts.Shown.Count)).IsEqualTo((0, 0));
+
+        api.Result = complete;
+        await RefreshAsync(ctrl);
+
+        await Assert.That(api.Calls[^1].span).IsEqualTo(Day);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
+    }
+
+    /// <summary>After a restart the server answers from another history again
+    /// until its archive has started.</summary>
+    [Test]
+    public async Task A_Whole_Answer_That_Is_Shorter_Takes_Nothing_From_The_Track()
+    {
+        var (ctrl, layer, api, _) = await NewShownAsync();
+        api.Result = [At(1.5 * Minute, 3), At(0.5 * Minute, 4.5)];
+
+        await ctrl.ToggleAsync(true);
+
+        await Assert.That(api.Calls[^1].span).IsEqualTo(Day);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([1, 2, 3, 4.5], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task An_Overtaken_Refresh_Does_Not_Undo_The_Whole_Read(bool ofAnEarlierVisit)
+    {
+        var (ctrl, _, api, _) = await NewShortAsync();
+        var complete = api.Result!;
+        var slow = api.Pending = new();
+        var refresh = RefreshAsync(ctrl);
+        api.Pending = null;
+        if (ofAnEarlierVisit)
+        {
+            (ctrl, _, api, _) = New();
+            api.Result = complete;
+        }
+        await ctrl.ToggleAsync(true);
+
+        slow.SetResult(complete[^2..]);
+        await refresh;
+
+        var (next, drawn, later, _) = New();
+        later.Result = null;
+        await next.StartAsync();
+        await Assert.That(Latitudes(drawn)).IsEquivalentTo([1.0, 2, 3, 4], CollectionOrdering.Matching);
     }
 }

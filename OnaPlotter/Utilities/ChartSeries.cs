@@ -12,6 +12,8 @@ namespace OnaPlotter.Utilities;
 /// <param name="Vertices">Oldest to newest; first and last in-window
 /// samples always included so the line spans all of them.</param>
 /// <param name="Count">Number of in-window samples the stats cover.</param>
+/// <param name="Mean">For a direction the circular one, in the values'
+/// turn.</param>
 /// <param name="AsOf">When the series was made, where its time axis ends;
 /// never before the newest vertex, also after a clock set back.</param>
 public sealed record ChartSeries(
@@ -63,10 +65,13 @@ internal struct ChartSeriesBuilder
         _index++;
     }
 
-    public readonly ChartSeries Build(DateTime asOf)
+    /// <param name="asOf">See <see cref="ChartSeries.AsOf"/>.</param>
+    /// <param name="mean">For values whose mean is not their sum over their
+    /// number.</param>
+    public readonly ChartSeries Build(DateTime asOf, double? mean = null)
     {
         if (_index == 0) return ChartSeries.Empty;
         var newest = _vertices[^1].Time;
-        return new ChartSeries(_vertices, _index, _min, _max, _sum / _index, asOf > newest ? asOf : newest);
+        return new ChartSeries(_vertices, _index, _min, _max, mean ?? _sum / _index, asOf > newest ? asOf : newest);
     }
 }

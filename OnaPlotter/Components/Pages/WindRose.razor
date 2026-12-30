@@ -476,16 +476,26 @@
         if (SignalkClient.IsConnected) _ = InvokeAsync(() => ReseedAsync(Math.Max(_window.Minutes, _seededMinutes)));
     }
 
+    /// <summary>Fetches the history of the last minutes. Nothing leaves it: two
+    /// of its callers do not wait for it, and the page goes on with live
+    /// data.</summary>
     private async Task ReseedAsync(int windowMin)
     {
-        _seedCts?.Cancel();
-        _seedCts?.Dispose();
-        _seedCts = new CancellationTokenSource();
-        var ct = _seedCts.Token;
-        if (!await Avg.SeedWindAsync(TimeSpan.FromMinutes(windowMin), ct) || ct.IsCancellationRequested) return;
+        try
+        {
+            _seedCts?.Cancel();
+            _seedCts?.Dispose();
+            _seedCts = new CancellationTokenSource();
+            var ct = _seedCts.Token;
+            if (!await Avg.SeedWindAsync(TimeSpan.FromMinutes(windowMin), ct) || ct.IsCancellationRequested) return;
 
-        _seededMinutes = Math.Max(_seededMinutes, windowMin);
-        await InvokeAsync(StateHasChanged);
+            _seededMinutes = Math.Max(_seededMinutes, windowMin);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed) Logger.LogHandledError("[wind] reading the server's history failed", ex);
+        }
     }
 
     /// <summary>The least time between two renders. Own-boat changes come 25
@@ -551,7 +561,7 @@
         return _spdSeries;
     }
 
-    /// <summary>The chosen wind's direction in unwrapped degrees, as
+    /// <summary>The chosen wind's direction in degrees, as
     /// <see cref="SpeedSeries"/>.</summary>
     private OnaPlotter.Utilities.ChartSeries DirectionSeries()
     {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Pages;
@@ -24,6 +25,7 @@ public sealed class WindRoseTests
         public FakeTimeProvider Clock { get; } = TestClock.New();
         public FakeTrackApi Track { get; } = new();
         public FakeSettings Settings { get; } = new();
+        public RecordingLogger<WindRose> Log { get; } = new();
 
         public Rig(IKeyValueStore? polarStore = null)
         {
@@ -33,6 +35,7 @@ public sealed class WindRoseTests
             _ctx.Services.AddSingleton(_client);
             _ctx.Services.AddSingleton<IPolarService>(_polar);
             _ctx.Services.AddSingleton<TimeProvider>(Clock);
+            _ctx.Services.AddSingleton<ILogger<WindRose>>(Log);
             _ctx.Services.AddSingleton<IAppSettings>(Settings);
             _ctx.Services.AddSingleton<INavigationAverages>(new NavigationAverages(_client, Track, Clock));
         }
@@ -384,6 +387,40 @@ public sealed class WindRoseTests
 
         await Assert.That(rig.Track.Requests.Select(r => r.Window)
             .SequenceEqual([TimeSpan.FromHours(1), TimeSpan.FromHours(4)])).IsTrue();
+    }
+
+    [Test]
+    public async Task AHistoryThatThrows_IsLogged_AndTheRoseGoesOnWithLiveData()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        var failure = new InvalidOperationException("no such points");
+        rig.Track.Answer = (_, _) => throw failure;
+
+        Show(page, 240);
+
+        await Assert.That(rig.Log.Entries.Single()).IsEqualTo(
+            (LogLevel.Error, "[wind] reading the server's history failed", failure));
+        await Assert.That(page.Find("select option[selected]").GetAttribute("value")).IsEqualTo("240");
+        rig.Wind();
+        await Assert.That(Dots(page)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AHistoryThatThrows_OnAPageThatHasLeft_IsSilent()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        var gate = new TaskCompletionSource();
+        (rig.Track.Gate, rig.Track.Deaf) = (gate.Task, true);
+        Show(page, 240);
+        await rig.LeaveAsync();
+
+        gate.SetException(new InvalidOperationException("no such points"));
+
+        // Behind the page's own work on its dispatcher.
+        await page.InvokeAsync(() => { });
+        await Assert.That(rig.Log.Entries).IsEmpty();
     }
 
     /// <summary>A history of apparent wind, a sample at each of the given

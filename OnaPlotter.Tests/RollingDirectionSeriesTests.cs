@@ -347,11 +347,47 @@ public class RollingDirectionSeriesTests
     }
 
     [Test]
-    public async Task ChartIn_AFullTurn_IsOneContinuousLine()
+    public async Task ChartIn_LapsRoundTheBoat_DoNotAddUp()
     {
-        var c = Charted([.. Enumerable.Range(0, 15).Select(i => i * 30.0 % 360)]);
+        // Upwind on both tacks, downwind on both gybes, and up again.
+        double[] lap = [30, -30, -150, 150];
 
-        await AssertValuesAsync(c, [.. Enumerable.Range(0, 15).Select(i => i * 30.0)]);
+        var c = Charted([.. lap, .. lap, 30]);
+
+        // The mean is 30, so the chart runs from -135 to 225.
+        await AssertValuesAsync(c, 30, -30, 210, 150, 30, -30, 210, 150, 30);
+        await Assert.That(c.Mean).IsEqualTo(30).Within(1e-9);
+    }
+
+    [Test]
+    public async Task ChartIn_ATurnInACalm_LeavesTheMeanWhereTheWindWas()
+    {
+        var steady = Enumerable.Repeat(10.0, 200);
+
+        var c = Charted([.. steady, .. Enumerable.Range(0, 12).Select(i => 10 + i * 30.0), .. steady]);
+
+        await Assert.That(c.Mean).IsEqualTo(10).Within(1e-9);
+        await Assert.That(c.Vertices[^1].Value).IsEqualTo(10).Within(1e-9);
+        await Assert.That(c.Max - c.Min).IsLessThan(360);
+    }
+
+    [Test]
+    public async Task ChartIn_TheMean_CountsEachSampleWithItsWeight()
+    {
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
+        s.Add(0, weight: 1);
+        s.Add(Pi / 2, weight: Math.Sqrt(3));
+
+        await Assert.That(s.ChartIn(TimeSpan.FromSeconds(30), 600).Mean).IsEqualTo(60).Within(1e-9);
+    }
+
+    [Test]
+    public async Task ChartIn_OppositeDirections_AreWithinOneTurn()
+    {
+        var c = Charted(90, 270, 0, 180);
+
+        await Assert.That(c.Max - c.Min).IsLessThanOrEqualTo(360);
+        await Assert.That(c.Mean).IsBetween(c.Min, c.Max);
     }
 
     [Test]

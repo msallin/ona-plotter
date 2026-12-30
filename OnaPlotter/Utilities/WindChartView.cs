@@ -4,7 +4,8 @@ namespace OnaPlotter.Utilities;
 /// the unit and whether the area below the line is filled.</summary>
 public enum WindChartView
 {
-    /// <summary>Degrees, 0 to 360.</summary>
+    /// <summary>Degrees within one turn, which may begin below 0 or end above
+    /// 360 (<see cref="RollingDirectionSeries.ChartIn"/>).</summary>
     Direction,
 
     /// <summary>In the helm's speed unit.</summary>

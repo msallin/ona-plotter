@@ -852,6 +852,7 @@ public class WeatherPollerTests
         client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
         var routes = new FakeRouteApi();
         routes.CoordsByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
+        routes.CoordsByHref["/resources/routes/r2"] = [[Lat + 0.5, Lon], [Lat + 0.6, Lon]];
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
         var route = new RouteForecastService(routes, source, client, new FakeUnitPreferences(), () => 3.0, time, NullLogger<RouteForecastService>.Instance);
         var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
@@ -970,6 +971,34 @@ public class WeatherPollerTests
         await Assert.That(route.Legs.Count).IsEqualTo(2);
         await Assert.That(route.Legs.All(l => l.EtaUtc is not null && l.Label.EndsWith("no forecast"))).IsTrue();
         await Assert.That(route.OfflineSinceFetchUtc).IsNull();
+    }
+
+    [Test]
+    public async Task BackNearTheHeldForecast_AfterAFailureElsewhere_TheWeatherIsNoLongerFailed()
+    {
+        var (poller, api, store, route, _, client, time) = RouteRig();
+        await poller.TickAsync(CancellationToken.None);
+        var answer = api.Forecast;
+        api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(503);
+        time.Advance(WeatherPoller.CheckInterval);
+        client.Data.ApplyPosition(Lat - 0.1, Lon);
+        await poller.TickAsync(CancellationToken.None);
+        await Assert.That(store.LastFailure).IsEqualTo(WeatherFailure.Transient);
+
+        api.Forecast = answer;
+        client.Data.ApplyPosition(Lat, Lon);
+        time.Advance(WeatherPoller.BackoffMin - WeatherPoller.CheckInterval);
+        await poller.TickAsync(CancellationToken.None);
+        await Assert.That(store.LastFailure).IsEqualTo(WeatherFailure.Transient).Because("the retry waits its time");
+
+        client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r2");
+        client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
+        time.Advance(WeatherPoller.CheckInterval);
+        await poller.TickAsync(CancellationToken.None);
+
+        await Assert.That(store.LastFailure).IsNull();
+        await Assert.That(route.Legs.Count).IsEqualTo(2);
+        await Assert.That(api.ForecastCalls.Any(c => c.Lat == Lat + 0.5)).IsTrue().Because("the route may fetch again");
     }
 
     [Test]

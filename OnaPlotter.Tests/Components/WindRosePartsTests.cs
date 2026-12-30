@@ -103,6 +103,38 @@ public sealed class WindRosePartsTests
     }
 
     [Test]
+    public async Task Chart_OfAFullTurn_NamesFourDirections()
+    {
+        using var ctx = new BunitContext();
+        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, Series(-150, -30, 30, 150))
+            .Add(c => c.View, WindChartView.Direction).Add(c => c.SpeedUnit, Unit.Knots));
+
+        string[] ticks = [.. cut.FindAll("text[text-anchor='end']").Select(t => t.TextContent).Where(t => t != "°")];
+
+        await Assert.That(ticks.SequenceEqual(["180", "90", "0", "270", "180"])).IsTrue();
+    }
+
+    /// <summary>The vertices of each line of the chart. A dot is a line from
+    /// a point to itself.</summary>
+    private static int[] Lines(IRenderedComponent<WindHistoryChart> cut) =>
+        [.. cut.FindAll("polyline").Select(l => l.GetAttribute("points")!.Split(' ').Distinct().Count())];
+
+    [Test]
+    public async Task Chart_ADirectionThatLeavesOverTheEdge_ComesBackAtTheOther()
+    {
+        using var ctx = new BunitContext();
+        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, Series(0, 90, 170, -170, 175, 178, -2))
+            .Add(c => c.View, WindChartView.Direction).Add(c => c.SpeedUnit, Unit.Knots));
+
+        await Assert.That(Lines(cut)).IsEquivalentTo([3, 1, 3], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(cut.FindAll("polyline").All(l => l.GetAttribute("points")!.Contains(' '))).IsTrue()
+            .Because("a line of one point is not drawn");
+
+        cut.Render(p => p.Add(c => c.Series, Series(0, 200, 0)).Add(c => c.View, WindChartView.Speed));
+        await Assert.That(Lines(cut)).IsEquivalentTo([3]);
+    }
+
+    [Test]
     public async Task Legend_HasTheColoursOfTheDots()
     {
         var stops = WindRoseScale.LegendStops;

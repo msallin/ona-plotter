@@ -10,9 +10,10 @@ namespace OnaPlotter.Services.Map;
 /// The server's track on the chart: whether it is shown, over which window
 /// (1h..7d, "all" for the long-term archive), at which resolution and
 /// whether only within the current view.
-/// The whole window is loaded once; the points stay in the
-/// <see cref="ServerTrackStore"/>, and from then on only their new end is
-/// asked for, on a later visit too. A shown track is refreshed as it ages
+/// The points stay in the <see cref="ServerTrackStore"/>, also from one visit
+/// to the next. Mostly only their new end is asked for; the whole window when
+/// the helm switches the track on, after a new link and once a day, with the
+/// kept points drawn meanwhile. A shown track is refreshed as it ages
 /// (<see cref="RefreshIfDueAsync"/>); the live trail covers the time since its end (<see cref="DrawnEnd"/>,
 /// <see cref="LiveTrail"/>).
 ///
@@ -140,22 +141,31 @@ public sealed class ServerTrackController
         _withinBounds = initialWithinBounds;
     }
 
-    /// <summary>Toggle the server-track layer. Enabling draws the kept
-    /// points at once and fetches what they lack, disabling clears
-    /// it.</summary>
-    public async Task ToggleAsync(bool enabled)
+    /// <summary>Shows the track on a page that opens with it on: the kept
+    /// points at once, then what they lack.</summary>
+    public Task StartAsync()
     {
-        _visible = enabled;
+        _visible = true;
+        var kept = Kept();
+        if (kept.Length > 0) Draw(kept, Step);
+        return ReloadAsync(askedByHelm: true);
+    }
+
+    /// <summary>The helm switches the track on or off. On, it is read whole:
+    /// off and on again is what a helm tries on a track that lacks
+    /// something.</summary>
+    public Task ToggleAsync(bool enabled)
+    {
         if (enabled)
         {
-            var kept = Kept(_store.KeyOf(_duration, _resolution), Window);
-            if (kept.Length > 0) Draw(kept, Step);
-            await ReloadAsync(askedByHelm: true);
-            return;
+            _store.Distrust();
+            return StartAsync();
         }
 
+        _visible = false;
         _load++;
         Clear();
+        return Task.CompletedTask;
     }
 
     /// <summary>Helm changed the duration dropdown; re-fetch when the
@@ -227,9 +237,8 @@ public sealed class ServerTrackController
         _refreshAfter = MinRefreshInterval;
         _holeWait = TimeSpan.MaxValue;
         var step = Step;
-        var key = _store.KeyOf(_duration, _resolution);
-        var kept = Kept(key, Window);
-        var (answer, endStep) = await FetchAsync(key, kept, Window, step);
+        var kept = Kept();
+        var (answer, endStep) = await FetchAsync(kept, Window, step);
         if (load != _load) return false;
 
         if (answer.Value is not { Length: > 0 } points)
@@ -275,9 +284,9 @@ public sealed class ServerTrackController
     /// the fine one the coarse track stands alone.
     /// </summary>
     private async Task<(ApiResult<TrackPoint[]> Answer, TimeSpan EndStep)> FetchAsync(
-        ServerTrackKey key, TrackPoint[] kept, TimeSpan window, TimeSpan step)
+        TrackPoint[] kept, TimeSpan window, TimeSpan step)
     {
-        var coarse = FetchStepsAsync(key, kept, window, step);
+        var coarse = FetchStepsAsync(kept, window, step);
         var recent = step > CoarseFrom
             ? GetAsync(Shorter(2 * step, window), RecentResolution)
             : NothingAsked;
@@ -296,33 +305,43 @@ public sealed class ServerTrackController
     /// kept:     |     |     |     |     |
     /// asked:                |     |     |     |  now
     /// </code>
+    /// The whole window is asked for when that is due
+    /// (<see cref="ServerTrackStore.WholeIsDue"/>). Its answer may be the
+    /// shorter one, so kept points older than its first stay.
     /// </summary>
     private async Task<ApiResult<TrackPoint[]>> FetchStepsAsync(
-        ServerTrackKey key, TrackPoint[] kept, TimeSpan window, TimeSpan step)
+        TrackPoint[] kept, TimeSpan window, TimeSpan step)
     {
         // An end in the future: the server's clock was set back, and the time
         // it shows twice belongs to both.
-        var asked = kept.Length > 0 && WholeSeconds(_ageOf(kept[^1].Timestamp)) is var age && age >= -step
+        var asked = kept.Length > 0 && !_store.WholeIsDue && WholeSeconds(_ageOf(kept[^1].Timestamp)) is var age && age >= -step
             ? Shorter(age + 2 * step, window)
             : window;
+        var question = _store.Ask();
         var answer = await GetAsync(asked, step);
-        if (asked < window && answer.Value is { Length: > 0 } added)
+        if (asked < window && answer.Value is { Length: > 0 } end && !Continues(kept, end))
         {
-            // It holds the last kept point again, unless the server's clock
-            // was set or its history lost: then nothing tells what is missing
-            // in between.
-            answer = added[0].Timestamp <= kept[^1].Timestamp
-                ? ApiResult<TrackPoint[]>.Ok(Joined(kept, added))
-                : await GetAsync(window, step);
+            asked = window;
+            answer = await GetAsync(window, step);
         }
-        if (answer.Value is { Length: > 0 } points) _store.Keep(key, points);
-        return answer;
+        if (answer.Value is not { Length: > 0 } points) return answer;
+
+        if (Continues(kept, points)) points = Joined(kept, points);
+        _store.Keep(question, points, whole: asked == window);
+        return ApiResult<TrackPoint[]>.Ok(points);
     }
 
+    /// <summary>Whether <paramref name="added"/> holds the last kept point
+    /// again. It does not when the server's clock was set or its history lost:
+    /// then nothing tells what is missing in between.</summary>
+    private static bool Continues(TrackPoint[] kept, TrackPoint[] added) =>
+        kept.Length > 0 && added[0].Timestamp <= kept[^1].Timestamp;
+
     /// <summary>The kept points that are still in the window.</summary>
-    private TrackPoint[] Kept(ServerTrackKey key, TimeSpan window)
+    private TrackPoint[] Kept()
     {
-        var points = _store.Open(key);
+        var points = _store.Open(_store.KeyOf(_duration, _resolution));
+        var window = Window;
         int first = Array.FindIndex(points, p => _ageOf(p.Timestamp) <= window);
         return first < 0 ? [] : points[first..];
     }

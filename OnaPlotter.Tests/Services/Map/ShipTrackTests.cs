@@ -64,7 +64,7 @@ public class ShipTrackTests
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
     private ShipTrack New(TimeSpan serverBehind = default) => new(
-        new ServerTrackController(Map, _history, new(new FakeBaseUrl()), _time, serverUtc => Now - serverBehind - serverUtc, new FakeToastService(),
+        new ServerTrackController(Map, _history, new(new FakeBaseUrl(), new FakeSignalkClient(), _time), _time, serverUtc => Now - serverBehind - serverUtc, new FakeToastService(),
             initialDuration: "1d", initialResolution: "1m", initialWithinBounds: false),
         Map, _local, _frames, _time, serverUtc => Now - serverBehind - serverUtc);
 

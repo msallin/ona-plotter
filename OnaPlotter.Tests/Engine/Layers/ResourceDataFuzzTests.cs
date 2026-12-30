@@ -768,7 +768,7 @@ public class ResourceDataFuzzTests
             Look(BaseLat, BaseLon, 10);
             var track = new ServerTrackController(Session,
                 new TrackApi(Server(body), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance),
-                new(ApiTestHelpers.FixedBaseUrl()), TestClock.New(), _ => TimeSpan.Zero, new FakeToastService(),
+                new(ApiTestHelpers.FixedBaseUrl(), new FakeSignalkClient(), TestClock.New()), TestClock.New(), _ => TimeSpan.Zero, new FakeToastService(),
                 initialDuration: "1d", initialResolution: "1m", initialWithinBounds: clip);
             await track.ToggleAsync(true);
             Settle();

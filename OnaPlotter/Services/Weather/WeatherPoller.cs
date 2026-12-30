@@ -19,9 +19,10 @@ namespace OnaPlotter.Services.Weather;
 /// marking the held forecast failed); one that finds another default
 /// provider, there or on another server, drops everything the old one
 /// forecast.</item>
-/// <item><b>Own-position forecast</b> when none is held, the held one is
-/// <see cref="PointForecastSource.MaxAge"/> old, or the boat moved
-/// <see cref="MoveRefetchMeters"/> from where it was fetched.</item>
+/// <item><b>Own-position forecast</b> when none is held, the last fetch
+/// failed, the held one is <see cref="PointForecastSource.MaxAge"/> old, or
+/// the boat moved <see cref="MoveRefetchMeters"/> from where it was
+/// fetched.</item>
 /// <item><b>Warnings</b> at the boat's position, while the WEATHER alarm
 /// is switched on, every <see cref="WarningsRefresh"/> or after the same
 /// move. A provider without warnings (open-meteo, see
@@ -263,7 +264,10 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     {
         if (!_forecast.IsDue(now)) return;
         var held = _store.OwnForecast;
+        // Only a new forecast ends a failure, also for a boat that is back
+        // where the held one is good.
         bool due = held is null
+                   || _store.LastFailure is not null
                    || now - held.FetchedUtc >= PointForecastSource.MaxAge
                    || GeoMath.HaversineMeters(held.Latitude, held.Longitude, lat, lon) >= MoveRefetchMeters;
         if (!due) return;
