@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using Bunit;
+using OnaPlotter.Components.Map;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 
@@ -70,20 +71,16 @@ public class MapPageForecastTests
         await using var page = await OpenAsync();
         await page.ToggleLayerAsync("Weather", "Wind forecast", true);
         await page.Until(() => Shown(page).Count > 8 && page.Cut.FindAll(".forecast-bar-loading").Count == 0);
-        // The bar's render counts for the components around it too, so this asks
-        // the open panel beside it, which renders whenever the page does.
-        var panel = page.Cut.FindComponent<OnaPlotter.Components.Map.LayersPanel>();
+        var hud = page.Cut.FindComponent<MapHud>().Instance;
+        // Unannounced, so that only a render of the page hands it on.
+        page.Settings.DepthAlarmThreshold = 4.5;
 
-        int renders = 0, rendersAfter = 0;
-        await page.Cut.InvokeAsync(async () =>
-        {
-            renders = panel.RenderCount;
-            await page.Cut.Find(".forecast-bar input").InputAsync("7");
-            rendersAfter = panel.RenderCount;
-        });
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".forecast-bar input").InputAsync("7"));
 
         await Assert.That(page.Cut.Find(".forecast-bar input").GetAttribute("value")).IsEqualTo("7");
-        await Assert.That(rendersAfter).IsEqualTo(renders);
+        await Assert.That(hud.DepthAlarmThreshold).IsNotEqualTo(4.5);
+        await page.ClickAsync("Layers panel");
+        await page.Until(() => hud.DepthAlarmThreshold == 4.5);
     }
 
     [Test]

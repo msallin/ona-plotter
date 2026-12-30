@@ -243,11 +243,11 @@ public class MapPageLayersPanelTests
         {
             page.Bridge.LoadAll();
             if (page.Bridge.FrameRequested) page.Bridge.Frame();
-            return page.Cut.FindAll(".weather-status").SingleOrDefault()?.TextContent == "Rain at 11:50";
+            return page.Cut.FindAll(".rain-radar-status").SingleOrDefault()?.TextContent == "Rain at 11:50";
         });
 
         await page.ToggleLayerAsync("Weather", "Rain radar", false);
-        await Assert.That(page.Cut.FindAll(".weather-status")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(".rain-radar-status")).IsEmpty();
         await Assert.That(page.Layers.RainRadar.Drawn).IsNull();
     }
 

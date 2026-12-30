@@ -58,6 +58,24 @@ public class RegionsSectionTests
     }
 
     [Test]
+    [Arguments("ree", "Reef")]
+    [Arguments(" SAND ", "Anchorage")] // by description, spaces around it do not count
+    [Arguments("zzz", "")]
+    public async Task TheFilter_KeepsTheRegionsThatHaveTheText(string filter, string listed)
+    {
+        var (ctx, _) = Context();
+        using var _ctx = ctx;
+        var cut = ctx.Render<RegionsSection>(p => p
+            .Add(x => x.Regions, new[] { Region("r1", "Anchorage", "Sand"), Region("r2", "Reef") })
+            .Add(x => x.LayerFilter, filter));
+        // Without a row the whole section is gone, header and all.
+        foreach (var header in cut.FindAll(".section-toggle")) header.Click();
+
+        await Assert.That(string.Join(",", cut.FindAll(".chart-name").Select(n => n.TextContent.Trim())))
+            .IsEqualTo(listed);
+    }
+
+    [Test]
     public async Task MultipleRegions_RenderedWithCount()
     {
         var (ctx, _) = Context();
@@ -101,8 +119,7 @@ public class RegionsSectionTests
 
     [Test]
     [Arguments("r1", "Anchorage", "Anchorage")]
-    [Arguments("r-without-name", "", "r-without-name")] // the id is shown in the server's admin page
-    [Arguments("", "", "(untitled)")]
+    [Arguments("abcdef123456", "", "abcdef12")] // the start of the id the server's admin page shows
     public async Task DeleteButton_Prompt_NamesTheRegion(string id, string name, string shown)
     {
         var (ctx, confirm) = Context();

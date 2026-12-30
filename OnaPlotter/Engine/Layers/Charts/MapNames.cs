@@ -75,9 +75,7 @@ public sealed class MapNames : IWakeSource, IDisposable
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="logger">The page's logger.</param>
     /// <param name="others">A layer whose harbours are not named again.</param>
-    /// <param name="budgetClock">What the time the names take is measured on;
-    /// the system clock when null.</param>
-    public MapNames(GlEngineHost host, ILogger logger, IHarbourNames? others = null, TimeProvider? budgetClock = null)
+    public MapNames(GlEngineHost host, ILogger logger, IHarbourNames? others = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -87,7 +85,7 @@ public sealed class MapNames : IWakeSource, IDisposable
         _glyphStage = new Stage(this, Glyphs.Update);
         Glyphs.Attach(host, _glyphStage);
         Glyphs.AddSource(_list);
-        Labels = new LowerLabels(host, _list, Glyphs, QuadRecord.MapNameTexture, SceneSlot.MapNames, budgetClock: budgetClock);
+        Labels = new LowerLabels(host, _list, Glyphs, QuadRecord.MapNameTexture, SceneSlot.MapNames);
         _drawStage = new Stage(this, Labels.Draw);
         host.AddStage(FramePhase.Layers, _listStage);
         host.AddStage(FramePhase.Labels, _drawStage);

@@ -33,10 +33,8 @@ internal sealed class LowerLabels : IDisposable
     /// <param name="above">Other lower labels these go around, drawn earlier in
     /// the frame.</param>
     /// <param name="around">Anything else these go around.</param>
-    /// <param name="budgetClock">What the time they take is measured on; the
-    /// system clock when null.</param>
     public LowerLabels(GlEngineHost host, ILabelSource source, GlyphAtlas glyphs, int texture, SceneSlot slot, int order = 0,
-        LowerLabels? above = null, IVersionedObstacles? around = null, TimeProvider? budgetClock = null)
+        LowerLabels? above = null, IVersionedObstacles? around = null)
     {
         if (host.Labels is not { } labels) throw new ArgumentException("the engine places no labels", nameof(host));
         _host = host;
@@ -44,7 +42,7 @@ internal sealed class LowerLabels : IDisposable
         _glyphs = glyphs;
         _texture = texture;
         _order = order;
-        _placer = new LowerLabelPlacer(host.Camera, labels, source, glyphs, above?._placer, around, budgetClock);
+        _placer = new LowerLabelPlacer(host.Camera, labels, source, glyphs, above?._placer, around);
         Batch = host.Scene.Create(slot, BatchKind.TexturedQuads);
     }
 

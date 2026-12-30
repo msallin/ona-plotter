@@ -51,7 +51,7 @@ public class RadarLayerTests
             glyphs.Attach(Host);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 14, bearing);
-            Layer = new RadarLayer(Host, glyphs, log, Transport, Time, visibility);
+            Layer = new RadarLayer(Host, glyphs, log, Time, Transport, visibility);
             Layer.SpokeStreamStateChanged += (id, state) => States.Add($"{id} {state}");
             Bridge.Settle();
         }

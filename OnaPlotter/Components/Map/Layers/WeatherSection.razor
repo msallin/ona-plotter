@@ -15,7 +15,7 @@
                  Value="RainRadarVisible" ValueChanged="OnToggleRainRadar">
         @if (RainRadarStatus is not null)
         {
-            <div class="chart-desc weather-status">@RainRadarStatus</div>
+            <div class="chart-desc rain-radar-status">@RainRadarStatus</div>
         }
     </LayerToggle>
     @* Opacity slider only when the radar is on - a slider for an
@@ -26,7 +26,7 @@
        Step 5% trades fine-grain for stable thumb position on iPad. *@
     @if (RainRadarVisible)
     {
-        <PercentSlider Class="weather-opacity-row" Label="Opacity" AriaLabel="Rain radar opacity"
+        <PercentSlider Class="rain-radar-opacity-row" Label="Opacity" AriaLabel="Rain radar opacity"
                        Min="RainRadarOpacity.MinPercent" Max="RainRadarOpacity.MaxPercent" Value="RainRadarOpacityPercent"
                        OnPreview="OnRainRadarOpacityPreview" OnCommit="OnRainRadarOpacityCommit" />
     }

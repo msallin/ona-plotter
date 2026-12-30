@@ -33,7 +33,7 @@ public partial class Map
         // Resolve a helm-readable label up front so the failure toasts
         // can name the waypoint that didn't delete; helm bulk-deleting
         // shouldn't have to guess which one threw.
-        string label = wp?.Name ?? id;
+        string label = ShortId.NameOr(wp?.Name, id);
 
         // MOB waypoints are persistent history per the safety contract
         // (cleared MOBs flip isActive=false but stay on the chart so
@@ -90,15 +90,14 @@ public partial class Map
         {
             Toasts.Warning("Waypoint not found"); return;
         }
-        string title = string.IsNullOrWhiteSpace(wp.Name) ? "Waypoint" : wp.Name!;
-        await ShareService.ShareTextAsync(title, SharedPin.Text(wp, lat, lon, ShareStamp.Now(SignalkClient, Time)));
+        await ShareService.ShareTextAsync(wp.DisplayName, SharedPin.Text(wp, lat, lon, ShareStamp.Now(SignalkClient, Time)));
     }
 
     // ---- Note (delete, go, edit, share, focus) -----------------------
     /// <summary>Invoked from the note popup's Delete button.</summary>
     public Task DeleteNote(string id)
     {
-        string label = _notes.Find(id)?.Title ?? id;
+        string label = ShortId.NameOr(_notes.Find(id)?.Title, id);
         return Toasts.DeleteAsync("note", label, () => ResourceStore.DeleteNoteAsync(id));
     }
 
@@ -136,8 +135,7 @@ public partial class Map
     {
         var note = _notes.Find(id);
         if (note?.Position is not { } at) { Toasts.Warning("Note not found"); return; }
-        string title = string.IsNullOrWhiteSpace(note.Title) ? "Note" : note.Title!;
-        await ShareService.ShareTextAsync(title, SharedPin.Text(note, at.Latitude, at.Longitude, ShareStamp.Now(SignalkClient, Time)));
+        await ShareService.ShareTextAsync(ShortId.NameOr(note.Title, note.Id), SharedPin.Text(note, at.Latitude, at.Longitude, ShareStamp.Now(SignalkClient, Time)));
     }
 
     private async Task FocusNote(SignalkNote note)
@@ -243,7 +241,7 @@ public partial class Map
 
     public Task DeleteRegion(string id)
     {
-        string label = _regions.Find(id)?.DisplayName ?? id;
+        string label = ShortId.NameOr(_regions.Find(id)?.Name, id);
         return Toasts.DeleteAsync("region", label, () => ResourceStore.DeleteRegionAsync(id));
     }
 
@@ -363,7 +361,7 @@ public partial class Map
 
     public async Task DeleteRouteById(string id, bool isTemporary)
     {
-        string label = _routes.Find(id)?.Name ?? id;
+        string label = ShortId.NameOr(_routes.Find(id)?.Name, id);
         // Off the server it leaves the chart by itself, but it is not known
         // there whether for good, so only here the switch is forgotten.
         bool isGone = await Toasts.DeleteAsync("route", label, 

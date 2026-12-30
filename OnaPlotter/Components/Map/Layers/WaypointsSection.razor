@@ -3,16 +3,13 @@
 
 @* Server-stored waypoints. Each row has Go (set as active destination),
    Edit (opens the same dialog as Create), and Delete
-   (with confirm). Filters by the shared LayerFilter so the panel's
-   search input finds waypoints alongside charts and routes. *@
+   (with confirm). *@
 
 <CrudSection TItem="SignalkWaypoint"
              Title="Waypoints"
              Items="Waypoints"
              ItemKey="w => w.Id"
-             RowHeight="RowHeight"
-             LayerFilter="@LayerFilter"
-             MatchesFilter="MatchesWaypoint">
+             RowHeight="RowHeight">
     <RowTemplate Context="wp">
         <div class="chart-item-body">
             <div class="chart-name">@wp.DisplayName</div>
@@ -63,12 +60,6 @@
     /// <summary>Fires after the user confirms deletion. Parent
     /// handles the REST DELETE + map-marker removal.</summary>
     [Parameter] public EventCallback<SignalkWaypoint> OnDelete { get; set; }
-
-    [Parameter] public string LayerFilter { get; set; } = "";
-
-    private static bool MatchesWaypoint(SignalkWaypoint wp, string filter) =>
-        (wp.Name?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false)
-        || wp.Id.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     private async Task ConfirmDelete(SignalkWaypoint wp)
     {

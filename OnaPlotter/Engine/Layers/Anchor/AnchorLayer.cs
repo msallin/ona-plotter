@@ -135,13 +135,12 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
-    /// <param name="clock">The monotonic clock of the swing trail's samples
-    /// (the system's when null).</param>
+    /// <param name="clock">The monotonic clock of the swing trail's samples.</param>
     /// <exception cref="InvalidOperationException">The host places no labels.</exception>
-    public AnchorLayer(GlEngineHost host, GlyphAtlas glyphs, TimeProvider? clock = null)
+    public AnchorLayer(GlEngineHost host, GlyphAtlas glyphs, TimeProvider clock)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _clock = clock ?? TimeProvider.System;
+        _clock = clock;
         _trail = new SwingTrail(_clock.TimestampFrequency);
         _figures = new AnchorFigures(host.Scene);
         _labelStage = new LabelStage(this);

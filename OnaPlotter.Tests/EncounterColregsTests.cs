@@ -24,7 +24,7 @@ public class EncounterColregsTests
 
     private static NavigationData Own(double? cogDeg = 0, double? sogMs = 5)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         if (cogDeg is { } cog) nav.Apply("navigation.courseOverGroundTrue", cog * Math.PI / 180);
         if (sogMs is { } sog) nav.Apply("navigation.speedOverGround", sog);

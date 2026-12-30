@@ -42,7 +42,7 @@ internal sealed class AnnotationRig : ChartRig
         Glyphs.Attach(Host);
         Host.Mount("map");
         Host.Camera.JumpTo(Projection.ToWorld(lat, lon), zoom, 0);
-        View = new ViewLayer(Host, new FakeMapPageCallbacks(), Log, new FakeEditSession(), TimeProvider.System);
+        View = new ViewLayer(Host, new FakeMapPageCallbacks(), Log, new FakeEditSession(), TestClock.New());
         Layer = new NotesRegionsLayer(Host, Glyphs, View, Log, Notices.Add);
         Bridge.Settle();
     }

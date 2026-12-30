@@ -98,4 +98,23 @@ public class MapPageMobTests
 
         await Assert.That(await MobsAsync(page)).IsEmpty();
     }
+
+    [Test]
+    public async Task A_Mob_Waypoint_Without_A_Name_Is_Called_By_Its_Short_Id()
+    {
+        const string id = "abcdef123456";
+        await using var page = new MapPageFixture();
+        page.Waypoints.Waypoints.Add(new() { Id = id, Name = " ", Latitude = 47, Longitude = 8, IsMob = true });
+        var files = page.JSInterop.SetupModule("./js/platform/fileTransfer.js");
+        files.Setup<string>("shareOrCopy", _ => true).SetResult("copied");
+        await page.RenderAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.DeleteWaypoint(id));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.WaypointEdit(id));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.WaypointShare(id));
+
+        await Assert.That(page.Told).Contains("MOB waypoint 'abcdef12' cannot be deleted (persistent history)");
+        await Assert.That(page.Told).Contains("MOB waypoint 'abcdef12' cannot be edited (correlation preserved)");
+        await Assert.That(files.Invocations["shareOrCopy"].Single().Arguments[0]).IsEqualTo("abcdef12");
+    }
 }

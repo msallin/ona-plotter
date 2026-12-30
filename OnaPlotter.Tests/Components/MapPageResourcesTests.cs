@@ -1,5 +1,6 @@
 using OnaPlotter.Services.Api;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bunit;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
@@ -227,13 +228,135 @@ public class MapPageResourcesTests
         }
     }
 
+    // Ids a helm can tell apart by their first eight characters.
+    private const string RouteId = "11111111-route", WaypointId = "22222222-waypoint",
+        NoteId = "33333333-note", RegionId = "44444444-region";
+
+    private static async Task<MapPageFixture> WithoutNamesAsync(Action<MapPageFixture>? before = null)
+    {
+        var page = new MapPageFixture
+        {
+            Answer = r => r.Method == HttpMethod.Put && r.RequestUri!.AbsolutePath.Contains("/navigation/course/")
+                ? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK))
+                : null,
+        };
+        page.Routes.Routes.Add(Route(RouteId, " ", 8.0));
+        page.Routes.DeleteHook = _ => ApiResult.Ok;
+        page.Waypoints.Waypoints.Add(new() { Id = WaypointId, Name = " ", Latitude = 47, Longitude = 8 });
+        page.Notes.Notes.Add(new() { Id = NoteId, Title = " ", Position = new() { Latitude = 47, Longitude = 8 } });
+        page.Regions.Regions.Add(new() { Id = RegionId, Name = " ", OuterRings = [[[47, 8], [47, 8.1], [47.1, 8.1]]] });
+        before?.Invoke(page);
+        return await page.RenderAsync();
+    }
+
+    [Test]
+    [Arguments("route", "Route '11111111' deleted")]
+    [Arguments("waypoint", "Waypoint '22222222' deleted")]
+    [Arguments("note", "Note '33333333' deleted")]
+    [Arguments("region", "Region '44444444' deleted")]
+    public async Task What_Has_No_Name_Is_Deleted_By_Its_Short_Id(string what, string told)
+    {
+        await using var page = await WithoutNamesAsync();
+
+        await page.Cut.InvokeAsync(() => what switch
+        {
+            "route" => page.Cut.Instance.DeleteRouteById(RouteId, isTemporary: false),
+            "waypoint" => page.Cut.Instance.DeleteWaypoint(WaypointId),
+            "note" => page.Cut.Instance.DeleteNote(NoteId),
+            _ => page.Cut.Instance.DeleteRegion(RegionId),
+        });
+
+        await Assert.That(page.Told).Contains(told);
+    }
+
+    [Test]
+    [Arguments("waypoint", "Navigating to 22222222")]
+    [Arguments("note", "Navigating to 33333333")]
+    [Arguments("route", "Navigating route '11111111'")]
+    public async Task Going_To_What_Has_No_Name_Says_Its_Short_Id(string what, string told)
+    {
+        await using var page = await WithoutNamesAsync();
+
+        await page.Cut.InvokeAsync(() => what switch
+        {
+            "waypoint" => page.Cut.Instance.WaypointGoTo(WaypointId),
+            "note" => page.Cut.Instance.NoteGoTo(NoteId),
+            _ => page.Cut.Instance.ActivateRouteById(RouteId),
+        });
+
+        await Assert.That(page.Told).Contains(told);
+    }
+
+    [Test]
+    [Arguments("waypoint", "22222222")]
+    [Arguments("note", "33333333")]
+    public async Task What_Has_No_Name_Is_Shared_Under_Its_Short_Id(string what, string title)
+    {
+        BunitJSModuleInterop files = null!;
+        await using var page = await WithoutNamesAsync(p =>
+        {
+            files = p.JSInterop.SetupModule("./js/platform/fileTransfer.js");
+            files.Setup<string>("shareOrCopy", _ => true).SetResult("copied");
+        });
+
+        await page.Cut.InvokeAsync(() => what == "waypoint"
+            ? page.Cut.Instance.WaypointShare(WaypointId)
+            : page.Cut.Instance.NoteShare(NoteId));
+
+        await Assert.That(files.Invocations["shareOrCopy"].Single().Arguments[0]).IsEqualTo(title);
+    }
+
+    // The name field stays as blank as the server has the name.
+    [Test]
+    public async Task A_Save_Of_A_Waypoint_Without_A_Name_Says_Its_Short_Id()
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        page.Kept("waypoints").Server[WaypointId] = JsonNode.Parse(
+            """{"name":" ","feature":{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[8,47]}}}""")!;
+        await page.RenderAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.WaypointEdit(WaypointId));
+
+        Task Describe(string text) => page.Cut.InvokeAsync(() =>
+            page.Cut.Find(".waypoint-dialog textarea").InputAsync(new() { Value = text }));
+        var answer = new TaskCompletionSource();
+        page.Kept("waypoints").Gate = answer.Task;
+
+        await Describe("Sand");
+        var saving = page.ClickAsync("Save", ".waypoint-dialog");
+        // More is entered while the save is under way, so the dialog stays.
+        await Describe("Sand, 3 m");
+        answer.SetResult();
+        await saving;
+
+        await Assert.That(page.Told).Contains("Saved waypoint '22222222'");
+        await Assert.That(page.Cut.Find(".waypoint-dialog input").GetAttribute("value")).IsEqualTo(" ");
+        await Assert.That(page.Kept("waypoints").Server[WaypointId]!["name"]!.GetValue<string>()).IsEqualTo(" ");
+    }
+
+    [Test]
+    public async Task A_Refused_Save_Of_A_Region_Without_A_Name_Says_Its_Short_Id()
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        var regions = page.Kept("regions");
+        regions.Server[RegionId] = JsonNode.Parse(
+            """{"name":" ","feature":{"type":"Feature","properties":{},"geometry":{"type":"MultiPolygon","coordinates":[[[[8,47],[8.1,47],[8.1,47.1],[8,47]]]]}}}""")!;
+        regions.Refuse = System.Net.HttpStatusCode.Forbidden;
+        await page.RenderAsync();
+        await page.ClickInLayersAsync("Regions", "(untitled)", "Edit region");
+
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".route-edit-hazard input").ChangeAsync(new() { Value = true }));
+        await page.ClickAsync("Save", ".route-edit-bar");
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Save region '44444444' failed"));
+    }
+
     [Test]
     public async Task Focusing_A_Hidden_Region_Shows_The_Regions_Again()
     {
         await using var page = await WithOneOfEachAsync();
         await OpenAsync(page, "Regions");
-        bool Shown() => page.Cut.Find(".notes-visible-toggle input").HasAttribute("checked");
-        await page.Cut.InvokeAsync(() => page.Cut.Find(".notes-visible-toggle input").ChangeAsync(new() { Value = false }));
+        bool Shown() => page.Cut.Find(".section-header-toggle input").HasAttribute("checked");
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".section-header-toggle input").ChangeAsync(new() { Value = false }));
         await Assert.That(await page.Cut.InvokeAsync(Shown)).IsFalse();
 
         await page.ClickInLayersAsync("Regions", "Reef", "Zoom the map to this region");

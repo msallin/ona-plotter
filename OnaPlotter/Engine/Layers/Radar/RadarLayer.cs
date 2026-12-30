@@ -64,18 +64,18 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     private bool _paused;
     private bool _disposed;
 
+    /// <param name="time">The streams' timers (reconnects, the stale
+    /// watchdog).</param>
     /// <param name="transport">Opens the spoke sockets; null for
     /// <see cref="RadarSpokeStream"/> (<c>ClientWebSocket</c>).</param>
-    /// <param name="time">The streams' timers (reconnects, the stale
-    /// watchdog); null for the system clock.</param>
     /// <param name="visibility">The page's visibility; null for a page that
     /// is always visible.</param>
-    public RadarLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, IRadarSpokeTransport? transport = null,
-        TimeProvider? time = null, IPageVisibility? visibility = null)
+    public RadarLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, TimeProvider time,
+        IRadarSpokeTransport? transport = null, IPageVisibility? visibility = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _time = time ?? TimeProvider.System;
+        _time = time;
         _transport = transport ?? new RadarSpokeStream(logger, _time);
         // Every picture reads its rings' colour in each frame.
         _colors = new ThemeColors(host, static () => { }, RingToken);

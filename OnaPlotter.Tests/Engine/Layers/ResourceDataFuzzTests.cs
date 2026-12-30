@@ -110,7 +110,7 @@ public class ResourceDataFuzzTests
                 _ => (60.15, 24.95),
             };
             if (Math.Abs(BaseLon) > 179) reached.Add("date line");
-            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TimeProvider.System, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, TestClock.New(), gridPhaseMs: 0);
             try
             {
                 Session.Start(TestMapInit.At(BaseLat, BaseLon, 10));
@@ -247,7 +247,7 @@ public class ResourceDataFuzzTests
         protected override async Task Check()
         {
             var controller = new MapResourceController(Session,
-                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)),
+                new MobRaiseTime(TestClock.New(), new ServerNotificationStore(TestClock.New())),
                 (ex, _) => ExceptionDispatchInfo.Throw(ex));
             // Twice: the second answer finds the chart with the first on it.
             for (int round = 0; round < 2 && !HasFailed; round++)
@@ -277,7 +277,7 @@ public class ResourceDataFuzzTests
         }
 
         private RegionApi Api(string body) =>
-            new(Server(body), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<RegionApi>.Instance);
+            new(Server(body), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<RegionApi>.Instance);
 
         private async Task Refused(string cut)
         {
@@ -679,10 +679,10 @@ public class ResourceDataFuzzTests
                 entries.Add((id, $"{{{(inFeature ? "" : extra)}\"feature\":{{{(inFeature ? extra : "")}\"geometry\":{geometry}}}}}"));
                 expected[id] = valid ? at : null;
             }
-            var waypoints = await new WaypointApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            var waypoints = await new WaypointApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
                 NullLogger<WaypointApi>.Instance).GetAllAsync();
             var controller = new MapResourceController(Session,
-                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)),
+                new MobRaiseTime(TestClock.New(), new ServerNotificationStore(TestClock.New())),
                 (ex, _) => ExceptionDispatchInfo.Throw(ex));
             for (int i = 0; i < 5; i++) controller.DropWaypoint("w" + i);
             controller.DrawAll(waypoints, [], []);
@@ -717,10 +717,10 @@ public class ResourceDataFuzzTests
                 entries.Add((id, $"{{{Pick("", "\"title\":\"N\",", "\"title\":null,", "\"createdAt\":\"x\",")}\"position\":{position}}}"));
                 expected[id] = valid ? at : null;
             }
-            var notes = await new NoteApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+            var notes = await new NoteApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
                 NullLogger<NoteApi>.Instance).GetAllAsync();
             var controller = new MapResourceController(Session,
-                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)),
+                new MobRaiseTime(TestClock.New(), new ServerNotificationStore(TestClock.New())),
                 (ex, _) => ExceptionDispatchInfo.Throw(ex));
             controller.DrawAll([], notes, []);
             Settle();
@@ -769,8 +769,8 @@ public class ResourceDataFuzzTests
             bool clip = Chance(0.3);
             Look(BaseLat, BaseLon, 10);
             var track = new ServerTrackController(Session,
-                new TrackApi(Server(body), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance),
-                new(ApiTestHelpers.FixedBaseUrl()), TimeProvider.System, _ => TimeSpan.Zero, _ => { },
+                new TrackApi(Server(body), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance),
+                new(ApiTestHelpers.FixedBaseUrl()), TestClock.New(), _ => TimeSpan.Zero, _ => { },
                 initialDuration: "1d", initialResolution: "1m", initialWithinBounds: clip);
             await track.ToggleAsync(true);
             Settle();

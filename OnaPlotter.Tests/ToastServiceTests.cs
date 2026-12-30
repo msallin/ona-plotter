@@ -64,7 +64,7 @@ public class ToastServiceTests
     {
         // Dedup is keyed on (message, level); a different message
         // (or the same message at a different level) must coexist.
-        var svc = new ToastService();
+        var svc = new ToastService(TestClock.New());
 
         svc.Show("Save route failed");
         svc.Show("Saved");
@@ -81,7 +81,7 @@ public class ToastServiceTests
         // specific moment-in-time state; a refresh would silently
         // swap the helm's "Undo" target. Pinned by the
         // ActionLabel-is-null branch in the dedup test inside Show.
-        var svc = new ToastService();
+        var svc = new ToastService(TestClock.New());
 
         svc.ShowAction("Discarded edit", "Undo", () => Task.CompletedTask);
         svc.ShowAction("Discarded edit", "Undo", () => Task.CompletedTask);
@@ -120,7 +120,7 @@ public class ToastServiceTests
         // The caller's responsibility: when the underlying state
         // clears (helm tapped MOB-recovered), explicitly Dismiss
         // the pinned toast.
-        var svc = new ToastService();
+        var svc = new ToastService(TestClock.New());
 
         var id = svc.Pinned("Pinned card", ToastLevel.Info);
         await Assert.That(svc.Active.Count).IsEqualTo(1);
@@ -136,7 +136,7 @@ public class ToastServiceTests
         // The contract: ex.Message must never reach the helm-facing
         // toast text. Devs see the trace in the browser console;
         // helms see "{action} failed - check the browser console".
-        var svc = new ToastService();
+        var svc = new ToastService(TestClock.New());
         var ex = new InvalidOperationException("internal-server-only details");
 
         svc.LogException(ex, "Save route");
@@ -165,7 +165,7 @@ public class ToastServiceTests
         // bar over a page that handled the failure. A waypoint name
         // with an embedded newline must not split the log entry.
         var logger = new RecordingLogger<ToastService>();
-        var svc = new ToastService(TimeProvider.System, logger);
+        var svc = new ToastService(TestClock.New(), logger);
 
         svc.LogException(new InvalidOperationException("oops"), "Save waypoint 'A\nB'");
 
@@ -182,7 +182,7 @@ public class ToastServiceTests
         // keeps failing) must dedup like ordinary Show. The toast
         // text is generated identically by the helper so the
         // (message, level) tuple is stable.
-        var svc = new ToastService();
+        var svc = new ToastService(TestClock.New());
         var ex = new InvalidOperationException("oops");
 
         svc.LogException(ex, "Fetch chart list");
@@ -197,7 +197,7 @@ public class ToastServiceTests
     {
         // Pinned toasts skip the dedup path. A simultaneous MOB +
         // anchor-drag scenario needs both pinned cards visible.
-        var svc = new ToastService();
+        var svc = new ToastService(TestClock.New());
 
         svc.Pinned("Same text", ToastLevel.Error);
         svc.Pinned("Same text", ToastLevel.Error);
@@ -231,7 +231,7 @@ public class ToastServiceTests
     [Test]
     public async Task PinnedAction_DismissedExplicitly_Removes()
     {
-        var svc = new ToastService();
+        var svc = new ToastService(TestClock.New());
 
         var id = svc.PinnedAction("Deadman tracking unavailable", "Retry", () => Task.CompletedTask);
         svc.Dismiss(id);

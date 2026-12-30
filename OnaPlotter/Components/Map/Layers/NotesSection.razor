@@ -1,21 +1,20 @@
 @using OnaPlotter.Components.Map.Popups
 @using OnaPlotter.Models
+@using OnaPlotter.Utilities
 @inject IConfirmationService Confirmations
 
 @* Server-stored notes filtered to the current viewport. Each row
    has Focus (centre + popup), Go (route to the note's lat/lon via
    the SignalK course-destination PUT), Edit (opens the same
    create-dialog with title + description pre-filled), and Delete
-   (with confirm). No global "Show" toggle: helms field-tested that
-   the bbox-filter is the natural relevance cue, and a global hide
-   is rarely used once notes exist at all. *@
+   (with confirm). No global "Show" toggle: being in view is what
+   makes a note relevant, and whoever has notes rarely wants them
+   all hidden. *@
 
 <CrudSection TItem="SignalkNote"
              Title="Notes"
              Items="Notes"
-             ItemKey="n => n.Id"
-             LayerFilter="@LayerFilter"
-             MatchesFilter="MatchesNote">
+             ItemKey="n => n.Id">
     <RowTemplate Context="n">
         <div class="chart-item-body">
             <div class="chart-name">@PopupText.Title(n.Title)</div>
@@ -55,16 +54,11 @@
     /// the same surface.</summary>
     [Parameter] public EventCallback<SignalkNote> OnEdit { get; set; }
     [Parameter] public EventCallback<SignalkNote> OnDelete { get; set; }
-    [Parameter] public string LayerFilter { get; set; } = "";
-
-    private static bool MatchesNote(SignalkNote n, string filter) =>
-        (n.Title?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false)
-        || (n.Description?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
 
     private async Task ConfirmDelete(SignalkNote n)
     {
         bool ok = await Confirmations.ConfirmAsync(
-            $"Delete note '{PopupText.Title(n.Title)}'?");
+            $"Delete note '{ShortId.NameOr(n.Title, n.Id)}'?");
         if (ok) await OnDelete.InvokeAsync(n);
     }
 }

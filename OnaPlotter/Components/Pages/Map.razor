@@ -792,9 +792,8 @@
     /// <summary>Center the map on a waypoint and dismiss the layers panel so
     /// the helm can see what they just picked. Mirrors
     /// <see cref="FocusNote"/>; no popup-open call because waypoint markers
-    /// don't have an "open popup" call and the centred view is the
-    /// field-tested win on its own (helm can tap the marker if they want the
-    /// popup).</summary>
+    /// don't have one, and the centred view already shows which it is (the
+    /// helm taps the marker for the popup).</summary>
     private async Task FocusWaypoint(SignalkWaypoint wp)
     {
         if (_map is null) return;
@@ -814,7 +813,7 @@
     {
         if (n.Position is not { } at) return;
         await NavigateCourseAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude),
-            to: string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title);
+            to: ShortId.NameOr(n.Title, n.Id));
     }
 
     // The radar overlay's session state, the auto-toggle policy, and
@@ -1837,7 +1836,7 @@
     private async Task NavigateToWaypoint(SignalkWaypoint wp)
     {
         if (wp.Latitude is null || wp.Longitude is null) return;
-        await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.Name ?? "waypoint");
+        await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.DisplayName);
     }
 
     /// <summary>The &gt; button of the route HUD card.</summary>

@@ -80,7 +80,7 @@ public sealed class ActiveRoutePinTests
         {
             _ctx.ShowIn(units ?? UnitSystem.NauticalMetric);
             _ctx.Services.AddSingleton<ISignalkClient>(Client);
-            _ctx.Services.AddSingleton<IToastService>(new ToastService());
+            _ctx.Services.AddSingleton<IToastService>(new ToastService(TestClock.New()));
             _ctx.Services.AddSingleton(Plotter.StopOf(Course, Client, _ => { }, new FakeTimeProvider()));
             Cut = _ctx.Render<ActiveRoutePin>();
         }

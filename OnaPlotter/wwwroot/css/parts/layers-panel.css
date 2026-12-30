@@ -392,7 +392,7 @@ html:fullscreen .chart-panel {
 
 /* Small and muted beside its rows; a set font size, as standalone it would
    inherit the panel's. */
-.notes-visible-toggle {
+.section-header-toggle {
     display: inline-flex;
     align-items: center;
     gap: 4px;
@@ -401,11 +401,11 @@ html:fullscreen .chart-panel {
     color: var(--sk-text-muted);
     opacity: 0.85;
 }
-.notes-visible-toggle:hover { opacity: 1; color: var(--sk-text); }
-.notes-visible-toggle input[type="checkbox"] { margin: 0; cursor: pointer; accent-color: var(--sk-accent); }
+.section-header-toggle:hover { opacity: 1; color: var(--sk-text); }
+.section-header-toggle input[type="checkbox"] { margin: 0; cursor: pointer; accent-color: var(--sk-accent); }
 @media (any-pointer: coarse) {
-    .notes-visible-toggle { font-size: 0.75rem; gap: 14px; min-height: 44px; }
-    .notes-visible-toggle input[type="checkbox"] { width: 28px; height: 28px; }
+    .section-header-toggle { font-size: 0.75rem; gap: 14px; min-height: 44px; }
+    .section-header-toggle input[type="checkbox"] { width: 28px; height: 28px; }
 }
 
 .chart-item-body {
@@ -434,8 +434,8 @@ html:fullscreen .chart-panel {
     color: var(--sk-text);
 }
 
-/* Indented under its checkbox. */
-.weather-opacity-row { padding: 0.25rem 0 0.25rem 1.85rem; }
+/* Rain radar: indented under its checkbox. */
+.rain-radar-opacity-row { padding: 0.25rem 0 0.25rem 1.85rem; }
 
 /* Chips that wrap, each a touch target. */
 .chart-theme-group { padding: 0.35rem 0 0.25rem; }

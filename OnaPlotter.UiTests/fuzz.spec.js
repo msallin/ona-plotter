@@ -56,7 +56,7 @@ const BUTTONS = [
     '.chart-reorder-btn',
     '.vessel-row',
     '.section-toggle',
-    '.notes-visible-toggle',
+    '.section-header-toggle',
     '.hud-stack-tl .hud-card',
     '.hud-stack-tr .hud-card',
     '.hud-stack-bl .hud-card',

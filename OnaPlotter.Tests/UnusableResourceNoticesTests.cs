@@ -12,7 +12,7 @@ public class UnusableResourceNoticesTests
     private const string GoodWaypoint = """{"name":"MOB","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.5,47.4]}}}""";
 
     private readonly ResourceServer _server = new();
-    private readonly ToastService _toasts = new();
+    private readonly ToastService _toasts = new(TestClock.New());
     private readonly UnusableResourceNotices _notices;
 
     public UnusableResourceNoticesTests() => _notices = new UnusableResourceNotices(_server.Store, _toasts);
@@ -111,7 +111,7 @@ public class UnusableResourceNoticesTests
     {
         _server.Push("routes", "r1", GoodRoute);
         _server.Push("routes", "r1", "42");
-        var toasts = new ToastService();
+        var toasts = new ToastService(TestClock.New());
 
         using var late = new UnusableResourceNotices(_server.Store, toasts);
 

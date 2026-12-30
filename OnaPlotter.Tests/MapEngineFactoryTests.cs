@@ -48,7 +48,7 @@ public class MapEngineFactoryTests
         var log = new RecordingLogger<MapEngineFactory>();
         var radar = new RadarOverlayHost();
         var holder = new MapSessionHolder();
-        return new(new(toasts, log, new FakeNav(), radar, holder, new FastClient(), time ?? TimeProvider.System,
+        return new(new(toasts, log, new FakeNav(), radar, holder, new FastClient(), time ?? TestClock.New(),
             ApiTestHelpers.VectorAddress(), loadGl), toasts, log, radar, holder);
     }
 

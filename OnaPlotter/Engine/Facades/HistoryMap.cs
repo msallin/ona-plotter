@@ -106,17 +106,18 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
 
     /// <param name="bridge">This map's renderer, created with its context;
     /// null when the browser could not load or create one.</param>
+    /// <param name="time">The clock of the engine's time budgets.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
     /// unused with one.</param>
     /// <param name="refreshVectorAddress">Told when the vector tiles' address
     /// may be out of date: the network came back, or many tiles are
     /// missing.</param>
-    public HistoryMap(IGlBridge? bridge, TileBudget budget, ILogger logger, double? gridPhaseMs = null,
+    public HistoryMap(IGlBridge? bridge, TileBudget budget, ILogger logger, TimeProvider time, double? gridPhaseMs = null,
         MapEngineFailure loadFailure = MapEngineFailure.NotLoaded, Action? refreshVectorAddress = null)
     {
         _refreshVectorAddress = refreshVectorAddress;
-        _life = new MapLifetime(bridge, logger, "[history]", gridPhaseMs, loadFailure: loadFailure);
+        _life = new MapLifetime(bridge, logger, "[history]", time, gridPhaseMs, loadFailure: loadFailure);
         _budget = budget ?? throw new ArgumentNullException(nameof(budget));
         _logger = logger;
         _markerHits = new MarkerHits(this);

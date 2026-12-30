@@ -40,7 +40,7 @@ public class RouteLayerTests
             Bridge.Colors[RouteLayer.RouteToken] = Route.Packed;
             Bridge.Colors[RouteLayer.PassedToken] = Slate.Packed;
             Bridge.Colors[OwnShipColors.BearingToken] = Bearing.Packed;
-            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, TimeProvider.System, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, TestClock.New(), gridPhaseMs: 0);
             Session.Start(TestMapInit.At(lat, lon, zoom,
                 callbacks: PageCalls, edits: EditState, popups: Page));
             Run();

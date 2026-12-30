@@ -429,7 +429,7 @@ public class ChartsSectionTests
         cut.Find(".section-toggle").Click();
 
         await Assert.That(cut.FindAll("input[name=chart-theme]").Count).IsEqualTo(4);
-        await Assert.That(cut.Find(".notes-visible-toggle").TextContent).Contains("Show all");
+        await Assert.That(cut.Find(".section-header-toggle").TextContent).Contains("Show all");
         await Assert.That(cut.FindAll(".chart-item")).IsEmpty();
     }
 

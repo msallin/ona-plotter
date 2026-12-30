@@ -22,7 +22,7 @@ public class MapControlsTests
         Action<ComponentParameterCollectionBuilder<MapControls>>? configure = null, TimeProvider? time = null)
     {
         ctx.Services.AddSingleton<ChartHold>();
-        ctx.Services.AddSingleton(time ?? TimeProvider.System);
+        ctx.Services.AddSingleton(time ?? TestClock.New());
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         return ctx.Render<MapControls>(p => configure?.Invoke(p));
     }
@@ -48,7 +48,7 @@ public class MapControlsTests
         out MoreMenuController controller,
         Action<ComponentParameterCollectionBuilder<MapControls>>? extra = null)
     {
-        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
         var c = new MoreMenuController();
         var cut = ctx.Render<MapControls>(p =>
         {

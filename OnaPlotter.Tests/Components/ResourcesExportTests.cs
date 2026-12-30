@@ -127,6 +127,20 @@ public class ResourcesExportTests
     }
 
     [Test]
+    public async Task AShare_OfANoteWithoutAName_IsCalledByItsShortId()
+    {
+        var notes = new FakeNoteApi();
+        notes.Notes.Add(new SignalkNote { Id = "33333333-note", Title = " ", Position = new() { Latitude = 47.4, Longitude = 8.5 } });
+        using var f = new Fixture(new FakeWaypointApi(), notes, "");
+        f.Files.Setup<string>("shareOrCopy", _ => true).SetResult("copied");
+        var cut = await OpenAsync(f, "Notes");
+
+        ResourcesPageTests.Click(cut, "Share");
+
+        await Assert.That(f.Files.Invocations["shareOrCopy"].Single().Arguments[0]).IsEqualTo("33333333");
+    }
+
+    [Test]
     public async Task ADownloadThatFails_IsToldNotThrown()
     {
         using var f = ResourcesPageTests.OneOfEach();

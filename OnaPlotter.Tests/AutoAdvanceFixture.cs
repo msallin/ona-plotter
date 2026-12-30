@@ -113,7 +113,7 @@ internal static class AutoAdvanceFixture
         var course = new ScriptedCourse(signalk.Data);
         var rule = new ApproachRule();
         var alarms = AlarmManagerFactory.Create([alarmRule?.Invoke(notifications) ?? rule], time, settings);
-        var toasts = new ToastService();
+        var toasts = new ToastService(TestClock.New());
         var queue = new CourseQueue(course.Api, signalk);
         var routes = OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore();
         // One route of its own, and one that was ended early.

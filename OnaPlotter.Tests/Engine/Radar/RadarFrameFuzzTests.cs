@@ -607,7 +607,7 @@ public class RadarFrameFuzzTests
             glyphs.Attach(_host);
             _host.Mount("map");
             _host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 14, 0);
-            _layer = new RadarLayer(_host, glyphs, _log, _transport, _time);
+            _layer = new RadarLayer(_host, glyphs, _log, _time, _transport);
         }
 
         public async Task<string?> Run()

@@ -66,14 +66,12 @@
                    OnDelete="OnDeleteRoute" />
 
     <WaypointsSection Waypoints="FilteredWaypoints"
-                      LayerFilter="@LayerFilter"
                       OnFocus="OnFocusWaypoint"
                       OnNavigate="OnNavigateToWaypoint"
                       OnEdit="OnEditWaypoint"
                       OnDelete="OnDeleteWaypoint" />
 
     <NotesSection Notes="FilteredNotes"
-                  LayerFilter="@LayerFilter"
                   OnFocus="OnFocusNote"
                   OnNavigate="OnNavigateToNote"
                   OnEdit="OnEditNote"
@@ -151,10 +149,8 @@
     /// <summary>Waypoints inside the current viewport (parent applies
     /// the bbox filter using the same machinery as
     /// <see cref="FilteredCharts"/>). The Layers panel never sees the
-    /// full waypoint list - helms field-tested that on
-    /// long charter days the list balloons to dozens of pins, all
-    /// from passages they're not currently on, and scrolling past
-    /// them to find the relevant one wins nobody anything.</summary>
+    /// full waypoint list: it grows to dozens of pins from other
+    /// passages, which the helm would have to scroll past.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<SignalkWaypoint> FilteredWaypoints { get; set; } = [];
     /// <summary>Notes inside the current viewport. Same reasoning as
     /// <see cref="FilteredWaypoints"/>: the bbox filter is the natural

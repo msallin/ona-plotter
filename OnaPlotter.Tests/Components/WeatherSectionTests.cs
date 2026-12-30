@@ -39,7 +39,7 @@ public class WeatherSectionTests
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, radarVisible: visible);
-        await Assert.That(cut.FindAll(".weather-opacity-row").Count).IsEqualTo(rows);
+        await Assert.That(cut.FindAll(".rain-radar-opacity-row").Count).IsEqualTo(rows);
     }
 
     [Test]
@@ -49,7 +49,7 @@ public class WeatherSectionTests
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, radarVisible: status is not null, status: status);
-        var said = cut.FindAll(".weather-status");
+        var said = cut.FindAll(".rain-radar-status");
         await Assert.That(said.Count).IsEqualTo(lines);
         if (lines == 1) await Assert.That(said[0].TextContent).IsEqualTo(status);
     }

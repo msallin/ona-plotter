@@ -27,7 +27,7 @@
        hunting for a distant chart by name without panning the map
        first. Not persisted: the viewport is the natural relevance
        cue, so the next session re-defaults to filtered. *@
-    <label class="notes-visible-toggle"
+    <label class="section-header-toggle"
            title="Show every chart, including those outside the current view">
         <input type="checkbox" checked="@ShowAll"
                @onchange="e => OnToggleShowAll.InvokeAsync((bool)(e.Value ?? false))" />

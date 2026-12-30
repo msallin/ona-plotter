@@ -278,7 +278,7 @@ public class ContextRestoreTests
         {
             if (_radar is null)
             {
-                _radar = new RadarLayer(_rig.Host, Session.Glyphs!, _rig.Log, _transport, new FakeTimeProvider(TestClock.FixedUtcNow));
+                _radar = new RadarLayer(_rig.Host, Session.Glyphs!, _rig.Log, new FakeTimeProvider(TestClock.FixedUtcNow), _transport);
                 _radar.SetBoat(Lat, Lon, 0);
                 _radar.StartOverlayAsync(new RadarOverlayStartConfig("r1",
                     "ws://boat.local/signalk/v2/api/vessels/self/radars/r1/spokes", 512, 256, 1852, null, 0.75)).GetAwaiter().GetResult();

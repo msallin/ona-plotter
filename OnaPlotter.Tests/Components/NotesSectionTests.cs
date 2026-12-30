@@ -90,6 +90,21 @@ public class NotesSectionTests
     }
 
     [Test]
+    public async Task DeleteButton_Prompt_NamesAnUntitledNoteByItsShortId()
+    {
+        var (ctx, confirm) = Context();
+        confirm.AutoConfirm = false;
+        using var _ctx = ctx;
+        var cut = ctx.Render<NotesSection>(p => p
+            .Add(x => x.Notes, new[] { Note("abcdef123456", " ") }));
+        Expand(cut);
+
+        cut.Find("button[title='Delete note']").Click();
+
+        await Assert.That(confirm.LastMessage).IsEqualTo("Delete note 'abcdef12'?");
+    }
+
+    [Test]
     public async Task DescriptionTruncated_ToSixtyChars()
     {
         var (ctx, _) = Context();

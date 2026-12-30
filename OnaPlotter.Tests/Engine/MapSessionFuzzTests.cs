@@ -829,7 +829,7 @@ public class MapSessionFuzzTests
             if (_radar is null)
             {
                 Did("radar on");
-                _radar = new RadarLayer(_rig.Host, Session.Glyphs!, _rig.Log, _transport, new FakeTimeProvider(TestClock.FixedUtcNow));
+                _radar = new RadarLayer(_rig.Host, Session.Glyphs!, _rig.Log, new FakeTimeProvider(TestClock.FixedUtcNow), _transport);
                 _radar.SetBoat(_baseLat, _baseLon, 0);
                 if (!await _radar.StartOverlayAsync(new RadarOverlayStartConfig("r1",
                     "ws://boat.local/signalk/v2/api/vessels/self/radars/r1/spokes", 512, 256, 1852, null, 0.75))) Fail("the radar did not start");

@@ -164,7 +164,7 @@ public class MainLayoutMapTopbarTests
 
         var factory = new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance, nav,
             new RadarOverlayHost(), holder,
-            new ClientCapabilitiesService(ctx.JSInterop.JSRuntime), TimeProvider.System, ApiTestHelpers.VectorAddress(),
+            new ClientCapabilitiesService(ctx.JSInterop.JSRuntime), time, ApiTestHelpers.VectorAddress(),
             _ => Task.FromResult<IGlBridge>(new FakeGlBridge()))
         {
             Wire = context => map.Around(MapSession.Wire(context)),
