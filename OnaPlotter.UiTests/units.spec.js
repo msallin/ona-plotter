@@ -107,14 +107,14 @@ test('the arrow keys step a limit and leave the cursor', async ({ page }) => {
     await page.goto('settings');
     const input = depthLimit(page);
     await expect(unitBeside(input)).toHaveText('ft');
-    await input.fill('163');
+    await input.fill('655');
     await page.keyboard.press('ArrowUp');
-    await expect(input).toHaveValue('164');
+    await expect(input).toHaveValue('656');
 
     // The last step: nothing is written now, so only the browser could move it.
     await page.keyboard.press('End');
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('ArrowUp');
-    await expect(input).toHaveValue('164');
+    await expect(input).toHaveValue('656');
     expect(await input.evaluate(i => i.selectionStart)).toBe(3);
 });
