@@ -232,13 +232,13 @@ after an acknowledge, the local rule judges the boat again.
 
 ### Banner buttons
 
-- **Click anywhere in the banner** — dismisses the current alarm. If the
-  threat is still active on the next tick, the banner comes back. A
-  dismissed CPA alarm stays down for 15 minutes for that boat, whichever
-  source raised it (one that gets worse still breaks through: a warning that
-  becomes an alarm, an alarm the server raises to `emergency`). Dismissing a
-  plugin alarm also acknowledges it on the server, which clears it on every
-  plotter.
+- **Dismiss** (on a warning) or **hold the text** for 0.6 s (on an alarm) —
+  dismisses it. If the threat is still active on the next tick, the banner
+  comes back. A dismissed CPA alarm stays down for 15 minutes for that boat,
+  whichever source raised it (one that gets worse still breaks through: a
+  warning that becomes an alarm, an alarm the server raises to `emergency`).
+  Dismissing a plugin alarm also acknowledges it on the server, which clears it
+  on every plotter.
 - **Snooze 10 m** — mutes **this specific MMSI** for 10 minutes (Settings
   sets the length), for every CPA source. Another dangerous vessel will
   still trigger the alarm. The snooze survives a page reload (it is kept

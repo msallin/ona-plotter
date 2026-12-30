@@ -1,0 +1,155 @@
+@* What the helm can do about one alarm. The banner gives the alarm's text as
+   content: it stands before the buttons, and is itself what the helm holds to
+   dismiss a danger alarm. Without content, in the log, the hold has a button
+   of its own. *@
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Alarms
+@inject IAlarmManager Alarms
+@inject NextWaypointOffers Offers
+@inject TimeProvider Time
+@implements IDisposable
+
+@if (ChildContent is not null)
+{
+    if (IsDanger)
+    {
+        @* No aria-label: it would stand in for the alarm's text, for a screen
+           reader and the live region. *@
+        <div class="alarm-body alarm-body-hold @HoldingClass" role="button" tabindex="0" @attributes="_hold">
+            @ChildContent
+            <span class="alarm-hold-hint">hold to dismiss</span>
+        </div>
+    }
+    else
+    {
+        <div class="alarm-body">@ChildContent</div>
+    }
+}
+@if (Offers.CanMoveOn(Alarm))
+{
+    <button class="alarm-action" @onclick="() => Offers.NextWaypointAsync(Alarm)" @onclick:stopPropagation
+            title="Advance the active route to the next waypoint">
+        Next WP
+    </button>
+}
+@if (Alarm.CanMute)
+{
+    <button class="alarm-snooze alarm-mute" @onclick="() => Alarms.MuteAsync(Alarm)" @onclick:stopPropagation
+            title="Stop the alarm sound; the alarm stays on screen">
+        Mute
+    </button>
+}
+@if (Alarm.TargetKey is not null && Alarm.Snoozeable)
+{
+    <button class="alarm-snooze" @onclick="() => Alarms.SnoozeAsync(Alarm)" @onclick:stopPropagation
+            title="Silence this target for @Alarms.SnoozeDurationMinutes minutes">
+        Snooze @Alarms.SnoozeDurationMinutes m
+    </button>
+}
+@if (!IsDanger)
+{
+    @* A button, never a tap anywhere on the banner: it drops in under the
+       topbar exactly where the helm is tapping the chart. *@
+    <button class="alarm-action alarm-dismiss" @onclick="() => Alarms.DismissAsync(Alarm)" @onclick:stopPropagation
+            title="Dismiss this warning">
+        Dismiss
+    </button>
+}
+else if (ChildContent is null)
+{
+    <button class="alarm-action alarm-action-danger @HoldingClass" @attributes="_hold">Hold to dismiss</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public AlarmInfo Alarm { get; set; } = null!;
+
+    /// <summary>The alarm's text, for the banner.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    // The hold under way, null while there is none.
+    private CancellationTokenSource? _holding;
+
+    // What makes an element the one to hold.
+    private IReadOnlyDictionary<string, object> _hold = null!;
+
+    // A danger alarm takes a hold: a pocket brush or a double tap on a rolling
+    // boat must not clear a grounding warning.
+    private bool IsDanger => Alarm.Severity == AlarmSeverity.Danger;
+
+    private string HoldingClass => _holding is null ? "" : "alarm-holding";
+
+    protected override void OnInitialized()
+    {
+        var release = EventCallback.Factory.Create(this, EndHold);
+        _hold = new Dictionary<string, object>
+        {
+            ["style"] = HoldToConfirm.Style,
+            ["title"] = "Hold (or hold Space) to dismiss",
+            ["onpointerdown"] = EventCallback.Factory.Create(this, StartHold),
+            ["onpointerup"] = release,
+            ["onpointerleave"] = release,
+            ["onpointercancel"] = release,
+            ["onkeydown"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, OnKeyDown),
+            ["onkeyup"] = EventCallback.Factory.Create<KeyboardEventArgs>(this, OnKeyUp),
+            // The key's release no longer reaches what lost the focus.
+            ["onblur"] = release,
+        };
+        Offers.OnOffersChanged += Rerender;
+    }
+
+    // What was held is gone with the danger, and its release with it.
+    protected override void OnParametersSet()
+    {
+        if (!IsDanger) EndHold();
+    }
+
+    private async void Rerender()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void StartHold()
+    {
+        EndHold();
+        _holding = new CancellationTokenSource();
+        _ = DismissAfterHoldAsync(_holding.Token);
+    }
+
+    // A held key repeats its keydown: only the first starts the time.
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (!e.Repeat && IsHoldKey(e)) StartHold();
+    }
+
+    private void OnKeyUp(KeyboardEventArgs e)
+    {
+        if (IsHoldKey(e)) EndHold();
+    }
+
+    private static bool IsHoldKey(KeyboardEventArgs e) => e.Key is " " or "Enter";
+
+    private async Task DismissAfterHoldAsync(CancellationToken ct)
+    {
+        try { await Task.Delay(TimeSpan.FromMilliseconds(HoldToConfirm.Ms), Time, ct); }
+        catch (OperationCanceledException) { return; }   // released too soon
+        // A release can come between the timer and this line.
+        if (ct.IsCancellationRequested) return;
+        EndHold();
+        await Alarms.DismissAsync(Alarm);
+    }
+
+    private void EndHold()
+    {
+        _holding?.Cancel();
+        _holding = null;
+    }
+
+    /// <summary>The alarm is gone, or the log was closed: a hold still pending
+    /// must not dismiss anything.</summary>
+    public void Dispose()
+    {
+        Offers.OnOffersChanged -= Rerender;
+        EndHold();
+    }
+}

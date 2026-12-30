@@ -1,0 +1,84 @@
+@* The alarms that stand, over the page. The layout draws it anew at each change
+   of the alarms. *@
+@using OnaPlotter.Models
+@inject IJSRuntime JS
+@inject ILogger<AlarmBanner> Logger
+@implements IAsyncDisposable
+
+@* An assertive live region, so that a screen reader reads out each alarm as it
+   comes, and all of the banner when one changes. It stays in the DOM, empty and
+   without a height while there is no alarm: a region that comes with its text is
+   not read, and alarmBannerLayout.js measures it. *@
+<div class="alarm-banner-stack" @ref="_stack" role="alert" aria-live="assertive" aria-atomic="true">
+    @foreach (var a in Active)
+    {
+        @* No browser menu on a long press: the hold dismisses. *@
+        <div class="alarm-banner @(a.Severity == AlarmSeverity.Danger ? "alarm-banner-danger" : "alarm-banner-warn")"
+             @key="a.Key"
+             @oncontextmenu:preventDefault @oncontextmenu:stopPropagation
+             @oncontextmenu="IgnoreContextMenu">
+            <AlarmActions Alarm="a">
+                <strong>@a.Title</strong> <AlarmText Alarm="a" />
+                @if (!a.Audible) { <span class="alarm-muted">muted</span> }
+            </AlarmActions>
+        </div>
+    }
+    @if (HiddenCount > 0)
+    {
+        <button class="alarm-overflow alarm-overflow-wide" @onclick="OnShowAll" title="@ShowAllTitle">
+            +@HiddenCount more (tap to open)
+        </button>
+    }
+    @if (Total > 1)
+    {
+        @* A phone shows the top alarm only (app.css), so it counts all behind it. *@
+        <button class="alarm-overflow alarm-overflow-compact" @onclick="OnShowAll" title="@ShowAllTitle">
+            +@(Total - 1) more (tap to open)
+        </button>
+    }
+</div>
+
+@code {
+    /// <summary>The alarms with a banner, the highest first
+    /// (<see cref="IAlarmManager.ActiveAlarms"/>).</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<AlarmInfo> Active { get; set; } = [];
+
+    /// <summary>How many more stand without one
+    /// (<see cref="IAlarmManager.HiddenAlarmsCount"/>).</summary>
+    [Parameter] public int HiddenCount { get; set; }
+
+    /// <summary>The helm asks for the list of all.</summary>
+    [Parameter] public EventCallback OnShowAll { get; set; }
+
+    private ElementReference _stack;
+    private JsModule _height = null!;
+
+    private int Total => Active.Count + HiddenCount;
+    private string ShowAllTitle => $"Open notifications to see all {Total} active";
+
+    // preventDefault counts only on an element that has a listener.
+    private static void IgnoreContextMenu() { }
+
+    protected override void OnInitialized() => _height = new JsModule(JS, "./js/alarmBannerLayout.js");
+
+    // Publishes the banner's height (--alarm-banner-h), below which toasts and
+    // snooze chips start.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            var height = await _height.GetAsync();
+            await height.InvokeVoidAsync("observeAlarmBanner", _stack);
+        }
+        catch (JSDisconnectedException) { }
+        catch (ObjectDisposedException) { }   // it left while the module loaded
+        catch (JSException ex) { Logger.LogWarning(ex, "[alarm] the banner's height is not known; toasts may lie over it"); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _height.Loaded.InvokeVoidQuietAsync("detachAlarmBanner");
+        await _height.DisposeAsync();
+    }
+}

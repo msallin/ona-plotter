@@ -4,8 +4,8 @@ namespace OnaPlotter.Services;
 
 /// <summary>
 /// The alarms that stand, what the helm did about them (dismiss, mute,
-/// snooze), and the history of those that ended. MainLayout draws the banner
-/// from it and drives the sound by <see cref="OnAlarmChanged"/>.
+/// snooze), and the history of those that ended. MainLayout shows them, and
+/// <see cref="Alarms.AlarmSounder"/> follows <see cref="OnAlarmChanged"/>.
 /// </summary>
 public interface IAlarmManager : ISnoozeLedger
 {

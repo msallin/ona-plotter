@@ -126,7 +126,8 @@ test('htmlModuleRefs reads the scripts and module preloads of a page', () => {
 
 test('index.html preloads every module the layout needs at each start', async () => {
     const appDir = join(ROOT, 'OnaPlotter');
-    const imported = ['Components/Layout/MainLayout.razor', 'Services/AppUpdateService.cs'].flatMap((file) =>
+    const imported = ['Components/Layout/MainLayout.razor', 'Components/Layout/AlarmBanner.razor',
+        'Services/Alarms/AlarmSounder.cs', 'Services/AppUpdateService.cs'].flatMap((file) =>
         [...readFileSync(join(appDir, file), 'utf8').matchAll(/"\.\/js\/([\w./-]+\.js)"/g)].map((m) => m[1]));
     assert.ok(imported.includes('deadman.js') && imported.includes('platform/swUpdate.js'), `parsed ${imported}`);
     // With what those import: each would be another round trip.

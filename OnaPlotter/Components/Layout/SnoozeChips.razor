@@ -1,0 +1,43 @@
+@* The targets the helm silenced, each until when; a tap ends the snooze. The
+   quiet time after a dismiss has no chip: the helm did not choose it. *@
+@using OnaPlotter.Models
+@inject IAlarmManager Alarms
+@inject TimeProvider Time
+@implements IDisposable
+
+<div class="snooze-chips @(BelowBanner ? "snooze-chips-below-banner" : "")">
+    @foreach (var s in Snoozed)
+    {
+        <button class="snooze-chip" @onclick="() => Alarms.UnsnoozeAsync(s.TargetKey)" @key="s.TargetKey"
+                title="Un-snooze @s.Label">
+            <span class="snooze-chip-label">Snoozed: @s.Label</span>
+            <span class="snooze-chip-time">@MinutesLeft(s.ExpiresAt)m</span>
+            <span class="snooze-chip-close">x</span>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<SnoozedTarget> Snoozed { get; set; } = [];
+
+    /// <summary>An alarm banner stands above the chips.</summary>
+    [Parameter] public bool BelowBanner { get; set; }
+
+    private ITimer _countdown = null!;
+
+    // For the minutes shown only: the alarm manager ends the snoozes.
+    protected override void OnInitialized() =>
+        _countdown = Time.CreateTimer(_ => Rerender(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+
+    private async void Rerender()
+    {
+        try { await InvokeAsync(StateHasChanged); }
+        catch (ObjectDisposedException) { }
+    }
+
+    // A started minute counts.
+    private int MinutesLeft(DateTime expiresAt) =>
+        Math.Max(0, (int)Math.Ceiling((expiresAt - Time.GetUtcNow().UtcDateTime).TotalMinutes));
+
+    public void Dispose() => _countdown.Dispose();
+}

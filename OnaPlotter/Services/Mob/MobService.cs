@@ -141,8 +141,8 @@ public sealed class MobService : IMobService, IDisposable
         _toasts = toasts;
         _signalk = signalk;
 
-        // MainLayout listens to the same event and runs the alarms, so a
-        // synthetic sounds without a callback of its own.
+        // AlarmEvaluationDriver listens to the same event, so a synthetic
+        // sounds without a callback of its own.
         _store.OnPathChanged += ReconcileMobPath;
         _store.RefuseMob = RefuseMob;
         _store.MobOver = EndMob;

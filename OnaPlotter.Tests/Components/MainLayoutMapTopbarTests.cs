@@ -134,6 +134,7 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IAlarmManager>(alarms);
+        ctx.Services.AddSingleton(new AlarmSounder(ctx.JSInterop.JSRuntime, alarms, signalk, toasts, NullLogger<AlarmSounder>.Instance));
         var queue = new CourseQueue(course, signalk);
         var banners = new PassedWaypointBanners(signalk, alarms, time);
         var offers = new NextWaypointOffers(signalk, queue, banners, notifications, toasts, time);
@@ -184,32 +185,6 @@ public class MainLayoutMapTopbarTests
         };
     }
 
-    /// <summary>The page's runtime, but for one import that lands when the
-    /// test says.</summary>
-    private sealed class HeldImport(string path)
-    {
-        public TaskCompletionSource Arrive { get; } = new();
-
-        public IJSRuntime Around(IJSRuntime inner) => new Runtime(this, inner);
-
-        private async ValueTask<T> Answer<T>(IJSRuntime inner, string identifier, CancellationToken ct, object?[]? args)
-        {
-            if (identifier == "import" && (string?)args?[0] == path) await Arrive.Task;
-            // The analyser (BL0016) wants every interop call in a try.
-            try { return await inner.InvokeAsync<T>(identifier, ct, args); }
-            catch (JSDisconnectedException) { throw; }
-        }
-
-        private sealed class Runtime(HeldImport held, IJSRuntime inner) : IJSRuntime
-        {
-            public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
-                held.Answer<T>(inner, identifier, default, args);
-
-            public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
-                held.Answer<T>(inner, identifier, cancellationToken, args);
-        }
-    }
-
     [Test]
     public async Task A_Layout_That_Leaves_While_A_Script_Loads_Wires_Nothing_And_Raises_Nothing()
     {
@@ -224,15 +199,20 @@ public class MainLayoutMapTopbarTests
     }
 
     [Test]
-    public async Task A_Layout_That_Leaves_While_The_Last_Script_Loads_Logs_No_Error()
+    public async Task Without_The_Deadman_Script_A_Card_Offers_Another_Try_And_The_Rest_Goes_On()
     {
-        var held = new HeldImport("./js/alarmBannerLayout.js");
-        await using var rig = await MakeAsync(withMap: false, runtime: held.Around);
+        var held = new HeldImport("./js/deadman.js");
+        held.Arrive.SetException(new JSException("offline"));
+        await using var rig = await MakeAsync(withMap: false, keepAwake: true, runtime: held.Around);
+        await Assert.That(rig.Toasts.Shown).IsEquivalentTo([(ToastLevel.Error, "Deadman tracking unavailable")]);
+        await Assert.That(rig.Log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
+        await Assert.That(WakeLockCalls(rig)).IsEquivalentTo([true]);
 
-        await rig.Cut.InvokeAsync(async () => await rig.Cut.Instance.DisposeAsync());
-        await rig.Cut.InvokeAsync(held.Arrive.SetResult);
+        await rig.Cut.InvokeAsync(rig.Toasts.Actions.Single());
 
-        await Assert.That(rig.Log.Entries.Where(e => e.Level >= LogLevel.Warning)).IsEmpty();
+        // The next try asks for the script anew.
+        await Assert.That(rig.Ctx.JSInterop.Invocations["attachDeadman"].Count).IsEqualTo(1);
+        await Assert.That(rig.Toasts.Shown).Count().IsEqualTo(1);
     }
 
     private static Task RaiseSettingsChangedAsync(Rig rig)
