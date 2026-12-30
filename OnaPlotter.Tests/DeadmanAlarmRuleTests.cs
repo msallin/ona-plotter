@@ -6,36 +6,39 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pins the "fires exactly when the inactivity window is exceeded" contract
-/// of the DEADMAN alarm rule. Uses <see cref="DeadmanTracker.ForceLastInteraction"/>
-/// to inject fake last-interaction times so the test doesn't have to wait
-/// in real wall-clock seconds.
+/// of the DEADMAN alarm rule.
 /// </summary>
 public class DeadmanAlarmRuleTests
 {
     private static AlarmEvaluationContext Ctx(DateTime now, double timeoutMinutes) =>
-        new(new NavigationData(), [],
+        new(new NavigationData(TestClock.New()), [],
             new FakeSettings { DeadmanTimeoutMinutes = timeoutMinutes },
             now,
             _ => false);
+
+    /// <summary>A rule whose helm last touched the app
+    /// <paramref name="idleMinutes"/> ago.</summary>
+    private static (DeadmanAlarmRule Rule, DeadmanTracker Tracker, DateTime Now) Idle(double idleMinutes)
+    {
+        var clock = TestClock.New();
+        var tracker = new DeadmanTracker(clock);
+        clock.Advance(TimeSpan.FromMinutes(idleMinutes));
+        return (new DeadmanAlarmRule(tracker), tracker, clock.GetUtcNow().UtcDateTime);
+    }
 
     [Test]
     public async Task Disabled_When_Timeout_Is_Zero()
     {
         // Default is 0 = off. Long-dormant tracker must not fire.
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(DateTime.UtcNow.AddHours(-2));
-        var rule = new DeadmanAlarmRule(tracker);
+        var (rule, _, now) = Idle(120);
 
-        await Assert.That(rule.Check(Ctx(DateTime.UtcNow, 0))).IsNull();
+        await Assert.That(rule.Check(Ctx(now, 0))).IsNull();
     }
 
     [Test]
     public async Task Silent_While_Inside_Window()
     {
-        var now = DateTime.UtcNow;
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddMinutes(-4));
-        var rule = new DeadmanAlarmRule(tracker);
+        var (rule, _, now) = Idle(4);
 
         // 4 min elapsed, 5 min window: quiet.
         await Assert.That(rule.Check(Ctx(now, 5))).IsNull();
@@ -44,10 +47,7 @@ public class DeadmanAlarmRuleTests
     [Test]
     public async Task Fires_When_Window_Exceeded()
     {
-        var now = DateTime.UtcNow;
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddMinutes(-6));
-        var rule = new DeadmanAlarmRule(tracker);
+        var (rule, _, now) = Idle(6);
 
         var alarm = rule.Check(Ctx(now, 5));
         await Assert.That(alarm).IsNotNull();
@@ -63,20 +63,18 @@ public class DeadmanAlarmRuleTests
     {
         // Simulates the user tapping the map: tracker.Touch() resets
         // LastInteractionUtc, rule goes silent again.
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(DateTime.UtcNow.AddMinutes(-10));
-        var rule = new DeadmanAlarmRule(tracker);
+        var (rule, tracker, now) = Idle(10);
 
-        await Assert.That(rule.Check(Ctx(DateTime.UtcNow, 5))).IsNotNull();
+        await Assert.That(rule.Check(Ctx(now, 5))).IsNotNull();
 
         tracker.Touch();  // user just tapped
-        await Assert.That(rule.Check(Ctx(DateTime.UtcNow, 5))).IsNull();
+        await Assert.That(rule.Check(Ctx(now, 5))).IsNull();
     }
 
     [Test]
     public async Task AutoClear_Is_True_So_Tap_Clears_Banner()
     {
-        await Assert.That(new DeadmanAlarmRule(new DeadmanTracker(TimeProvider.System)).AutoClear).IsTrue();
+        await Assert.That(Idle(0).Rule.AutoClear).IsTrue();
     }
 
     [Test]
@@ -85,26 +83,19 @@ public class DeadmanAlarmRuleTests
         // After 2x the timeout without interaction, the warn-level
         // "still there?" becomes a danger-level "WAKE UP". Sleeping
         // watchkeeper may have already slept through the first Warn.
-        var now = DateTime.UtcNow;
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddMinutes(-11));
-        var rule = new DeadmanAlarmRule(tracker);
+        var clock = TestClock.New();
+        var rule = new DeadmanAlarmRule(new DeadmanTracker(clock));
+        AlarmSeverity? After(double minutes)
+        {
+            clock.Advance(TimeSpan.FromMinutes(minutes));
+            return rule.Check(Ctx(clock.GetUtcNow().UtcDateTime, 5))?.Severity;
+        }
 
-        // Timeout 5 min, elapsed 11 min > 2x5 = 10 min -> Danger.
-        var alarm = rule.Check(Ctx(now, 5));
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
-
-        // At the boundary (exactly 2x), Danger kicks in. This is the
-        // branch that would off-by-one if someone wrote `>` instead of `>=`.
-        tracker.ForceLastInteraction(now.AddMinutes(-10));
-        alarm = rule.Check(Ctx(now, 5));
-        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
-
-        // Just under 2x -> still Warn.
-        tracker.ForceLastInteraction(now.AddMinutes(-9));
-        alarm = rule.Check(Ctx(now, 5));
-        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
+        // Timeout 5 min: still Warn just under twice that.
+        await Assert.That(After(9)).IsEqualTo(AlarmSeverity.Warn);
+        // Exactly twice is Danger: the branch that would off-by-one with `>`.
+        await Assert.That(After(1)).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(After(1)).IsEqualTo(AlarmSeverity.Danger);
     }
 
     [Test]
@@ -113,17 +104,14 @@ public class DeadmanAlarmRuleTests
         // Night-mode-on with a 15 min override shortens the watch
         // window from the day value (say, 0 / off). A 16-min idle
         // triggers at night but wouldn't have during the day.
-        var now = DateTime.UtcNow;
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddMinutes(-16));
-        var rule = new DeadmanAlarmRule(tracker);
+        var (rule, _, now) = Idle(16);
 
-        var dayCtx = new AlarmEvaluationContext(new NavigationData(), [],
+        var dayCtx = new AlarmEvaluationContext(new NavigationData(TestClock.New()), [],
             new FakeSettings { DeadmanTimeoutMinutes = 0, DeadmanNightMinutes = 15, NightMode = false },
             now, _ => false);
         await Assert.That(rule.Check(dayCtx)).IsNull();
 
-        var nightCtx = new AlarmEvaluationContext(new NavigationData(), [],
+        var nightCtx = new AlarmEvaluationContext(new NavigationData(TestClock.New()), [],
             new FakeSettings { DeadmanTimeoutMinutes = 0, DeadmanNightMinutes = 15, NightMode = true },
             now, _ => false);
         var alarm = rule.Check(nightCtx);
@@ -136,12 +124,9 @@ public class DeadmanAlarmRuleTests
     {
         // Users who don't want a night-specific override set DeadmanNightMinutes
         // to 0; the day value applies at night too.
-        var now = DateTime.UtcNow;
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddMinutes(-6));
-        var rule = new DeadmanAlarmRule(tracker);
+        var (rule, _, now) = Idle(6);
 
-        var ctx = new AlarmEvaluationContext(new NavigationData(), [],
+        var ctx = new AlarmEvaluationContext(new NavigationData(TestClock.New()), [],
             new FakeSettings { DeadmanTimeoutMinutes = 5, DeadmanNightMinutes = 0, NightMode = true },
             now, _ => false);
 
@@ -152,16 +137,13 @@ public class DeadmanAlarmRuleTests
     /// <summary>0 disables the watch, and the mode picks which timeout counts: a helm
     /// who sets a night watch only must not get one by day.</summary>
     [Test]
-    [Arguments(-2, 15, false)] // by day, a night watch only
-    [Arguments(-3, 0, true)] // both off
+    [Arguments(2, 15, false)] // by day, a night watch only
+    [Arguments(3, 0, true)] // both off
     public async Task TheTimeoutOfTheModeIsZero_StaysSilent(int hoursSinceInput, int nightMinutes, bool nightMode)
     {
-        var now = DateTime.UtcNow;
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddHours(hoursSinceInput));
-        var rule = new DeadmanAlarmRule(tracker);
+        var (rule, _, now) = Idle(hoursSinceInput * 60);
 
-        var ctx = new AlarmEvaluationContext(new NavigationData(), [],
+        var ctx = new AlarmEvaluationContext(new NavigationData(TestClock.New()), [],
             new FakeSettings
             {
                 DeadmanTimeoutMinutes = 0,

@@ -128,6 +128,16 @@ public class CpaAlarmCardTests
     }
 
     [Test]
+    public async Task TheDetails_NameTheSpeedsAndTheDistanceTheRuleGoesBy()
+    {
+        using var ctx = new BunitContext();
+        var (cut, _) = Render(ctx);
+        await Assert.That(cut.Markup).Contains("both boats are under 3 kn")
+            .And.Contains("A boat making 6 kn or more towards you")
+            .And.Contains("pass within 50 m alarms");
+    }
+
+    [Test]
     public async Task WarningSound_DefaultOff_SwitchWrites()
     {
         using var ctx = new BunitContext();

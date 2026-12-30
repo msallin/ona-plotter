@@ -17,7 +17,7 @@ public sealed class CpaAlarmRule : IAlarmRule
     public AlarmRuleId Id => AlarmRuleId.Cpa;
     private const string Title = "CPA";
 
-    public int Priority => 200;    // between grounding and wind shift
+    public int Priority => AlarmPriorities.Cpa;
     public bool AutoClear => true;
 
     /// <summary>Per-target collision path. The bridge rule on every
@@ -67,21 +67,6 @@ public sealed class CpaAlarmRule : IAlarmRule
         _moored = moored;
         _evaluator = evaluator;
         _serverSource = serverSource;
-    }
-
-    /// <summary>Most imminent qualifying target (lowest TCPA), or null.
-    /// The manager uses <see cref="CheckMany"/>; this single-result view
-    /// exists for the <see cref="IAlarmRule"/> contract.</summary>
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
-    {
-        AlarmInfo? best = null;
-        foreach (var a in CheckMany(ctx))
-        {
-            if (best is null || a.Severity > best.Severity
-                || (a.Severity == best.Severity && a.TimeToEventMinutes < best.TimeToEventMinutes))
-                best = a;
-        }
-        return best;
     }
 
     /// <summary>One alarm per qualifying target. Each carries its own

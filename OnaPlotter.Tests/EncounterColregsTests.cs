@@ -242,7 +242,7 @@ public class EncounterColregsTests
                 longitude = OwnLon + east / MPerDegLon,
             }));
             ctx = new AlarmEvaluationContext(own, store.GetVessels(), settings, now, _ => false);
-            banner = rule.Check(ctx);
+            banner = rule.Only(ctx);
         }
         chart.Push(own);
         var row = list.Get(store, own, settings, ctx.Now).Single();
@@ -250,7 +250,7 @@ public class EncounterColregsTests
             collision: new CollisionAlertData(context, "ais", 35, 100, 230, 0, 5));
 
         await Assert.That(banner!.Message).EndsWith(" - Overtaking, Give way");
-        await Assert.That(pluginRule.Check(ctx)!.Message).EndsWith(" - Overtaking, Give way");
+        await Assert.That(pluginRule.Only(ctx)!.Message).EndsWith(" - Overtaking, Give way");
         await Assert.That(layer.V(0)[0].ColregsLabel).IsEqualTo("Overtaking");
         await Assert.That(layer.V(0)[0].ColregsRole).IsEqualTo("Give way");
         await Assert.That(row.ColregsLabel).IsEqualTo("Overtaking");

@@ -56,25 +56,21 @@ public enum AnchorTideInput
 /// than <see cref="TidePrediction.FarStationMeters"/> is named in the
 /// message, never used to suppress it.</para>
 /// </summary>
-public sealed class AnchorTideAlarmRule : IAlarmRule
+public sealed class AnchorTideAlarmRule(TimeProvider time) : SingleAlarmRule
 {
-    public AlarmRuleId Id => AlarmRuleId.AnchorTide;
+    public override AlarmRuleId Id => AlarmRuleId.AnchorTide;
     private const string Title = "ANCHOR TIDE";
 
-    // Sits between SHALLOW (100) and CPA (200): SHALLOW is an
-    // immediate grounding, ANCHOR TIDE is a predicted one. Both
-    // should surface above a collision warning because you have more
-    // time to act on a distant ferry than on water leaving your keel.
-    public int Priority => 150;
+    public override int Priority => AlarmPriorities.AnchorTide;
 
     // Auto-clears when tide swings back up, you re-anchor deeper,
     // or the plugin stops publishing. No latching.
-    public bool AutoClear => true;
+    public override bool AutoClear => true;
 
     /// <summary>Cross-plotter publish path. Sibling of
     /// <c>anchor.dragging</c> - both render under Title="ANCHOR"
     /// on receivers but the leaf differs so they clear independently.</summary>
-    public string? GetPublishPath(AlarmInfo alarm) =>
+    public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.navigation.anchor.tide";
 
     // Once the helm dismisses ANCHOR TIDE, don't keep re-nagging every
@@ -93,7 +89,7 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
     private AlarmSeverity _lastSeverity;
     private DateTime _lastLowUtc;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         var d = ctx.Data;
 
@@ -109,20 +105,43 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
         // Without enough data the rule stays dormant rather than guessing: a
         // quiet alarm beats a wrong one.
         if (MissingInput(d, ctx.Now) != AnchorTideInput.None) return null;
+        if (FindShortLows(ctx) is not var (critical, worst)) return null;
+        var severity = SeverityOf(critical.Clearance);
+        // Still the dismissed warning, or a milder or later one: stay
+        // quiet. A worse severity, or a low that now bites EARLIER than
+        // the dismissed one (depth reading dropped, so an earlier low
+        // reaches the severity), is news the helm hasn't acknowledged.
+        // The tolerance absorbs a refetch re-timing the same low.
+        if (_dismissed
+            && severity <= _dismissedSeverity
+            && critical.Low.TimeUtc >= _dismissedLowUtc - TidePrediction.MatchTimeTolerance)
+            return null;
+        _dismissed = false;
+        _lastSeverity = severity;
+        _lastLowUtc = critical.Low.TimeUtc;
+        return WarningOf(critical, worst, ctx);
+    }
+
+    /// <summary>A low water that leaves less than the safety margin, and the
+    /// water under the keel at it; 0 or less touches.</summary>
+    private readonly record struct ShortLow(LowWater Low, double Clearance);
+
+    private static AlarmSeverity SeverityOf(double clearance) =>
+        clearance <= 0 ? AlarmSeverity.Danger : AlarmSeverity.Warn;
+
+    /// <summary>Judges every low in the window, null when none is short. The
+    /// critical one is the earliest at the worst severity, so a helm told
+    /// "touches bottom" learns when it first happens; the worst one is the
+    /// lowest. Needs the inputs <see cref="MissingInput"/> asks for.</summary>
+    private static (ShortLow Critical, ShortLow Worst)? FindShortLows(in AlarmEvaluationContext ctx)
+    {
+        var d = ctx.Data;
         double heightNow = d.TideHeightNow!.Value;
         double clearanceNow = ClearanceNow(d)!.Value;
-
         double margin = ctx.Settings.AnchorTideSafetyMargin;
 
-        // Judge every low in the window. The lowest one sets the severity
-        // (clearance falls with the level); the message names the
-        // earliest low that reaches that severity, so a helm told "touches
-        // bottom" learns when it first happens.
-        LowWater? critical = null;
-        double criticalClearance = 0;
-        AlarmSeverity criticalSeverity = AlarmSeverity.Warn;
-        LowWater? worst = null;
-        double worstClearance = double.PositiveInfinity;
+        ShortLow? critical = null;
+        ShortLow? worst = null;
         foreach (var low in TidePrediction.LowWatersAhead(d.TideHeightLow, d.TideTimeLow,
                      d.TideForecast, ctx.Now, ctx.Settings.AnchorTideHorizonHours))
         {
@@ -133,75 +152,46 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
             double clearance = clearanceNow - drop;
             // No alarm if we still have the safety margin.
             if (clearance >= margin) continue;
-            var severity = clearance <= 0 ? AlarmSeverity.Danger : AlarmSeverity.Warn;
-            if (clearance < worstClearance)
-            {
-                worst = low;
-                worstClearance = clearance;
-            }
-            if (critical is null || severity > criticalSeverity)
-            {
-                critical = low;
-                criticalClearance = clearance;
-                criticalSeverity = severity;
-            }
+            var here = new ShortLow(low, clearance);
+            if (worst is not { } w || clearance < w.Clearance) worst = here;
+            if (critical is not { } c || SeverityOf(clearance) > SeverityOf(c.Clearance)) critical = here;
         }
-        if (critical is not { } lw) return null;
-        // Still the dismissed warning, or a milder or later one: stay
-        // quiet. A worse severity, or a low that now bites EARLIER than
-        // the dismissed one (depth reading dropped, so an earlier low
-        // reaches the severity), is news the helm hasn't acknowledged.
-        // The tolerance absorbs a refetch re-timing the same low.
-        if (_dismissed
-            && criticalSeverity <= _dismissedSeverity
-            && lw.TimeUtc >= _dismissedLowUtc - TidePrediction.MatchTimeTolerance)
-            return null;
-        _dismissed = false;
-        _lastSeverity = criticalSeverity;
-        _lastLowUtc = lw.TimeUtc;
+        return critical is { } first && worst is { } lowest ? (first, lowest) : null;
+    }
 
-        var hoursToLw = (lw.TimeUtc - ctx.Now).TotalHours;
-        var hh = (int)Math.Floor(hoursToLw);
-        var mm = (int)Math.Round((hoursToLw - hh) * 60);
-        // mm can land at 60 when hoursToLw rounds up at exactly the
-        // hour boundary (e.g. hoursToLw = 0.999 -> hh=0, mm=Math.Round(59.94)=60).
-        // Carry the rollover so the helm sees "1h00" instead of "60min".
-        if (mm == 60) { hh++; mm = 0; }
-        string when = hh == 0 ? $"{mm}min" : $"{hh}h{mm:D2}";
+    private AlarmInfo WarningOf(ShortLow critical, ShortLow worst, in AlarmEvaluationContext ctx)
+    {
+        var zone = time.LocalTimeZone;
+        var lw = critical.Low;
+        // Whole minutes, as the text reads: a figure that moved by the second
+        // would make the alarm a changed one on every tick.
+        int minutesToLw = (int)Math.Round((lw.TimeUtc - ctx.Now).TotalMinutes);
+        string when = minutesToLw < 60 ? $"{minutesToLw}min" : $"{minutesToLw / 60}h{minutesToLw % 60:D2}";
         // Clock time, so the helm can tell which of the night's lows it is.
-        string at = Clock(lw.TimeUtc, ctx.Now);
+        string at = Clock(lw.TimeUtc, ctx.Now, zone);
         // The named low is the first at this severity; when a later one
         // is worse, say how much worse so the figure isn't read as the
         // size of the problem.
         var unit = ctx.Units.Depth;
-        string worse = worst is { } wl && wl.TimeUtc != lw.TimeUtc
-            ? worstClearance <= 0
-                ? $"; {unit.Text(-worstClearance)}{unit.Symbol} short at LW {Clock(wl.TimeUtc, ctx.Now)}"
-                : $"; {unit.Text(worstClearance)}{unit.Symbol} at LW {Clock(wl.TimeUtc, ctx.Now)}"
+        string worse = worst.Low.TimeUtc != lw.TimeUtc
+            ? worst.Clearance <= 0
+                ? $"; {unit.Text(-worst.Clearance)}{unit.Symbol} short at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
+                : $"; {unit.Text(worst.Clearance)}{unit.Symbol} at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
             : "";
+        var d = ctx.Data;
         string far = TidePrediction.IsStationFar(d.TideStationDistance)
             ? $" - tide station {TidePrediction.FormatDistance(d.TideStationDistance, ctx.Units)} away, prediction less reliable"
             : "";
 
-        double minutesToLw = hoursToLw * 60;
-
-        if (criticalSeverity == AlarmSeverity.Danger)
-        {
-            // Keel hits bottom at LW.
-            double shortfall = -criticalClearance;
-            return new AlarmInfo(
-                RuleId: Id,
-                Title: Title,
-                Message: $"Keel touches bottom at LW {at} in {when} ({unit.Text(shortfall)}{unit.Symbol} short{worse}){far}",
-                Severity: AlarmSeverity.Danger,
-                TimeToEventMinutes: minutesToLw);
-        }
-
+        var severity = SeverityOf(critical.Clearance);
+        string message = severity == AlarmSeverity.Danger
+            ? $"Keel touches bottom at LW {at} in {when} ({unit.Text(-critical.Clearance)}{unit.Symbol} short{worse}){far}"
+            : $"Low clearance at LW {at} in {when}: {unit.Text(critical.Clearance)}{unit.Symbol} under keel{worse}{far}";
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,
-            Message: $"Low clearance at LW {at} in {when}: {unit.Text(criticalClearance)}{unit.Symbol} under keel{worse}{far}",
-            Severity: AlarmSeverity.Warn,
+            Message: message,
+            Severity: severity,
             TimeToEventMinutes: minutesToLw);
     }
 
@@ -239,12 +229,12 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
 
     // Local clock time of a low: "03:12" within WeekdayAfterHours,
     // "Mon 08:09" beyond it.
-    internal static string Clock(DateTime utc, DateTime nowUtc) =>
-        utc.ToLocalTime().ToString(
+    internal static string Clock(DateTime utc, DateTime nowUtc, TimeZoneInfo zone) =>
+        TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).ToString(
             (utc - nowUtc).TotalHours > WeekdayAfterHours ? "ddd HH:mm" : "HH:mm",
             CultureInfo.InvariantCulture);
 
-    public void OnDismissed(AlarmInfo dismissed, DateTime at)
+    public override void OnDismissed(AlarmInfo dismissed, DateTime at)
     {
         // Latch the dismiss for the low and severity last raised. Cleared
         // in Check() when it gets worse, the low passes or the anchor

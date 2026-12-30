@@ -30,7 +30,7 @@ public class AnchorTideAlarmRuleFuzzTests
         double depth, double heightNow, double heightLow,
         DateTime timeLow, double signalkDraft)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         if (anchored) nav.ApplyAnchorPosition(47.4, 8.5);
         nav.Apply("environment.depth.belowTransducer", depth);
         nav.Apply("environment.tide.heightNow", heightNow);
@@ -52,7 +52,7 @@ public class AnchorTideAlarmRuleFuzzTests
         // anchor check downstream of the math doesn't leak a false
         // positive on a fast-moving boat with a passing-by LW window.
         var rng = new Random(Seed);
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         var now = FixedNow;
         for (int i = 0; i < 200; i++)
         {
@@ -74,7 +74,7 @@ public class AnchorTideAlarmRuleFuzzTests
         // never throw and any returned AlarmInfo must have a finite
         // TimeToEventMinutes and a non-empty Message.
         var rng = new Random(Seed ^ 1);
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         // Fixed clock so the test reproduces from the seed alone -
         // a flaky DateTime.UtcNow inside the loop would interact
         // with the LW lookahead window in non-deterministic ways.
@@ -130,7 +130,7 @@ public class AnchorTideAlarmRuleFuzzTests
         // boundary doesn't paint Danger on a still-comfortable
         // anchorage.
         var rng = new Random(Seed ^ 2);
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         int dangers = 0;
         for (int i = 0; i < Iterations; i++)
         {
@@ -167,7 +167,7 @@ public class AnchorTideAlarmRuleFuzzTests
         // heightNow <= heightLow means the tide is rising (or flat).
         // No alarm regardless of depth / draft.
         var rng = new Random(Seed ^ 3);
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         for (int i = 0; i < 500; i++)
         {
             var now = FixedNow;
@@ -192,7 +192,7 @@ public class AnchorTideAlarmRuleFuzzTests
         // an alarm, never silence or downgrade one the next low alone
         // raises.
         var rng = new Random(Seed ^ 6);
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         var now = FixedNow;
         // A margin at which the random depths cross the limit often enough.
         var settings = new FakeSettings { AnchorTideSafetyMargin = 1.0 };
@@ -238,7 +238,7 @@ public class AnchorTideAlarmRuleFuzzTests
         // The look-ahead (default 24 h) caps the alarm. A LW a day and
         // more away is the next stay's problem.
         var rng = new Random(Seed ^ 4);
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         for (int i = 0; i < 200; i++)
         {
             var now = FixedNow;
@@ -262,7 +262,7 @@ public class AnchorTideAlarmRuleFuzzTests
         // happened. Rule must short-circuit. Pin so a sign-flip in
         // hoursToLw doesn't silently re-fire after every LW.
         var rng = new Random(Seed ^ 5);
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         for (int i = 0; i < 200; i++)
         {
             var now = FixedNow;
@@ -281,9 +281,9 @@ public class AnchorTideAlarmRuleFuzzTests
         // Draft must come from SignalK (design.draft.current/.maximum).
         // Without a draft from the bus the rule stays dormant rather
         // than running on a stale client default.
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         var now = FixedNow;
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(47.4, 8.5);
         nav.Apply("environment.depth.belowTransducer", 1.5);
         nav.Apply("environment.tide.heightNow", 2.5);

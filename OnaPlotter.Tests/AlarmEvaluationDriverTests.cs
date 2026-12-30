@@ -35,7 +35,7 @@ public class AlarmEvaluationDriverTests
     {
         // DeadmanTracker stamps interactions with the system clock, so
         // the fake clock starts at that stamp.
-        var deadman = new DeadmanTracker(TimeProvider.System);
+        var deadman = new DeadmanTracker(TestClock.New());
         var time = new FakeTimeProvider(new DateTimeOffset(deadman.LastInteractionUtc));
         var settings = new FakeSettings();
         var notifications = new ServerNotificationStore();

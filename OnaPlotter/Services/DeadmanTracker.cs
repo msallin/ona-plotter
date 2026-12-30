@@ -29,8 +29,4 @@ public sealed class DeadmanTracker
     /// the caller because a sync property set is cheaper than a no-op
     /// call either way.</summary>
     public void Touch() => _lastUtc = _time.GetUtcNow().UtcDateTime;
-
-    /// <summary>Test / reset seam: force the tracker to a specific
-    /// timestamp. Not called in production code.</summary>
-    internal void ForceLastInteraction(DateTime utc) => _lastUtc = utc;
 }

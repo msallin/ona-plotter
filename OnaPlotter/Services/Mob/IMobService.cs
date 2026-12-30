@@ -44,13 +44,13 @@ public interface IMobService
     /// goes out without a position.</param>
     /// <param name="longitude">Companion to <paramref name="latitude"/>.</param>
     /// <returns>The local UUID. Used by tests + diagnostics.</returns>
-    Task<string> RaiseAsync(string? message, double? latitude, double? longitude, CancellationToken ct = default);
+    Task<string> RaiseAsync(string? message, double? latitude, double? longitude);
 
     /// <summary>Clear every active MOB. Used by the bar-button
     /// two-tap clear. Cancels every in-flight
     /// pending retry first so a still-syncing raise can't resurrect
     /// after the helm cleared it.</summary>
-    Task ClearAllAsync(CancellationToken ct = default);
+    Task ClearAllAsync();
 
     /// <summary>Two-phase init: load any persisted pending MOB raises
     /// from localStorage + spawn their retry-loop tasks (session-init,

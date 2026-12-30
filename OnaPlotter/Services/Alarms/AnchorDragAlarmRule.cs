@@ -25,23 +25,20 @@ namespace OnaPlotter.Services.Alarms;
 /// the manager clears a banner that is up. The latch stays, so the alarm
 /// resumes with the next one.</para>
 /// </summary>
-public sealed class AnchorDragAlarmRule : IAlarmRule
+public sealed class AnchorDragAlarmRule : SingleAlarmRule
 {
-    public AlarmRuleId Id => AlarmRuleId.AnchorDrag;
+    public override AlarmRuleId Id => AlarmRuleId.AnchorDrag;
     private const string Title = "ANCHOR DRAG";
 
-    /// <summary>Highest priority after grounding / shallow / tide - a
-    /// dragging anchor at night is the same severity class as running
-    /// aground.</summary>
-    public int Priority => 140;    // between SHALLOW (100) / ANCHOR TIDE (150) - both danger-class
+    public override int Priority => AlarmPriorities.AnchorDrag;
 
-    public bool AutoClear => true;
+    public override bool AutoClear => true;
 
     /// <summary>Cross-plotter publish path. Receivers derive
     /// Title="ANCHOR" from the <c>navigation.anchor</c> prefix
     /// mapping; the <c>.dragging</c> leaf distinguishes from sibling
     /// anchor.tide so the two can clear independently.</summary>
-    public string? GetPublishPath(AlarmInfo alarm) =>
+    public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.navigation.anchor.dragging";
 
     /// <summary>Dead-band in metres. The alarm trips when currentRadius
@@ -49,13 +46,13 @@ public sealed class AnchorDragAlarmRule : IAlarmRule
     /// maxRadius - this. 2 m is wider than typical GPS jitter on a
     /// swinging bow, narrow enough to catch a real drag within one
     /// boat-length on most cruising boats.</summary>
-    public const double HysteresisMeters = 2.0;
+    private const double HysteresisMeters = 2.0;
 
     // Whether we're currently inside the alarmed band. Persistent so
     // the clear hysteresis works across ticks.
     private bool _alarmed;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         var data = ctx.Data;
         if (!data.AnchorActive) { _alarmed = false; return null; }

@@ -318,7 +318,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
             && sog < CpaLimitSelector.SlowSpeedMs && age < SlowReportConfirmAge && age > TimeSpan.Zero)
         {
             var reported = LevelFrom(AisDeadReckoning.PositionAt(v, now, TimeSpan.Zero), own, cog, sog, zones, held);
-            if (reported < Cpa.Threat.Alarm) level = held > Cpa.Threat.Warn ? held : Cpa.Threat.Warn;
+            if (reported < Cpa.Threat.Alarm) level = Cpa.Threat.Warn;
         }
         return level;
     }

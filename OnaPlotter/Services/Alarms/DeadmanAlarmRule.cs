@@ -11,11 +11,9 @@ namespace OnaPlotter.Services.Alarms;
 /// </summary>
 /// <remarks>
 /// The rule is dormant when the timeout is 0 (feature off) or the
-/// deadline hasn't been reached. Priority sits between grounding (100)
-/// and collision (200) so a deadman warning doesn't hide a CPA alarm
-/// that's happening right now.
+/// deadline hasn't been reached.
 /// </remarks>
-public sealed class DeadmanAlarmRule : IAlarmRule
+public sealed class DeadmanAlarmRule : SingleAlarmRule
 {
     private readonly DeadmanTracker _tracker;
 
@@ -24,17 +22,17 @@ public sealed class DeadmanAlarmRule : IAlarmRule
         _tracker = tracker;
     }
 
-    public AlarmRuleId Id => AlarmRuleId.Deadman;
+    public override AlarmRuleId Id => AlarmRuleId.Deadman;
 
     private const string Title = "DEADMAN";
-    public int Priority => 150;
-    public bool AutoClear => true;
+    public override int Priority => AlarmPriorities.Deadman;
+    public override bool AutoClear => true;
 
     /// <summary>Cross-plotter publish path. The bridge rule on
     /// receivers falls through to the leaf-segment uppercase fallback
     /// for <c>helm.deadman</c>, surfacing Title="DEADMAN" on remote
     /// banners.</summary>
-    public string? GetPublishPath(AlarmInfo alarm) =>
+    public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.helm.deadman";
 
     /// <summary>The timeout in force: the night one while Night Mode is on
@@ -44,7 +42,7 @@ public sealed class DeadmanAlarmRule : IAlarmRule
             ? settings.DeadmanNightMinutes
             : settings.DeadmanTimeoutMinutes;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         double minutes = ActiveTimeoutMinutes(ctx.Settings);
         if (minutes <= 0) return null;   // feature disabled

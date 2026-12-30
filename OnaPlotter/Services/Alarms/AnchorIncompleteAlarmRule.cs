@@ -25,7 +25,7 @@ namespace OnaPlotter.Services.Alarms;
 /// alarm isn't there: its window is longer, it is configured off, or a
 /// server restart lost its one-shot timer.</para>
 /// </summary>
-public sealed class AnchorIncompleteAlarmRule : IAlarmRule
+public sealed class AnchorIncompleteAlarmRule : SingleAlarmRule
 {
     private readonly AnchorIncompleteTracker _tracker;
     private readonly ServerNotificationStore _serverNotifications;
@@ -47,18 +47,17 @@ public sealed class AnchorIncompleteAlarmRule : IAlarmRule
         _serverNotifications = serverNotifications ?? throw new ArgumentNullException(nameof(serverNotifications));
     }
 
-    public AlarmRuleId Id => AlarmRuleId.AnchorIncomplete;
+    public override AlarmRuleId Id => AlarmRuleId.AnchorIncomplete;
     private const string Title = "ANCHOR NOT ARMED";
-    // Between ANCHOR DRAG (140) and ANCHOR TIDE (150).
-    public int Priority => 145;
-    public bool AutoClear => true;
+    public override int Priority => AlarmPriorities.AnchorIncomplete;
+    public override bool AutoClear => true;
 
     /// <summary>Not published: the plugin owns the
     /// <c>notifications.navigation.anchor</c> family and raises its own
     /// incomplete alarm there; a second plotter runs this rule itself.</summary>
-    public string? GetPublishPath(AlarmInfo alarm) => null;
+    public override string? GetPublishPath(AlarmInfo alarm) => null;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         if (!IsDue(ctx, out var elapsed, out double minutes)) return null;
         var severity = elapsed.TotalMinutes >= 2 * minutes ? AlarmSeverity.Danger : AlarmSeverity.Warn;

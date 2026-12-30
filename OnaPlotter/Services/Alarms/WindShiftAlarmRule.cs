@@ -33,17 +33,17 @@ namespace OnaPlotter.Services.Alarms;
 /// without TWS publishing don't silently lose every wind-shift alarm.
 /// </para>
 /// </summary>
-public sealed class WindShiftAlarmRule : IAlarmRule
+public sealed class WindShiftAlarmRule : SingleAlarmRule
 {
-    public AlarmRuleId Id => AlarmRuleId.WindShift;
+    public override AlarmRuleId Id => AlarmRuleId.WindShift;
     private const string Title = "WIND SHIFT";
-    public int Priority => 300;    // below collision / grounding
-    public bool AutoClear => false;
+    public override int Priority => AlarmPriorities.WindShift;
+    public override bool AutoClear => false;
 
     /// <summary>Cross-plotter publish path. Receivers derive
     /// Title="WIND" from the <c>environment.wind.*</c> prefix
     /// mapping.</summary>
-    public string? GetPublishPath(AlarmInfo alarm) =>
+    public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.environment.wind.shift";
 
     private const int TenthsPerWindow = 10;
@@ -82,7 +82,7 @@ public sealed class WindShiftAlarmRule : IAlarmRule
     /// (becalmed / SOG dropped, suppress the alarm).</summary>
     private bool _anyTwsSeen;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         if (ctx.Data.WindDirectionTrue is not { } twd || !double.IsFinite(twd)) return null;
 

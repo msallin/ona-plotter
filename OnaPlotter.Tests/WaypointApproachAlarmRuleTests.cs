@@ -23,7 +23,7 @@ public class WaypointApproachAlarmRuleTests
     private static NavigationData BuildNav(double wpLat, double wpLon,
         double distMeters, double radiusMeters = 50)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyCourseNextPointPosition(wpLat, wpLon);
         nav.Apply("navigation.course.calcValues.distance", distMeters);
         if (radiusMeters > 0)
@@ -43,20 +43,20 @@ public class WaypointApproachAlarmRuleTests
             {
                 ServerSideApproachAlarms = false,
             },
-            DateTime.UtcNow, _ => false);
+            TestClock.FixedUtcNow, _ => false);
 
     [Test]
     public async Task No_Active_Course_No_Alarm()
     {
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
-        var nav = new NavigationData();
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(rule.Check(Ctx(nav))).IsNull();
     }
 
     [Test]
     public async Task Another_Waypoint_Is_Not_Judged_By_The_Distance_To_The_Last()
     {
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var nav = BuildNav(47.4, 8.5, distMeters: 10);
         await Assert.That(rule.Check(Ctx(nav))).IsNotNull();
 
@@ -72,7 +72,7 @@ public class WaypointApproachAlarmRuleTests
     [Arguments(75.0, 40.0, false)] // the same distance, a smaller circle: no cap or floor of ours
     public async Task TheServersArrivalCircle_IsTheThreshold(double distanceMeters, double radiusMeters, bool alarms)
     {
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var nav = BuildNav(47.4, 8.5, distanceMeters, radiusMeters);
 
         await Assert.That(rule.Check(Ctx(nav)) is not null).IsEqualTo(alarms);
@@ -85,7 +85,7 @@ public class WaypointApproachAlarmRuleTests
         // SK install). Rule is dormant - no client fallback radius is
         // consulted, by design. The chart ring is also hidden in this
         // case, so client and server stay in lock-step.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var nav = BuildNav(47.4, 8.5, distMeters: 5, radiusMeters: 0);
         await Assert.That(nav.CourseArrivalCircleMeters).IsNull();
         await Assert.That(rule.Check(Ctx(nav))).IsNull();
@@ -94,7 +94,7 @@ public class WaypointApproachAlarmRuleTests
     [Test]
     public async Task Crosses_Into_Radius_Fires_Once()
     {
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var far = BuildNav(47.4, 8.5, distMeters: 200);
         var near = BuildNav(47.4, 8.5, distMeters: 30);
 
@@ -112,7 +112,7 @@ public class WaypointApproachAlarmRuleTests
         // NOT keep firing the alarm. The helmsman dismissed it once;
         // pestering them for every tick is the bug the stateful rule
         // exists to prevent.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var near = BuildNav(47.4, 8.5, distMeters: 30);
 
         var first = rule.Check(Ctx(near));
@@ -126,7 +126,7 @@ public class WaypointApproachAlarmRuleTests
     [Test]
     public async Task Re_Arms_After_Leaving_And_Returning()
     {
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var near = BuildNav(47.4, 8.5, distMeters: 30);
         var far = BuildNav(47.4, 8.5, distMeters: 200);
 
@@ -141,7 +141,7 @@ public class WaypointApproachAlarmRuleTests
     [Test]
     public async Task Does_Not_Re_Arm_At_The_Edge_Of_The_Circle()
     {
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var nav = BuildNav(47.4, 8.5, distMeters: 50);
         await Assert.That(rule.Check(Ctx(nav))).IsNotNull();
         foreach (double distance in (double[])[55, 49, 100, 50])
@@ -157,7 +157,7 @@ public class WaypointApproachAlarmRuleTests
         // Even staying continuously "near" something, if the next-point
         // identity changes (user clicked Next Leg on the route), the
         // new waypoint gets its own alarm.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var wpA = BuildNav(47.4, 8.5, distMeters: 30);
         var wpB = BuildNav(47.5, 8.6, distMeters: 30);
 
@@ -171,9 +171,9 @@ public class WaypointApproachAlarmRuleTests
     {
         // "Make WP N next" and its undo, before the server sent the other
         // waypoint's distance.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var near = BuildNav(47.4, 8.5, distMeters: 30);
-        var other = new NavigationData();
+        var other = new NavigationData(TestClock.New());
         other.ApplyCourseNextPointPosition(47.5, 8.6);
 
         await Assert.That(rule.Check(Ctx(near))).IsNotNull();
@@ -186,7 +186,7 @@ public class WaypointApproachAlarmRuleTests
     {
         // Latching (AutoClear=false) is what lets the helm arrive and
         // walk forward to handle lines without losing the banner.
-        await Assert.That(new WaypointApproachAlarmRule(new ServerNotificationStore()).AutoClear).IsFalse();
+        await Assert.That(new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New())).AutoClear).IsFalse();
     }
 
     [Test]
@@ -196,7 +196,7 @@ public class WaypointApproachAlarmRuleTests
         // waypoint. A null TargetKey would collapse every APPROACH into
         // the same stack slot; the next alarm would silently overwrite
         // the previous one's message.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var nearA = BuildNav(47.4, 8.5, distMeters: 30);
         var nearB = BuildNav(47.5, 8.6, distMeters: 30);
 
@@ -214,7 +214,7 @@ public class WaypointApproachAlarmRuleTests
         // precision noise from JSON round-trip and plugin recomputation.
         // Exact equality would see jitter as "new waypoint" and re-fire
         // mid-dwell. 1e-7 deg ≈ 1 cm jitter must NOT re-trigger.
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var first  = BuildNav(47.4,        8.5,        distMeters: 30);
         var jitter = BuildNav(47.4 + 1e-7, 8.5 + 1e-7, distMeters: 30);
 
@@ -240,14 +240,14 @@ public class WaypointApproachAlarmRuleTests
         // final assertion goes red because the latch from step 1 is
         // still in place. (Without step 1, the latch starts already
         // null and the test is a tautology.)
-        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore());
+        var rule = new WaypointApproachAlarmRule(new ServerNotificationStore(TestClock.New()));
         var nav = BuildNav(47.4, 8.5, distMeters: 30);
 
         // 1. Server-side OFF: client fires once, latches on the
         //    waypoint identity.
         var clientCtx = new AlarmEvaluationContext(nav, [],
             new FakeSettings { ServerSideApproachAlarms = false },
-            DateTime.UtcNow, _ => false);
+            TestClock.FixedUtcNow, _ => false);
         await Assert.That(rule.Check(clientCtx)).IsNotNull();
         // 2. Confirm the latch is set: a follow-up tick on the same
         //    waypoint stays silent (this is the "don't re-fire" contract
@@ -260,7 +260,7 @@ public class WaypointApproachAlarmRuleTests
         //    latch from step 1.
         var serverOnCtx = new AlarmEvaluationContext(nav, [],
             new FakeSettings { ServerSideApproachAlarms = true },
-            DateTime.UtcNow, _ => false);
+            TestClock.FixedUtcNow, _ => false);
         await Assert.That(rule.Check(serverOnCtx)).IsNull();
 
         // 4. Helm flips back OFF on the SAME waypoint, SAME distance.
