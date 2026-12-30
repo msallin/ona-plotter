@@ -42,9 +42,9 @@ public sealed class RenderThrottle : IDisposable
         if (interval <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(interval), interval, "Interval must be positive.");
         _interval = interval;
-        _fire = fire ?? throw new ArgumentNullException(nameof(fire));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _fire = fire;
+        _time = time;
+        _logger = logger;
     }
 
     /// <summary>Ask for a fire. Runs now when the interval since the last

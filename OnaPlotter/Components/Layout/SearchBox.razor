@@ -172,7 +172,7 @@
 
     private async Task HandleInput(ChangeEventArgs e)
     {
-        var raw = e.Value?.ToString() ?? "";
+        var raw = (string)e.Value!;
         // Cap the helm-typed length defensively. A multi-KB paste
         // would URL-encode into an oversized GET; cap it before the
         // service ever sees it.
@@ -258,7 +258,7 @@
                 _highlight = Math.Max(_highlight - 1, 0);
                 break;
             case "Enter":
-                if (_resultsCurrent && _highlight >= 0 && _highlight < _results.Count)
+                if (_resultsCurrent)
                 {
                     await HandlePick(_results[_highlight]);
                 }
@@ -314,7 +314,7 @@
     {
         if (_expanded == expanded) return;
         _expanded = expanded;
-        if (OnExpandedChanged.HasDelegate) await OnExpandedChanged.InvokeAsync(expanded);
+        await OnExpandedChanged.InvokeAsync(expanded);
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -338,7 +338,7 @@
         // straight away. On phone this also means the later focusout of
         // the now-empty input is what folds the search back up.
         if (_expanded) _focusPending = true;
-        if (OnCleared.HasDelegate) await OnCleared.InvokeAsync();
+        await OnCleared.InvokeAsync();
     }
 
     private async Task SetInputValueAsync(string value)
@@ -350,7 +350,9 @@
         }
         // Without the module, or while the page leaves, the input is just not
         // filled or cleared.
-        catch (Exception ex) when (ex is JSException or JSDisconnectedException or ObjectDisposedException) { }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+        catch (ObjectDisposedException) { }
     }
 
     /// <summary>Cancels the search under way, if any, and hands out the token
@@ -377,6 +379,6 @@
         PlaceSource.Waypoint => "WPT",
         PlaceSource.Note     => "NOTE",
         PlaceSource.Region   => "RGN",
-        _                    => null,
+        PlaceSource.Photon or PlaceSource.Nominatim => null,
     };
 }

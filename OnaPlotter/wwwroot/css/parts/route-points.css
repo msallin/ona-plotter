@@ -112,5 +112,5 @@
     .route-point-leg { display: none; }
     /* Fits a 390px phone on one line. */
     .route-points-foot { gap: 6px; }
-    .map-container .route-points-foot .map-btn { padding: 0 9px; }
+    .route-points-foot .map-btn { padding: 0 9px; }
 }

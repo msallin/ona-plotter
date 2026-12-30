@@ -103,11 +103,7 @@ else if (ChildContent is null)
         if (!IsDanger) EndHold();
     }
 
-    private async void Rerender()
-    {
-        try { await InvokeAsync(StateHasChanged); }
-        catch (ObjectDisposedException) { }
-    }
+    private void Rerender() => _ = InvokeAsync(StateHasChanged);
 
     private void StartHold()
     {

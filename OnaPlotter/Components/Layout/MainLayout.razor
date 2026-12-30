@@ -265,11 +265,11 @@
                          aria-live="@(t.Level == ToastLevel.Error ? "assertive" : "polite")"
                          @onclick="() => Toasts.Dismiss(t.Id)">
                         <span class="toast-message">@t.Message</span>
-                        @if (t.ActionLabel is not null && t.Action is not null)
+                        @if (t.ActionLabel is { } label)
                         {
-                            <button class="toast-action" @onclick="() => RunToastAction(t)"
+                            <button class="toast-action" @onclick="() => RunToastAction(t.Id, label, t.Action!)"
                                     @onclick:stopPropagation>
-                                @t.ActionLabel
+                                @label
                             </button>
                         }
                     </div>
@@ -319,7 +319,6 @@
     private bool fullscreenSupported;
     private ITimer? firstRunOfflineTimer;
     private bool alarmLogOpen;
-    private bool firstRunOfflineToastShown;
     /// <summary>Latest login-status probe, owned by
     /// <see cref="OnaPlotter.Services.Auth.LoginStatusPoller"/>. Null
     /// hides the not-logged-in chip.</summary>
@@ -394,13 +393,8 @@
         RefreshIsMapRoute();
     }
 
-    /// <summary>Re-render from outside the renderer. The store events that
-    /// call this can land while the layout is being torn down.</summary>
-    private async void Rerender()
-    {
-        try { await InvokeAsync(StateHasChanged); }
-        catch (ObjectDisposedException) { }
-    }
+    /// <summary>Re-render from outside the renderer.</summary>
+    private void Rerender() => _ = InvokeAsync(StateHasChanged);
 
     /// <summary>Every UpdateChecker tick: under a service worker a new
     /// host build only reaches the page through its worker, so the check
@@ -443,14 +437,10 @@
     /// <summary>Upcall from themeApply.js when the OS switches between dark
     /// and light (sunset on iOS / macOS, a manual switch).</summary>
     [JSInvokable]
-    public async Task OnSystemColorSchemeChanged(bool dark)
+    public Task OnSystemColorSchemeChanged(bool dark)
     {
-        try
-        {
-            _systemDark = dark;
-            await InvokeAsync(ApplyThemeIfChangedAsync);
-        }
-        catch (ObjectDisposedException) { }
+        _systemDark = dark;
+        return InvokeAsync(ApplyThemeIfChangedAsync);
     }
 
     /// <summary>The tab came back from the background (or an iOS sleep).</summary>
@@ -646,7 +636,6 @@
 
     private void SetNavDrawer(bool open)
     {
-        if (_navDrawerOpen == open) return;
         _navDrawerOpen = open;
         _navDrawerFocusPending = open;
     }
@@ -849,19 +838,16 @@
 
     private void MaybeShowFirstRunOfflineToast()
     {
-        if (firstRunOfflineToastShown) return;
         if (SignalkClient.IsConnected) return;
-        firstRunOfflineToastShown = true;
         Toasts.Warning("SignalK server unreachable. Check the server URL in wwwroot/appsettings.json, or run OnaPlotter as a SignalK webapp.");
     }
 
-    private async Task RunToastAction(Toast t)
+    private async Task RunToastAction(Guid toast, string label, Func<Task> action)
     {
-        Toasts.Dismiss(t.Id);
-        if (t.Action is null) return;
-        try { await t.Action(); }
+        Toasts.Dismiss(toast);
+        try { await action(); }
         catch (JSDisconnectedException) { /* app is going away */ }
-        catch (Exception ex) { Toasts.LogException(ex, t.ActionLabel ?? "Toast action"); }
+        catch (Exception ex) { Toasts.LogException(ex, label); }
     }
 
     public async ValueTask DisposeAsync()

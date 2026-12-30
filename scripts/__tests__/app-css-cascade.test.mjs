@@ -6,9 +6,9 @@
 // so a base rule that comes later, in the same part or a later one, and
 // sets the same property at the same or higher specificity silently wins
 // on the very screens the override is for: a phone card in its desktop
-// layout. The fix convention: put the override behind its base rule,
-// prefix it with .map-container, or let the base rule read a token the
-// tier redefines. scripts/css-cascade.mjs finds violations; this test runs
+// layout. The fix convention: put the override behind its base rule, as
+// specific as it is, or let the base rule read a token the tier
+// redefines. scripts/css-cascade.mjs finds violations; this test runs
 // it over all parts with a short allowlist of later rules that are meant
 // to win.
 //
@@ -23,9 +23,7 @@
 // on the element itself (`.route-edit-list.collapsed`) is exempt only for
 // the properties named in ALLOWED_PAIRS, or where a size-tier rule
 // re-asserts the property for exactly that state, in a context that
-// applies wherever the override does, and outranks it (the compact
-// `.map-container .route-edit-list.collapsed { right }`); remove that
-// rule and the loss is reported again.
+// applies wherever the override does, and outranks it.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,8 +54,8 @@ function hasAncestorState(selector) {
 // Later rules that win on purpose or never meet the override's element,
 // as "override selector => later selector", for these properties only.
 const ALLOWED_PAIRS = new Map([
-    // A collapsed waypoint list drops the open sheet's height cap.
-    ['.map-container .route-edit-list => .route-edit-list.collapsed', ['max-height']],
+    // Two cards: the buttons under a route's points are none of the radius chips.
+    ['.route-points-foot .map-btn => .region-radius-chips .map-btn', ['padding']],
 ]);
 
 // Later rules for one component that keep their own size on purpose, or
@@ -95,7 +93,7 @@ test('app.css: no size-tier override loses to a later base rule', () => {
     assert.ok(rules.length > 1000, `parsed ${rules.length} rules; the parser lost track of the file`);
     const findings = findCascadeLosses(rules, { allow });
     assert.deepEqual(findings.map(describe), [],
-        'Move the override behind its base rule, prefix it with .map-container (or use a token the tier redefines), '
+        'Move the override behind its base rule (or use a token the tier redefines), '
         + 'or add the pair to ALLOWED_PAIRS with its reason.');
 });
 
@@ -156,7 +154,7 @@ test('detector: an unprefixed override beaten by a later base rule is one findin
     });
 });
 
-test('detector: the .map-container prefix resolves it', () => {
+test('detector: a more specific override wins', () => {
     const fixed = LOSING.replace('    .route-info-row { flex-wrap: wrap; }', '    .map-container .route-info-row { flex-wrap: wrap; }');
     assert.deepEqual(findCascadeLosses(parseRules(fixed)), []);
 });
@@ -218,14 +216,22 @@ test('detector: allow() exempts a later rule', () => {
 });
 
 test('allow: a state class on the element itself is no blanket exemption', () => {
-    // The collapsed waypoint list may drop its height cap, but a compact
-    // right edge beaten by the collapsed rule is a real loss.
+    // A compact right edge beaten by the collapsed list's is a real loss.
     const css = `
 @container map (max-width: 719px) {
-    .map-container .route-edit-list { right: 12px; max-height: 33cqb; }
+    .route-edit-list { right: 12px; }
 }
-.route-edit-list.collapsed { right: 10px; max-height: none; }`;
+.route-edit-list.collapsed { right: 10px; }`;
     assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['right']);
+});
+
+test('allow: a listed pair is exempt for its properties only', () => {
+    const css = `
+@container map (max-width: 719px) {
+    .route-points-foot .map-btn { padding: 0 9px; min-height: 44px; }
+}
+.region-radius-chips .map-btn { padding: 4px 10px; min-height: 40px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['min-height']);
 });
 
 test('detector: a size-tier rule for the same state rescues the override', () => {

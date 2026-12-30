@@ -75,13 +75,19 @@ const seenAt = (page, canvas, point) => drawnAround(page, canvas, null, [point],
 test.describe('AIS on the chart', () => {
     test('draws a marker in its type colour at every AIS target the server reports', async ({ page, request, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
-        test.setTimeout(120_000);
+        test.setTimeout(180_000);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.
         await blockBaseTiles(page);
         await withoutRadar(page);
         await withoutServerWaypoints(page);
-        const start = await serverVessels(request);
+        // A transponder's static report, the ship type in it, comes apart
+        // from its positions, the next one up to a minute later.
+        let start;
+        await expect.poll(async () => {
+            start = await serverVessels(request);
+            return freshTargets(start.targets).filter((t) => t.shipType === undefined).map((t) => t.id);
+        }, { timeout: 75_000, message: 'every target has reported its ship type' }).toEqual([]);
         expect(start.self).not.toBeNull();
         await page.routeWebSocket(STREAM, (ws) => relayStream(ws,
             (frame) => withShipTypeNames(withoutWaypointValues(withoutAtonsAndSelf(frame, start.self.id)))));

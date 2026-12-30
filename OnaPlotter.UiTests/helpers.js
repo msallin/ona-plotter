@@ -562,25 +562,25 @@ export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] }
 }
 
 /**
- * Watches the MOBs `page` raises on the server (smoke clicks every button of
- * the control bar). Returns the clear that takes them off it again, the
- * notifications and their waypoints: an active MOB draws its line over the
- * charts of the specs that follow. It throws for those it could not take
- * off, and warns of one it cannot name.
+ * Watches what `page` raises on the server: alarms (smoke presses the MOB
+ * button, a spec's threshold may trip) and MOB waypoints. Returns the clear
+ * that takes them off it again, for their banners and lines would lie over
+ * the specs that follow. It throws for those it could not take off, and warns
+ * of one it cannot find.
  */
-export function watchRaisedMobs(page) {
+export function watchRaisedAlarms(page) {
     const writes = [];
     const blocked = new WeakSet();
     const record = (request) => {
-        const stored = mobWrite(request, blocked);
-        if (stored) writes.push({ request, stored });
+        const written = alarmWrite(request, blocked);
+        if (written) writes.push({ request, written });
     };
     page.on('request', record);
     return async () => {
         // The page answers the removal of its MOB by storing the waypoint
         // as inactive, which would bring it back, and a click at the end of
         // the test may still have a raise to send. Requests on their way are
-        // not stopped; awaiting `stored` lets them finish.
+        // not stopped; awaiting `written` lets them finish.
         if (!page.isClosed()) {
             await page.route(/\/signalk\/v2\/api\//, (route) => {
                 if (route.request().method() === 'GET') return route.fallback();
@@ -590,49 +590,87 @@ export function watchRaisedMobs(page) {
         }
         page.off('request', record);
         const headersOf = new Map();
-        for (const { request, stored } of writes) {
-            const url = await stored;
+        const raisesAt = new Map();
+        for (const { request, written } of writes) {
+            const { url, origin, raise } = await written ?? {};
             const { authorization } = request.headers();
-            if (url) headersOf.set(url, authorization ? { authorization } : {});
+            const headers = authorization ? { authorization } : {};
+            if (url) headersOf.set(url, headers);
+            if (!raise) continue;
+            if (!raisesAt.has(origin)) raisesAt.set(origin, { headers, raises: [] });
+            raisesAt.get(origin).raises.push(raise);
         }
+        const server = page.context().request;
         const errors = [];
-        for (const [url, headers] of headersOf) {
-            await removeFromServer(page.context().request, url, headers).catch((e) => errors.push(e.message));
+        for (const [origin, { headers, raises }] of raisesAt) {
+            const found = await raisedAlarms(server, origin, headers, raises).catch((e) => (errors.push(e.message), []));
+            for (const url of found) headersOf.set(url, headers);
         }
-        if (errors.length > 0) throw new Error(`MOB clean-up: ${errors.join('; ')}`);
+        for (const [url, headers] of headersOf) {
+            await removeFromServer(server, url, headers).catch((e) => errors.push(e.message));
+        }
+        if (errors.length > 0) throw new Error(`alarm clean-up: ${errors.join('; ')}`);
     };
 }
 
+const NOTIFICATIONS = '/signalk/v2/api/notifications';
+
 /**
- * For a request that raises a MOB or stores its waypoint, a promise, never
- * rejected, of the URL to take off the server once the request is done (null
- * for nothing); null for any other request. Those in `blocked` never left
- * the browser.
+ * For a request that raises an alarm or stores a MOB's waypoint, a promise,
+ * never rejected, of what to take off the server once the request is done:
+ * `{ url }`, or `{ origin, raise: { path, message } }` for an alarm to be
+ * looked up there, or null for nothing. Null for any other request. Those in
+ * `blocked` never left the browser.
  */
-function mobWrite(request, blocked) {
+function alarmWrite(request, blocked) {
     const method = request.method();
     if (method !== 'POST' && method !== 'PUT') return null;
     const url = new URL(request.url());
-    if (method === 'POST') return raisesMob(request, url) ? raisedMob(request, url, blocked) : null;
+    const done = (what) => {
+        const answer = async (response) => what(response);
+        return request.response().then(answer, () => answer(null));
+    };
+    if (method === 'POST') {
+        if (url.pathname === `${NOTIFICATIONS}/mob`) return raisedThroughMobEndpoint(request, url, blocked);
+        if (url.pathname !== NOTIFICATIONS) return null;
+        const { path, message } = request.postDataJSON();
+        // Looked up by what was sent: a reply's body is lost to a navigation,
+        // and the server may have taken a raise whose reply never came.
+        return done((response) => response && !response.ok() ? null : { origin: url.origin, raise: { path, message } });
+    }
     if (!url.pathname.includes('/signalk/v2/api/resources/waypoints/')) return null;
     const { mobAlarmId, isActive } = request.postDataJSON()?.feature?.properties ?? {};
     if (!mobAlarmId) return null;
     // An inactive one is only waited for: it must not land after the
     // removal. A lost reply counts as stored: the server may have it.
-    const stored = () => isActive && !blocked.has(request) ? url.href : null;
-    return request.response().then(stored, stored);
+    return done(() => isActive && !blocked.has(request) ? { url: url.href } : null);
 }
 
-/** Whether a POST raises a MOB: at a path of its own, or through the MOB
- *  endpoint on a server that refuses that. */
-function raisesMob(request, url) {
-    const [, tail] = url.pathname.split('/signalk/v2/api/notifications');
-    return tail === '/mob' || (tail === '' && String(request.postDataJSON()?.path).startsWith('mob.'));
+/** A raise's path as the server lists it: it may be sent with or without the
+ *  root. */
+const underNotifications = (path) => path.startsWith('notifications.') ? path : `notifications.${path}`;
+
+/** The URLs of the alarms `origin` holds that match one of `raises`. A server
+ *  out of reach is only warned of: a spec without one stubs its raises. */
+async function raisedAlarms(server, origin, headers, raises) {
+    const list = `${origin}${NOTIFICATIONS}`;
+    let reply;
+    try {
+        reply = await server.get(list, { headers, maxRetries: 2 });
+    } catch (e) {
+        console.warn(`alarm clean-up: ${list} is out of reach (${e.message}); an alarm may be left there`);
+        return [];
+    }
+    if (!reply.ok()) throw new Error(`${list} answered ${reply.status()}`);
+    return Object.entries(await reply.json())
+        .filter(([, { path, value }]) => raises.some((r) => path === underNotifications(r.path) && value?.message === r.message))
+        .map(([id]) => `${list}/${id}`);
 }
 
-/** The URL of the notification `request` raised; null when the server
- *  refused it, or, with a warning, when no reply names it. */
-async function raisedMob(request, url, blocked) {
+/** The URL of the alarm the MOB endpoint raised for `request`, which only its
+ *  reply names; null when the server refused it, or, with a warning, when no
+ *  reply names it. */
+async function raisedThroughMobEndpoint(request, url, blocked) {
     let why = 'got no reply';
     try {
         const response = await request.response();
@@ -640,14 +678,14 @@ async function raisedMob(request, url, blocked) {
             if (!response.ok()) return null;
             // Read at once: the body goes with the document.
             const id = (await response.json())?.id;
-            if (id) return new URL(`/signalk/v2/api/notifications/${id}`, url).href;
+            if (id) return { url: new URL(`${NOTIFICATIONS}/${id}`, url).href };
             why = 'got a reply without an id';
         }
     } catch (e) {
         why = `got no readable reply (${e.message})`;
     }
     if (blocked.has(request)) return null;
-    console.warn(`MOB clean-up: a raise ${why}; a MOB may be left on ${url.origin}`);
+    console.warn(`alarm clean-up: a raise ${why}; a MOB may be left on ${url.origin}`);
     return null;
 }
 

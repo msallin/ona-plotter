@@ -241,4 +241,20 @@ public class AppUpdateServiceTests
         await Assert.That(service.InstallFailure).IsEqualTo("QuotaExceededError");
         await Assert.That(changes).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task A_Page_That_Goes_During_A_Call_Is_No_Fault()
+    {
+        using var ctx = new BunitContext();
+        var module = ctx.JSInterop.SetupModule(AppUpdateService.ModulePath);
+        module.Setup<bool>("watchForUpdate", _ => true).SetException(new JSDisconnectedException("gone"));
+        module.Setup<bool>("applyUpdate").SetException(new JSDisconnectedException("gone"));
+        var log = new RecordingLogger<AppUpdateService>();
+        var service = new AppUpdateService(ctx.JSInterop.JSRuntime, log);
+
+        await service.StartAsync();
+
+        await Assert.That(await service.ApplyUpdateAsync()).IsFalse();
+        await Assert.That(log.Entries).IsEmpty();
+    }
 }

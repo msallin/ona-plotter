@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.JSInterop;
 using OnaPlotter.Components.Layout;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Services.Places;
@@ -789,4 +790,132 @@ public class SearchBoxTests
 
         await Assert.That(FocusCalls(ctx)).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task Enter_Picks_The_Row_Under_The_Mouse()
+    {
+        using var ctx = new Bunit.BunitContext();
+        PlaceResult? picked = null;
+        var cut = Render(ctx, new StubSearch { NextResults = [Pl("Berlin"), Pl("Bern")] },
+            EventCallback.Factory.Create<PlaceResult>(new object(), r => picked = r));
+        await TypeAsync(cut, "ber");
+
+        await cut.FindAll(".topbar-search-row")[1].TriggerEventAsync("onmouseenter", new MouseEventArgs());
+        await cut.Find(".topbar-search-input").KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+
+        await Assert.That(picked!.Name).IsEqualTo("Bern");
+    }
+
+    [Test]
+    public async Task Emptying_The_Input_Closes_The_List_And_Ends_The_Search()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var search = new StubSearch { NextResults = [Pl("Berlin")], Gate = new TaskCompletionSource() };
+        var cut = Render(ctx, search);
+        var typing = await StartSearchAsync(cut, "ber");
+
+        await cut.Find(".topbar-search-input").InputAsync(new() { Value = "" });
+        search.Gate.SetResult();
+        await typing.WaitAsync(Bound);
+
+        await Assert.That(search.LastSeenCt.IsCancellationRequested).IsTrue();
+        await Assert.That(cut.FindAll(".topbar-search-dropdown, .topbar-search-spinner, .topbar-search-clear")).IsEmpty();
+        // Nor does a tap back into the input bring anything up.
+        await cut.Find(".topbar-search-input").FocusInAsync(new());
+        await Assert.That(cut.FindAll(".topbar-search-dropdown")).IsEmpty();
+    }
+
+    [Test]
+    public async Task No_Results_Is_Not_Said_Again_When_The_Focus_Comes_Back()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new StubSearch());
+        await TypeAsync(cut, "zzz");
+        await cut.Find(".topbar-search").FocusOutAsync(new());
+
+        await cut.Find(".topbar-search-input").FocusInAsync(new());
+
+        await Assert.That(cut.FindAll(".topbar-search-dropdown")).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Fault_Of_A_Search_No_Longer_Wanted_Leaves_The_Next_One_Alone()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var late = new TaskCompletionSource();
+        var search = new StubSearch { Gate = late };
+        var cut = Render(ctx, search);
+        var first = await StartSearchAsync(cut, "ber");
+        search.Gate = new TaskCompletionSource();
+        var second = await StartSearchAsync(cut, "brem");
+
+        search.Fail = new InvalidOperationException("broken");
+        late.SetResult();
+        await first.WaitAsync(Bound);
+        await Assert.That(cut.FindAll(".topbar-search-spinner").Count).IsEqualTo(1);
+
+        search.Fail = null;
+        search.NextResults = [Pl("Bremen")];
+        search.Gate.SetResult();
+        await second.WaitAsync(Bound);
+        await Assert.That(cut.FindAll(".topbar-search-row").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Own_Places_Have_A_Badge_And_The_Online_Ones_Come_Under_A_Heading()
+    {
+        using var ctx = new Bunit.BunitContext();
+        PlaceResult Own(string name, PlaceSource source) => new(name, name, 47, 8, source);
+        var own = new StubSearch
+        {
+            NextResults = [Own("Dock", PlaceSource.Waypoint), Own("Fuel", PlaceSource.Note), Own("Reef", PlaceSource.Region)],
+        };
+        var online = new StubSearch { NextResults = [Pl("Dockum"), Own("Dokkum", PlaceSource.Nominatim)] };
+        var cut = Render(ctx, online, own: own);
+
+        await TypeAsync(cut, "do");
+
+        await Assert.That(string.Join('|', cut.FindAll(".topbar-search-separator, .topbar-search-name").Select(row =>
+                string.Join(' ', row.ChildNodes.Select(part => part.TextContent.Trim())).Trim())))
+            .IsEqualTo("Dock WPT|Fuel NOTE|Reef RGN|Online|Dockum|Dokkum");
+        // The second line only where it says more than the name.
+        await Assert.That(cut.FindAll(".topbar-search-meta").Select(m => m.TextContent)).IsEquivalentTo(["Dockum - locality, country"]);
+    }
+
+    public static IEnumerable<Func<Exception>> Faults() =>
+        [() => new JSException("no element"), () => new JSDisconnectedException("gone"), () => new ObjectDisposedException("module")];
+
+    [Test]
+    [MethodDataSource(nameof(Faults))]
+    public async Task A_Pick_Counts_Also_When_The_Input_Cannot_Show_Its_Name(Exception fault)
+    {
+        using var ctx = new Bunit.BunitContext();
+        PlaceResult? picked = null;
+        var cut = Render(ctx, new StubSearch { NextResults = [Pl("Berlin")] },
+            EventCallback.Factory.Create<PlaceResult>(new object(), r => picked = r));
+        ctx.JSInterop.SetupModule("./js/searchBox.js").SetupVoid("setValue", _ => true).SetException(fault);
+        await TypeAsync(cut, "ber");
+
+        await cut.Find(".topbar-search-row").MouseDownAsync(new());
+
+        await Assert.That(picked!.Name).IsEqualTo("Berlin");
+        await Assert.That(ctx.Renderer.UnhandledException.IsCompleted).IsFalse();
+    }
+
+    [Test]
+    [MethodDataSource(nameof(FocusFaults))]
+    public async Task An_Input_That_Cannot_Take_The_Focus_Stays_For_A_Tap_And_Folds_As_Ever(Exception fault)
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true).SetException(fault);
+        var cut = await RenderExpanded(ctx, new StubSearch(), []);
+        await Assert.That(IsExpanded(cut)).IsTrue();
+
+        await cut.Find(".topbar-search").FocusOutAsync(new());
+
+        await Assert.That(IsExpanded(cut)).IsFalse();
+        await Assert.That(ctx.Renderer.UnhandledException.IsCompleted).IsFalse();
+    }
+
+    public static IEnumerable<Func<Exception>> FocusFaults() => Faults().Take(2);
 }

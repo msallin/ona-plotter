@@ -131,6 +131,11 @@
     line-height: 1;
 }
 .route-edit-list.labelled:not(.collapsed) { width: 290px; }
+/* Only the header chip, so the chart and cards show. */
+.route-edit-list.collapsed {
+    max-height: none;
+    width: auto;
+}
 .route-edit-list.collapsed .route-edit-list-header {
     /* No divider without a list below. */
     border-bottom: 0;
@@ -246,34 +251,34 @@
    list take the top and stop above the lifted cards; on too short a map the list
    keeps header and one row, which Stby draws over. */
 @container map (max-width: 719px) or (max-height: 440px) {
-    .map-container .route-edit-bar {
+    .route-edit-bar {
         left: var(--hud-edge);
         right: var(--hud-edge);
         transform: none;
         width: auto;
         max-width: none;
     }
-    .map-container .route-edit-bar > .route-name-input {
+    .route-edit-bar > .route-name-input {
         flex: 1 1 10rem;
         min-width: 0;
         text-overflow: ellipsis;
     }
-    .map-container .route-edit-bar > .route-edit-stats {
+    .route-edit-bar > .route-edit-stats {
         font-size: 0.72rem;
         padding: 0 4px;
         white-space: nowrap;
     }
-    .map-container .route-edit-bar > .map-btn {
+    .route-edit-bar > .map-btn {
         flex: 1 1 auto;
         min-height: 44px;
     }
-    .map-container .route-edit-bar > .route-edit-glyph-btn {
+    .route-edit-bar > .route-edit-glyph-btn {
         flex: 0 0 auto;
         min-width: 44px;
         padding: 0 10px;
     }
-    .map-container .route-edit-word { display: none; }
-    .map-container .route-edit-glyph {
+    .route-edit-word { display: none; }
+    .route-edit-glyph {
         display: inline;
         font-size: 1.1rem;
         line-height: 1;
@@ -283,7 +288,7 @@
         --edit-chip-band: calc(44px + var(--hud-gap));
     }
     /* left + right + auto margins: left: 50% would wrap it in half the map. */
-    .map-container .route-edit-hint {
+    .route-edit-hint {
         top: var(--edit-top);
         left: var(--hud-edge);
         right: var(--hud-edge);
@@ -292,26 +297,19 @@
         margin-inline: auto;
         max-width: calc(100% - 2 * var(--hud-edge));
     }
-    .map-container .route-edit-list {
+    .route-edit-list {
         top: var(--edit-top);
         right: var(--hud-edge);
         max-width: calc(100% - 2 * var(--hud-edge));
         max-height: max(var(--edit-list-floor), min(33cqb, var(--edit-room)));
     }
-    .map-container .route-edit-list.collapsible:not(.collapsed) {
+    .route-edit-list.collapsible:not(.collapsed) {
         max-height: max(var(--edit-list-floor), min(50cqb, var(--edit-room)));
     }
 }
 /* 44px rows, as the remove button is. */
 @media (any-pointer: coarse) {
     @container map (max-width: 719px) or (max-height: 440px) {
-        .map-container .route-edit-wp-row { padding: 0 8px; }
+        .route-edit-wp-row { padding: 0 8px; }
     }
-}
-
-/* Only the header chip, so the chart and cards show. After the compact list, whose
-   height it drops at the same specificity. */
-.route-edit-list.collapsed {
-    max-height: none;
-    width: auto;
 }

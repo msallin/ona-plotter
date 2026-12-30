@@ -1,10 +1,10 @@
 // The `test` every spec imports: Playwright's, with preserved WebGL buffers
 // on WebKit. A test fails on an error of its page, and after each test the
-// MOBs its page raised come off the server.
+// alarms and MOB waypoints its page raised come off the server.
 
 import { test as base, expect } from '@playwright/test';
 import { POPUP } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { watchRaisedMobs } from './helpers.js';
+import { watchRaisedAlarms } from './helpers.js';
 import { watchPageErrors } from './pageErrors.js';
 
 /**
@@ -22,9 +22,9 @@ const preserveDrawingBuffers = (page) => page.addInitScript(() => {
 export const test = base.extend({
     page: async ({ page, browserName }, use) => {
         if (browserName === 'webkit') await preserveDrawingBuffers(page);
-        const clearRaisedMobs = watchRaisedMobs(page);
+        const clearRaisedAlarms = watchRaisedAlarms(page);
         await use(page);
-        await clearRaisedMobs();
+        await clearRaisedAlarms();
     },
 
     /** Checks every test's page at its end. A test that provokes errors

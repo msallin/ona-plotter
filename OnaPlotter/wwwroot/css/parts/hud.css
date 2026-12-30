@@ -292,8 +292,8 @@ button.hud-card-progress {
     }
     /* A wide card above a corner card may reach over the bar; the corner card is at
        least bar-high, so what sits on it clears the bar. */
-    .map-container .hud-stack-bl > .hud-card:last-child,
-    .map-container .hud-stack-br > .hud-card:last-child {
+    .hud-stack-bl > .hud-card:last-child,
+    .hud-stack-br > .hud-card:last-child {
         min-height: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) - var(--hud-edge));
         display: flex;
         flex-direction: column;
@@ -474,12 +474,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     }
     .map-container:not(.big-type) .hud-unit {
         font-size: 0.65rem;
-    }
-
-    /* On the route card. Here, before Big screen mode's label, which is as specific. */
-    .map-container .route-info-item .hud-label {
-        font-size: 0.6rem;
-        opacity: 0.7;
     }
 }
 

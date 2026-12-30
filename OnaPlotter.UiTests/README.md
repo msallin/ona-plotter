@@ -42,7 +42,10 @@ Specs import `test` and `expect` from `./fixtures.js`, not from
 whose page showed Blazor's error bar, threw, or logged or relayed an error
 (`pageErrors.js` lists the noise it passes over). A test that provokes errors
 allows those, `pageErrors.allow(/status of 500/)`; the error bar fails it all
-the same. After each test the MOBs its page raised come off the server.
+the same. After each test the alarms and MOB waypoints its page raised come off
+the server. Alarms from elsewhere (raised by hand, by another plotter) stay, so
+a spec that reads only its own stubbed data keeps the server out with
+`stubEmptyServer`.
 
 Traces, screenshots, and video (in CI only screenshots) are kept for failed
 runs under `test-results/`.

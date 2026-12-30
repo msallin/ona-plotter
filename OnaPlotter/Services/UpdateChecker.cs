@@ -45,7 +45,6 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     private readonly string _versionUrl;
     private ITimer? _timer;
     private readonly string _embeddedHash;
-    private bool _disposed;
 
     /// <summary>Latest hash observed on the server. Null until the
     /// first poll resolves; thereafter the most-recently-fetched
@@ -95,7 +94,7 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     /// Calling it again is a no-op.</summary>
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_disposed || _timer is not null) return Task.CompletedTask;
+        if (_timer is not null) return Task.CompletedTask;
         _timer = _time.CreateTimer(
             _ => _ = CheckAsync(),
             state: null,
@@ -106,8 +105,7 @@ public sealed class UpdateChecker : IHostedService, IDisposable
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        _timer?.Dispose();
-        _timer = null;
+        Dispose();
         return Task.CompletedTask;
     }
 
@@ -115,7 +113,6 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     /// overlap: two parallel requests do no harm.</summary>
     public async Task CheckAsync()
     {
-        if (_disposed) return;
         try
         {
             await CheckHostAsync();
@@ -138,12 +135,10 @@ public sealed class UpdateChecker : IHostedService, IDisposable
             var content = await _http.GetStringAsync(url);
             var serverHash = TryParseHash(content);
             if (serverHash is null) return; // malformed payload; try again next tick
-            if (serverHash == LatestHash && LatestHash is not null) return;
+            if (serverHash == LatestHash) return;
             LatestHash = serverHash;
             // A build "unknown", made without git, cannot be compared.
-            if (!string.IsNullOrEmpty(_embeddedHash)
-                && _embeddedHash != "unknown"
-                && serverHash != _embeddedHash)
+            if (_embeddedHash != "unknown" && serverHash != _embeddedHash)
             {
                 IsUpdateAvailable = true;
             }
@@ -189,9 +184,5 @@ public sealed class UpdateChecker : IHostedService, IDisposable
             : content.Substring(valueStart, secondQuote - valueStart);
     }
 
-    public void Dispose()
-    {
-        _disposed = true;
-        _timer?.Dispose();
-    }
+    public void Dispose() => _timer?.Dispose();
 }

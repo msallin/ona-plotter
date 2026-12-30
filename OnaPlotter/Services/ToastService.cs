@@ -137,32 +137,10 @@ public sealed class ToastService : IToastService
         Show($"{action} failed", ToastLevel.Error, durationSec: 6);
     }
 
-    /// <summary>Strip newlines and ASCII control characters (excluding
-    /// tab) from a string before it's written to a single-line log
-    /// channel. Pure helper, no allocation when the input is already
-    /// clean.</summary>
+    /// <summary>The text with a space for every ASCII control character but
+    /// the tab, newlines among them, for a single-line log channel.</summary>
     private static string SanitiseLogText(string input)
-    {
-        if (string.IsNullOrEmpty(input)) return "";
-        bool needsScrub = false;
-        foreach (var c in input)
-        {
-            if (c == '\n' || c == '\r' || (c < 0x20 && c != '\t'))
-            {
-                needsScrub = true;
-                break;
-            }
-        }
-        if (!needsScrub) return input;
-        var sb = new System.Text.StringBuilder(input.Length);
-        foreach (var c in input)
-        {
-            if (c == '\n' || c == '\r') sb.Append(' ');
-            else if (c < 0x20 && c != '\t') sb.Append(' ');
-            else sb.Append(c);
-        }
-        return sb.ToString();
-    }
+        => string.Concat(input.Select(static c => c < ' ' && c != '\t' ? ' ' : c));
 
     public void Dismiss(Guid id)
     {
@@ -193,25 +171,17 @@ public sealed class ToastService : IToastService
         // run inline on the completing thread; don't drop the options.
         _ = Task.Delay(delay, _time).ContinueWith(_ =>
         {
-            // Swallow ObjectDisposedException explicitly: app shutdown
-            // can fire OnChanged against an already-disposed
-            // MainLayout subscriber. Other exception types continue
-            // to propagate to TaskScheduler.UnobservedTaskException.
-            try
+            if (_toasts.Find(x => x.Id == id) is { } toast && toast.ExpiresAt > UtcNow())
             {
-                if (_toasts.Find(x => x.Id == id) is { } toast
-                    && toast.ExpiresAt - UtcNow() is var left && left > TimeSpan.Zero)
-                {
-                    // Whole milliseconds, rounded up: Task.Delay cuts a
-                    // fraction off, and a delay of 0 completes at once.
-                    ScheduleAutoDismiss(id, TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds)));
-                    return;
-                }
-                // Announced also when Active has swept the toast already:
-                // the card may still be on screen.
-                Dismiss(id);
+                // Whole milliseconds, rounded up: Task.Delay cuts a
+                // fraction off, and a delay of 0 completes at once.
+                double leftMs = (toast.ExpiresAt - UtcNow()).TotalMilliseconds;
+                ScheduleAutoDismiss(id, TimeSpan.FromMilliseconds(Math.Ceiling(leftMs)));
+                return;
             }
-            catch (ObjectDisposedException) { /* tear-down race */ }
+            // Announced also when Active has swept the toast already:
+            // the card may still be on screen.
+            Dismiss(id);
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }

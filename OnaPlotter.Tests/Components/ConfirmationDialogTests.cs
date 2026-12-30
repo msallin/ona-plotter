@@ -186,11 +186,14 @@ public class ConfirmationDialogTests
         await Assert.That(rig.Cut.FindAll(".confirm-dialog")).IsEmpty();
     }
 
+    public static IEnumerable<Func<Exception>> NoTrap() => [() => new JSException("no element"), () => new JSDisconnectedException("gone")];
+
     [Test]
-    public async Task A_Failing_Focus_Trap_Leaves_The_Question_Answerable()
+    [MethodDataSource(nameof(NoTrap))]
+    public async Task A_Failing_Focus_Trap_Leaves_The_Question_Answerable(Exception fault)
     {
         using var rig = new Rig();
-        rig.Module.SetupVoid("attachFocusTrap", _ => true).SetException(new JSException("gone"));
+        rig.Module.SetupVoid("attachFocusTrap", _ => true).SetException(fault);
 
         var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
         await rig.PressOnDialogAsync("Escape");

@@ -229,4 +229,15 @@ public class LocalStorageKeyValueStoreTests
 
         await Assert.That(await store.ReplaceIfEqualsAsync("anchor.incompleteSince.v1", "{\"x\":1}", null)).IsEqualTo(isReplaced);
     }
+
+    [Test]
+    public async Task ReplaceIfEqualsAsync_Is_Not_Tried_Again_When_Js_Runtime_Disconnected()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.JSInterop.SetupModule("./js/keyValueStore.js")
+            .Setup<bool>("replaceIfEquals", _ => true).SetException(new JSDisconnectedException("gone"));
+        var store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
+
+        await Assert.That(await store.ReplaceIfEqualsAsync("k", null, "v")).IsTrue();
+    }
 }

@@ -99,7 +99,7 @@ div.chart-notice-chip { cursor: default; }
 /* Compact: the chips get a band along the top, and the top stacks move below it.
    It scrolls sideways rather than shrink chips under 44px; long names clip. */
 @container map (max-width: 719px) {
-    .map-container .chart-quick-bar {
+    .chart-quick-bar {
         top: var(--hud-edge);
         left: var(--hud-edge);
         right: var(--hud-edge);
@@ -113,9 +113,9 @@ div.chart-notice-chip { cursor: default; }
         scrollbar-width: none;
         gap: 6px;
     }
-    .map-container .chart-quick-bar::-webkit-scrollbar { display: none; }
-    .map-container .chart-quick-chip,
-    .map-container .harbor-chip {
+    .chart-quick-bar::-webkit-scrollbar { display: none; }
+    .chart-quick-chip,
+    .harbor-chip {
         flex: 0 0 auto;
         min-height: 44px;
         max-width: 12em;
@@ -123,28 +123,30 @@ div.chart-notice-chip { cursor: default; }
         text-overflow: ellipsis;
     }
     /* A muted CPA alarm must never scroll out of view. 15em holds "HARBOR CPA muted". */
-    .map-container .harbor-chip {
+    .harbor-chip {
         position: sticky;
         left: 0;
         z-index: 1;
         max-width: 15em;
     }
     /* Flex chips don't ellipsize their own text, so each span does; the detail first. */
-    .map-container .harbor-chip > span {
+    .harbor-chip > span {
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;
     }
-    .map-container .harbor-chip > span:first-child { flex-shrink: 0; }
-    .map-container .harbor-chip > .harbor-chip-detail { flex-shrink: 1000; }
+    .harbor-chip > span:first-child { flex-shrink: 0; }
+    .harbor-chip > .harbor-chip-detail { flex-shrink: 1000; }
 
-    .map-container :is(.collision-quiet-chip, .rotation-fallback-chip, .chart-notice-chip) { position: static; max-width: 18em; }
+    .collision-quiet-chip,
+    .rotation-fallback-chip,
+    .chart-notice-chip { position: static; max-width: 18em; }
     /* "switched off" is never cut, as with both alarms off neither line may be; the
        "active" detail is left to the title on a compact map. */
-    .map-container .collision-quiet-chip > span.collision-quiet-headline { flex-shrink: 1; }
-    .map-container .collision-quiet-chip:not(.collision-quiet-cpa-off) > .harbor-chip-detail { display: none; }
-    .map-container .collision-quiet-chip.collision-quiet-cpa-off { max-width: none; }
-    .map-container .collision-quiet-chip.collision-quiet-cpa-off > span { overflow: visible; }
+    .collision-quiet-chip > span.collision-quiet-headline { flex-shrink: 1; }
+    .collision-quiet-chip:not(.collision-quiet-cpa-off) > .harbor-chip-detail { display: none; }
+    .collision-quiet-chip.collision-quiet-cpa-off { max-width: none; }
+    .collision-quiet-chip.collision-quiet-cpa-off > span { overflow: visible; }
 }
 /* Compact: chips at phone type size, keeping their 44px box. Big
    screen mode keeps its sizes. The off fill stays for contrast. */

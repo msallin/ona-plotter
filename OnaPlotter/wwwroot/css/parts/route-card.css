@@ -137,28 +137,32 @@
         padding: 4px 8px !important;
     }
     /* Never wider than the centre stack's cap. */
-    .map-container .route-panel { --hud-font-route: 0.85rem; max-width: 100%; }
+    .route-panel { --hud-font-route: 0.85rem; max-width: 100%; }
     /* Big screen mode keeps its sizes. */
     .map-container.big-type .route-panel { --hud-font-route: 1.1rem; }
     .map-container.big-type .route-total-row { font-size: 0.75rem; gap: 10px; }
     .map-container.big-type .route-total-label { font-size: 0.65rem; }
     /* Gutter: 4 + 2 margin + 44 button = 50px, less 8 padding, plus 10 clear. */
-    .map-container .route-panel-compact .route-info-row,
-    .map-container .route-panel-compact .route-total-row {
+    .route-panel-compact .route-info-row,
+    .route-panel-compact .route-total-row {
         padding-left: 52px;
         padding-right: 52px;
     }
-    .map-container .route-info-row {
+    .route-info-row {
         flex-wrap: wrap;
         gap: 4px 10px;
     }
+    .route-info-item .hud-label {
+        font-size: 0.6rem;
+        opacity: 0.7;
+    }
     /* The footer wraps between items rather than run the ETA under the chevron. */
-    .map-container .route-total-row {
+    .route-total-row {
         font-size: 0.65rem;
         gap: 2px 6px;
         flex-wrap: wrap;
     }
-    .map-container .route-total-label {
+    .route-total-label {
         font-size: 0.6rem;
     }
     /* "Total" keeps the footer on one line at 384px with an overnight ETA. */
@@ -171,7 +175,7 @@
    below its metric, so a very narrow card wraps to one. */
 @container map (max-width: 719px) {
     /* At most two a line; min-width breaks a line that can't hold two. */
-    .map-container .route-info-item {
+    .route-info-item {
         flex: 1 1 40%;
         min-width: max-content;
     }
@@ -180,17 +184,17 @@
 /* Phone portrait: the card takes the map's width, so it and its chevrons don't
    move as values tick. Not on a short map, where a grid would run under them. */
 @container map (max-width: 719px) and (min-height: 441px) {
-    .map-container .route-info-row {
+    .route-info-row {
         display: grid;
         grid-template-columns: repeat(2, minmax(max-content, 1fr));
     }
-    .map-container .route-panel {
+    .route-panel {
         width: calc(100cqi - 2 * var(--hud-edge));
     }
 }
 /* Narrowest phones: the second value wraps. */
 @container map (max-width: 359px) and (min-height: 441px) {
-    .map-container .route-panel-compact.route-panel-long-units .route-info-row { display: flex; }
+    .route-panel-compact.route-panel-long-units .route-info-row { display: flex; }
 }
 
 /* Short map: the route card (which the popup repeats) and chips step aside. */

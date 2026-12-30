@@ -25,8 +25,7 @@ public sealed class ShareService
 
     public ShareService(IJSRuntime js, IToastService toasts)
     {
-        ArgumentNullException.ThrowIfNull(js);
-        _toasts = toasts ?? throw new ArgumentNullException(nameof(toasts));
+        _toasts = toasts;
         _module = new JsModule(js, "./js/platform/fileTransfer.js");
         // A failure stays in the module until a share asks for it.
         _ = _module.GetAsync();

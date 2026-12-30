@@ -124,4 +124,18 @@ public class AlarmBannerTests
         await Assert.That(cut.FindAll(".alarm-banner")).Count().IsEqualTo(1);
         await Assert.That(log.Entries.Single().Level).IsEqualTo(LogLevel.Warning);
     }
+
+    [Test]
+    public async Task A_Page_That_Goes_As_It_Opens_Is_No_Fault()
+    {
+        await using var page = new AlarmFixture();
+        var log = new RecordingLogger<AlarmBanner>();
+        page.Services.AddSingleton<ILogger<AlarmBanner>>(log);
+        page.JSInterop.SetupModule(Module).SetupVoid("observeAlarmBanner", _ => true).SetException(new JSDisconnectedException("gone"));
+
+        Render(page, Danger);
+
+        await Assert.That(log.Entries).IsEmpty();
+        await Assert.That(page.Renderer.UnhandledException.IsCompleted).IsFalse();
+    }
 }
