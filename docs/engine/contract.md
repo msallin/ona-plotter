@@ -56,7 +56,7 @@ The host raises three input events: `Gesture`, `HoverChanged` and
 ### 2.1 Phases
 
 `GlEngineHost.OnFrame(t)` runs the fixed phases of `FramePhase`; each
-phase's own steps are on that enum and on the host:
+phase's own steps are on that enum:
 
 1. **Input.** Pointer records go to the gestures, then their tick; hover;
    then the Input stages (the camera animator, §3.3b).
@@ -105,7 +105,8 @@ design and review, not by test.
   `OnReducedMotion`, the system's `prefers-reduced-motion` having changed.
   The host reads that setting at the mount and holds it
   (`GlEngineHost.ReducedMotion`): layers with a pulse read it in their frame
-  stage, never from the bridge.
+  stage and the camera animations when one is asked for (§3.3b), never from
+  the bridge.
 - One timer covers the earliest of `MapFrame.NextWakeMs`, the tile-stall
   deadline and, when no frame follows, the stages' due work
   (`GlEngineHost.NextStageWakeMs`: the placer's held-back pass, §6.2, a
@@ -184,6 +185,9 @@ Three clocks, never mixed (AGENTS.md, "Time"):
   moves, turns and follow shifts (durations, curves, when to jump or snap):
   three channels, and a press or gesture stops the move and the shift, never
   the turn. A move that ends settles the camera.
+- Under reduced motion (§2.3) each of them lands at once and settles, and
+  follow is kept or broken as by the eased one. One already running when the
+  setting changes runs out, and a coast after the helm's own drag stays.
 - A program that places the camera itself (`GlEngineHost.CameraTaken`)
   stops the move, and the turn only when it sets the bearing
   (`CameraAnimator.Release`). See `CameraAnimatorTests`.
@@ -666,7 +670,8 @@ lie on a wreck. The marine POI layer's harbours are not named twice
 - It owns the cache, request ids, failures, retries, cancels, the link state
   and swaps, through `TileRetryPolicy`, `OriginLinks` and `SwapCoordinator`.
   The host drives it with JS's replies and one `Tick` per frame; all it tells
-  JS goes through `IMapFrameSink`. Its class remarks are the rules of §8.
+  JS goes through `IMapFrameSink`. The rules of §8 are the class remarks of
+  the four: requests and waking on `MapFrame`, the others named below.
 - Each source's URL template resolves once to its origin (`UrlOrigin.Of`);
   the link state is per origin.
 - **Tile zoom** is the rounded camera zoom plus the source's
@@ -686,9 +691,10 @@ lie on a wreck. The marine POI layer's harbours are not named twice
 
 ### 8.3 Requests, failures and the link
 
-The rules are on `MapFrame` (requests, failures, the wake grid, link down,
-swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
-(fetching, uploads). What both sides must hold:
+The rules are on `MapFrame` (requests, their order, cancelling),
+`TileRetryPolicy` (failures, the wake grid), `OriginLinks` (link down, probes),
+`TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js` (fetching,
+uploads). What both sides must hold:
 
 - **Fetching is JS's, the order C#'s.** JS fetches in the order of
   `RequestTiles`, at most `MAX_FETCHES` per origin
@@ -743,9 +749,10 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
 - A URL change is always a new handle, through `ReplaceSource`. The staged
   source loads its visible tiles while the drawn one keeps drawing; a swap
   never reduces what the helm sees. When it takes over (`SwapPolicy`
-  Coverage for charts, Freshness for the rain radar), and when it is stalled, is on
-  `MapFrame`. A hole filled from a coarser tile stands only against a hole of
-  the drawn source, never against a tile it has that is finer than the filler.
+  Coverage for charts, Freshness for the rain radar), and when it is stalled,
+  is on `SwapCoordinator`. A hole filled from a coarser tile stands only
+  against a hole of the drawn source, never against a tile it has that is finer
+  than the filler.
   A tile past 5 failures (`SwapCoordinator.StallAfterFailures`) no longer
   holds off `IsSwapStalled`; `MapFrameSwapTests` pins that value.
 - **Rules for its callers:**

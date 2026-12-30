@@ -49,5 +49,5 @@ internal sealed class LimitedChart(TileLayer layer, BatchHandle lines)
     /// <summary>The zoom whose tiles would be as large on screen as this chart's
     /// are made to be. The chart may end before it.</summary>
     public int ViewZoom(MapCamera camera) =>
-        Math.Clamp((int)Math.Floor(camera.Zoom + 0.5) + Layer.Tiles.Chart.ZoomOffset, 0, TilePyramid.MaxTileZoom);
+        Math.Clamp((int)TilePyramid.WholeZoom(camera.Zoom) + Layer.Tiles.Chart.ZoomOffset, 0, TilePyramid.MaxTileZoom);
 }

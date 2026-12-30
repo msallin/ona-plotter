@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using static OnaPlotter.Engine.Render.Rgba;
 
 namespace OnaPlotter.Engine.Vector;
 
@@ -66,7 +67,7 @@ public static class S57Style
     public const float ShallowFromM = 1.8f, MediumFromM = 5, DeepFromM = 9.1f;
 
     // Of the tiles; a chart ends wherever its maker let it.
-    private const byte MaxZoom = 30;
+    private const byte MaxZoom = TilePyramid.MaxTileZoom;
 
     private static readonly StyleMatch All = new("", []);
 
@@ -121,36 +122,36 @@ public static class S57Style
     /// <summary>The colours on the page's light theme: the deeper the water, the
     /// nearer to white.</summary>
     public static StylePalette LightPalette { get; } = Palette(
-        Deep: Rgb(0xF4FAFD), Medium: Rgb(0xCDE5F5), Shallow: Rgb(0xA3CFEF), VeryShallow: Rgb(0x72B2E4),
-        Drying: Rgb(0x94BF96), Land: Rgb(0xEBD79C), Unsurveyed: Rgb(0xA3ADB6), UnsurveyedEdge: Rgb(0x5F6A74),
-        InlandWater: Rgb(0x93ABB8), Hazard: Rgb(0x6AABDD), HazardEdge: Rgb(0x0C1114),
-        Structure: Rgb(0xC8A276), StructureEdge: Rgb(0x5A4126), Contour: Rgb(0x7F97A8), DredgedEdge: Rgb(0x5E7686), Coast: Rgb(0x27323A), Enlarged: Rgb(0x66707A));
+        Deep: FromRgb(0xF4FAFD), Medium: FromRgb(0xCDE5F5), Shallow: FromRgb(0xA3CFEF), VeryShallow: FromRgb(0x72B2E4),
+        Drying: FromRgb(0x94BF96), Land: FromRgb(0xEBD79C), Unsurveyed: FromRgb(0xA3ADB6), UnsurveyedEdge: FromRgb(0x5F6A74),
+        InlandWater: FromRgb(0x93ABB8), Hazard: FromRgb(0x6AABDD), HazardEdge: FromRgb(0x0C1114),
+        Structure: FromRgb(0xC8A276), StructureEdge: FromRgb(0x5A4126), Contour: FromRgb(0x7F97A8), DredgedEdge: FromRgb(0x5E7686), Coast: FromRgb(0x27323A), Enlarged: FromRgb(0x66707A));
 
     /// <summary>The colours on its dark theme: the deeper the water, the nearer to
     /// black.</summary>
     public static StylePalette DarkPalette { get; } = Palette(
-        Deep: Rgb(0x0A0F13), Medium: Rgb(0x10324F), Shallow: Rgb(0x185080), VeryShallow: Rgb(0x2B78B8),
-        Drying: Rgb(0x4C7F56), Land: Rgb(0x6E6139), Unsurveyed: Rgb(0x525C66), UnsurveyedEdge: Rgb(0x98A3AD),
-        InlandWater: Rgb(0x748794), Hazard: Rgb(0x3280BE), HazardEdge: Rgb(0xE8EEF2),
-        Structure: Rgb(0x7A5A40), StructureEdge: Rgb(0xD0B27E), Contour: Rgb(0x55748A), DredgedEdge: Rgb(0x7F9BAD), Coast: Rgb(0xC9D3D9), Enlarged: Rgb(0xB0BAC1));
+        Deep: FromRgb(0x0A0F13), Medium: FromRgb(0x10324F), Shallow: FromRgb(0x185080), VeryShallow: FromRgb(0x2B78B8),
+        Drying: FromRgb(0x4C7F56), Land: FromRgb(0x6E6139), Unsurveyed: FromRgb(0x525C66), UnsurveyedEdge: FromRgb(0x98A3AD),
+        InlandWater: FromRgb(0x748794), Hazard: FromRgb(0x3280BE), HazardEdge: FromRgb(0xE8EEF2),
+        Structure: FromRgb(0x7A5A40), StructureEdge: FromRgb(0xD0B27E), Contour: FromRgb(0x55748A), DredgedEdge: FromRgb(0x7F9BAD), Coast: FromRgb(0xC9D3D9), Enlarged: FromRgb(0xB0BAC1));
 
     /// <summary>The colours on its high-contrast theme, for a screen in the sun:
     /// white deep water, saturated shades with a wide step between them, black
     /// lines, and ground that a black figure reads on.</summary>
     public static StylePalette HighContrastPalette { get; } = Palette(
-        Deep: Rgb(0xFFFFFF), Medium: Rgb(0xB6DCFA), Shallow: Rgb(0x7ABAF3), VeryShallow: Rgb(0x429AE8),
-        Drying: Rgb(0x54A351), Land: Rgb(0xFFD24A), Unsurveyed: Rgb(0x969696), UnsurveyedEdge: Rgb(0x303030),
-        InlandWater: Rgb(0x6E8D9E), Hazard: Rgb(0x3E98E8), HazardEdge: Rgb(0x000000),
-        Structure: Rgb(0xC99A62), StructureEdge: Rgb(0x000000), Contour: Rgb(0x2F4A5E), DredgedEdge: Rgb(0x1F3342), Coast: Rgb(0x000000), Enlarged: Rgb(0x2A2F33));
+        Deep: FromRgb(0xFFFFFF), Medium: FromRgb(0xB6DCFA), Shallow: FromRgb(0x7ABAF3), VeryShallow: FromRgb(0x429AE8),
+        Drying: FromRgb(0x54A351), Land: FromRgb(0xFFD24A), Unsurveyed: FromRgb(0x969696), UnsurveyedEdge: FromRgb(0x303030),
+        InlandWater: FromRgb(0x6E8D9E), Hazard: FromRgb(0x3E98E8), HazardEdge: FromRgb(0x000000),
+        Structure: FromRgb(0xC99A62), StructureEdge: FromRgb(0x000000), Contour: FromRgb(0x2F4A5E), DredgedEdge: FromRgb(0x1F3342), Coast: FromRgb(0x000000), Enlarged: FromRgb(0x2A2F33));
 
     /// <summary>The colours in night mode. Its filter leaves brightness only, so
     /// here the shades are steps of it, from the deep water up to the land, and
     /// what nobody knows the depth of is as bright as shallow water.</summary>
     public static StylePalette NightPalette { get; } = Palette(
-        Deep: Rgb(0x3C4A54), Medium: Rgb(0x5A6E7C), Shallow: Rgb(0x76909F), VeryShallow: Rgb(0x92AFC0),
-        Drying: Rgb(0xB4C8B4), Land: Rgb(0xE6DCC0), Unsurveyed: Rgb(0xA2BAC4), UnsurveyedEdge: Rgb(0x1A1E20),
-        InlandWater: Rgb(0x9AB2BD), Hazard: Rgb(0x93B0C1), HazardEdge: Rgb(0x010101),
-        Structure: Rgb(0xA08A6A), StructureEdge: Rgb(0x120C06), Contour: Rgb(0x222A30), DredgedEdge: Rgb(0x11161A), Coast: Rgb(0x000000), Enlarged: Rgb(0x080A0B));
+        Deep: FromRgb(0x3C4A54), Medium: FromRgb(0x5A6E7C), Shallow: FromRgb(0x76909F), VeryShallow: FromRgb(0x92AFC0),
+        Drying: FromRgb(0xB4C8B4), Land: FromRgb(0xE6DCC0), Unsurveyed: FromRgb(0xA2BAC4), UnsurveyedEdge: FromRgb(0x1A1E20),
+        InlandWater: FromRgb(0x9AB2BD), Hazard: FromRgb(0x93B0C1), HazardEdge: FromRgb(0x010101),
+        Structure: FromRgb(0xA08A6A), StructureEdge: FromRgb(0x120C06), Contour: FromRgb(0x222A30), DredgedEdge: FromRgb(0x11161A), Coast: FromRgb(0x000000), Enlarged: FromRgb(0x080A0B));
 
     /// <summary>The chart. The zooms at which its marks come in were chosen for
     /// tiles 256 CSS px wide.</summary>
@@ -229,7 +230,4 @@ public static class S57Style
         layers.Select(layer => Line(layer, color, width) with { Part = StylePart.Dot });
 
     private static WidthStops Always(float width) => new(0, width, 1, width);
-
-    // 0xRRGGBB, opaque.
-    private static Rgba Rgb(int rgb) => new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 }

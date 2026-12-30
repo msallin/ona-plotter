@@ -30,9 +30,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 ///
 /// <para><b>When.</b> The lines are written anew when the squares in view, their
 /// tiles or the theme change, also during a gesture. The notice follows in a
-/// frame at rest, goes by every point and not by the lines, so it also comes for
-/// a strip between two of them, and only counts what is on screen and not hidden by an opaque
-/// chart above; one that lets it through hides nothing.</para>
+/// frame at rest. It goes by every point and not by the lines, so it also
+/// comes for a strip between two of them. Only points on screen count; an
+/// opaque chart above hides them, one that lets it through does not.</para>
 ///
 /// <para><b>A failure</b> of any of this is logged and costs the lines, not the
 /// chart, and the page hears that nothing was checked, until every such chart was

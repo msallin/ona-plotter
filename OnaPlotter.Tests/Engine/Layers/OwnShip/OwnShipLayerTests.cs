@@ -869,7 +869,7 @@ public class OwnShipLayerTests
         var log = new RecordingLogger<OwnShipLayerTests>();
         var broken = new Listener(throws: true);
         var next = new Listener(throws: false);
-        using var animator = new CameraAnimator(rig.Camera, rig.Host.Gestures, rig.Host.RequestFrame);
+        using var animator = new CameraAnimator(rig.Camera, rig.Host.Gestures, rig.Host.RequestFrame, static () => false);
         using var track = new OwnTrackLayer(rig.Host, animator, log);
         using var layer = new OwnShipLayer(rig.Host, rig.Glyphs, track, log,
             frameListeners: frameListener ? [broken, next] : [next], listeners: frameListener ? [next] : [broken, next]);

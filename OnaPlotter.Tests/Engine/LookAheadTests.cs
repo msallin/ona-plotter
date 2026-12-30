@@ -151,7 +151,7 @@ public class LookAheadTests
             await Assert.That(moves[0].Second).IsBetween(5, 25).Because($"{what}, seed {seed}");
             var to = moves[0].To;
             double placedFor = Math.Atan2(-to.X / W, to.Y / H) * 180 / Math.PI;
-            await Assert.That(Math.Abs(ChartOrientation.NormalizeDeltaDeg(placedFor - Before - turnDeg))).IsLessThan(12)
+            await Assert.That(Math.Abs(Angle.Wrap180(placedFor - Before - turnDeg))).IsLessThan(12)
                 .Because($"{what}, seed {seed}");
         }
     }

@@ -18,10 +18,9 @@ namespace OnaPlotter.Engine.Charts;
 /// </summary>
 internal sealed class ChartNativeZoomCalibrator
 {
-    /// <summary>404s at the current cap before the metadata is
-    /// believed wrong; one trips on a transient 404, three keeps tiles
-    /// blank too long. Same value as <c>CHART_DOWNSHIFT_THRESHOLD</c>.</summary>
-    public const int Threshold = 2;
+    // 404s at the current cap before the metadata is believed wrong: one
+    // trips on a transient 404, more keep tiles blank too long.
+    private const int Threshold = 2;
 
     private readonly int _minZoom;
     private int _errorsAtCap;

@@ -24,7 +24,15 @@ public readonly record struct WorldPoint(double X, double Y)
 /// that spans the antimeridian is still one west-to-east interval
 /// (for example West 170, East 190).
 /// </summary>
-public readonly record struct GeoBounds(double South, double West, double North, double East);
+public readonly record struct GeoBounds(double South, double West, double North, double East)
+{
+    /// <summary>A chart resource's <c>[west, south, east, north]</c>; null
+    /// (the whole world) for anything else.
+    /// <see cref="Tiles.ChartTileSource"/> ignores bounds that are not on the
+    /// globe.</summary>
+    public static GeoBounds? FromChart(double[]? bounds) =>
+        bounds is [var w, var s, var e, var n] ? new GeoBounds(s, w, n, e) : null;
+}
 
 /// <summary>
 /// WGS84 latitude/longitude to spherical Web Mercator world units and

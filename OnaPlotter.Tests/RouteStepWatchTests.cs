@@ -244,6 +244,7 @@ public class RouteStepWatchTests
     public async Task WhereTheServerDoesNotMoveRoutesOn_AStepIsNoArrival(string autoAdvance)
     {
         var b = new Boat(autoAdvance);
+        b.Nav.ApplyPosition(Lat, Lon);
         b.Distance(20);
         b.Index(2);
         b.Point(NextLat);

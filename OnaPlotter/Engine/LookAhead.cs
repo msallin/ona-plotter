@@ -88,7 +88,7 @@ public sealed class LookAhead
         if (!aheadIsUp && _placedDeg is not null && settledRad is null) return;
         double deg = aheadIsUp ? 0 : (settledRad ?? course) * GeoMath.RadToDeg;
         double tolerance = aheadIsUp ? 0 : _placedForGood ? MinCourseChangeDeg : MinGuessErrorDeg;
-        if (_placedDeg is { } placed && Math.Abs(ChartOrientation.NormalizeDeltaDeg(deg - placed)) <= tolerance)
+        if (_placedDeg is { } placed && Math.Abs(Angle.Delta(placed, deg)) <= tolerance)
         {
             _placedForGood = true;
             return;

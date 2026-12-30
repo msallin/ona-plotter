@@ -7,20 +7,12 @@
    a CRUD resource. *@
 
 @page "/resources"
-@using OnaPlotter.Services.Api
 @using OnaPlotter.Services.Resources
 @using OnaPlotter.Models
 @using OnaPlotter.Components.Resources
-@using OnaPlotter.Components.Map.Popups
 @inject IToastService Toasts
-@inject NavigationManager Nav
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
-@inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore Notifications
-@inject OnaPlotter.Services.FileDownload Downloads
-@inject ShareService ShareService
-@inject ISignalkClient Boat
-@inject OnaPlotter.Services.Routes.RouteRequests RouteRequests
 @inject OnaPlotter.Services.IAppSettings Settings
 @inject ILogger<Resources> Logger
 @implements IDisposable
@@ -30,9 +22,9 @@
 @*
     Page chrome (header, subtitle, max-width gutter) uses the shared
     .app-page-* classes so this page renders with the same heading
-    scale and spacing as Wind / Settings / etc. Action buttons are
-    grouped with .resource-actions so the View / Edit / Delete cluster
-    reads as a single affordance per row instead of three loose chips.
+    scale and spacing as Wind / Settings / etc. The tab of each kind, in
+    Components/Resources, groups a row's buttons with .resource-actions so
+    that they read as one affordance instead of loose chips.
     Truncated descriptions carry a title attribute so the helm can
     hover to see the full text without an extra click.
 *@
@@ -57,9 +49,8 @@
                on the way in and routes each feature to its matching API:
                LineString -> route, Point + title -> note, Point + name ->
                waypoint, Polygon / MultiPolygon -> region, GPX rte ->
-               route, GPX wpt -> waypoint. Per-row Export already lives
-               on every row above; the matching Import rounds the data-
-               management flow into one place. *@
+               route, GPX wpt -> waypoint. It is the way back of each row's
+               Export. *@
             <label class="btn btn-outline-primary @(IsImporting ? "disabled" : "")"
                    style="white-space:nowrap;"
                    title="Drop in a GPX or GeoJSON file - format auto-detected">
@@ -113,15 +104,15 @@
     <ActiveRoutePin />
 
     <ul class="nav nav-tabs resources-tabs" role="tablist">
-        @foreach (var t in _tabs)
+        @foreach (var (kind, label) in s_tabs)
         {
             <li class="nav-item" role="presentation">
                 <button type="button"
-                        class="nav-link @(activeTab == t.Key ? "active" : "")"
+                        class="nav-link @(activeKind == kind ? "active" : "")"
                         role="tab"
-                        aria-selected="@(activeTab == t.Key)"
-                        @onclick="() => SetTab(t.Key)">
-                    @t.Label <span class="resources-tab-count">@t.Count()</span>
+                        aria-selected="@(activeKind == kind)"
+                        @onclick="() => SetTab(kind)">
+                    @label <span class="resources-tab-count">@CountOf(kind)</span>
                 </button>
             </li>
         }
@@ -133,7 +124,7 @@
     @if (!loading && (filter.Length > 0 || RowCount > ListFilter.ShownAbove))
     {
         <input type="text" class="resources-filter"
-               placeholder="@($"Filter {activeTab}...")"
+               placeholder="@($"Filter {ListName}...")"
                aria-label="Filter resources"
                value="@filter" @oninput="OnFilterInput" />
     }
@@ -143,160 +134,42 @@
         @if (!loading && IsLoadFailed && RowCount > 0)
         {
             <div class="alert alert-warning py-2" role="alert">
-                Couldn't load the @activeTab from the server: this list may be out of date.
+                Couldn't load the @ListName from the server: this list may be out of date.
             </div>
         }
         @if (loading)
         {
             <LoadingState Label="Loading resources..." />
         }
-        else if (activeTab == "routes")
+        else if (activeKind == ResourceKind.Route)
         {
-            var rows = FilteredRoutes();
-            <ResourceTable Columns="RouteColumns"
-                           IsEmpty="rows.Count == 0"
-                           EmptyMessage="@EmptyMessage()">
-                @foreach (var r in rows)
-                {
-                    <tr>
-                        <td>@ShortId.NameOr(r.Name, r.Id)</td>
-                        <td>@CountRouteWaypoints(r)</td>
-                        <td>@(r.Distance is double d ? $"{Units.Distance.Text(d, 2)} {Units.Distance.Symbol}" : "-")</td>
-                        <td class="text-end">
-                            <div class="resource-actions" role="group" aria-label="Route actions">
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(ResourceKind.Route, r.Id, edit: false)">View</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(ResourceKind.Route, r.Id, edit: true)">Edit</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => ExportRoute(r)"
-                                        title="Export (asks GPX or GeoJSON)">Export</button>
-                                <button class="btn btn-sm btn-outline-danger"
-                                        @onclick="() => DeleteRoute(r.Id, r.Name)">Delete</button>
-                            </div>
-                        </td>
-                    </tr>
-                }
-            </ResourceTable>
-            <TemporaryRoutes Routes="temporaryRoutes" OnKeep="KeepRoute" OnDelete="DeleteTemporaryRoute" />
+            <RoutesTab All="routes" Temporary="temporaryRoutes" Filter="@filter" EmptyMessage="@EmptyMessage()" />
         }
-        else if (activeTab == "waypoints")
+        else if (activeKind == ResourceKind.Waypoint)
         {
-            var rows = FilteredWaypoints();
-            <ResourceTable Columns="WaypointColumns"
-                           IsEmpty="rows.Count == 0"
-                           EmptyMessage="@EmptyMessage()">
-                @foreach (var w in rows)
-                {
-                    <tr>
-                        <td>@w.DisplayName</td>
-                        <td>@CoordinateText.Position(w.Latitude, w.Longitude, Settings.PositionFormat)</td>
-                        <td class="text-end">
-                            <div class="resource-actions" role="group" aria-label="Waypoint actions">
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(ResourceKind.Waypoint, w.Id, edit: false)">View</button>
-                                @* Edit hidden on MOB waypoints: the pin stays as
-                                   raised, the record every plotter correlates with
-                                   the MOB alarm. OpenOnMap and EditWaypointName
-                                   refuse for the same reason as defense-in-depth. *@
-                                @if (!w.IsMob)
-                                {
-                                    <button class="btn btn-sm btn-outline-secondary"
-                                            @onclick="() => EditWaypointName(w)">Edit</button>
-                                }
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => ExportWaypoint(w)"
-                                        title="Export (asks GPX or GeoJSON)">Export</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => ShareWaypoint(w)"
-                                        title="Share via system share or copy GeoJSON to clipboard">Share</button>
-                                <button class="btn btn-sm btn-outline-danger"
-                                        @onclick="() => DeleteWaypoint(w.Id, w.Name)">Delete</button>
-                            </div>
-                        </td>
-                    </tr>
-                }
-            </ResourceTable>
+            <WaypointsTab All="waypoints" Filter="@filter" EmptyMessage="@EmptyMessage()" />
         }
-        else if (activeTab == "notes")
+        else if (activeKind == ResourceKind.Note)
         {
-            var rows = FilteredNotes();
-            <ResourceTable Columns="NoteColumns"
-                           IsEmpty="rows.Count == 0"
-                           EmptyMessage="@EmptyMessage()">
-                @foreach (var n in rows)
-                {
-                    <tr>
-                        <td>@PopupText.Title(n.Title)</td>
-                        <td>@CoordinateText.Position(n.Position?.Latitude, n.Position?.Longitude, Settings.PositionFormat)</td>
-                        <td class="text-muted resource-text-cell" title="@(n.Description ?? "")">
-                            @(n.Description ?? "")
-                        </td>
-                        <td class="text-end">
-                            <div class="resource-actions" role="group" aria-label="Note actions">
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(ResourceKind.Note, n.Id, edit: false)">View</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => EditNoteTitle(n)">Edit</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => ExportNote(n)"
-                                        title="Export (asks GPX or GeoJSON)">Export</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => ShareNote(n)"
-                                        title="Share via system share or copy GeoJSON to clipboard">Share</button>
-                                <button class="btn btn-sm btn-outline-danger"
-                                        @onclick="() => DeleteNote(n.Id, n.Title)">Delete</button>
-                            </div>
-                        </td>
-                    </tr>
-                }
-            </ResourceTable>
+            <NotesTab All="notes" Filter="@filter" EmptyMessage="@EmptyMessage()" />
         }
-        else if (activeTab == "regions")
+        else
         {
-            var rows = FilteredRegions();
-            <ResourceTable Columns="RegionColumns"
-                           IsEmpty="rows.Count == 0"
-                           EmptyMessage="@EmptyMessage()">
-                @foreach (var r in rows)
-                {
-                    <tr>
-                        <td>@PopupText.Title(r.Name)</td>
-                        <td>@CountRegionVertices(r)@(r.OuterRings.Count == 0 ? " (no outline)" : r.IsPartial ? " (partial)" : "")</td>
-                        <td class="text-muted resource-text-cell" title="@(r.Description ?? "")">
-                            @(r.Description ?? "")
-                        </td>
-                        <td class="text-end">
-                            <div class="resource-actions" role="group" aria-label="Region actions">
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(ResourceKind.Region, r.Id, edit: false)">View</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => OpenOnMap(ResourceKind.Region, r.Id, edit: true)">Edit</button>
-                                <button class="btn btn-sm btn-outline-secondary"
-                                        @onclick="() => ExportRegion(r)"
-                                        title="Export as GeoJSON">Export</button>
-                                <button class="btn btn-sm btn-outline-danger"
-                                        @onclick="() => DeleteRegion(r.Id, r.Name)">Delete</button>
-                            </div>
-                        </td>
-                    </tr>
-                }
-            </ResourceTable>
+            <RegionsTab All="regions" Filter="@filter" EmptyMessage="@EmptyMessage()" />
         }
     </div>
 </div>
 
 @code {
-    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+    private static readonly (ResourceKind Kind, string Label)[] s_tabs =
+    [
+        (ResourceKind.Route, "Routes"),
+        (ResourceKind.Waypoint, "Waypoints"),
+        (ResourceKind.Note, "Notes"),
+        (ResourceKind.Region, "Regions"),
+    ];
 
-    // Tab labels live in a small list so the header + active-class
-    // wiring stays declarative. Count lambdas read the already-loaded
-    // collections; they're recomputed on every render but these are
-    // tens-to-hundreds of entries and the math is trivial.
-    private record TabDef(string Key, string Label, Func<int> Count);
-    private List<TabDef> _tabs = [];
-
-    private string activeTab = "routes";
+    private ResourceKind activeKind = ResourceKind.Route;
     private bool loading = true;
 
     private ResourceImport _import = default!;
@@ -316,34 +189,8 @@
     /// ample headroom.</summary>
     private const long MaxImportBytes = 8 * 1024 * 1024;
 
-    // Format option labels. Constants because they're matched by
-    // string in the dialog return + extension picking; a typo in
-    // either site would silently misdownload a .gpx as a .geojson.
-    private const string FormatGpx = "GPX";
-    private const string FormatGeoJson = "GeoJSON";
-    private static readonly IReadOnlyList<string> FormatOptions = [FormatGpx, FormatGeoJson];
-
-    // Case-insensitive substring match on the user-visible name (r.Name, or
-    // n.Title for notes), not the id: the helm names routes in human terms.
     private string filter = "";
     private void OnFilterInput(ChangeEventArgs e) => filter = e.Value?.ToString() ?? "";
-    private bool MatchesFilter(string? hay)
-    {
-        if (string.IsNullOrEmpty(filter)) return true;
-        return (hay ?? "").Contains(filter, StringComparison.OrdinalIgnoreCase);
-    }
-    private List<SignalkRoute>    FilteredRoutes()    => routes   .Where(r => MatchesFilter(r.Name)).ToList();
-    private List<SignalkWaypoint> FilteredWaypoints() => waypoints.Where(w => MatchesFilter(w.Name)).ToList();
-    private List<SignalkNote>     FilteredNotes()     => notes    .Where(n => MatchesFilter(n.Title)).ToList();
-    private List<SignalkRegion>   FilteredRegions()   => regions  .Where(r => MatchesFilter(r.Name)).ToList();
-
-    // Column header lists declared once in code so the Razor attribute
-    // binding doesn't have to inline a string[] literal (attribute
-    // double-quotes collide with the strings inside the array).
-    private static readonly string[] RouteColumns    = ["Name", "Waypoints", "Distance"];
-    private static readonly string[] WaypointColumns = ["Name", "Position"];
-    private static readonly string[] NoteColumns     = ["Title", "Position", "Description"];
-    private static readonly string[] RegionColumns   = ["Name", "Vertices", "Description"];
 
     // Without the temporary ones, which are listed apart.
     private List<SignalkRoute> routes = [];
@@ -354,14 +201,6 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _tabs =
-        [
-            new("routes",    "Routes",    () => routes.Count),
-            new("waypoints", "Waypoints", () => waypoints.Count),
-            new("notes",     "Notes",     () => notes.Count),
-            new("regions",   "Regions",   () => regions.Count),
-        ];
-
         _import = new ResourceImport(ResourceStore, Logger);
 
         // Changes made on another plotter, or by the app elsewhere, show up
@@ -462,74 +301,35 @@
 
     private void ShowStore() => _ = InvokeAsync(() => { CopyFromStore(); StateHasChanged(); });
 
-    // Rows of the open tab, whatever the filter shows of them.
-    private int RowCount => _tabs.First(t => t.Key == activeTab).Count();
+    private int CountOf(ResourceKind kind) => kind switch
+    {
+        ResourceKind.Route => routes.Count,
+        ResourceKind.Waypoint => waypoints.Count,
+        ResourceKind.Note => notes.Count,
+        ResourceKind.Region => regions.Count,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
 
-    private bool IsLoadFailed => ResourceStore.FailedLoads.Contains(activeTab);
+    // Rows of the open tab, whatever the filter shows of them.
+    private int RowCount => CountOf(activeKind);
+
+    // What the server and the store call the open tab's resources.
+    private string ListName => activeKind.Names().ListName;
+
+    private bool IsLoadFailed => ResourceStore.FailedLoads.Contains(ListName);
 
     private string EmptyMessage() =>
-        RowCount > 0 ? $"No {activeTab} match the filter."
-        : IsLoadFailed ? $"Couldn't reach the server - {activeTab} couldn't be loaded. Check the SignalK connection."
-        : $"No {activeTab} on the server.";
+        RowCount > 0 ? $"No {ListName} match the filter."
+        : IsLoadFailed ? $"Couldn't reach the server - {ListName} couldn't be loaded. Check the SignalK connection."
+        : $"No {ListName} on the server.";
 
-    private void SetTab(string key)
+    private void SetTab(ResourceKind kind)
     {
-        activeTab = key;
-        // Filter is per-tab semantically: switching tabs should not
-        // carry "joy" over to a regions tab where the helm doesn't
-        // remember why all rows are filtered out.
+        activeKind = kind;
+        // A filter is of one tab: carried over, it would hide rows of another
+        // without the helm knowing why.
         filter = "";
     }
-
-    /// <summary>Confirm, delete, toast. The row goes when the store has it
-    /// off.</summary>
-    private async Task DeleteAsync(string kind, string id, string name,
-        Func<string, Task<ApiResult>> delete)
-    {
-        if (await Confirm($"Delete {kind} '{name}'?")) await Toasts.DeleteAsync(kind, name, () => delete(id));
-    }
-
-    private Task KeepRoute(SignalkRoute route) =>
-        Toasts.CommandAsync("Keep route", () => ResourceStore.UpdateRouteAsync(route.Id, RouteChanges.Keep),
-            success: $"Kept route '{ShortId.NameOr(route.Name, route.Id)}'");
-
-    private Task DeleteTemporaryRoute(SignalkRoute route) =>
-        DeleteAsync("route", route.Id, ShortId.NameOr(route.Name, route.Id), id => RouteRequests.DeleteTemporaryAsync(id));
-
-    private Task DeleteRoute(string id, string? name) =>
-        DeleteAsync("route", id, ShortId.NameOr(name, id), RouteRequests.DeleteAsync);
-
-    // This page is where the helm prunes MOB pins (test raises, false alarms),
-    // and the only place to get rid of an active one whose alarm is gone. Which
-    // pin an alarm belongs to is not matched: the link can be missing while the
-    // raise is being sent.
-    private async Task DeleteWaypoint(string id, string? name)
-    {
-        if (RefusesMobDelete(id)) return;
-        string label = ShortId.NameOr(name, id);
-        string question = IsActiveMobPin(id)
-            ? $"This MOB is still marked active. Delete '{label}' and its position?"
-            : $"Delete waypoint '{label}'?";
-        // The alarm may come while the question is open.
-        if (!await Confirm(question) || RefusesMobDelete(id)) return;
-        await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
-    }
-
-    // Of the store, not the row, which can be behind.
-    private bool IsActiveMobPin(string id) => ResourceStore.GetWaypoint(id) is { IsMob: true, IsMobActive: true };
-
-    private bool RefusesMobDelete(string id)
-    {
-        if (!IsActiveMobPin(id) || !Notifications.IsMobShowing) return false;
-        Toasts.Warning("This MOB is still active. Clear it on the chart first.");
-        return true;
-    }
-
-    private Task DeleteNote(string id, string? title) =>
-        DeleteAsync("note", id, NameOrId(title, id), ResourceStore.DeleteNoteAsync);
-
-    private Task DeleteRegion(string id, string? name) =>
-        DeleteAsync("region", id, NameOrId(name, id), ResourceStore.DeleteRegionAsync);
 
     // ---------------- Import -------------------------------------
 
@@ -649,141 +449,6 @@
         catch (Exception ex) { Toasts.LogException(ex, "Enable imported routes"); }
     }
 
-    // ---------------- Export -------------------------------------
-
-    private async Task ExportRoute(SignalkRoute r)
-    {
-        var format = await AskFormat($"Export route '{ShortId.NameOr(r.Name, r.Id)}' as:");
-        if (format is null) return;
-        string? content;
-        try
-        {
-            content = format == FormatGeoJson
-                ? ResourceExporter.RouteGeoJson(r)
-                : ResourceExporter.RouteGpx(r);
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Export"); return; }
-        await DownloadAsync(content, ShortId.NameOr(r.Name, r.Id), format);
-    }
-
-    private ShareStamp Stamp() => ShareStamp.Now(Boat, Time);
-
-    private async Task ExportWaypoint(SignalkWaypoint w)
-    {
-        var format = await AskFormat($"Export waypoint '{w.DisplayName}' as:");
-        if (format is null) return;
-        string? content;
-        try
-        {
-            content = format == FormatGeoJson
-                ? ResourceExporter.WaypointGeoJson(w, Stamp())
-                : ResourceExporter.WaypointGpx(w);
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Export"); return; }
-        await DownloadAsync(content, w.DisplayName, format);
-    }
-
-    /// <summary>Resources-page Share for waypoints: the text another plotter
-    /// can paste (<see cref="SharedPin"/>), as the popup's Share.</summary>
-    private async Task ShareWaypoint(SignalkWaypoint w)
-    {
-        if (w.Latitude is not double lat || w.Longitude is not double lon)
-        {
-            Toasts.Error("Nothing to share - this waypoint has no position.");
-            return;
-        }
-        await ShareService.ShareTextAsync(w.DisplayName, SharedPin.Text(w, lat, lon, Stamp()));
-    }
-
-    private async Task ExportNote(SignalkNote n)
-    {
-        var format = await AskFormat($"Export note '{NameOrId(n.Title, n.Id)}' as:");
-        if (format is null) return;
-        string? content;
-        try
-        {
-            content = format == FormatGeoJson
-                ? ResourceExporter.NoteGeoJson(n)
-                : ResourceExporter.NoteGpx(n);
-        }
-        catch (Exception ex) { Toasts.LogException(ex, "Export"); return; }
-        await DownloadAsync(content, NameOrId(n.Title, n.Id), format);
-    }
-
-    /// <summary>Resources-page rename for notes. Mirrors
-    /// <see cref="EditWaypointName"/>: themed prompt via the shared
-    /// confirmation service; the row shows the new title once the
-    /// store has it. Description is untouched - single-field rename matches the layers-panel
-    /// edit affordance, multi-field edit deferred to a dedicated
-    /// dialog.</summary>
-    private async Task EditNoteTitle(SignalkNote n)
-    {
-        var current = n.Title ?? "";
-        var updated = await Confirmations.PromptAsync(
-            "New note title:", current,
-            confirmLabel: "Rename");
-        if (updated is null) return;            // cancelled
-        var trimmed = updated.Trim();
-        if (string.IsNullOrEmpty(trimmed)) return;
-        if (trimmed == current) return;          // no-op
-        await Toasts.CommandAsync("Rename", () => ResourceStore.UpdateNoteAsync(n.Id, trimmed, null),
-            success: $"Renamed to '{trimmed}'");
-    }
-
-    /// <summary>Resources-page Share for notes, as
-    /// <see cref="ShareWaypoint"/>.</summary>
-    private async Task ShareNote(SignalkNote n)
-    {
-        if (n.Position is not { } at)
-        {
-            Toasts.Error("Nothing to share - this note has no position.");
-            return;
-        }
-        await ShareService.ShareTextAsync(NameOrId(n.Title, n.Id),
-            SharedPin.Text(n, at.Latitude, at.Longitude, Stamp()));
-    }
-
-    /// <summary>Regions always export as GeoJSON (GPX 1.1 has no
-    /// native polygon shape) - skip the dialog entirely. Confirming
-    /// "GeoJSON or Cancel?" would be cargo-cult: there's no choice
-    /// to make.</summary>
-    private Task ExportRegion(SignalkRegion r)
-    {
-        if (r.IsPartial) Toasts.Warning($"Part of '{r.DisplayName}' is not in the export: its data is not valid");
-        return DownloadAsync(ResourceExporter.RegionGeoJson(r), r.DisplayName, FormatGeoJson);
-    }
-
-    /// <summary>Two-button chooser: "Export as: [GPX] [GeoJSON]
-    /// [Cancel]". Esc cancels. Returns the picked label or null on
-    /// cancel/escape; caller switches on the label.</summary>
-    private Task<string?> AskFormat(string message) =>
-        Confirmations.ChooseAsync(message, FormatOptions);
-
-    /// <summary>Wraps the download and its toasts so each per-type export
-    /// method stays a one-liner. Null content = exporter rejected the
-    /// resource (no geometry, or not on the chart); surface a toast rather
-    /// than silently doing nothing so the helm knows to look at the
-    /// row.</summary>
-    private async Task DownloadAsync(string? content, string baseName, string format)
-    {
-        if (content is null)
-        {
-            Toasts.Error("Nothing to export - its position or line is missing or not valid.");
-            return;
-        }
-
-        try
-        {
-            string ext = format == FormatGeoJson ? "geojson" : "gpx";
-            if (await Downloads.SaveAsync(baseName, ext, content) is not null)
-                Toasts.Success($"Exported '{baseName}' as {format}");
-        }
-        catch (Exception ex)
-        {
-            Toasts.LogException(ex, "Export");
-        }
-    }
-
     public void Dispose()
     {
         ResourceStore.OnReloaded -= HandleStoreReloaded;
@@ -798,61 +463,5 @@
         _storeThrottle?.Dispose();
     }
 
-    // Navigate to the Map page and deep-link to the given resource.
-    // The Map page reads the query string in OnAfterRenderAsync (after
-    // the REST seed + module init complete) and either focuses the
-    // target (pan + zoom) or opens it in the appropriate edit flow.
-    // Waypoint edit is handled inline on this page via EditWaypointName
-    // rather than on the map - it's a rename-only operation with no
-    // map affordance.
-    private void OpenOnMap(ResourceKind kind, string id, bool edit)
-    {
-        Nav.NavigateTo(MapDeepLink.Href(kind, id, edit));
-    }
-
-    private async Task EditWaypointName(SignalkWaypoint wp)
-    {
-        // MOB waypoints are immutable: the pin stays as raised, the
-        // record every plotter correlates with the MOB alarm. Same guard
-        // as the Map page's OpenWaypointEditDialog.
-        if (wp.IsMob || ResourceStore.GetWaypoint(wp.Id)?.IsMob == true)
-        {
-            Toasts.Warning($"MOB waypoint '{wp.DisplayName}' cannot be renamed (correlation preserved)");
-            return;
-        }
-        // Themed in-app prompt via ConfirmationService rather than
-        // window.prompt(): the native dialog is blocked in some MDM
-        // profiles and in PWA standalone display mode on iPad, and it
-        // ignores night-mode anyway. The service
-        // returns null on Cancel / Escape and a trimmed non-empty
-        // string on OK.
-        var current = wp.Name ?? "";
-        var updated = await Confirmations.PromptAsync(
-            "New waypoint name:", current,
-            confirmLabel: "Rename");
-        if (updated is null) return;               // cancelled
-        if (updated == current) return;            // no-op
-        await Toasts.CommandAsync("Rename", () => ResourceStore.UpdateWaypointAsync(wp.Id, updated, null),
-            success: $"Renamed to '{updated}'");
-    }
-
-    // Confirm via the shared service so a future styled-modal
-    // swap lands in ConfirmationService.cs once, not at every
-    // delete button across the app.
     [Inject] private IConfirmationService Confirmations { get; set; } = default!;
-    private Task<bool> Confirm(string message) =>
-        Confirmations.ConfirmAsync(message);
-
-    private static string NameOrId(string? name, string id) =>
-        string.IsNullOrWhiteSpace(name) ? id : name!;
-
-    private static int CountRouteWaypoints(SignalkRoute r)
-    {
-        var coords = r.Feature?.Geometry?.Coordinates;
-        if (coords is null || coords.Value.ValueKind != System.Text.Json.JsonValueKind.Array) return 0;
-        return coords.Value.GetArrayLength();
-    }
-
-    private static int CountRegionVertices(SignalkRegion r) =>
-        r.OuterRings.Sum(ring => ring.Length);
 }

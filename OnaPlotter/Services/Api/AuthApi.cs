@@ -22,13 +22,10 @@ namespace OnaPlotter.Services.Api;
 /// while still surfacing them in the helm's devtools console.</para></summary>
 public sealed class AuthApi : IAuthApi
 {
-    /// <summary>Per-probe timeout. Short (admin endpoint should
-    /// answer in &lt; 100 ms locally; even on a sat link 8 s is
-    /// generous). Without this, the default HttpClient timeout is
-    /// 100 s - the 5-min poll fires again at 300 s and pending
-    /// probes stack until the helm's connection pool is full of
-    /// auth requests competing with the SignalK websocket.</summary>
-    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(8);
+    /// <summary>Timeout of one request. The poll runs every 4 s while the
+    /// warning shows and every 2 min otherwise, but one probe at a time: one
+    /// on a dead socket must not hold up the next for long.</summary>
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(8);
 
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;

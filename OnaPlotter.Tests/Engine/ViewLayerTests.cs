@@ -317,6 +317,20 @@ public class ViewLayerTests
     }
 
     [Test]
+    public async Task The_Chart_Stops_And_Starts_Gliding_With_The_Systems_Reduced_Motion_Setting()
+    {
+        var r = new ViewRig();
+        r.Bridge.ChangeReducedMotion(true);
+        r.View.FlyToSearchResult(55.0, 11.0, null);
+        await Assert.That(r.View.Animator.IsMoving).IsFalse();
+        await Assert.That(Projection.ToLatLon(r.Cam.Center).Lat).IsEqualTo(55.0).Within(1e-9);
+
+        r.Bridge.ChangeReducedMotion(false);
+        r.View.FlyToSearchResult(55.1, 11.1, null);
+        await Assert.That(r.View.Animator.IsMoving).IsTrue();
+    }
+
+    [Test]
     public async Task Fit_Shows_A_Box_Past_The_Antimeridian_In_The_Nearest_Copy_Up_To_The_Given_Zoom()
     {
         var r = new ViewRig();

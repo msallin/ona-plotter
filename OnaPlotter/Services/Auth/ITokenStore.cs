@@ -43,12 +43,9 @@ public interface ITokenStore
     DateTime? ExpiresAtUtc { get; }
 
     /// <summary>"Token is set AND not expired" - use this in HTTP-call
-    /// decision sites. Slightly conservative: counts a token expiring
-    /// in the next 30 s as already expired so a request in flight
-    /// doesn't 401 on the wire because of clock skew. The 30 s skew
-    /// guard mirrors the standard JWT clock-skew default in
-    /// .NET's TokenValidationParameters and absorbs typical helm-tablet
-    /// vs. SK-server time drift.</summary>
+    /// decision sites. A token that expires within 30 s counts as expired,
+    /// so a request in flight does not carry one that dies on
+    /// arrival.</summary>
     bool IsValid { get; }
 
     /// <summary>Fires after <see cref="Token"/> moves between {null,

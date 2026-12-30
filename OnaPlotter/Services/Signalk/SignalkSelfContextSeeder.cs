@@ -8,12 +8,10 @@ namespace OnaPlotter.Services.Signalk;
 /// tag own-boat even when the websocket hello envelope never arrives
 /// or the server only emits the prefixed-URN form on the delta stream.
 ///
-/// <para>The resolved URN is handed back to <see cref="SignalkClient"/>
-/// via the <c>setSelfContext</c> callback because the normalisation
-/// rule (prefix with <c>vessels.</c> when missing) and the AIS-store
-/// retro-eviction live there alongside the receive loop's own
-/// hello-message branch. Keeping the callback narrow means this
-/// class doesn't need a reference to <see cref="AisStore"/>.</para>
+/// <para>The resolved URN goes to the <c>setSelfContext</c> callback,
+/// <see cref="SignalkDeltaDispatcher.SetSelfContext"/>, which normalises it
+/// (prefix <c>vessels.</c> when missing) and evicts own boat from the AIS
+/// store, as for the hello message.</para>
 /// </summary>
 public sealed class SignalkSelfContextSeeder
 {

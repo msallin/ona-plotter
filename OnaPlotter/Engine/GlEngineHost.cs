@@ -23,42 +23,22 @@ namespace OnaPlotter.Engine;
 /// (<see cref="AddHitSource"/>) and its labels as an
 /// <see cref="ILabelSource"/> (<see cref="AddLabelSource"/>).</para>
 ///
-/// <para><b>Per frame</b> (<see cref="OnFrame"/>, the phases of
-/// <see cref="FramePhase"/>; host work first, then the stages):
-/// <list type="number">
-///   <item>Input: the pointer records gathered since the last frame go to
-///   the gestures (<see cref="GestureRecognizer.Process"/>), then
-///   <see cref="GestureRecognizer.Tick"/>; hover is taken from the same
-///   records and reported (<see cref="HoverChanged"/>);</item>
-///   <item>Layers: the sprite atlas is rebuilt if stale, then the layer
-///   stages set their batches;</item>
-///   <item>Glyphs: the glyph atlas stage rasterises what the layers asked
-///   for;</item>
-///   <item>Labels: <see cref="LabelPlacer.Tick"/> over the label sources,
-///   then the label stages;</item>
-///   <item>Tiles: the tile layers apply rings and the active chart, the tile
-///   stages, the decoding of vector tiles (<see cref="VectorTiles.Run"/>), then
-///   <see cref="MapFrame.Tick"/>, whose sink callbacks this
-///   class implements (tile layers rebuild, remove and re-key their batches
-///   in the same frame), and directly after it the camera export when the
-///   camera moved (<see cref="CameraExporter"/>);</item>
-///   <item>Upload: <see cref="SceneBuffers.TakeChanges"/> and the uploads;</item>
-///   <item>Draw: <see cref="IGlBridge.Draw"/>, only when something changed;</item>
-///   <item>the one wake timer, set from <see cref="MapFrame.NextWakeMs"/>
-///   (and the tile-stall deadline, the label pass the placer's interval
-///   holds back, <see cref="LabelPlacer.NextWorkMs"/>, and the next step of
-///   a pulse, <see cref="RequestPulseFrame"/>).</item>
-/// </list>
+/// <para><b>Per frame</b> (<see cref="OnFrame"/>) it runs the phases of
+/// <see cref="FramePhase"/>, which tells their order and work. After every
+/// frame it sets the one wake timer, from <see cref="MapFrame.NextWakeMs"/>, the
+/// tile-stall deadline, the label pass the placer's interval holds back
+/// (<see cref="LabelPlacer.NextWorkMs"/>), the next step of a pulse
+/// (<see cref="RequestPulseFrame"/>) and the work due of every
+/// <see cref="IWakeSource"/>.
 /// A frame in which nothing changed crosses nothing to JS. By design, kept
 /// in review rather than by test: an idle frame and steady pan, pinch, wheel
 /// and coast frames allocate nothing on the .NET heap once the working
 /// buffers have grown.
-/// The loop runs while the gestures are busy (a press waiting for
-/// its long-press, a coast) or the label placer has work for the next frame
-/// (a pass its interval holds back is a wake, not frames), and stops at
-/// rest; anything else that needs a
-/// frame asks for one (<see cref="RequestFrame"/>, every JS reply, every
-/// pointer event, the wake timer).</para>
+/// The loop runs while the gestures are busy (a press waiting for its
+/// long-press, a coast) or the label placer has work for the next frame (a pass
+/// its interval holds back is a wake, not frames), and stops at rest; anything
+/// else that needs a frame asks for one (<see cref="RequestFrame"/>, every JS
+/// reply, every pointer event, the wake timer).</para>
 ///
 /// <para><b>Health</b> (<see cref="IMapEngineHealth"/>): the first draw
 /// with a visible viewport is <see cref="IMapEngineHealth.FirstFrame"/>;
@@ -247,14 +227,16 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public bool IsContextLost => _lost;
 
     /// <summary>Whether the system asks for less motion: the chart's pulses
-    /// then hold still. False before the mount.</summary>
+    /// then hold still and the camera jumps instead of gliding
+    /// (<see cref="CameraAnimator"/>). False before the mount.</summary>
     public bool ReducedMotion { get; private set; }
 
     /// <summary>Frames drawn (tests).</summary>
     public long DrawCount { get; private set; }
 
     /// <summary>A recognised gesture (tap, long-press, interaction start
-    /// and end), during step 1 of the frame.</summary>
+    /// and end), in the <see cref="FramePhase.Input"/> phase of the
+    /// frame.</summary>
     public event Action<GestureEvent>? Gesture;
 
     /// <summary>The hovering pointer moved (a position) or left or pressed
@@ -520,7 +502,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         }
         finally
         {
-            // 6. The wake timer, and the next frame while the gestures are
+            // The wake timer, and the next frame while the gestures are
             // busy, even after a frame that threw: a broken layer must not
             // also stop retries and inertia. Labels want the next frame, or,
             // once no frame follows, a wake for a pass the interval holds back

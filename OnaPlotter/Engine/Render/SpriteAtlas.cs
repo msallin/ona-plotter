@@ -141,111 +141,64 @@ public enum SpriteShape
     // mark's bands or a hazard's fill, a transparent one none, and Stroke is its
     // edge. SizePx is the box, centred on the position of the mark.
 
-    /// <summary>The symbol of an islet.</summary>
     ChartIslet = 58,
-    /// <summary>The symbol of a beacon on a stake.</summary>
     ChartStake = 59,
-    /// <summary>The symbol of a beacon tower.</summary>
     ChartTower = 60,
-    /// <summary>The symbol of a can buoy.</summary>
     ChartBuoyCan = 61,
-    /// <summary>The symbol of a conical buoy.</summary>
     ChartBuoyCone = 62,
-    /// <summary>The symbol of a spherical buoy.</summary>
     ChartBuoySphere = 63,
-    /// <summary>The symbol of a pillar buoy.</summary>
     ChartBuoyPillar = 64,
-    /// <summary>The symbol of a spar buoy.</summary>
     ChartBuoySpar = 65,
-    /// <summary>The symbol of a barrel buoy.</summary>
     ChartBuoyBarrel = 66,
-    /// <summary>The symbol of a super-buoy.</summary>
     ChartBuoySuper = 67,
-    /// <summary>The symbol of a buoy of another shape.</summary>
     ChartBuoy = 68,
-    /// <summary>The symbol of a triangle pointing up.</summary>
+    // Top...: the topmark, or the daymark of a beacon.
     ChartTopTriangleUp = 69,
-    /// <summary>The symbol of a triangle pointing down.</summary>
     ChartTopTriangleDown = 70,
-    /// <summary>The symbol of a sphere.</summary>
     ChartTopSphere = 71,
-    /// <summary>The symbol of two spheres.</summary>
     ChartTopTwoSpheres = 72,
-    /// <summary>The symbol of a can.</summary>
     ChartTopCan = 73,
-    /// <summary>The symbol of an X.</summary>
     ChartTopX = 74,
-    /// <summary>The symbol of an upright cross.</summary>
     ChartTopCross = 75,
-    /// <summary>The symbol of two cones point to point.</summary>
     ChartTopConesPoint = 76,
-    /// <summary>The symbol of two cones base to base.</summary>
     ChartTopConesBase = 77,
-    /// <summary>The symbol of a diamond.</summary>
     ChartTopDiamond = 78,
-    /// <summary>The symbol of a square.</summary>
     ChartTopSquare = 79,
-    /// <summary>The symbol of two cones pointing up.</summary>
     ChartTopConesUp = 80,
-    /// <summary>The symbol of two cones pointing down.</summary>
     ChartTopConesDown = 81,
-    /// <summary>The symbol of a board.</summary>
     ChartTopBoard = 82,
-    /// <summary>The symbol of the flare of a white or yellow light.</summary>
+    // The flare of a light: white or yellow, red, green, or another colour.
     ChartFlareWhite = 83,
-    /// <summary>The symbol of the flare of a red light.</summary>
     ChartFlareRed = 84,
-    /// <summary>The symbol of the flare of a green light.</summary>
     ChartFlareGreen = 85,
-    /// <summary>The symbol of the flare of a light of another colour.</summary>
     ChartFlareOther = 86,
-    /// <summary>The symbol of a wreck that is deep or called not dangerous.</summary>
+    // Hazards: Deep is deep or called not dangerous, Covers covers and
+    // uncovers.
     ChartWreckDeep = 87,
-    /// <summary>The symbol of a deep rock.</summary>
     ChartRockDeep = 88,
-    /// <summary>The symbol of a deep obstruction.</summary>
     ChartObstructionDeep = 89,
-    /// <summary>The symbol of a wreck that shows.</summary>
     ChartWreckShowing = 90,
-    /// <summary>The symbol of a rock awash.</summary>
     ChartRockAwash = 91,
-    /// <summary>The symbol of a rock that covers and uncovers.</summary>
     ChartRockCovers = 92,
-    /// <summary>The symbol of a rock that is dry.</summary>
     ChartRockDry = 93,
-    /// <summary>The symbol of an obstruction that covers and uncovers.</summary>
     ChartObstructionCovers = 94,
-    /// <summary>The symbol of an obstruction that is dry.</summary>
     ChartObstructionDry = 95,
-    /// <summary>The symbol of a dangerous wreck.</summary>
     ChartWreckDanger = 96,
-    /// <summary>The symbol of a dangerous rock.</summary>
     ChartRockDanger = 97,
-    /// <summary>The symbol of a dangerous obstruction.</summary>
     ChartObstructionDanger = 98,
 
     // The figures of depths, in Fill, which is white and tinted by the quad. A
     // digit is a square of its font size and 4 px.
 
-    /// <summary>The digit 0 of a depth.</summary>
     ChartDigit0 = 99,
-    /// <summary>The digit 1 of a depth.</summary>
     ChartDigit1 = 100,
-    /// <summary>The digit 2 of a depth.</summary>
     ChartDigit2 = 101,
-    /// <summary>The digit 3 of a depth.</summary>
     ChartDigit3 = 102,
-    /// <summary>The digit 4 of a depth.</summary>
     ChartDigit4 = 103,
-    /// <summary>The digit 5 of a depth.</summary>
     ChartDigit5 = 104,
-    /// <summary>The digit 6 of a depth.</summary>
     ChartDigit6 = 105,
-    /// <summary>The digit 7 of a depth.</summary>
     ChartDigit7 = 106,
-    /// <summary>The digit 8 of a depth.</summary>
     ChartDigit8 = 107,
-    /// <summary>The digit 9 of a depth.</summary>
     ChartDigit9 = 108,
     /// <summary>The decimal point of a depth, at the foot of the
     /// digits.</summary>
@@ -258,11 +211,8 @@ public enum SpriteShape
     // 16 px high, filled with Fill and dotted in Stroke, a wreck's with a
     // stroke left and right, a rock's above and below.
 
-    /// <summary>The ring of a wreck.</summary>
     ChartWreckDepth = 111,
-    /// <summary>The ring of a rock.</summary>
     ChartRockDepth = 112,
-    /// <summary>The ring of an obstruction.</summary>
     ChartObstructionDepth = 113,
     /// <summary>The oval under the depth of a hazard's area, which has an edge
     /// of its own.</summary>

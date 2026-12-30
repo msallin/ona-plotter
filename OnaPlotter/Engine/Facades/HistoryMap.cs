@@ -276,7 +276,7 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
         if (Live() is not { } host || _charts.ContainsKey(id)) return;
         try
         {
-            _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, ChartLayers.BoundsOf(bounds), SceneSlot.BaseCharts,
+            _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, GeoBounds.FromChart(bounds), SceneSlot.BaseCharts,
                 ChartOrderBase + _chartCount++, opacity);
             FollowRaster(host);
         }

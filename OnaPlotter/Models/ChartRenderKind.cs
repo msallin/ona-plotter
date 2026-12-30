@@ -47,7 +47,7 @@ public static class ChartRenderKindText
     /// can tell an S-57 chart from a WMS layer.
     /// <para>Example: format "pbf" -> "Vector"; type "mapstyleJSON" -> "Style";
     /// an S-57 chart -> "S-57"; type "tilelayer", format "tiff" -> "TIFF";
-    /// no type or format -> "Unsupported".</para>
+    /// no type or format at a ".json" address -> "Unsupported".</para>
     /// </summary>
     public static string? Badge(SignalkChart chart, ChartRenderKind kind) => kind switch
     {

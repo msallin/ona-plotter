@@ -702,15 +702,12 @@ public sealed class MapCamera
 
     private static WorldPoint ClampCenter(WorldPoint c) => new(c.X, Math.Clamp(c.Y, 0.0, 1.0));
 
-    /// <summary>Wraps a bearing into [0, 360).</summary>
-    /// <exception cref="ArgumentOutOfRangeException">Not finite.</exception>
-    public static double NormalizeBearing(double deg)
+    // A bearing in [0, 360). One that is not finite would leave the camera
+    // without a picture, so it throws.
+    private static double NormalizeBearing(double deg)
     {
         if (!double.IsFinite(deg)) throw new ArgumentOutOfRangeException(nameof(deg), deg, "bearing must be finite");
-        double b = deg % 360.0;
-        if (b < 0) b += 360.0;
-        // -1e-15 % 360 + 360 rounds to exactly 360.
-        return b >= 360.0 ? 0.0 : b;
+        return Angle.Wrap360(deg);
     }
 
     // The picture (see the class remarks on change detection). The

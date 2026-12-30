@@ -21,6 +21,7 @@ public sealed class ChartTheme
     private ChartThemeKind? _page;
     // What the canvas was last told to take its colours as.
     private ChartThemeKind? _sent;
+    private bool _onRaster;
 
     public ChartTheme(IGlBridge bridge) => _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
 
@@ -52,10 +53,6 @@ public sealed class ChartTheme
 
     /// <summary>Night mode, as last <see cref="SetNight">set</see>.</summary>
     public bool IsNight { get; private set; }
-
-    /// <summary>Whether a chart of images lies under what is drawn, as last
-    /// <see cref="SetRaster">set</see>.</summary>
-    public bool IsOnRaster { get; private set; }
 
     /// <summary>The theme changed, directly after <see cref="Version"/>.</summary>
     public event Action? Changed;
@@ -106,9 +103,9 @@ public sealed class ChartTheme
     /// lines' casing). No change is no refresh.</summary>
     public void SetRaster(bool raster)
     {
-        if (raster == IsOnRaster) return;
+        if (raster == _onRaster) return;
         _bridge.SetChartRaster(raster);
-        IsOnRaster = raster;
+        _onRaster = raster;
         Refresh();
     }
 

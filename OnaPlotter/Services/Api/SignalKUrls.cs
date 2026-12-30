@@ -285,8 +285,8 @@ public static class SignalKUrls
 
     /// <summary>
     /// Validates that a server-supplied spoke WebSocket URL points at
-    /// the expected SK origin (scheme is ws/wss, host+port match the
-    /// page origin). A hostile or compromised plugin could otherwise
+    /// the expected SK origin (scheme is ws/wss, host and port match the
+    /// Signal K base URL). A hostile or compromised plugin could otherwise
     /// hand the client an attacker-controlled URL and the browser
     /// would dutifully open it - exfiltration / SSRF-via-browser /
     /// pivoting onto LAN hosts the SK server itself can't reach.

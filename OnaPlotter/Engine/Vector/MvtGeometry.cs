@@ -158,8 +158,9 @@ public static class MvtGeometry
         {
             switch (field)
             {
-                case 1 when reader.TryVarint(wire, out ulong id):
-                    into.SetId(id);
+                case 1:
+                    // The id is not kept; read so that a wrong wire type is refused.
+                    reader.TryVarint(wire, out _);
                     break;
                 case 2:
                     if (tags.Length > 0) return DecodeFailure.BadTags;
@@ -265,7 +266,7 @@ public static class MvtGeometry
     }
 
     // 0, 1, 2, 3 are 0, -1, 1, -2.
-    private static long Unzigzag(ulong value) => (long)(value >> 1) ^ -(long)(value & 1);
+    internal static long Unzigzag(ulong value) => (long)(value >> 1) ^ -(long)(value & 1);
 
     private static void EndLine(MvtFeatureBuffer into)
     {

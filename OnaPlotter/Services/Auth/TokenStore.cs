@@ -17,10 +17,8 @@ namespace OnaPlotter.Services.Auth;
 /// </summary>
 public sealed class TokenStore : ITokenStore
 {
-    /// <summary>Skew window: a token expiring within this window is
-    /// reported as already-expired by <see cref="IsValid"/>. 30 s
-    /// matches .NET's default JWT clock-skew tolerance and absorbs
-    /// typical helm-tablet vs. server time drift.</summary>
+    /// <summary>A token that expires within this time counts as expired, so a
+    /// request in flight does not carry one that dies on arrival.</summary>
     private static readonly TimeSpan ExpirySkew = TimeSpan.FromSeconds(30);
 
     /// <summary>The key of the login (<see cref="Login.Stored"/>).

@@ -16,9 +16,7 @@ namespace OnaPlotter.Services.Auth;
 /// knows about <i>credentials</i> (username + password) and the
 /// "Remember session" / "Remember password" flags that gate
 /// persistence. Splitting the two keeps each concern testable on its
-/// own and means a future change to "what counts as a credential"
-/// (PIN, certificate, etc.) lands here without touching the JWT
-/// store.</para>
+/// own.</para>
 ///
 /// <para>Token and password are stored with the server they were given to,
 /// and read back for that server only.</para>
@@ -250,9 +248,7 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin, IDispo
         await _api.LogoutAsync(ct);
     }
 
-    /// <summary>Floor on the persisted expiry. Guards against a
-    /// server that returns 0 / negative timeToLive (one such
-    /// signalk-server variant existed). 60 s minimum so a single
-    /// in-flight request still uses the fresh token.</summary>
+    /// <summary>Floor on a login's lifetime. Guards against a server that
+    /// returns a zero or negative <c>timeToLive</c>.</summary>
     public const int MinJwtTtlSeconds = 60;
 }

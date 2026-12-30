@@ -19,9 +19,6 @@ public sealed class MvtFeatureBuffer
 
     public MvtGeometryType Type { get; internal set; }
 
-    public bool HasId { get; private set; }
-    public ulong Id { get; private set; }
-
     /// <summary>(key index, value index) pairs into the layer's
     /// tables.</summary>
     public ReadOnlySpan<int> Tags => _tags.AsSpan(0, _tagCount);
@@ -66,16 +63,9 @@ public sealed class MvtFeatureBuffer
     public void Clear()
     {
         Type = MvtGeometryType.Unknown;
-        HasId = WindingReliable = false;
-        Id = 0;
+        WindingReliable = false;
         Commands = default;
         _tagCount = PointCount = PartCount = 0;
-    }
-
-    internal void SetId(ulong id)
-    {
-        HasId = true;
-        Id = id;
     }
 
     internal void AddTag(int key, int value)

@@ -397,6 +397,21 @@ public class SignalkDeltaDispatcherTests
     }
 
     [Test]
+    [Arguments(30)]
+    [Arguments(null)] // dropped, not armed yet
+    public async Task An_Anchor_Of_This_Connection_Stays_When_The_Other_Boat_Is_Named(int? radius)
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(FirstBoat);
+        DispatchOwn(r, AnchorPin, ("navigation.anchor.maxRadius", radius));
+
+        r.Dispatcher.SetSelfContext(SecondBoat);
+
+        await Assert.That(r.Data.AnchorActive).IsTrue();
+        await Assert.That(r.Data.AnchorMaxRadius).IsEqualTo(radius);
+        await Assert.That(toasts.Shown).IsEmpty();
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task Without_An_Anchor_Watch_The_Helm_Is_Told_Nothing(bool isOtherAddress)

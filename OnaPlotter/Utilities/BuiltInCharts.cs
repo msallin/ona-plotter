@@ -22,8 +22,8 @@ namespace OnaPlotter.Utilities;
 /// real SK chart would be prefixed with the plugin's namespace
 /// (<c>signalk-charts-foo:osm</c>), so collisions are unlikely.
 /// All disable upscale (<see cref="SignalkChart.AllowUpscale"/>
-/// = false) because helm field-tested that an upscaled basemap on
-/// top of a GPU-upscaled SignalK chart reads as a flicker.</para>
+/// = false): an upscaled basemap over an upscaled SignalK chart reads as a
+/// flicker.</para>
 /// </summary>
 public static class BuiltInCharts
 {
@@ -61,7 +61,7 @@ public static class BuiltInCharts
             Description = "Worldwide road / coastline basemap.",
             Url = "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
             MinZoom = 1,
-            MaxZoom = 19,
+            MaxZoom = ChartUpscale.NativeMaxZoom,
             Bounds = null,
             AllowUpscale = false,
             // ODbL: short visible text + link to the canonical
@@ -83,7 +83,7 @@ public static class BuiltInCharts
             Description = "Seamark / nav-aid overlay (buoys, lights, harbours).",
             Url = "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png",
             MinZoom = 1,
-            MaxZoom = 19,
+            MaxZoom = ChartUpscale.NativeMaxZoom,
             Bounds = null,
             AllowUpscale = false,
             Attribution = "<a href=\"https://www.openseamap.org/\" target=\"_blank\" rel=\"noreferrer\">&copy; OpenSeaMap</a>",
@@ -111,7 +111,7 @@ public static class BuiltInCharts
         VectorStyleId = OsmBaseStyle.Id,
         // The zooms the tiles have data for.
         MinZoom = 0,
-        MaxZoom = 14,
+        MaxZoom = OsmBaseStyle.MaxZoom,
         AllowUpscale = false,
         Attribution = VectorBaseAttribution,
         // Trusted (same rationale as the OSM entry above): the fixed credit,

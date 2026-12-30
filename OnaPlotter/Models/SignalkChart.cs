@@ -138,7 +138,7 @@ public sealed class SignalkChart
     public bool IsTrustedAttribution { get; set; } = false;
 
     /// <summary>
-    /// Id of the style of Ona's its vector tiles are drawn with
+    /// Id of the Ona style its vector tiles are drawn with
     /// (<see cref="VectorStyles"/>); null for a chart of any other kind and for
     /// vector tiles Ona has no style for.
     /// <list type="bullet">
@@ -332,7 +332,7 @@ public sealed class SignalkChart
     private static bool ClassifyOverlay(string identifier, string? type, string? tileUrl) =>
         string.Equals(type, "overlay", StringComparison.OrdinalIgnoreCase)
         || HasIdToken(identifier, "overlay")
-        || identifier == OnaPlotter.Utilities.BuiltInCharts.OpenSeaMapIdentifier
+        || identifier == BuiltInCharts.OpenSeaMapIdentifier
         || identifier.Contains("seamark", StringComparison.OrdinalIgnoreCase)
         || (tileUrl?.Contains("/seamark/", StringComparison.OrdinalIgnoreCase) ?? false);
 

@@ -142,7 +142,7 @@ internal sealed class MapNameList : ILabelSource
     private void Collect(TileLayer layer, TileLayers layers, VectorTiles tiles, MapCamera camera, OthersNames others)
     {
         double reach = Reach(camera);
-        int zoom = (int)Math.Floor(camera.Zoom + 0.5);
+        int zoom = (int)TilePyramid.WholeZoom(camera.Zoom);
         foreach (var place in layer.Tiles.Selection.Draw)
         {
             foreach (ref readonly var name in tiles.FeaturesOf(new TileKey(layer.Source, place.Id)).Names.AsSpan())

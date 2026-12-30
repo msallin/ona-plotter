@@ -153,7 +153,7 @@ public static class MvtReader
                     break;
                 case 6 when reader.TryVarint(wire, out bits):
                     // Zigzag: 0, 1, 2, 3 are 0, -1, 1, -2.
-                    value = Numeric(MvtValueKind.Int, (long)(bits >> 1) ^ -(long)(bits & 1));
+                    value = Numeric(MvtValueKind.Int, MvtGeometry.Unzigzag(bits));
                     break;
                 case 7 when reader.TryVarint(wire, out bits):
                     value = new MvtValue(MvtValueKind.Bool, 0, 0, 0, bits != 0);

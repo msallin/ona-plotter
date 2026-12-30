@@ -4,19 +4,25 @@ namespace OnaPlotter.Engine;
 /// The fixed phases of an engine frame, in the order they run
 /// (<c>docs/engine/contract.md</c> §2.1). The host does its own work at the
 /// start of a phase, then runs the stages registered for it, in the order
-/// they were added.
+/// they were added; in <see cref="Tiles"/> its work goes on after them.
 /// <list type="number">
-/// <item><see cref="Input"/>: the pointer records go to the gestures, then
-/// the gesture tick (the camera moves and settles), then hover.</item>
+/// <item><see cref="Input"/>: the pointer records gathered since the last
+/// frame go to the gestures (<see cref="GestureRecognizer.Process"/>), then
+/// their <see cref="GestureRecognizer.Tick"/> (the camera moves and settles),
+/// then hover, taken from the same records.</item>
 /// <item><see cref="Layers"/>: the sprite atlas is rebuilt if stale, then
 /// layers set and remove their batches for this frame's camera and data.</item>
 /// <item><see cref="Glyphs"/>: the glyph atlas rasterises the (text, look)
 /// pairs the layers asked for, so the placer measures them this frame.</item>
 /// <item><see cref="Labels"/>: the label placer ticks over the label
 /// sources, then the label layer writes what it placed.</item>
-/// <item><see cref="Tiles"/>: rings and the active chart, then the tile
-/// frame (requests, swaps, and the tile batches it rebuilds).</item>
-/// <item><see cref="Upload"/>: the scene's changes go to the renderer.</item>
+/// <item><see cref="Tiles"/>: rings and the active chart, then the stages,
+/// then the decoding of vector tiles (<c>VectorTiles.Run</c>), then
+/// <see cref="MapFrame.Tick"/> (requests, swaps, and the tile batches it
+/// rebuilds, removes and re-keys in this frame), and directly after it the
+/// camera export when the camera moved (<see cref="CameraExporter"/>).</item>
+/// <item><see cref="Upload"/>: the scene's changes
+/// (<see cref="SceneBuffers.TakeChanges"/>) go to the renderer.</item>
 /// <item><see cref="Draw"/>: one draw, when anything changed.</item>
 /// </list>
 /// When adding a phase: insert it at its place here, run it from

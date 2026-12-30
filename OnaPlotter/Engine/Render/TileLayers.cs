@@ -154,11 +154,10 @@ public sealed class TileLayers
     /// (<see cref="SwapPolicy.Coverage"/> for charts,
     /// <see cref="SwapPolicy.Freshness"/> for rain radar frames).</param>
     public BatchHandle Add(string urlTemplate, double minZoom, double maxNativeZoom, int upscaleLevels, GeoBounds? bounds,
-        SceneSlot slot, int order, double opacity, int tileSizePx = ChartTileSource.StandardTileSizePx,
-        SwapPolicy policy = SwapPolicy.Coverage) =>
-        Add(urlTemplate, new ChartTileSource(minZoom, maxNativeZoom, upscaleLevels, bounds, tileSizePx), slot, order, opacity, policy: policy);
+        SceneSlot slot, int order, double opacity, SwapPolicy policy = SwapPolicy.Coverage) =>
+        Add(urlTemplate, new ChartTileSource(minZoom, maxNativeZoom, upscaleLevels, bounds), slot, order, opacity, policy: policy);
 
-    /// <summary><see cref="Add(string, double, double, int, GeoBounds?, SceneSlot, int, double, int, SwapPolicy)"/>
+    /// <summary><see cref="Add(string, double, double, int, GeoBounds?, SceneSlot, int, double, SwapPolicy)"/>
     /// for a pyramid of any kind.</summary>
     /// <param name="style">What the tiles of a vector layer are drawn in; its
     /// pyramid is of <see cref="VectorTiles.SourceOf"/>. Null for

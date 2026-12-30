@@ -198,7 +198,7 @@ public sealed class NameReader
     private void Read(ReadOnlySpan<byte> tile, MvtTileIndex index, int rule)
     {
         if (_feature.Type is not (MvtGeometryType.Point or MvtGeometryType.LineString)) return;
-        ushort rank = RankOf(tile, index);
+        ushort rank = RankOf(index);
         var rules = OsmBaseNames.Rules;
         string named = rules[rule].Value;
         while (rank > rules[rule].MaxRank)
@@ -298,7 +298,7 @@ public sealed class NameReader
         return (from, to);
     }
 
-    private ushort RankOf(ReadOnlySpan<byte> tile, MvtTileIndex index)
+    private ushort RankOf(MvtTileIndex index)
     {
         int value = _values[(int)Slot.Rank];
         return value == Absent ? (ushort)0 : (ushort)Math.Clamp(index.Value(_layer, value).Number, 0, ushort.MaxValue);

@@ -9,8 +9,9 @@ namespace OnaPlotter.Engine.Render;
 /// as an offset from it, errs by at most <see cref="MaxOffsetErrorPx"/> and
 /// the camera centre is at most half a world away, and otherwise moves it to
 /// the camera centre; a layer rewrites its batches when it moved. What a
-/// layer places next to the origin is so in the world copy around the camera. A pan of a few screens costs nothing; a zoom-in far from
-/// the origin moves it once. Allocation free.
+/// layer places next to the origin is so in the world copy around the camera.
+/// A pan of a few screens costs nothing; a zoom-in far from the origin moves it
+/// once. Allocation free.
 /// </summary>
 public sealed class CameraOrigin
 {

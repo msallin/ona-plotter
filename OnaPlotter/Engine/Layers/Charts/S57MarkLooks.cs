@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Vector;
+using static OnaPlotter.Engine.Render.Rgba;
 
 namespace OnaPlotter.Engine.Layers.Charts;
 
@@ -32,29 +33,33 @@ internal static class S57MarkLooks
     private readonly record struct Theme(Rgba[] Colors, Rgba Edge, Rgba Coast, Rgba Hazard, Rgba Drying, Rgba Land, Rgba Structure,
         Rgba DeepRing, Rgba OnHazard, Rgba OnOther, Rgba Sounding);
 
-    private static readonly Theme Light = OfPalette(S57Style.LightPalette, Rgb(0x10161A), hazard: Rgb(0x3F8ACB), drying: Rgb(0x6FA873),
+    private static readonly Theme Light = OfPalette(S57Style.LightPalette, FromRgb(0x10161A), hazard: FromRgb(0x3F8ACB),
+        drying: FromRgb(0x6FA873),
         Colors(white: 0xFFFFFF, black: 0x1A1D20, red: 0xD62F2F, green: 0x12914A, blue: 0x2F6BD0, yellow: 0xF2C21A, grey: 0x8A939A,
             brown: 0x7A5230, orange: 0xF07A1A, magenta: 0xB43AA8),
-        onHazard: Rgb(0x10161A), onOther: Rgb(0x10161A), sounding: Rgb(0x10161A));
+        onHazard: FromRgb(0x10161A), onOther: FromRgb(0x10161A), sounding: FromRgb(0x10161A));
 
-    private static readonly Theme Dark = OfPalette(S57Style.DarkPalette, Rgb(0xE8EEF2), hazard: Rgb(0x4E9CDA), drying: Rgb(0x3A6844),
+    private static readonly Theme Dark = OfPalette(S57Style.DarkPalette, FromRgb(0xE8EEF2), hazard: FromRgb(0x4E9CDA),
+        drying: FromRgb(0x3A6844),
         Colors(white: 0xFFFFFF, black: 0x1A1D20, red: 0xE04040, green: 0x1FA85A, blue: 0x4C86E8, yellow: 0xF2C21A, grey: 0x8A939A,
             brown: 0x8F6540, orange: 0xF07A1A, magenta: 0xC850BC),
-        onHazard: Rgb(0x10161A), onOther: Rgb(0xFFFFFF), sounding: Rgb(0xFFFFFF));
+        onHazard: FromRgb(0x10161A), onOther: FromRgb(0xFFFFFF), sounding: FromRgb(0xFFFFFF));
 
     // The light theme's symbol colours, with black edges and figures, and fills
     // of hazards dark enough to read a black figure on.
-    private static readonly Theme HighContrast = OfPalette(S57Style.HighContrastPalette, Rgb(0x000000), hazard: Rgb(0x2078CE), drying: Rgb(0x3A843A),
+    private static readonly Theme HighContrast = OfPalette(S57Style.HighContrastPalette, FromRgb(0x000000), hazard: FromRgb(0x2078CE),
+        drying: FromRgb(0x3A843A),
         Colors(white: 0xFFFFFF, black: 0x000000, red: 0xD62F2F, green: 0x12914A, blue: 0x2F6BD0, yellow: 0xF2C21A, grey: 0x8A939A,
             brown: 0x7A5230, orange: 0xF07A1A, magenta: 0xB43AA8),
-        onHazard: Rgb(0x000000), onOther: Rgb(0x000000), sounding: Rgb(0x000000));
+        onHazard: FromRgb(0x000000), onOther: FromRgb(0x000000), sounding: FromRgb(0x000000));
 
     // Dimmed by hand: a filter would leave red and green alike.
     private static readonly Theme Night = new(
         Colors(white: 0xC4BCB4, black: 0x000000, red: 0xC83A32, green: 0x2E9A58, blue: 0x4A6AA8, yellow: 0xB89A28, grey: 0x807872,
             brown: 0x7A5238, orange: 0xC4701E, magenta: 0xA8489A),
-        Edge: Rgb(0xC8A898), Coast: Rgb(0xC8A898), Hazard: Rgb(0x6A2A1A), Drying: Rgb(0x3A4A2A), Land: Rgb(0x442318), Structure: Rgb(0x6A4A30),
-        DeepRing: Rgb(0x180C08), OnHazard: Rgb(0xD8B8A8), OnOther: Rgb(0xD8B8A8), Sounding: Rgb(0xD8B8A8));
+        Edge: FromRgb(0xC8A898), Coast: FromRgb(0xC8A898), Hazard: FromRgb(0x6A2A1A), Drying: FromRgb(0x3A4A2A), Land: FromRgb(0x442318),
+        Structure: FromRgb(0x6A4A30),
+        DeepRing: FromRgb(0x180C08), OnHazard: FromRgb(0xD8B8A8), OnOther: FromRgb(0xD8B8A8), Sounding: FromRgb(0xD8B8A8));
 
     private static Theme ThemeOf(ChartThemeKind kind) => kind switch
     {
@@ -198,7 +203,7 @@ internal static class S57MarkLooks
     {
         var colors = new Rgba[S57Symbol.UnknownColor + 1];
         int[] byCode = [grey, white, black, red, green, blue, yellow, grey, brown, orange, magenta, orange, magenta, magenta, grey];
-        for (int code = 0; code < colors.Length; code++) colors[code] = Rgb(byCode[code]);
+        for (int code = 0; code < colors.Length; code++) colors[code] = FromRgb(byCode[code]);
         return colors;
     }
 
@@ -209,6 +214,4 @@ internal static class S57MarkLooks
         var plain = S57Symbol.Of(symbol.Shape, c1: symbol.IsHazard ? 0 : Grey);
         return symbol.HasDepth ? plain.WithDepth() : plain;
     }
-
-    private static Rgba Rgb(int rgb) => new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
 }

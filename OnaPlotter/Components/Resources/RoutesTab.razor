@@ -1,0 +1,68 @@
+@* The routes of the Resources page, the temporary ones folded up below. *@
+
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Api
+@using OnaPlotter.Services.Resources
+@inherits ResourceTab<SignalkRoute>
+@inject ResourceStore ResourceStore
+@inject OnaPlotter.Services.Routes.RouteRequests RouteRequests
+
+@{
+    var rows = Matching();
+}
+<ResourceTable Columns="s_columns" IsEmpty="rows.Count == 0" EmptyMessage="@EmptyMessage">
+    @foreach (var r in rows)
+    {
+        <tr>
+            <td>@ShortId.NameOr(r.Name, r.Id)</td>
+            <td>@CountWaypoints(r)</td>
+            <td>@(r.Distance is double d ? $"{Units.Distance.Text(d, 2)} {Units.Distance.Symbol}" : "-")</td>
+            <td class="text-end">
+                <div class="resource-actions" role="group" aria-label="Route actions">
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => OpenOnMap(r.Id, edit: false)">View</button>
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => OpenOnMap(r.Id, edit: true)">Edit</button>
+                    <button class="btn btn-sm btn-outline-secondary"
+                            @onclick="() => Export(r)"
+                            title="Export (asks GPX or GeoJSON)">Export</button>
+                    <button class="btn btn-sm btn-outline-danger"
+                            @onclick="() => Delete(r)">Delete</button>
+                </div>
+            </td>
+        </tr>
+    }
+</ResourceTable>
+<TemporaryRoutes Routes="Temporary" OnKeep="Keep" OnDelete="DeleteTemporary" />
+
+@code {
+    private static readonly string[] s_columns = ["Name", "Waypoints", "Distance"];
+
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    /// <summary>The copies that are only there while they are followed, apart
+    /// from <see cref="ResourceTab{T}.All"/>.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<SignalkRoute> Temporary { get; set; } = [];
+
+    protected override ResourceKind Kind => ResourceKind.Route;
+
+    protected override string? NameOf(SignalkRoute route) => route.Name;
+
+    private Task Export(SignalkRoute r) => ExportAsync(ShortId.NameOr(r.Name, r.Id),
+        () => ResourceExporter.RouteGpx(r), () => ResourceExporter.RouteGeoJson(r));
+
+    private Task Delete(SignalkRoute r) =>
+        DeleteAsync(r.Id, ShortId.NameOr(r.Name, r.Id), RouteRequests.DeleteAsync);
+
+    private Task Keep(SignalkRoute route) =>
+        Toasts.CommandAsync("Keep route", () => ResourceStore.UpdateRouteAsync(route.Id, RouteChanges.Keep),
+            success: $"Kept route '{ShortId.NameOr(route.Name, route.Id)}'");
+
+    private Task DeleteTemporary(SignalkRoute route) =>
+        DeleteAsync(route.Id, ShortId.NameOr(route.Name, route.Id), id => RouteRequests.DeleteTemporaryAsync(id));
+
+    private static int CountWaypoints(SignalkRoute r) =>
+        r.Feature?.Geometry?.Coordinates is { ValueKind: System.Text.Json.JsonValueKind.Array } points
+            ? points.GetArrayLength()
+            : 0;
+}

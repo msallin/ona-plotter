@@ -20,8 +20,8 @@ public enum SwapPolicy
     /// frame with holes, or with no data in view, is a valid picture. A
     /// 404 says nothing about the pyramid either: such a source never
     /// downshifts (it keeps its declared metadata, and so do its
-    /// replacements), and its 404'd visible tiles are asked again every
-    /// <see cref="TileRetryPolicy.RetryMaxMs"/>, so a glitch frame fills in.</summary>
+    /// replacements), and its 404'd visible tiles are asked again by a refresh
+    /// (<see cref="TileRetryPolicy"/>), so a glitch frame fills in.</summary>
     Freshness,
 }
 

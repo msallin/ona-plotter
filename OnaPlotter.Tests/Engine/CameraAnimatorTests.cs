@@ -7,8 +7,8 @@ namespace OnaPlotter.Tests.Engine;
 /// over its duration, asks for frames while it runs and none once
 /// it ended, settles once; setView's jump rules; zooms pivot on the
 /// follow anchor and keep follow while a moved centre breaks it; the turn
-/// takes the short way, eases from 10° and snaps below; and a press stops a
-/// move but not a turn.
+/// takes the short way, eases from 10° and snaps below; a press stops a
+/// move but not a turn; and under reduced motion everything lands at once.
 /// </summary>
 public class CameraAnimatorTests
 {
@@ -21,7 +21,7 @@ public class CameraAnimatorTests
             Cam = new MapCamera(W, H, maxZoom: 20);
             Cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), 12, bearing);
             Gestures = new GestureRecognizer(Cam);
-            A = new CameraAnimator(Cam, Gestures, () => Requests++);
+            A = new CameraAnimator(Cam, Gestures, () => Requests++, () => ReducedMotion);
             Cam.BoundsChanged += _ => Settles++;
             Cam.FollowDisengaged += () => Disengaged++;
             Cam.WorldRebased += _ => Rebased = true;
@@ -32,6 +32,7 @@ public class CameraAnimatorTests
         public MapCamera Cam { get; }
         public GestureRecognizer Gestures { get; }
         public CameraAnimator A { get; }
+        public bool ReducedMotion { get; set; }
         public int Requests { get; set; }
         public int Settles { get; private set; }
         public int Disengaged { get; private set; }
@@ -611,6 +612,107 @@ public class CameraAnimatorTests
         await Assert.That(r.A.IsMoving).IsFalse();
         r.RunToRest();
         await Assert.That(r.Settles).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("pan")]
+    [Arguments("fit")]
+    [Arguments("zoom")]
+    [Arguments("fly")]
+    [Arguments("turn")]
+    [Arguments("shift")]
+    public async Task Under_Reduced_Motion_The_Chart_Is_There_At_The_First_Frame(string how)
+    {
+        var r = new Rig { ReducedMotion = true };
+        var start = r.Cam.Center;
+        var near = r.Cam.ScreenToWorld(new ScreenPoint(800, 200));
+        var far = new WorldPoint(start.X + 0.2, start.Y);
+        var offset = new ScreenPoint(-200, 100);
+        if (how == "shift") r.Cam.Follow(start);
+
+        switch (how)
+        {
+            case "pan": r.A.PanTo(near); break;
+            case "fit": r.A.SetView(near, 13); break;
+            case "zoom": r.A.ZoomAbout(13, r.Cam.ViewportCenter); break;
+            case "fly": r.A.FlyTo(far, 14, 600); break;
+            case "turn": r.A.TurnTo(90); break;
+            default: r.A.ShiftFollowTo(offset); break;
+        }
+        await Assert.That(r.A.IsActive).IsFalse();
+        await Assert.That(r.RunToRest()).IsEqualTo(1);
+
+        var (center, zoom, bearing) = how switch
+        {
+            "pan" => (near, 12.0, 0.0),
+            "fit" => (near, 13.0, 0.0),
+            "zoom" => (start, 13.0, 0.0),
+            "fly" => (far, 14.0, 0.0),
+            "turn" => (start, 12.0, 90.0),
+            // The boat is on the anchor's new place, so the chart is not.
+            _ => (r.Cam.Center, 12.0, 0.0),
+        };
+        await Assert.That(Px(r.Cam.WorldToScreen(center), r.Cam.ViewportCenter)).IsLessThan(1e-6);
+        await Assert.That((r.Cam.Zoom, r.Cam.BearingDeg)).IsEqualTo((zoom, bearing));
+        if (how == "shift")
+        {
+            await Assert.That(r.Cam.FollowOffset).IsEqualTo(offset);
+            await Assert.That(Px(r.Cam.WorldToScreen(start), r.Cam.ViewportCenter + offset)).IsLessThan(1e-6);
+        }
+        await Assert.That(r.Settles).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Under_Reduced_Motion_A_Zoom_And_A_Turn_Keep_Follow_And_A_Pan_Is_The_Helms()
+    {
+        var r = new Rig { ReducedMotion = true };
+        int helmPans = 0;
+        r.Cam.HelmPanned += () => helmPans++;
+        r.Cam.Follow(r.Cam.Center);
+
+        r.A.ZoomAbout(13, r.Cam.FollowAnchor);
+        r.A.TurnTo(90);
+        r.RunToRest();
+        await Assert.That((r.Cam.IsFollowing, helmPans)).IsEqualTo((true, 0));
+
+        r.A.PanBy(new ScreenPoint(80, 0), MovedBy.Helm);
+        r.RunToRest();
+        await Assert.That((r.Cam.IsFollowing, helmPans)).IsEqualTo((false, 1));
+    }
+
+    [Test]
+    public async Task Reduced_Motion_Switched_On_Lets_What_Runs_End_And_Lands_What_Comes_Next()
+    {
+        var r = new Rig();
+        r.Cam.Follow(r.Cam.Center);
+        r.A.TurnTo(90);
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+        for (int i = 0; i < 5; i++) r.Frame();
+
+        r.ReducedMotion = true;
+        r.Frame();
+        await Assert.That(r.A.IsTurning).IsTrue();
+        await Assert.That(r.Cam.BearingDeg).IsBetween(1, 89);
+
+        r.A.TurnTo(200);
+        r.A.ShiftFollowTo(new ScreenPoint(50, 60));
+        await Assert.That(r.A.IsActive).IsFalse();
+        r.RunToRest();
+        await Assert.That(r.Cam.BearingDeg).IsEqualTo(200.0);
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(new ScreenPoint(50, 60));
+    }
+
+    [Test]
+    public async Task Under_Reduced_Motion_A_Shift_Without_Follow_Moves_Nothing()
+    {
+        var r = new Rig { ReducedMotion = true };
+        var center = r.Cam.Center;
+
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+        r.RunToRest();
+
+        await Assert.That(r.Cam.Center).IsEqualTo(center);
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(default(ScreenPoint));
     }
 
     [Test]
