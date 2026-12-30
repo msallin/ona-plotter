@@ -23,7 +23,8 @@ internal sealed class RadarRoster(RadarStateStore store)
     private readonly Dictionary<string, RadarLiveEntry> _mergedEntries = new(StringComparer.Ordinal);
     // The stream's losses when the last /state read that answered was started.
     // Until there is one since the last loss, the antenna offset may be missing or
-    // old with nothing to tell so.
+    // old with nothing to tell so. A list entry that embeds its status counts
+    // too: it would otherwise be polled for ever.
     private readonly Dictionary<string, int> _stateRead = new(StringComparer.Ordinal);
     // First list read that lacked a still-published radar.
     private readonly Dictionary<string, DateTime> _missingSince = new(StringComparer.Ordinal);

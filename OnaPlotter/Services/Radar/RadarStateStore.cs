@@ -56,8 +56,8 @@ public sealed class RadarStateStore
         baseUrl.OnBaseUrlChanged += Clear;
     }
 
-    /// <summary>Live state per radar id. Entries are not pruned: a
-    /// radar that disappears keeps a few bytes here until another server.</summary>
+    /// <summary>Live state per radar id. A radar the list drops is forgotten
+    /// (<see cref="Forget"/>), unless the stream has a newer value.</summary>
     public IReadOnlyDictionary<string, RadarLiveEntry> Entries => _entries;
 
     /// <summary>Raised when one of a radar's fields changes, or the same

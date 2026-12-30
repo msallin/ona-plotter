@@ -7,7 +7,7 @@
 //   BASE_URL=http://localhost:5282 npx playwright test history.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { CORS_HEADERS, drawnCamera } from './helpers.js';
+import { CORS_HEADERS, controllableStream, drawnCamera } from './helpers.js';
 import { STREAM, installPixelReader, solidPng } from './chartPixels.js';
 import { waterTile } from './vectorTile.js';
 
@@ -179,6 +179,31 @@ test('night mode dims the History tiles, from the start and when toggled', async
     await expect.poll(() => share(TILE_RGB), { timeout: 10_000 }).toBeGreaterThan(0.5);
     await page.locator('.topbar-night-btn').click();
     await expect.poll(() => share(NIGHT_RGB), { timeout: 10_000 }).toBeGreaterThan(0.5);
+});
+
+test('a trip opens over the table, and an alarm shows over both', async ({ page }) => {
+    await stubTrip(page);
+    const send = await controllableStream(page, []);
+    await page.goto('history');
+    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    const row = page.locator('.history-trip-row').first();
+    const at = await row.boundingBox();
+    await row.click();
+    const detail = page.getByRole('dialog', { name: 'Trip detail' });
+    await expect(detail).toBeVisible();
+    // What a tap lands on where the row was, and in the middle of the banner.
+    const hit = (box, selector) => page.evaluate(([x, y, s]) => !!document.elementFromPoint(x, y)?.closest(s),
+        [box.x + box.width / 2, box.y + box.height / 2, selector]);
+    expect(await hit(at, '.history-trip-detail')).toBe(true);
+
+    send([{ path: 'notifications.environment.depth.belowTransducer',
+        value: { state: 'alarm', method: ['visual'], message: 'Shallow water' } }]);
+    const banner = page.locator('.alarm-banner').first();
+    await expect(banner).toBeVisible();
+    expect(await hit(await banner.boundingBox(), '.alarm-banner')).toBe(true);
+
+    await detail.getByRole('button', { name: 'Close' }).click();
+    await expect(detail).toHaveCount(0);
 });
 
 test('a time that is typed anew keeps the parts that were left alone', async ({ page, browserName }) => {

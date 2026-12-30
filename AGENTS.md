@@ -167,6 +167,9 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
 - Alarm severity and the accent are tokens (`--sev-ok`, `--sev-warn`,
   `--sev-danger`, `--sk-accent`; a tint takes the `-rgb` twin), never a hardcoded
   colour.
+- A look sets tokens and leaves the component's rules alone. The control bar,
+  `.map-btn` and the chart chips have theirs (`--ctrl-*`, `--btn-*`, `--chip-*`);
+  a token the light look sets has a night value too (`AppCssTokenTests`).
 
 ### Packages
 

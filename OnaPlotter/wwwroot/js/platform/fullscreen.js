@@ -7,10 +7,10 @@
 // document.documentElement silently fails / no-ops, and subsequent
 // fullscreenchange events never fire - so getState() stays false
 // and the topbar toggle is stuck "off" even though the user perceives
-// a fullscreen-ish state. We detect iOS and fall back to a CSS class
-// on <html> (.ios-fullbleed) that hides browser chrome-adjacent UI
-// via styling alone. A home-screen-installed PWA is the real
-// fullscreen path on iPad - see manifest.json display: fullscreen.
+// a fullscreen-ish state. We detect iOS and fall back to a class on
+// <html> (.ios-fullbleed) that records the state; MainLayout narrows the
+// sidebar. A home-screen-installed PWA is the real fullscreen path on
+// iPad - see manifest.json.
 
 let dotnetRef = null;
 // The topbar button and its native click handler: set by
@@ -54,8 +54,8 @@ function notify() {
 
 export function subscribe(ref) {
     dotnetRef = ref;
-    // iOS never fires this for our case (it uses the CSS full-bleed
-    // class), but listening costs nothing and keeps one path.
+    // iOS never fires this for our case (toggle() notifies there itself),
+    // but listening costs nothing and keeps one path.
     document.addEventListener('fullscreenchange', notify);
 }
 
@@ -71,8 +71,7 @@ export function unsubscribe() {
 
 function toggle() {
     if (isIos()) {
-        // CSS full-bleed fallback. Toggle the class on <html> and
-        // notify manually since no fullscreenchange event will fire.
+        // No fullscreenchange event will fire, so notify here.
         document.documentElement.classList.toggle('ios-fullbleed');
         notify();
         return;
@@ -112,14 +111,13 @@ export function attachTrigger(btn) {
 //   1. Standalone PWA - already fullscreen at launch, button is
 //      noise. Return false so it's hidden.
 //   2. iPad Safari tab - requestFullscreen on the document root
-//      silently rejects, BUT toggle() falls back to a CSS class
-//      (.ios-fullbleed) that hides the topbar and narrows the
+//      silently rejects, BUT toggle() falls back to narrowing the
 //      sidebar. That's a real "give me more chart" affordance,
 //      worth showing the button for. Return true.
 //   3. Desktop / Android Chromium / Firefox - standard
 //      Fullscreen API works. Return document.fullscreenEnabled.
 export function isSupported() {
     if (isStandalone()) return false;
-    if (isIos()) return true;       // CSS fallback in toggle() is meaningful
+    if (isIos()) return true;
     return !!document.fullscreenEnabled;
 }

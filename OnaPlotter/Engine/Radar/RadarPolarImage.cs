@@ -10,7 +10,7 @@ namespace OnaPlotter.Engine.Radar;
 /// spokes clockwise from true north, cell 0 at the antenna and the last
 /// cell at the picture's rim. A renderer uploads the rows that changed
 /// (<see cref="TryTakeDirtyRun"/>) as a texture and colours it through
-/// <see cref="Palette"/>; this type never touches a GPU or a canvas.
+/// <see cref="Palette"/>; this type never touches a GPU.
 /// <para>The paint rules:</para>
 /// <list type="bullet">
 /// <item>Placement: <see cref="RadarSpokeMath.ComputeSpokeIndex"/> (wire
@@ -33,8 +33,7 @@ namespace OnaPlotter.Engine.Radar;
 /// Another radar's skipped rows only lose what is over two revolutions
 /// old.</item>
 /// <item>True motion: a painted row stays where the antenna was, whatever
-/// the boat does next (<see cref="MoveAntenna"/>, <see cref="Origins"/>).
-/// The canvas, which moves with the boat, has no such thing.</item>
+/// the boat does next (<see cref="MoveAntenna"/>, <see cref="Origins"/>).</item>
 /// </list>
 /// <para>A cell holds 0 or a byte that was an echo when it was painted,
 /// with its age in the stamp; paint never stores a byte the palette hides

@@ -7,11 +7,7 @@ namespace OnaPlotter.Services.Api;
 /// that's not spoke data goes through here: device discovery, live
 /// state, capabilities / legend, and control writes. The binary spoke
 /// stream is the radar layer's own WebSocket (it is handed the URL from
-/// <see cref="SignalKUrls.RadarSpokeWs"/>). ARPA target polling is
-/// not exposed yet - the consumer (overlay markers) doesn't exist;
-/// adding the call now would force an API shape (3-state null,
-/// discriminated result, or pre-cached capability) without a real
-/// caller to design for. Re-add when the targets UI lands.
+/// <see cref="SignalKUrls.RadarSpokeWs"/>).
 /// </summary>
 public interface IRadarApi
 {

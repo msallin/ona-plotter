@@ -2,8 +2,9 @@ namespace OnaPlotter.Engine.Radar;
 
 /// <summary>
 /// Consumes the spoke frames of a <see cref="RadarStreamStateMachine"/>
-/// and tells it what each one did to the picture; the state machine
-/// turns that into stream states (Live, NoHeading) and the stale clock.
+/// and tells it what each one did to the picture
+/// (<see cref="RadarFrameOutcome"/>); the state machine turns that into
+/// stream states and the stale clock.
 /// <see cref="RadarFrameProcessor"/> is the implementation; the picture's
 /// owner wraps it to say when it cannot show what was painted.
 /// </summary>

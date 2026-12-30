@@ -141,11 +141,6 @@
     @* Lives at the bottom of the panel so the sections of one subject
        (charts, routes, regions, services, weather) come first. *@
     <MiscSection />
-
-    @* Import / Export GPX lives on the Settings page (Backup section).
-       The map's Layers panel is for "what shows on the chart"; data
-       in / data out is a tooling concern that fits better on Settings
-       alongside polar import, build stamp, and the developer tools. *@
 </div>
 
 @code {
@@ -177,8 +172,8 @@
     [Parameter] public IReadOnlySet<string> EnabledRadars { get; set; } = new HashSet<string>();
     [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> RadarCapabilities { get; set; } =
         new Dictionary<string, RadarCapabilities?>();
-    /// <summary>Spoke-stream state per open radar overlay; the radar rows'
-    /// NO DATA / NO HDG chip.</summary>
+    /// <summary>Spoke-stream state per open radar overlay, for the radar rows'
+    /// chip (<see cref="OnaPlotter.Services.Radar.RadarStreamChip"/>).</summary>
     [Parameter] public IReadOnlyDictionary<string, RadarStreamState> RadarStreamStates { get; set; } =
         new Dictionary<string, RadarStreamState>();
     [Parameter] public bool ShipLinesVisible { get; set; } = true;

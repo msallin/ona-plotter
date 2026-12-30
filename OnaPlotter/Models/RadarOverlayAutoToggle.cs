@@ -11,7 +11,7 @@ public enum RadarOverlayAction
 }
 
 /// <summary>
-/// Decides whether to enable, disable, or leave the canvas overlay
+/// Decides whether to enable, disable, or leave the overlay
 /// alone for one radar based on its transmit status, the current
 /// overlay state, and whether the user has explicitly turned the
 /// overlay off this session.
@@ -32,16 +32,16 @@ public static class RadarOverlayAutoToggle
         // fetch that failed on flaky wifi, or a provider without
         // one). Leave the overlay as it is: tearing down a radar
         // picture the helm is using on a missed read is worse than
-        // keeping an idle canvas until the next known status.
+        // keeping an idle picture until the next known status.
         if (status is null) return RadarOverlayAction.NoOp;
         if (RadarStatus.IsTransmitting(status)) return overlayOn || userDisabled ? RadarOverlayAction.NoOp : RadarOverlayAction.Enable;
         // Warming up towards transmit: an open overlay stays open. Its
         // spoke socket keeps the provider's "someone is watching" hold
-        // alive and the canvas fills as soon as spokes arrive; closing
+        // alive and the picture fills as soon as spokes arrive; closing
         // it would only reopen it a few seconds later.
         if (RadarStatus.IsWarming(status)) return RadarOverlayAction.NoOp;
         // Standby / off / any other reported status: tear down the
-        // canvas; reconnect attempts on a no-data WebSocket are wasted
+        // overlay; reconnect attempts on a no-data WebSocket are wasted
         // work, and an empty overlay on the chart is a UX trap (looks
         // like a bug).
         return overlayOn ? RadarOverlayAction.Disable : RadarOverlayAction.NoOp;

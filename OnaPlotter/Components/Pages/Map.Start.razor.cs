@@ -102,7 +102,7 @@ public partial class Map
         // overlays are running. Told to forget what it sent, its next pass
         // starts them on this engine, whose session attaches its radar once the
         // map is up.
-        RadarOverlay.OnHostModuleReplaced();
+        RadarOverlay.OnEngineReplaced();
         // Its overlay-start failures and warnings are toasted. The singleton
         // keeps these two: they hold the toasts, not the page.
         RadarOverlay.OnError = Toasts.Error;
@@ -306,10 +306,9 @@ public partial class Map
         RouteForecasts.Changed += HandleRouteForecastChanged;
         PushRouteForecast();
 
-        // The course's REST seed raises OnDataChanged right after the socket
-        // connects, which can be long before the subscription above. On a
-        // moored boat no position delta follows, and the active route would stay
-        // off the chart. Through the throttle, so the next delta joins this pass.
+        // The course's REST seed can raise OnDataChanged before the
+        // subscription above, and on a moored boat no delta follows: one pass
+        // here, through the throttle, draws the active route.
         _dataThrottle.Request();
     }
 

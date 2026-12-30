@@ -596,11 +596,8 @@
     private bool _awaitsFirstFix;
     private bool chartPanelOpen;
     private AisPushTimer? aisTimer;
-    // Active-route session state (route and waypoint diff, geometry cache,
-    // regular-polyline suppression id) lives in
-    // ActiveRouteController so the page stays a wiring layer. Page accesses
-    // a few read-only views (ActiveRouteDistanceTotal
-    // / ActiveRouteRegularSuppressed) for HUD bindings.
+    // The active route on the chart: its diff and geometry, and which saved
+    // line it hides (ActiveRouteRegularSuppressed).
     private SavedRoutesController? _savedRoutes;
     private ActiveRouteController? _activeRouteSync;
 
@@ -680,17 +677,12 @@
 
     private ChartFilterLimits BaseFilterLimits => _map?.Layers.Charts.BaseFilterLimits ?? ChartFilterLimits.None;
 
-    /// <summary>Whether the COLREGS quick-reference modal is open. Toggled
-    /// from the AIS popup's "?" link via the <see cref="OnShowColregsHelp"/>.
-    /// Backdrop click + Close button both flip this back to false.</summary>
+    /// <summary>Whether the COLREGS quick-reference modal is open.</summary>
     private bool colregsHelpOpen;
 
-    /// <summary>Invoked from the AIS popup's "?" link.
-    /// Opens the COLREGS quick-reference modal
-    /// in-app instead of navigating to the standalone help page
-    /// (which broke under the SK plugin mount + would have lost the
-    /// helm's map context). Sync method; the modal flag is read on
-    /// the next render.</summary>
+    /// <summary>Opens the COLREGS quick reference from the AIS popup's "?"
+    /// link. A standalone help page would leave the SignalK plugin mount and
+    /// lose the map context.</summary>
     public void OnShowColregsHelp()
     {
         colregsHelpOpen = true;
@@ -711,18 +703,7 @@
         _ => "N\u2191",
     };
 
-    // Route editing state.
-    // Route + polygon edit state lives in Map.Editing.razor.cs -
-    // both edit modes share the same shape and nav guard, so keeping
-    // them together in a partial keeps Map.razor focused on layout
-    // + lifecycle. Fields referenced from the markup
-    // (routeEditMode / routeEditCoords / polygonEditMode / etc.)
-    // are declared in that partial.
-    // Polygon-region editing state. Lives alongside route edit because the
-    // two modes are mutually exclusive (same map-click handler dispatch)
-    // and share the same poll-timer pattern.
-    // polygon edit state in Map.Editing.razor.cs (see note above).
-    // Context menu and waypoint state.
+    // Context menu state.
     private bool contextMenuVisible;
     private double contextMenuLat, contextMenuLon;
     private double contextMenuX, contextMenuY, contextMenuMapHeight;
@@ -737,21 +718,10 @@
     private bool shortcutsVisible;
     private RaceTimer _raceTimer = default!;
     private AutoNight _autoNight = default!;
-    // Rain radar + server track state lives in their controllers
-    // (_rainRadar / _serverTrack); markup binds against their Visible /
-    // Duration / WithinBounds properties.
     private List<SignalkChart> availableCharts = [];
-    // Radar overlay state (device list, capabilities cache, enabled
-    // overlays, sticky-off prefs, last-range cache, auto-toggle
-    // policy) lives in RadarOverlayManager so the page stays a
-    // wiring layer. Page accesses RadarOverlay.Radars / .Capabilities
-    // for the layers panel binding.
-    // _radarCts bounds the manager's live-state following (Start) and
-    // the page's radar refreshes to this page instance.
+    // Bounds the radar manager's live-state following (Start) and the page's
+    // radar refreshes to this page instance.
     private readonly CancellationTokenSource _radarCts = new();
-    // Chart enable / quick-bar / draw-order state lives in
-    // ChartLayerController (_charts); markup binds against
-    // _charts.EnabledCharts / .QuickBarCharts.
     private IReadOnlySet<string> EnabledRoutes =>
         _savedRoutes?.Enabled ?? System.Collections.Frozen.FrozenSet<string>.Empty;
     private string layerFilter = "";
@@ -792,12 +762,6 @@
         if (keep != BottomBarFlyout.More)   moreMenuOpen   = false;
     }
 
-    // Opening the Layers panel is a natural re-sync trigger: the user is
-    // about to read the list, so pull fresh waypoints / routes / notes /
-    // regions from the server. Otherwise a waypoint added from another
-    // SignalK client (a phone app, a peer browser tab) stays invisible
-    // until the user reloads the page. Kicks off async; the panel renders
-    // the old list first and swaps in the new list on the next render tick.
     private async Task ToggleLayersPanel()
     {
         chartPanelOpen = !chartPanelOpen;
@@ -915,10 +879,6 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>Layers-panel vessel list, cached on quantised inputs
-    /// (see <see cref="VesselListBuilder"/>). An open section asks on every
-    /// page render; the AIS tick re-renders the page so the list follows the
-    /// targets.</summary>
     private VesselListBuilder? _vesselListBuilder;
     private VesselListBuilder _vesselList =>
         _vesselListBuilder ??= new(Threats);
@@ -928,6 +888,10 @@
     private TargetThreats Threats =>
         _threats ??= new(CpaEvaluator, CollisionSource, NotificationStore, Alarms);
 
+    /// <summary>The Layers panel's vessel list, cached on quantised inputs
+    /// (<see cref="VesselListBuilder"/>): an open section asks on every page
+    /// render, and the AIS tick re-renders the page so the list follows the
+    /// targets.</summary>
     private IReadOnlyList<VesselListEntry> BuildVesselList() =>
         _vesselList.Get(AisStore, Data, Settings, Time.GetUtcNow().UtcDateTime);
 
@@ -935,13 +899,7 @@
     {
         if (_map is not { } map) return;
         chartPanelOpen = false;
-        // Follow-boat mode re-centres on own boat on every position
-        // update (roughly once per second), so the pan to the vessel was
-        // being overwritten within 1 s - the user saw a brief flash
-        // of the selected vessel, then a snap back to own boat. Treat
-        // "tap a vessel in the list" as the user asking for a look at
-        // that vessel; follow has to let go. Keyboard / F-toggle /
-        // Centre-on-boat button are the explicit way back.
+        // Follow would snap back to own boat at the next fix, so it lets go.
         bool wasFollowing = follow;
         await DisableFollowAsync();
         bool found = map.Layers.Ais.FocusVessel(context);
@@ -977,13 +935,8 @@
 
     private void HandleConnectionChanged()
     {
-        // Connection-state UI only - the chip + the chart-bound
-        // banner colour depend on this re-render. MOB cross-reload
-        // recovery has its own OnConnectionChanged subscription
-        // inside MobService, so the reconcile runs regardless of which page the helm is
-        // on (Map.razor is not safety-critical infrastructure).
-        // A new link replays every vessel at once: they are pushed after
-        // the initial delay, not up to a whole interval later.
+        // A new link replays every vessel: push after the initial delay, not up
+        // to a whole interval later.
         if (SignalkClient.IsConnected) aisTimer?.Restart();
         _anchor.HandleConnectionChanged();
         ConnectForecasts();
@@ -1363,13 +1316,10 @@
         Units: Units);
 
     /// <summary>
-    /// Leading + trailing throttle around <see cref="HandleDataChanged"/>.
-    /// SignalK deltas land per path, so a well-instrumented vessel fires
-    /// 5-10 <c>OnDataChanged</c> events a second while nothing visible
-    /// moves; each pass builds a frame and runs the anchor / active-route
-    /// sync. 150 ms is below the helm's felt responsiveness threshold.
-    /// Page-local: MainLayout, the alarm pipeline and NavigationAverages
-    /// subscribe directly and stay unthrottled.
+    /// Throttles <see cref="HandleDataChanged"/>: deltas land per path, far
+    /// more often than anything visible moves (the rate:
+    /// <see cref="RenderThrottle"/>). Page-local: MainLayout, the alarm pipeline
+    /// and NavigationAverages subscribe directly and stay unthrottled.
     /// </summary>
     private RenderThrottle? _dataThrottleInstance;
     private RenderThrottle _dataThrottle =>
@@ -1420,12 +1370,6 @@
         _dataTick.Run("anchor", this, static page => page._anchorSync?.Sync(page.Data));
 
         await _dataTick.RunAsync("anchor panel", _anchor, static anchor => anchor.FollowServerAsync());
-
-        // Anchor state transitions narrow the CPA classifier on
-        // the next AIS push tick (AisLayerController reads
-        // SignalkClient.Data.AnchorActive each call). No explicit
-        // push from here is needed; the chip classifier picks up
-        // the new threshold on the next tick automatically.
 
         // Sync active route visualization (href-diff -> read + draw).
         await _dataTick.RunAsync("active route", this, static page =>
@@ -1574,7 +1518,7 @@
         return InvokeAsync(StateHasChanged);
     }
 
-    // The engine knows of its popups itself.
+    // Holds the chart while a blocking overlay is open.
     private void HoldChart() => Attempt("Hold the chart still", () => _map?.Layers.View.SetHelmBusy(ChartHold.IsHeld));
 
     private async Task CycleMapOrientation()

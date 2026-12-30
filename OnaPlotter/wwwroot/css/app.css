@@ -276,6 +276,8 @@
     --hud-edge: 12px;
     --hud-gap: 8px;
     --hud-stack-max-w: 280px;
+    /* The route card's six values (DTW, BRG, VMG, TTG, ETA, XTE) in one row. */
+    --hud-stack-bc-max-w: 760px;
 
     /* Card shell - identical for every HUD card.
        Two-stroke instrument edge: a 1 px inner highlight (white at 6 %)
@@ -323,6 +325,38 @@
     --hud-btn-bg-hover:     rgba(255, 255, 255, 0.12);
     --hud-btn-border:       rgba(255, 255, 255, 0.12);
     --hud-btn-border-hover: rgba(255, 255, 255, 0.25);
+
+    /* The control bar at the bottom of the map. */
+    --ctrl-bg:          #0A0C12;
+    --ctrl-border:      rgba(255, 255, 255, 0.06);
+    --ctrl-shadow:      0 4px 8px rgba(0, 0, 0, 0.4);
+    --ctrl-sep:         rgba(255, 255, 255, 0.08);
+    --ctrl-ink:         rgba(255, 255, 255, 0.65);
+    --ctrl-hover-bg:    rgba(255, 255, 255, 0.06);
+    --ctrl-hover-ink:   #ffffff;
+    --ctrl-active-bg:   rgba(var(--sk-accent-rgb), 0.2);
+    --ctrl-active-ink:  #ffffff;
+    --ctrl-active-ring: rgba(var(--sk-accent-rgb), 0.35);
+    /* .map-btn: edit bars, dialogs, popups, Layers rows, History. Opaque:
+       they lie over the chart, and a blur would cost a sample per frame. */
+    --btn-bg:            rgb(30, 34, 44);
+    --btn-border:        rgba(255, 255, 255, 0.1);
+    --btn-ink:           rgba(255, 255, 255, 0.85);
+    --btn-hover-bg:      rgba(45, 50, 62, 0.95);
+    --btn-hover-border:  rgba(255, 255, 255, 0.2);
+    --btn-hover-ink:     var(--btn-ink);
+    --btn-active-bg:     rgba(var(--sk-accent-rgb), 0.25);
+    --btn-active-border: rgba(var(--sk-accent-rgb), 0.5);
+    --btn-active-ink:    #ffffff;
+    /* Quick chart chips: dim and hollow when off, a solid accent when on. */
+    --chip-bg:            rgba(10, 12, 18, 0.55);
+    --chip-border:        rgba(255, 255, 255, 0.12);
+    --chip-ink:           rgba(255, 255, 255, 0.55);
+    --chip-shadow:        none;
+    --chip-hover-border:  rgba(255, 255, 255, 0.35);
+    --chip-active-bg:     var(--sk-accent);
+    --chip-active-border: var(--sk-accent-dim);
+    --chip-active-ink:    var(--sk-on-accent);
 
     /* Route and region edit bar, hint and waypoint list. Violet means
        route in the day themes; the anchor bar on the same shell stays
@@ -436,6 +470,36 @@
     --route-popup-fg:     #0f172a;
     --route-popup-border: #94a3b8;
     --route-popup-title:  #0f172a;
+
+    /* The control bar is a white pill with slate icons, of the same family as
+       the HUD cards. */
+    --ctrl-bg:         #ffffff;
+    --ctrl-border:     rgba(15, 23, 42, 0.10);
+    --ctrl-shadow:     0 4px 8px rgba(15, 23, 42, 0.20);
+    --ctrl-sep:        rgba(15, 23, 42, 0.10);
+    --ctrl-ink:        rgba(15, 23, 42, 0.70);
+    --ctrl-hover-bg:   rgba(15, 23, 42, 0.06);
+    --ctrl-hover-ink:  var(--sk-text);
+    --ctrl-active-bg:  rgba(var(--sk-accent-rgb), 0.18);
+    --ctrl-active-ink: var(--sk-text);
+    --btn-bg:            var(--sk-surface);
+    --btn-border:        var(--sk-border);
+    --btn-ink:           var(--sk-text);
+    --btn-hover-bg:      var(--sk-surface-hover);
+    --btn-hover-border:  var(--sk-text-muted);
+    --btn-active-bg:     rgba(var(--sk-accent-rgb), 0.20);
+    --btn-active-border: var(--sk-accent);
+    --btn-active-ink:    var(--sk-text);
+    /* The chips read as paper on the chart. One that is on stays white, with an
+       accent border and ink: no hard blue blob on a pastel chart. */
+    --chip-bg:            rgba(255, 255, 255, 0.85);
+    --chip-border:        rgba(15, 23, 42, 0.20);
+    --chip-ink:           rgba(15, 23, 42, 0.65);
+    --chip-shadow:        0 1px 3px rgba(15, 23, 42, 0.12);
+    --chip-hover-border:  rgba(15, 23, 42, 0.45);
+    --chip-active-bg:     rgba(255, 255, 255, 0.92);
+    --chip-active-border: var(--sk-accent);
+    --chip-active-ink:    var(--sk-accent);
 }
 
 :root.theme-light,
@@ -860,6 +924,10 @@ html, body {
        cards, dialogs, dropdowns, alarm banner) - those are tap
        surfaces where accidental zoom on a moving boat is just
        noise. */
+    /* On the document, not only on .map-container: iOS Safari reads a
+       downward drag as "reveal URL bar" or "exit fullscreen" there. Only the
+       hint, no overflow: hidden, which would stop the pages that scroll. */
+    overscroll-behavior: none;
 }
 
 /* iOS Safari ignores `user-scalable=no` in the viewport meta tag
@@ -1602,6 +1670,10 @@ h2 {
        sidebar, not on the viewport. Sizes are set explicitly above,
        so size containment changes nothing about the box itself. */
     container: map / size;
+    /* The chart pans itself. Without these iOS Safari reads a finger drawn
+       down the map as "pull to refresh" and leaves fullscreen. */
+    overscroll-behavior: none;
+    touch-action: pan-x pan-y;
 }
 
 /* Make the map article flush to the edges (no horizontal padding steal).
@@ -1877,16 +1949,12 @@ h2 {
    the rows around it. */
 .hud-position-format {
     width: 100%;
-    min-height: 32px;
     align-items: center;
     padding: 0;
     background: none;
     border: 0;
     font: inherit;
     cursor: pointer;
-}
-@media (pointer: coarse) {
-    .hud-position-format { min-height: 44px; }
 }
 
 /* === HUD stack containers ===
@@ -1964,12 +2032,7 @@ h2 {
        squeezed the route card to its narrowest wrap (a thin pill). */
     container-type: normal;
     width: max-content;
-    /* Wider budget so the route card's six fields (DTW / BRG / VMG /
-       TTG / ETA / XTE) all sit on a single line. The card is the
-       widest content in this stack; bumping from 560 -> 760 covers
-       the helm's "ETA + XTE wrapped to two lines" report without
-       sacrificing centering. */
-    max-width: min(760px, calc(100% - 2 * var(--hud-edge)));
+    max-width: min(var(--hud-stack-bc-max-w), calc(100% - 2 * var(--hud-edge)));
 }
 
 /* === Bottom row of the chart ===
@@ -1983,7 +2046,7 @@ h2 {
    overlap. */
 @container map (min-width: 1280px) {
     .hud-stack-bc {
-        max-width: min(760px, calc(100% - 2 * (var(--hud-stack-max-w) + var(--hud-edge) + var(--hud-gap))));
+        max-width: min(var(--hud-stack-bc-max-w), calc(100% - 2 * (var(--hud-stack-max-w) + var(--hud-edge) + var(--hud-gap))));
     }
 }
 @container map (max-width: 1279px) {
@@ -2038,7 +2101,7 @@ h2 {
     .map-container:not(.editing) > .hud-stack-bc {
         --bc-room-left: calc(var(--hud-edge) + max(var(--bl-stack-w, 0px), var(--tl-stack-w, 0px)));
         --bc-room-right: calc(var(--hud-edge) + var(--br-stack-w, 0px));
-        max-width: min(760px, calc(100% - var(--bc-room-left) - var(--bc-room-right)));
+        max-width: min(var(--hud-stack-bc-max-w), calc(100% - var(--bc-room-left) - var(--bc-room-right)));
         align-items: flex-end;
         transform: translateX(min(
             max(-50%, calc(var(--bc-room-left) - 50cqw)),
@@ -2375,7 +2438,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 .map-controls {
     position: absolute;
-    bottom: 12px;
+    bottom: var(--ctrl-bar-offset);
     left: 50%;
     transform: translateX(-50%);
     z-index: var(--z-controls);
@@ -2389,15 +2452,15 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
        glassy blur would sample the chart pixels underneath every
        frame and cost real GPU on iPad. A solid dark pill is also
        more readable in direct sunlight than glassy chrome. */
-    background: #0A0C12;
-    border: 1px solid rgba(255,255,255,0.06);
+    background: var(--ctrl-bg);
+    border: 1px solid var(--ctrl-border);
     border-radius: 14px;
     padding: 4px;
     /* 8-px-blur. The bar is fully opaque with no backdrop-filter,
        so the shadow is the only "lift" cue from the chart underneath;
        a small blur kernel rasterises faster on Pi 5's GPU when the
        bar repaints, and the visual lift is still clearly readable. */
-    box-shadow: 0 4px 8px rgba(0,0,0,0.4);
+    box-shadow: var(--ctrl-shadow);
 }
 /* The bar's transform makes it a stacking context, so its More / Add
    flyout can't rise above the bar's own tier. An open flyout is a
@@ -2408,41 +2471,9 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .map-controls.menu-open {
     z-index: calc(var(--z-controls) + 30);
 }
-/* Light + high-contrast: bar flips to a white pill with slate icons
-   so it reads as the same chrome family as the HUD cards + Layers
-   panel, matching the rest of the chrome on the white chart.
-   Buttons inside follow via .ctrl-btn overrides below.
-   `.theme-effective-light` is set on <html> by themeApply.js whenever
-   the resolved palette is light (theme-light, theme-high-contrast,
-   OR theme-system on a light OS), so one selector per rule covers
-   all three. */
-.theme-effective-light .map-controls {
-    /* Fully opaque, matching the dark-theme bar above; slight
-       translucency isn't perceptible to the helm's eye. */
-    background: #ffffff;
-    border-color: rgba(15, 23, 42, 0.10);
-    /* Single 8-px-blur shadow; a stacked pair would double the
-       compositor work on every bar repaint. The single tight shadow
-       still reads as floating chrome on a busy white chart. */
-    box-shadow: 0 4px 8px rgba(15, 23, 42, 0.20);
-}
-.theme-effective-light .ctrl-btn {
-    color: rgba(15, 23, 42, 0.70);
-}
-.theme-effective-light .ctrl-btn:hover {
-    background: rgba(15, 23, 42, 0.06);
-    color: var(--sk-text);
-}
-.theme-effective-light .ctrl-btn.active {
-    background: rgba(var(--sk-accent-rgb), 0.18);
-    color: var(--sk-text);
-}
-.theme-effective-light .ctrl-sep {
-    background: rgba(15, 23, 42, 0.10);
-}
-
 /* Icon + label button with clean hover/active states. */
 .ctrl-btn {
+    position: relative;   /* holds the dots and glows of ::after */
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -2451,7 +2482,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     background: transparent;
     border: none;
     border-radius: 10px;
-    color: rgba(255,255,255,0.65);
+    color: var(--ctrl-ink);
     padding: 6px 6px;
     min-width: 46px;
     font-size: 0.65rem;
@@ -2474,8 +2505,8 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 }
 
 @media (hover: hover) { .ctrl-btn:hover {
-    background: rgba(255,255,255,0.06);
-    color: #fff;
+    background: var(--ctrl-hover-bg);
+    color: var(--ctrl-hover-ink);
 } }
 @media (hover: hover) { .ctrl-btn:hover .ctrl-ico { opacity: 1; } }
 
@@ -2484,9 +2515,9 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 }
 
 .ctrl-btn.active {
-    background: rgba(var(--sk-accent-rgb), 0.2);
-    color: #fff;
-    box-shadow: inset 0 0 0 1px rgba(var(--sk-accent-rgb), 0.35);
+    background: var(--ctrl-active-bg);
+    color: var(--ctrl-active-ink);
+    box-shadow: inset 0 0 0 1px var(--ctrl-active-ring);
 }
 .ctrl-btn.active .ctrl-ico { color: var(--sk-accent); opacity: 1; }
 
@@ -2503,34 +2534,27 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .ctrl-sep {
     width: 1px;
     margin: 4px 2px;
-    background: rgba(255,255,255,0.08);
+    background: var(--ctrl-sep);
     align-self: stretch;
 }
 
-/* MOB: safety-critical, high-visibility variant. The `:root .ctrl-btn`
-   prefix lifts specificity above every theme / night override of
-   .ctrl-btn (`.theme-effective-light .ctrl-btn.active`,
-   `.night-mode-global .ctrl-btn:hover`, ...) so MOB keeps its danger
-   ink and fill in every palette regardless of source order. */
-:root .ctrl-btn.ctrl-btn-danger {
+/* MOB: safety-critical, high-visibility variant, after every state of
+   .ctrl-btn, so that it keeps its danger ink and fill in all of them. */
+.ctrl-btn.ctrl-btn-danger {
     color: var(--sev-danger);
 }
-@media (hover: hover) { :root .ctrl-btn.ctrl-btn-danger:hover {
+@media (hover: hover) { .ctrl-btn.ctrl-btn-danger:hover {
     background: rgba(var(--sev-danger-rgb), 0.15);
     color: var(--sev-danger);
 } }
-:root .ctrl-btn.ctrl-btn-danger.active {
+.ctrl-btn.ctrl-btn-danger.active {
     background: rgba(var(--sev-danger-rgb), 0.35);
     color: var(--sk-text);
     box-shadow: inset 0 0 0 1px rgba(var(--sev-danger-rgb), 0.6);
 }
-:root .ctrl-btn.ctrl-btn-danger.active .ctrl-ico { color: var(--sev-danger); }
+.ctrl-btn.ctrl-btn-danger.active .ctrl-ico { color: var(--sev-danger); }
 /* MOB-active glow: painted once on a pseudo-element, only its opacity
    animates, so the compositor never re-rasterises a box-shadow. */
-.ctrl-btn-danger.active,
-.ctrl-btn-confirming {
-    position: relative;
-}
 .ctrl-btn-danger.active::after,
 .ctrl-btn-confirming::after {
     content: "";
@@ -2560,21 +2584,20 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    arms, second tap invokes. Flashing accent (same palette as the
    resource delete confirm) reads as "acknowledged, tap again to
    commit". Animation killed under reduced-motion (see end of file). */
-/* Same :root lift as MOB above; listed with :hover / .active so the
-   armed state also beats the MOB hover and active rules. */
-:root .ctrl-btn.ctrl-btn-confirming,
-:root .ctrl-btn.ctrl-btn-confirming:is(:hover, .active) {
+/* Listed with :hover / .active so the armed state also beats the MOB hover
+   and active rules. */
+.ctrl-btn.ctrl-btn-confirming,
+.ctrl-btn.ctrl-btn-confirming:is(:hover, .active) {
     background: var(--alarm-danger-bg);
     color: var(--alarm-danger-fg);
     box-shadow: inset 0 0 0 2px var(--sev-danger);
 }
-:root .ctrl-btn.ctrl-btn-confirming .ctrl-ico { color: inherit; }
+.ctrl-btn.ctrl-btn-confirming .ctrl-ico { color: inherit; }
 .ctrl-btn-confirming::after {
     box-shadow: 0 0 0 3px rgba(var(--sev-danger-rgb), 0.35);
     animation-duration: 0.9s;
 }
 
-/* .map-btn is used by route edit bar, dialogs, and context menu items. */
 .map-btn {
     /* inline-flex + alignment so buttons with inline SVG icons (like
        the History "Boat" button) line up flush with plain-text
@@ -2591,14 +2614,10 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     line-height: 1.2;
     min-height: 32px;
     box-sizing: border-box;
-    /* Opaque, no backdrop-filter. .map-btn is used by the route
-       edit bar, dialogs, and context-menu rows, all of which paint
-       continuously while open; a blur would cost a per-frame
-       backdrop sample per instance. */
-    background: rgb(30, 34, 44);
-    border: 1px solid rgba(255,255,255,0.1);
+    background: var(--btn-bg);
+    border: 1px solid var(--btn-border);
     border-radius: 8px;
-    color: rgba(255,255,255,0.85);
+    color: var(--btn-ink);
     padding: 6px 12px;
     font-size: 0.78rem;
     font-weight: 500;
@@ -2610,9 +2629,12 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     white-space: nowrap;
 }
-@media (hover: hover) { .map-btn:hover {
-    background: rgba(45, 50, 62, 0.95);
-    border-color: rgba(255,255,255,0.2);
+/* A disabled one doesn't answer. :where adds no weight, so that a state or a
+   variant below wins. */
+@media (hover: hover) { .map-btn:where(:not(:disabled)):hover {
+    background: var(--btn-hover-bg);
+    border-color: var(--btn-hover-border);
+    color: var(--btn-hover-ink);
 } }
 /* Cap inline-SVG glyphs so a stray 24x24 icon doesn't blow the
    button height; the Icons class currently ships 20 px but a later
@@ -2624,9 +2646,9 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     flex-shrink: 0;
 }
 .map-btn.active {
-    background: rgba(var(--sk-accent-rgb), 0.25);
-    border-color: rgba(var(--sk-accent-rgb), 0.5);
-    color: #fff;
+    background: var(--btn-active-bg);
+    border-color: var(--btn-active-border);
+    color: var(--btn-active-ink);
 }
 /* Disabled state for any map-btn. Default browser styling on a dark
    panel is near-identical to the enabled look, so buttons in a
@@ -2637,10 +2659,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     opacity: 0.45;
     cursor: progress;
     filter: saturate(0.6);
-}
-.map-btn:disabled:hover {
-    background: rgba(30, 34, 44, 0.9);   /* no hover change while disabled */
-    border-color: rgba(255,255,255,0.1);
 }
 
 /* Loading-cancel state: same .map-btn but the button stays enabled
@@ -2656,69 +2674,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     background: var(--sev-warn-bg);
     border-color: var(--sev-warn);
 }
-.theme-effective-light .map-btn.loading-cancel {
-    background: var(--sk-surface);
-    border-color: var(--sev-warn);
-    color: var(--sev-warn);
-}
-
-/* Light + high-contrast: .map-btn inverts so it reads as a button
-   sitting on a white panel (History controls, Settings forms). The
-   dark-chrome default is tuned for the always-dark map context; on
-   a light panel it looked like a black blob with white text. Driven
-   by .theme-effective-light (set on <html> by themeApply.js) so the
-   override block doesn't repeat per theme name. */
-.theme-effective-light .map-btn {
-    background: var(--sk-surface);
-    border-color: var(--sk-border);
-    color: var(--sk-text);
-}
-.theme-effective-light .map-btn:hover {
-    background: var(--sk-surface-hover);
-    border-color: var(--sk-text-muted);
-}
-.theme-effective-light .map-btn.active {
-    background: rgba(var(--sk-accent-rgb), 0.20);
-    border-color: var(--sk-accent);
-    color: var(--sk-text);
-}
-.theme-effective-light .map-btn:disabled:hover {
-    background: var(--sk-surface);
-    border-color: var(--sk-border);
-}
-
-/* Night mode button */
-.night-mode-global .map-btn {
-    background: rgba(30, 5, 5, 0.9);
-    color: #ffb8b8;
-    border-color: rgba(255, 100, 100, 0.2);
-}
-.night-mode-global .map-btn:hover {
-    color: #ffd4d4;
-}
-.night-mode-global .map-btn.active {
-    background: rgba(180, 40, 40, 0.3);
-    border-color: rgba(180, 40, 40, 0.5);
-}
-
-/* Night mode for the control bar. */
-.night-mode-global .map-controls {
-    background: rgba(30, 5, 5, 0.9);
-    border-color: rgba(255, 100, 100, 0.15);
-}
-.night-mode-global .ctrl-btn {
-    color: rgba(255, 180, 180, 0.7);
-}
-.night-mode-global .ctrl-btn:hover {
-    background: rgba(255, 100, 100, 0.1);
-    color: #ffd4d4;
-}
-.night-mode-global .ctrl-btn.active {
-    background: rgba(200, 60, 60, 0.25);
-    color: var(--sk-text);
-    box-shadow: inset 0 0 0 1px rgba(200, 60, 60, 0.5);
-}
-
 /* Night-mode coverage for Bootstrap button classes used on the Settings
    page (Night/Day toggle, sailing-mode group, "Remove Polar"). Without
    these rules the outline buttons stay white on the red-shifted bg and
@@ -3203,8 +3158,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     }
     /* Prefixed: the strip keeps its size on a compact map. */
     .map-container > .hud-safety-strip { --hud-font-value: 1.8rem; }
-    /* Nav links */
-    .nav-item .nav-link {
+    .resources-tabs .nav-link {
         min-height: 48px;
         display: flex;
         align-items: center;
@@ -3215,7 +3169,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 html {
     /* Inherited: no grey flash on tap; controls show their own states. */
     -webkit-tap-highlight-color: transparent;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
     /* Disable browser pinch-zoom + double-tap-zoom everywhere. Single-
        finger pan (both axes) still works, so scrollable pages like
        Settings / Resources / Dashboard stay scrollable. The chart's
@@ -3242,10 +3196,9 @@ html {
     }
 }
 
-/* Fullscreen (real API or the iPad .ios-fullbleed fallback) needs no
-   height rules of its own: <main> is always --app-height with its own
-   overflow-y:auto (MainLayout.razor.css), so overflowing pages scroll
-   inside it whatever the browser does with the document scroller. */
+/* Fullscreen keeps the topbar: it holds the only button that ends it, beside
+   the zoom, night and connection controls. Heights need no rules of their own:
+   <main> is always --app-height and scrolls inside (MainLayout.razor.css). */
 :fullscreen {
     overscroll-behavior: none;
 }
@@ -3275,44 +3228,6 @@ html {
 @keyframes route-stopping-pulse {
     0%        { opacity: 0.65; }
     50%, 100% { opacity: 0.45; }
-}
-
-/* Overscroll / rubber-band containment. Scoping this to html + body
-   (not just .map-container) is what actually stops iOS Safari from
-   reading a downward drag as "reveal URL bar" or "exit fullscreen".
-   The gesture fires at the document level, so a hint on
-   .map-container alone is too late. We DO NOT set
-   overflow:hidden here - that would block legit scrolling on
-   Settings / History / Resources. Just the overscroll hint. */
-html, body {
-    overscroll-behavior: none;
-}
-
-/* iOS "fullbleed" fallback for the app-level fullscreen toggle. iPad
-   Safari's Fullscreen API only works for <video>; the topbar button
-   instead toggles this class on <html> so the sidebar collapses to an
-   icon rail (via Settings.SidebarCollapsed mirrored from
-   OnFullscreenChanged), giving the chart more room within the viewport
-   iOS permits. The browser's own URL bar stays - we can't hide that
-   from JS. Home-screen-installed PWAs get true fullscreen via
-   manifest.json display:standalone, no toggle needed.
-
-   Note: the topbar is NOT hidden in fullscreen. Hiding it would
-   claw back 3rem for the map but remove the only visible
-   exit-fullscreen control along with the zoom / night / liveness
-   chips the helm relies on; map-container's
-   default `var(--content-height)` already leaves room for the topbar
-   without overflow, and Settings / History / Resources scroll the
-   document naturally. */
-
-.map-container {
-    overscroll-behavior: none;
-    /* touch-action: pan-x pan-y tells the browser "we'll handle
-       x/y panning ourselves; don't trigger pull-to-refresh or
-       exit-fullscreen gestures". Without this, iOS Safari reads a
-       finger-drag-down on the map as "pull to refresh" and un-
-       fullscreens the tab. */
-    touch-action: pan-x pan-y;
 }
 
 /* The charts: suppress iOS text selection and the Copy / Look Up
@@ -3556,43 +3471,11 @@ html, body {
    mobile-native "alert bar" UX. On wide helm displays (>= 900px) the
    stack compresses to a centred 680px column so three alarms don't
    swallow the top ~180px of the map viewport on a 1920px screen. */
-/* Sidebar width tokens read by the alarm banner below. Must live
-   in the global stylesheet (not MainLayout.razor.css) so the
-   var inheritance flows cleanly to .alarm-banner-stack regardless
-   of Blazor CSS isolation scope attributes. */
+/* The sidebar's width: it takes it (MainLayout.razor.css), and what is fixed to
+   the viewport keeps clear of it. 10 rem hold every label without a wrap, 4 rem
+   the icons alone. */
 .page                      { --page-sidebar-width: 10rem; }
 .page.sidebar-collapsed    { --page-sidebar-width: 4rem; }
-
-/* Collapsed-rail icon centring. Bootstrap's px-3 on .nav-item leaves
-   16 px of padding on each side, but the rail is only 64 px wide; the
-   .nav-link auto-sized to its 19 px icon + 8 px padding inside that
-   leftover 32 px window, ending up 25 px from the rail's left edge
-   but only 20 px from the right - visibly off-centre. Zero out the
-   horizontal padding on .nav-item and stretch .nav-link to 100 %, so
-   justify-content: center actually centres the icon in the full
-   rail width. Lives in the global stylesheet because Blazor CSS
-   isolation in NavMenu.razor.css scopes its rules to the NavMenu
-   host attribute, which .page doesn't carry. */
-.page.sidebar-collapsed .nav-item {
-    padding-left: 0;
-    padding-right: 0;
-}
-.page.sidebar-collapsed .nav-link {
-    width: 100%;
-    box-sizing: border-box;
-    justify-content: center;
-    padding: 0.5rem;
-}
-/* Compact devices show the menu as a drawer with labels, never the
-   collapsed rail, so the rail centring above does not apply. */
-@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .page.sidebar-collapsed .nav-item { padding-left: 1rem; padding-right: 1rem; /* px-3 */ }
-    .page.sidebar-collapsed .nav-link {
-        justify-content: flex-start;
-        gap: 0.6rem;
-        padding: 0.4rem 0.75rem;
-    }
-}
 
 /* Alarm banner stack: always centered on the CONTENT area, never on
    the raw viewport. We offset by half the sidebar width so the
@@ -3772,9 +3655,6 @@ html, body {
 .alarm-body-hold {
     position: relative;
     overflow: hidden;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
 }
 .alarm-body-hold .alarm-hold-hint {
     display: block;
@@ -4864,6 +4744,34 @@ html, body {
     --hud-btn-bg-hover:     rgba(255, 100, 100, 0.14);
     --hud-btn-border:       rgba(255, 100, 100, 0.25);
     --hud-btn-border-hover: rgba(255, 100, 100, 0.5);
+    --ctrl-bg:              rgba(30, 5, 5, 0.9);
+    --ctrl-border:          rgba(255, 100, 100, 0.15);
+    --ctrl-shadow:          0 4px 8px rgba(0, 0, 0, 0.4);
+    --ctrl-sep:             rgba(255, 100, 100, 0.15);
+    --ctrl-ink:             rgba(255, 180, 180, 0.7);
+    --ctrl-hover-bg:        rgba(255, 100, 100, 0.1);
+    --ctrl-hover-ink:       #ffd4d4;
+    --ctrl-active-bg:       rgba(200, 60, 60, 0.25);
+    --ctrl-active-ink:      var(--sk-text);
+    --ctrl-active-ring:     rgba(200, 60, 60, 0.5);
+    --btn-bg:               rgba(30, 5, 5, 0.9);
+    --btn-border:           rgba(255, 100, 100, 0.2);
+    --btn-ink:              #ffb8b8;
+    --btn-hover-bg:         var(--btn-bg);
+    --btn-hover-border:     var(--btn-border);
+    --btn-hover-ink:        #ffd4d4;
+    --btn-active-bg:        rgba(180, 40, 40, 0.3);
+    --btn-active-border:    rgba(180, 40, 40, 0.5);
+    --btn-active-ink:       var(--btn-ink);
+    /* The buttons' family. One that is on is filled: it lies on the chart. */
+    --chip-bg:              var(--btn-bg);
+    --chip-border:          var(--btn-border);
+    --chip-ink:             rgba(255, 184, 184, 0.7);
+    --chip-shadow:          none;
+    --chip-hover-border:    rgba(255, 100, 100, 0.4);
+    --chip-active-bg:       rgb(75, 16, 16);
+    --chip-active-border:   rgba(180, 40, 40, 0.8);
+    --chip-active-ink:      #ffd4d4;
     /* No violet on a red-shifted chart: shape and place say "route edit". */
     --route-edit-accent:      var(--sk-text);
     --route-edit-ink:         var(--sk-text);
@@ -5013,12 +4921,10 @@ html, body {
 /* Mobile responsive: control-bar tweaks. HUD card density is set by the
    size tokens, never by padding or font rules on .hud-card.
 
-   Bar overflow strategy: secondary buttons (Centre / Orient / Add /
-   Fit / Anchor / MOB) marked with .ctrl-btn-overflow disappear from
-   the bar and surface in the More menu instead (those More items
-   carry .ctrl-more-overflow and are hidden at >= 601 px). Keeps the
-   bar to the essentials - Follow, Stop (when active), Layers - so
-   it fits one row even on a phone.
+   Bar overflow strategy: secondary buttons (.ctrl-btn-overflow: Centre,
+   Anchor, Stop, Fit, Add, Measure, Race) leave the bar, and the More menu
+   shows their rows (.ctrl-more-overflow) instead, so that the bar fits one
+   row even on a phone.
 
    HUD layout strategy on a compact map: the corner cards stay in their
    corners and drop to text-only readings (no dials, no hero type), so
@@ -5069,11 +4975,10 @@ html, body {
         justify-content: center;
         gap: 4px;
     }
-    /* Compact bar: More / Follow / MOB / Layers (plus Stop while a
-       route is active). 48 px targets with 12 px labels: big enough
-       for a cold, wet thumb and still readable at arm's length. Bar
-       height = 48 + 12 (padding) + 2 (border) = 62 px, which the
-       --ctrl-bar-height token above must match. */
+    /* Compact bar: More / Follow / MOB / Layers. 48 px targets with
+       12 px labels: big enough for a cold, wet thumb and still readable
+       at arm's length. Bar height = 48 + 12 (padding) + 2 (border) =
+       62 px, which the --ctrl-bar-height token above must match. */
     .ctrl-btn {
         padding: 4px 6px;
         font-size: 0.75rem;
@@ -5361,25 +5266,18 @@ html, body {
 
     /* Connection chip: the dot alone is the pre-attentive cue; the
        title tooltip (long-press) carries the verbose state. Never
-       hidden. !important because the default chip rules sit after
-       this block. */
-    .connection-status-text { display: none !important; }
+       hidden. !important where the chip's own rules, after this
+       block, say otherwise. */
+    .connection-status-text { display: none; }
     .connection-status {
-        display: inline-flex !important;
-        flex: 0 0 auto !important;
+        flex: 0 0 auto;
         padding: 0 4px !important;
-        margin: 0 !important;
-        min-width: 0 !important;
         background: transparent !important;
         border: none !important;
         font-size: 0 !important;       /* no line box around the dot */
-        cursor: help !important;
+        cursor: help;
     }
-    .connection-dot {
-        margin-right: 0 !important;
-        width: 8px !important;
-        height: 8px !important;
-    }
+    .connection-dot { margin-right: 0; }
     .connection-retry {
         padding: 0 8px;
         font-size: 0.85rem;
@@ -5389,6 +5287,7 @@ html, body {
        width the zoom pair gives up (.topbar-search-active). 16 px font
        stops iOS Safari zooming the page on focus. */
     .topbar-search {
+        position: static;   /* the results hang off the row, below */
         flex: 0 0 auto;
         max-width: none;
     }
@@ -5409,13 +5308,11 @@ html, body {
        yields, Night and Fullscreen are hidden), so the spinner / clear
        slot measured from the row's right edge (4 px padding) lands on
        the input's last 44 px, which its padding keeps free of text. */
-    .topbar-search { position: static; }
     .topbar-search-dropdown {
         left: 4px;
         right: 4px;
         top: calc(100% + 2px);
     }
-    .topbar-search-input { padding-right: 44px; }
     .topbar-search-clear {
         right: 4px;
         width: 44px;
@@ -5424,6 +5321,7 @@ html, body {
     .topbar-search-spinner { right: 17px; }
     .topbar-search-input {
         height: 44px;
+        padding-right: 44px;
         font-size: 16px;
         text-overflow: ellipsis;
     }
@@ -5958,15 +5856,14 @@ html:fullscreen .chart-panel {
 /* Danger tint for destructive action buttons in the Layers list
    (Delete on route / waypoint rows). Same red family as the alarm
    banner so the row reads as "this button deletes" at a glance. The
-   second selector outranks every look's own .map-btn. */
+   second selector outranks a hovered .map-btn. */
 .route-action-danger,
-:root .map-btn.route-action-danger {
+.map-btn.route-action-danger {
     color: var(--sev-danger);
     border-color: rgba(var(--sev-danger-rgb), 0.5);
     background: var(--sev-danger-bg);
 }
-.route-action-danger:hover,
-:root .map-btn.route-action-danger:hover {
+.route-action-danger:hover {
     border-color: var(--sev-danger);
 }
 
@@ -6063,12 +5960,10 @@ html:fullscreen .chart-panel {
     border: 1px solid var(--panel-border);
 }
 
-/* Radar status pill next to the device name. Standby = grey (no
-   sweep), transmit = green (live data), warming / preparing = amber
-   (about to come up). "off" is power=0; rare but distinct from standby.
-   One pill per radar (RadarStreamChip); nowrap keeps "NO DATA" on one
-   line in the narrow HUD card. */
-.radar-status-chip {
+/* A pill beside a name that says its state: a radar's (RadarStreamChip, one
+   per radar) and what is special about a region. nowrap keeps "NO DATA" on
+   one line in the narrow HUD card. */
+.status-chip {
     display: inline-block;
     white-space: nowrap;
     font-size: 0.6rem;
@@ -6081,13 +5976,16 @@ html:fullscreen .chart-panel {
     border: 1px solid transparent;
 }
 /* Tokens only, so night mode and the light themes recolour the chips:
-   that the antenna radiates must show in sunlight. NO DATA and NO HDG say
-   why an open overlay paints nothing (RadarStreamChip). */
+   that the antenna radiates must show in sunlight. Standby has no sweep,
+   transmit sends; warming and preparing come up soon. NO DATA and NO HDG say
+   why an open overlay paints nothing. */
 .radar-status-standby  { background: transparent; color: var(--sk-text-muted); border-color: currentColor; }
 .radar-status-transmit { background: var(--sev-ok-bg); color: var(--sev-ok); border-color: currentColor; }
+.status-chip-warn,
 .radar-status-warming,
 .radar-status-preparing,
 .radar-status-nodata { background: var(--sev-warn-bg);   color: var(--sev-warn);   border-color: rgba(var(--sev-warn-rgb), 0.45); }
+.status-chip-danger,
 .radar-status-off,
 .radar-status-nohdg  { background: var(--sev-danger-bg); color: var(--sev-danger); border-color: rgba(var(--sev-danger-rgb), 0.45); }
 
@@ -6599,7 +6497,8 @@ html:fullscreen .chart-panel {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
+    color: var(--sk-top-row-text);
     padding: 3px 10px;
     border-radius: 12px;
     transition: color 0.3s ease, background-color 0.3s ease;
@@ -6956,10 +6855,9 @@ button.hud-card-progress {
 
 /* Prev / Next waypoint step buttons in the route HUD card. Sit
    either side of the WP-progress chip and round-trip through
-   SignalK's course API (RouteLegMoves.MoveLegAsync).
-   Sized at 28px so they clear the 44px iOS tap-target floor when
-   counting their padding. Disabled state at the route endpoints
-   reads as "no further forward / back" rather than a no-op tap. */
+   SignalK's course API (RouteLegMoves.MoveLegAsync). Disabled state at
+   the route endpoints reads as "no further forward / back" rather than a
+   no-op tap. */
 .route-wp-step-btn {
     appearance: none;
     background: transparent;
@@ -6968,8 +6866,6 @@ button.hud-card-progress {
     border-radius: 4px;
     padding: 0 6px;
     margin: 0 2px;
-    min-width: 28px;
-    height: 24px;
     line-height: 1;
     font-size: 1rem;
     cursor: pointer;
@@ -6984,9 +6880,6 @@ button.hud-card-progress {
 .route-wp-step-btn:disabled {
     opacity: 0.35;
     cursor: not-allowed;
-}
-@media (pointer: coarse) {
-    .route-wp-step-btn { min-width: 36px; height: 32px; }
 }
 
 /* Small HUD layout: route card pulls prev/next buttons OUT of the
@@ -7018,10 +6911,8 @@ button.hud-card-progress {
 }
 /* Pad the metric row + route-total row away from the side buttons
    so the BRG / DTW / TTG chips don't slide under the prev/next
-   glyphs. 56 px = chevron coarse-pointer width (36 px) + 4 px
-   left/right offset + 16 px breathing space, a real visible gap on
-   every screen width without the metrics row needing to grow (at
-   44 px the closest metric sits almost flush against the arrow). */
+   glyphs. 56 px = 4 px left/right offset + 2 px margin + 44 px chevron
+   + 6 px of air, to which the card's own padding adds. */
 .route-panel-compact .route-info-row,
 .route-panel-compact .route-total-row {
     padding-left: 56px;
@@ -7159,30 +7050,8 @@ button.hud-card-progress {
     position: relative;
     display: inline-flex;
 }
-/* Dot on the More button when any contained toggle is active, so an
-   "on" state doesn't hide behind a closed menu. */
-.ctrl-btn-dot::after {
-    content: "";
-    position: absolute;
-    top: 4px;
-    right: 4px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--sev-warn);
-    box-shadow: 0 0 4px var(--sev-warn);
-}
-.ctrl-btn { position: relative; }  /* anchor for ::after */
-/* HoldsChart's marker: takes no room and no taps, and has a width only while
-   what it stands in is shown (js/holdsChart.js). */
-.holds-chart {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    pointer-events: none;
-}
-/* Dot on Free while the chart will follow the boat again by itself: calm, as
-   nothing is wrong. */
+/* Dots on the bar. */
+.ctrl-btn-dot::after,
 .ctrl-btn-waiting::after {
     content: "";
     position: absolute;
@@ -7191,7 +7060,23 @@ button.hud-card-progress {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--sk-accent);
+}
+/* On More, when a toggle in its menu is on: no "on" state hides behind a
+   closed menu. */
+.ctrl-btn-dot::after {
+    background: var(--sev-warn);
+    box-shadow: 0 0 4px var(--sev-warn);
+}
+/* On Free, while the chart will follow the boat again by itself: calm, as
+   nothing is wrong. */
+.ctrl-btn-waiting::after { background: var(--sk-accent); }
+/* HoldsChart's marker: takes no room and no taps, and has a width only while
+   what it stands in is shown (js/holdsChart.js). */
+.holds-chart {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
 }
 
 /* Behind the Add and the More menu: a tap outside closes them. */
@@ -7688,7 +7573,7 @@ button.hud-card-progress {
 /* Editing: state, target and Stby only; see HudAutopilotCard. */
 .autopilot-panel.ap-compact { min-width: 0; }
 
-.ap-engaged { border: 1px solid rgba(var(--sev-ok-rgb), 0.5); }
+.autopilot-panel.ap-engaged { border: 1px solid rgba(var(--sev-ok-rgb), 0.5); }
 
 .ap-state {
     font-size: 0.9rem;
@@ -7697,22 +7582,12 @@ button.hud-card-progress {
     margin: 2px 0;
     color: var(--sev-warn);
 }
-.ap-engaged .ap-state { color: var(--sev-ok); }
+.autopilot-panel.ap-engaged .ap-state { color: var(--sev-ok); }
 
 /* The last word of an autopilot that sends only changes: readable, but
    never like a live one. */
 .hud-last-reported { opacity: 0.65; font-style: italic; }
 .autopilot-panel.ap-unconfirmed .ap-state { font-style: italic; }
-
-/* Radar HUD shares .ap-engaged with the autopilot card to read as
-   "this card is in an active state", but the AP rule puts a green
-   border on EVERY .ap-engaged, so
-   "Transmit on" would light the radar card with the autopilot's
-   engage green - confusing (radar isn't AP) and visible even under
-   night mode. Neutralise the green tint on the radar card
-   so the border matches the rest of the HUD chrome; the green
-   "TRANSMIT" status chip already signals the live state. */
-.radar-hud-panel.ap-engaged { border: 1px solid var(--hud-card-stroke-out); }
 
 .ap-controls {
     display: flex;
@@ -7736,7 +7611,6 @@ button.hud-card-progress {
     padding: 6px 10px;
     font-size: 0.78rem;
     font-weight: 600;
-    min-width: 36px;
     border-radius: 6px;
     border: 1px solid var(--hud-btn-border);
     background: var(--hud-btn-bg);
@@ -7765,7 +7639,6 @@ button.hud-card-progress {
     padding: 5px 10px;
     font-size: 0.72rem;
     font-weight: 500;
-    min-width: 44px;
     border-radius: 6px;
     border: 1px solid var(--hud-btn-border);
     background: transparent;
@@ -7776,13 +7649,13 @@ button.hud-card-progress {
     transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 @media (hover: hover) { .ap-mode-btn:hover { border-color: var(--sk-accent); color: var(--sk-text); } }
-/* 44 px to hit WCAG 2.5.5 AAA. Engage / mode select are safety-critical
-   on a boat; missing the tap is worse than a slightly larger panel. */
+/* Over the 44 px every button of a card has: these steer the boat, and
+   missing the tap is worse than a slightly larger panel. */
 @media (any-pointer: coarse) {
-    .ap-btn { min-height: 44px; padding: 8px 14px; font-size: 0.8rem; }
+    .ap-btn { padding: 8px 14px; font-size: 0.8rem; }
     .ap-controls .ap-btn { min-width: 48px; min-height: 48px; }
     .ap-modes { gap: 8px; }
-    .ap-mode-btn { min-height: 44px; padding: 8px 12px; font-size: 0.75rem; }
+    .ap-mode-btn { padding: 8px 12px; font-size: 0.75rem; }
 }
 .ap-mode-btn.active {
     /* Active fill + inset border drive off --sk-accent-rgb so the
@@ -7804,9 +7677,8 @@ button.hud-card-progress {
     background: rgba(var(--sk-accent-rgb), 0.30);
 }
 
-/* Radar HUD card. Shares the autopilot card's chrome (.ap-engaged
-   border tint when transmitting; .ap-mode-btn for the power button).
-   Sits at the top of the bottom-right HUD stack. */
+/* Radar HUD card, at the top of the bottom-right HUD stack. Its buttons are
+   the autopilot card's. */
 .radar-hud-panel { min-width: 160px; text-align: center; }
 
 /* Picker shown only when more than one radar is detected. Sized like
@@ -7850,10 +7722,6 @@ button.hud-card-progress {
     margin: 6px 0 4px;
 }
 .radar-hud-range-step {
-    /* Smaller buttons keep the row height down so the radar card
-       doesn't dominate the bottom-right HUD stack. Still wide enough
-       to tap cleanly through gloves. */
-    min-width: 24px;
     padding: 2px 6px;
     font-weight: 600;
     font-size: 0.85rem;
@@ -7876,14 +7744,11 @@ button.hud-card-progress {
 }
 
 /* Power row reuses .ap-modes layout for spacing parity with the
-   autopilot card; .radar-hud-power is just a hook for future tweaks
-   without touching the AP rules. */
+   autopilot card. */
 .radar-hud-power { margin-top: 2px; }
 .radar-hud-power-btn {
-    /* Smaller power button to match the trimmed range row. */
     padding: 4px 10px;
     font-size: 0.8rem;
-    min-height: 28px;
 }
 
 /* Big screen mode: scales every cockpit-distance-relevant element
@@ -7958,32 +7823,11 @@ button.hud-card-progress {
     border-radius: 16px;
 }
 
-/* Big-type: ctrl-btn min-height bumps to 56 + padding 10/14 +
-   .map-controls padding (4 default, 6 with pointer:coarse) +
-   2px border. Bar renders ~66px on mouse, ~70px with touch.
-   Cover the worst case (touch, which is the dominant big-type
-   user -- helm screens are typically capacitive).
-   Two layers:
-     (a) Bump --ctrl-bar-height for big mode so any future
-         consumer of the variable picks up the right value.
-     (b) Hard-set .hud-stack-bc bottom because the calc-based
-         --panel-bottom defined at :root doesn't always re-evaluate
-         the inherited override on every browser/cache combination
-         (Safari has shipped two different evaluation orders for
-         var() inside calc() inside custom-property values), so (a)
-         alone can leave the gap missing. The hard value uses the
-         variable directly so a
-         future --ctrl-bar-offset / --panel-gap change still
-         lands here. */
 .page.page-big-type {
-    /* 64 px button + 20 px padding... see .ctrl-btn above: 64 + 12
-       (bar padding) + 2 (border) = 78. */
+    /* 64 px button, 12 px padding, 2 px border. */
     --ctrl-bar-height: 78px;
     --ctrl-bar-height-compact: 78px;
     --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
-}
-.page.page-big-type .hud-stack-bc {
-    bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
 }
 
 /* Big screen mode: toast notifications. The toast stack lives
@@ -8040,24 +7884,23 @@ button.hud-card-progress {
     height: var(--content-height);
     width: 100%;
     overflow: hidden;
-    /* isolation: isolate scopes child z-indexes (the history-top-bar
-       at z 900, the table overlay at z 850) to a stacking context
-       owned by .history-page itself. Without this they leak into
-       the document root stacking context and compete with the
-       alarm-banner-stack - which is also at --z-modal: 900 - so
-       a banner could land BEHIND the history-top-bar at the same z.
-       As a sealed stacking context, the page lets the banner (in
-       MainLayout, at the document root) render above it cleanly. */
+    /* Isolated: these order the page's own layers and never meet the app's
+       tiers. */
     isolation: isolate;
+    --z-history-controls: 1;
+    --z-history-table: 2;
+    --z-history-status: 3;
+    --z-history-bar: 4;
+    --z-history-detail: 5;
 }
+/* Over the map, under all of them: its own tier is the Map page's. */
+.history-page .chart-unavailable { z-index: 0; }
 .history-top-bar {
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border-bottom: 1px solid var(--panel-border);
     padding: 8px 16px;
-    /* Above the table overlay (z 850) so when the table is on top
-       the filters chrome stays accessible. */
-    z-index: calc(var(--z-popup) + 50);   /* history top bar: above the table view */
+    z-index: var(--z-history-bar);
     flex-shrink: 0;
 }
 .history-body {
@@ -8081,7 +7924,7 @@ button.hud-card-progress {
     transform: translateX(-50%);
     width: max-content;
     max-width: calc(100% - 96px);
-    z-index: calc(var(--z-popup) + 10);   /* load state: above the table view */
+    z-index: var(--z-history-status);
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border: 1px solid var(--panel-border);
@@ -8096,7 +7939,7 @@ button.hud-card-progress {
     bottom: 12px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: var(--z-controls);
+    z-index: var(--z-history-controls);
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border-radius: 10px;
@@ -8155,9 +7998,7 @@ button.hud-card-progress {
     overflow: hidden;
     display: flex;
     flex-direction: column;
-    /* Above the controls panel (z-index 800) so the trip list isn't
-       partially obscured by the playback bar that sits at bottom. */
-    z-index: var(--z-popup);
+    z-index: var(--z-history-table);
 }
 .history-table-scroll {
     flex: 1;
@@ -8169,6 +8010,12 @@ button.hud-card-progress {
 .history-trip-table {
     margin-bottom: 0;
     font-size: 0.875rem;
+    /* Bootstrap's .table derives its colours from --bs-table-color, which
+       data-bs-theme doesn't always turn with ours: the text would be lost on
+       one of the looks. */
+    --bs-table-color: var(--sk-text);
+    --bs-table-bg: transparent;
+    --bs-table-border-color: var(--sk-border);
 }
 .history-trip-table thead th {
     position: sticky;
@@ -8198,16 +8045,6 @@ button.hud-card-progress {
         padding-top: 12px;
         padding-bottom: 12px;
     }
-}
-
-/* Bootstrap's .table on the trip-list overlay re-derives colour from
-   --bs-table-color which our themed flip doesn't always remap (depends
-   on data-bs-theme on <html>). Pin the surface colours explicitly so
-   the table reads correctly on both dark and light. */
-.history-trip-table {
-    --bs-table-color: var(--sk-text);
-    --bs-table-bg: transparent;
-    --bs-table-border-color: var(--sk-border);
 }
 
 /* Use the project accent on inline checkboxes so checked-state
@@ -8360,9 +8197,7 @@ button.hud-card-progress {
    Slides over the table when the helm clicks a row. Built as an
    absolute-positioned overlay rather than a modal so it inherits
    the page's theme tokens cleanly without modal-backdrop opacity
-   ambiguity. Z-index sits above the table overlay (850) but below
-   the bottom controls strip's bottom-anchored panel so the helm can
-   still see "did I click on the right window?" at the bottom edge. */
+   ambiguity. */
 .history-trip-detail {
     position: absolute;
     inset: 12px;
@@ -8375,7 +8210,7 @@ button.hud-card-progress {
     border-radius: 10px;
     padding: 14px 18px;
     overflow-y: auto;
-    z-index: calc(var(--z-topbar) + 50);  /* trip detail: above the topbar, below alarms */
+    z-index: var(--z-history-detail);
     box-shadow: var(--panel-shadow);
     display: flex;
     flex-direction: column;
@@ -8588,9 +8423,10 @@ button.hud-card-progress {
     padding: 4px 12px;
     font-size: 0.72rem;
     border-radius: 14px;
-    border: 1px solid rgba(255,255,255,0.12);
-    background: rgba(10, 12, 18, 0.55);
-    color: rgba(255,255,255,0.55);
+    border: 1px solid var(--chip-border);
+    background: var(--chip-bg);
+    color: var(--chip-ink);
+    box-shadow: var(--chip-shadow);
     cursor: pointer;
     white-space: nowrap;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
@@ -8598,49 +8434,22 @@ button.hud-card-progress {
 }
 
 @media (hover: hover) { .chart-quick-chip:hover {
-    border-color: rgba(255,255,255,0.35);
+    border-color: var(--chip-hover-border);
     color: var(--sk-text);
 } }
 
-/* Light + high-contrast: chips invert to a white-pill with slate
-   ink so the cluster reads as paper-on-chart, not as dark-blue
-   blobs floating over the pastel basemap. Driven by
-   .theme-effective-light so the override block doesn't repeat per
-   theme name. */
-.theme-effective-light .chart-quick-chip {
-    background: rgba(255, 255, 255, 0.85);
-    border-color: rgba(15, 23, 42, 0.20);
-    color: rgba(15, 23, 42, 0.65);
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
-}
-.theme-effective-light .chart-quick-chip:hover {
-    border-color: rgba(15, 23, 42, 0.45);
-    color: var(--sk-text);
-}
-
-/* Active chip: solid accent fill + bold text. No leading-dot state
-   indicator (it reads poorly at small-chip sizes); the fill +
-   text-weight delta is strong enough on its own. */
+/* On: no leading dot, which reads poorly at this size. */
 .chart-quick-chip.active {
-    background: var(--sk-accent);
-    border-color: var(--sk-accent-dim);
-    color: var(--sk-on-accent);
+    background: var(--chip-active-bg);
+    border-color: var(--chip-active-border);
+    color: var(--chip-active-ink);
     font-weight: 600;
 }
-
-/* Light + high-contrast: active state keeps the white pill (so the
-   chip cluster doesn't drop a hard-blue blob into the middle of a
-   pastel chart) and signals "selected" via a thicker accent border
-   + accent ink + bold weight rather than a solid-blue fill. */
-.theme-effective-light .chart-quick-chip.active {
-    background: rgba(255, 255, 255, 0.92);
-    border-color: var(--sk-accent);
-    border-width: 2px;
-    /* Subtract 1 px from horizontal padding so the chip doesn't
-       jump in width when it gains the second border pixel. */
-    padding-left: 11px;
-    padding-right: 11px;
-    color: var(--sk-accent);
+/* On the white pill the state is in the border and the ink alone: both are
+   stronger. The second pixel of the border is drawn inside, so the chip keeps
+   its size. Not at night, which fills the chip over a light theme too. */
+:root.theme-effective-light:not(.night-mode-global) .chart-quick-chip.active {
+    box-shadow: inset 0 0 0 1px var(--chip-active-border), var(--chip-shadow);
     font-weight: 700;
 }
 
@@ -8859,11 +8668,6 @@ div.chart-notice-chip { cursor: default; }
     .map-container .route-edit-list.collapsible:not(.collapsed) {
         max-height: max(var(--edit-list-floor), min(50cqb, var(--edit-room)));
     }
-    /* The collapsed chip keeps the compact edge too; the base collapsed
-       rule (later in the file) pins it 10 px in. */
-    .map-container .route-edit-list.collapsed {
-        right: var(--hud-edge);
-    }
 }
 /* Compact map on a touch screen: 44 px rows, so more of the list fits
    in the sheet; the 44 px remove button sets the height. */
@@ -8909,13 +8713,6 @@ div.chart-notice-chip { cursor: default; }
        full amber frame on the dialog itself would read as "alarm"
        during normal-flow radius adjustment. */
     border-color: var(--anchor-edit-border);
-    /* Override the inherited flex-wrap: nowrap on .route-edit-bar.
-       Anchor's SetRadius mode renders title + Auto chip + 5 or 6 numeric
-       chips + Arm + Close which won't fit on one line at iPad-portrait
-       widths without chips running off the right edge. Wrap to a
-       second line when needed; the .anchor-edit-stats
-       title block claims a full first row via flex-basis: 100% below. */
-    flex-wrap: wrap;
     row-gap: 4px;
 }
 
@@ -9000,19 +8797,15 @@ div.chart-notice-chip { cursor: default; }
     min-width: 4.5rem;
 }
 /* Drop, and Move while armed, are amber like the active chip and the
-   drag handle: the safety tone of "this is about to change the anchor".
-   The three classes beat the base `.map-btn.active` in every theme;
-   without them light and high contrast paint these buttons in the
-   sky-blue accent, which reads as a different action on the same bar.
-   `color: var(--sk-text)` keeps the label readable across themes. */
-.anchor-edit-drop.map-btn.active,
-.anchor-edit-move.map-btn.active {
+   drag handle: the safety tone of "this is about to change the anchor". */
+.anchor-edit-drop.active,
+.anchor-edit-move.active {
     background: rgba(var(--sev-warn-rgb), 0.25);
     border-color: rgba(var(--sev-warn-rgb), 0.7);
     color: var(--sk-text);
 }
-.anchor-edit-drop.map-btn.active:hover,
-.anchor-edit-move.map-btn.active:hover {
+.anchor-edit-drop.active:hover,
+.anchor-edit-move.active:hover {
     background: rgba(var(--sev-warn-rgb), 0.35);
 }
 /* Drag instruction sub-line: amber, slightly stronger than the muted
@@ -9133,10 +8926,6 @@ div.chart-notice-chip { cursor: default; }
 .route-edit-list.collapsed {
     max-height: none;
     width: auto;
-    /* Right-align so the chip sits exactly where the expanded header
-       ends, not shifted left by the shrunk width. */
-    right: 10px;
-    left: auto;
 }
 
 .route-edit-list-header {
@@ -10057,7 +9846,6 @@ div.chart-notice-chip { cursor: default; }
            speed card carries an invisible placeholder where the
            direction card has its shift headline so the two charts'
            y-offsets line up. */
-        grid-auto-rows: auto;
     }
     .card-rose     { grid-area: rose; }
     .card-selector { grid-area: selector; }
@@ -11129,8 +10917,8 @@ div.chart-notice-chip { cursor: default; }
         outline-offset: 1px;
         border-radius: 3px;
     }
-    :root .ctrl-btn.ctrl-btn-danger.active,
-    :root .ctrl-btn.ctrl-btn-confirming {
+    .ctrl-btn.ctrl-btn-danger.active,
+    .ctrl-btn.ctrl-btn-confirming {
         outline: 2px solid var(--sev-danger);
         outline-offset: 1px;
     }

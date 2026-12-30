@@ -162,7 +162,7 @@ public class RadarsSectionTests
             enabled: new HashSet<string> { "r1" },
             streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = RadarStreamState.NoHeading });
 
-        var chip = cut.FindAll(".radar-status-chip").Single();
+        var chip = cut.FindAll(".status-chip").Single();
         await Assert.That(chip.ClassList.Contains("radar-status-nohdg")).IsTrue();
         await Assert.That(chip.TextContent.Trim()).IsEqualTo("NO HDG");
         await Assert.That(chip.GetAttribute("title")!).StartsWith("Status: transmit. No radar picture");
@@ -177,7 +177,7 @@ public class RadarsSectionTests
         var cut = RenderExpanded(ctx, [Radar("r1"), Radar("r2")],
             streamStates: new Dictionary<string, RadarStreamState> { ["r2"] = RadarStreamState.Stale });
 
-        var chips = cut.FindAll(".radar-status-chip");
+        var chips = cut.FindAll(".status-chip");
         await Assert.That(chips.Count).IsEqualTo(2);
         await Assert.That(chips[0].ClassList.Contains("radar-status-transmit")).IsTrue();
         await Assert.That(chips[1].ClassList.Contains("radar-status-nodata")).IsTrue();

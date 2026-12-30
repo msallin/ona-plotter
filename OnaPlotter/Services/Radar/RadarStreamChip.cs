@@ -18,11 +18,12 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 ///   <item><c>Stale</c> / <c>Closed</c>: NO DATA (warning ink). No usable
 ///   spokes reach the plotter: radar warming or in standby, the stream
 ///   dropped, or every spoke refused (e.g. a spoke count that doesn't
-///   match the capabilities). The canvas is cleared.</item>
+///   match the capabilities).</item>
 ///   <item><c>NoHeading</c>: NO HDG (danger ink). Spokes arrive but can't
-///   be placed north-up. The canvas is cleared.</item>
+///   be placed north-up.</item>
 ///   <item><c>NoFix</c>: NO FIX (danger ink, the NO HDG style). Spokes
-///   arrive but nothing says where the boat is. The canvas is cleared.</item>
+///   arrive but nothing says where the boat is. The picture is off the chart
+///   and keeps painting.</item>
 ///   <item><c>NoGpu</c>: NO OVERLAY (warning ink). Spokes arrive but the
 ///   chart's engine cannot draw the picture on this device's GPU; the
 ///   tooltip says so.</item>

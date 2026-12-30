@@ -184,19 +184,12 @@ public partial class Map
         await NavigateRouteAsync(id, label, seen, pointIndex, replaced);
     }
 
-    // Activates a saved route on the SignalK server. The course stream then
-    // drives the route HUD card leg by leg, and the approach alarm.
+    // Activates a saved route on the SignalK server; the course stream then
+    // drives the route HUD card and the approach alarm.
     //
-    // Note on anchor / route relationship: route activation does NOT
-    // auto-raise the anchor. The reverse direction stays (dropping the
-    // anchor clears any active course - see
-    // AnchorWatchFlow.DropAsync) because anchoring is the more decisive intent: a
-    // boat that just dropped the hook is unambiguously not under way.
-    // Going the other direction (activating a route) does NOT mean the
-    // helm has actually lifted the anchor yet - they may be planning
-    // the next leg while still on the hook. Auto-raising on activate
-    // would be wrong for that workflow and surprise users who aren't
-    // ready to leave.
+    // Starting a route does not raise the anchor: the helm may plan the next leg
+    // from the hook. Dropping the anchor does clear the course
+    // (AnchorWatchFlow.DropAsync).
     private Task NavigateRoute(SignalkRoute route) =>
         StartRouteAsync(route.Id, RouteShape.PointsOf(route), 0);
 
@@ -218,15 +211,8 @@ public partial class Map
         if (started.Warning is { } warning) Toasts.Warning(warning);
         else Toasts.Success($"Navigating route '{label}'{(pointIndex > 0 ? $" from WP {pointIndex + 1}" : "")}");
 
-        // Reminder, not an action: if the helm activates a
-        // route while still anchored, the boat will start
-        // moving but the server's anchor watch is still armed.
-        // The drag alarm rule fires the moment the boat leaves
-        // the anchor radius, blasting ANCHOR DRAG repeatedly.
-        // We deliberately don't auto-raise (per user spec -
-        // they may be planning the next leg from the hook),
-        // but we DO surface a non-blocking note so the helm
-        // remembers to raise before getting under way.
+        // Only a reminder (see NavigateRoute): the drag alarm sounds as
+        // soon as the boat leaves the circle.
         if (Data.AnchorActive)
         {
             Toasts.Show("Anchor still active - raise it before getting under way to silence the drag alarm",

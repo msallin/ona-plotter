@@ -2,26 +2,13 @@
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Radar
 
-@* Radar control HUD card. Glanceable status + range stepper + power
-   toggle for the helm (plain taps: the radar runs its own warm-up).
-   When more than one radar is detected a small picker swaps the
-   controlled device.
+@* Radar control HUD card: status, range stepper and power toggle, with a
+   picker when the boat has more than one radar. The Layers panel's
+   RadarsSection uses the same callbacks, so both surfaces stay in step.
 
-   Hidden when no radars are present (no SignalK radar plugin) so a
-   user who flipped the setting on without a real backend doesn't see
-   a permanently-empty card. The Layers panel's RadarsSection uses
-   the same callbacks (OnSetPower / OnSetRange) so both surfaces
-   stay in lock-step. *@
-
-@* Hide when there are no radars at all OR every radar is "off"
-   (the status the SK plugin reports when the array is powered
-   down). On a quiescent boat the card would just sit there
-   empty-and-greyed; it's visual chrome only when at least
-   one radar is in standby / warming / transmit. The Layers ->
-   HUDs section toggle ("Radar card") still gates the card; this
-   is the secondary "but only when there's something to control"
-   gate. While an open overlay paints nothing, NO DATA / NO HDG
-   (RadarStreamChip) replaces the status chip to say why. *@
+   Nothing without a radar that is on: an empty, greyed card would only cover
+   chart. While an open overlay paints nothing, its chip says why instead of the
+   status (RadarStreamChip). *@
 @{ _drawn = Drawing; }
 @if (Radars.Count == 0 || Radars.All(r => RadarStatus.IsOff(r.Status))) return;
 
@@ -29,21 +16,18 @@
     var radar = _shown!;
 }
 
-<div class="hud-card radar-hud-panel @(RadarStatus.IsTransmitting(radar.Status) ? "ap-engaged" : "")">
+<div class="hud-card radar-hud-panel">
     <div class="hud-card-title">
         <span class="hud-card-name">Radar</span>
         @if (RadarStreamChip.ForRadar(radar.Id, radar.Status, StreamStates) is { } chip)
         {
-            <span class="radar-status-chip radar-status-@chip.CssSuffix" title="@chip.Title">@chip.Label</span>
+            <span class="status-chip radar-status-@chip.CssSuffix" title="@chip.Title">@chip.Label</span>
         }
     </div>
 
     @if (Radars.Count > 1)
     {
-        @* Picker only renders with multiple radars. A boat with two
-           radar units (different ranges, fwd / aft mounts) is the
-           realistic case; a single radar shows just the name on the
-           row above so the picker dropdown doesn't waste a row. *@
+        @* A single radar needs no picker: its name takes the row. *@
         <select class="map-btn radar-hud-picker"
                 value="@radar.Id"
                 @onchange="OnRadarPicked"
@@ -81,12 +65,9 @@
                 title="Range up">+</button>
     </div>
 
-    @* Power toggle. One button per radar, label flips with state:
-        * Transmitting -> "Standby" (instant tap)
-        * Standby / off -> "Transmit" (also instant tap, no
-          hold-to-engage gate: the radar power request goes through
-          the SK plugin which has its own warmup state, so a stray
-          tap doesn't put the array on the air immediately) *@
+    @* One button, naming what a tap does. Transmit needs no hold: the radar
+       runs its own warm-up, so a stray tap does not put the array on air at
+       once. *@
     <div class="ap-modes radar-hud-power">
         @if (RadarStatus.IsTransmitting(radar.Status))
         {
@@ -112,15 +93,12 @@
         new Dictionary<string, RadarCapabilities?>();
 
     /// <summary>Spoke-stream state per radar with an open overlay
-    /// (<see cref="RadarOverlayManager.SpokeStreamStates"/>); drives the
-    /// NO DATA / NO HDG chip.</summary>
+    /// (<see cref="RadarOverlayManager.SpokeStreamStates"/>), for the chip
+    /// (<see cref="RadarStreamChip"/>).</summary>
     [Parameter] public IReadOnlyDictionary<string, RadarStreamState> StreamStates { get; set; } =
         new Dictionary<string, RadarStreamState>();
 
-    /// <summary>Fires when the helm taps Standby or Transmit.
-    /// Both buttons are plain clicks - the SK radar plugin owns the
-    /// warmup state machine, so a hold-to-engage gate on Transmit
-    /// would be redundant safety theatre.</summary>
+    /// <summary>Fires when the helm taps Standby or Transmit.</summary>
     [Parameter] public EventCallback<(string radarId, RadarPower power)> OnSetPower { get; set; }
 
     /// <summary>Fires when the user steps range up or down.</summary>

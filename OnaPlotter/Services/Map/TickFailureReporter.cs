@@ -3,9 +3,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// Runs the steps of the chart's per-tick update (about once a second), so
-/// that one that fails keeps none of the others back: the boat goes on moving
-/// while the active route cannot be drawn. A failing step is logged as a
+/// Runs the steps of the chart's per-tick update (up to about 7 times a
+/// second), so that one that fails keeps none of the others back: the boat goes
+/// on moving while the active route cannot be drawn. A failing step is logged as a
 /// handled error (browser console + SignalK server log) and tells the helm
 /// with a "Chart update failed" toast, once per streak: its repeats stay quiet
 /// until it succeeds, also when a tick that was held up and a later one

@@ -96,7 +96,7 @@ function intersects(a, b) {
         && a.y + a.h > b.y + 1 && b.y + b.h > a.y + 1;
 }
 
-const TOUCH_TARGETS = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card, '
+const TOUCH_TARGETS = '.sidebar .nav-link, .map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card, '
     + '.forecast-bar-btn, .forecast-bar-slider';
 
 async function expectOverlaysFit(page) {

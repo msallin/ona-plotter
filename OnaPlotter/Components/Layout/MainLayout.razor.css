@@ -30,11 +30,9 @@ main {
        it above the chart in light theme so the dark rail reads as a
        deliberate frame instead of an unflipped island. */
     box-shadow: var(--sidebar-shadow);
-    /* Default expanded width (icons + labels). iPad touch target
-       floor is 44 px; 10 rem leaves comfortable room for every
-       label without wrapping. Collapses to the 4 rem icon rail via
-       .page.sidebar-collapsed below. */
-    width: 10rem;
+    /* An icon rail while .page.sidebar-collapsed, which mirrors
+       Settings.SidebarCollapsed; fullscreen sets that too. */
+    width: var(--page-sidebar-width);
     /* Same --app-height as <main>: the html content box, which is the
        dynamic viewport shrunk by the safe-area padding. */
     height: var(--app-height);
@@ -48,15 +46,6 @@ main {
     /* Clips the sliding contents during the toggle animation and keeps
        Safari from drawing a stray scrollbar track on the narrow rail. */
     overflow: hidden;
-}
-
-/* Icon rail. Single trigger: `.page.sidebar-collapsed`, mirrored off
-   Settings.SidebarCollapsed in MainLayout, which also flips that
-   setting on fullscreen enter / exit so the chevron toggle in the
-   rail stays authoritative. 4 rem fits the 1.15 rem rail icons
-   without clipping. */
-.page.sidebar-collapsed .sidebar {
-    width: 4rem;
 }
 
 /* Toggle animation: compositor-only (transform + opacity) on the rail's
@@ -113,8 +102,7 @@ main {
      flex-start makes any residual overflow spill off the right end,
      away from the connection dot and the Notifications button. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .sidebar,
-    .page.sidebar-collapsed .sidebar {
+    .sidebar {
         position: fixed;
         top: 0;
         left: 0;
@@ -143,11 +131,6 @@ main {
 }
 @media (prefers-reduced-motion: no-preference) {
     .sidebar { transition: transform 0.18s ease-out, visibility 0.18s; }
-}
-
-.connection-status {
-    font-size: 0.8rem;
-    color: var(--sk-top-row-text);
 }
 
 article {

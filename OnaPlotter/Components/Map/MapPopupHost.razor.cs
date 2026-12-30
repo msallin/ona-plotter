@@ -132,9 +132,9 @@ public partial class MapPopupHost
         _dirty = true;
     }
 
-    // Only its own changes render the host: the page renders on every data
-    // tick and passes the same callbacks, which would re-render an open
-    // popup each time for nothing.
+    // Only its own changes render the host: the page renders for many reasons
+    // that do not concern the popup and passes the same callbacks, which would
+    // re-render an open popup each time for nothing.
     protected override bool ShouldRender()
     {
         if (!_dirty) return false;

@@ -1,7 +1,5 @@
-/* Sidebar: icon-left, label-right. Expanded by default with visible
-   labels; narrows to icon-only when the page is in fullscreen /
-   iOS-fullbleed so the chart gets the maximum viewport.
-   See MainLayout.razor.css for the .sidebar width rules that match. */
+/* Sidebar: icon-left, label-right; icons alone while .page.sidebar-collapsed
+   (see .sidebar in MainLayout.razor.css). */
 
 .nav-icon {
     display: inline-flex;
@@ -22,9 +20,6 @@
     display: block;
 }
 
-/* Labels visible by default; collapsed to icon-only in fullscreen
-   (either the real Fullscreen API state handled from .page, or the
-   iOS CSS fallback on <html>). */
 .nav-label {
     display: inline;
     font-size: 0.9rem;
@@ -33,11 +28,11 @@
     text-overflow: ellipsis;
 }
 
-::deep .nav-item {
-    padding-bottom: 0.3rem;
+.nav-item {
+    padding: 0 1rem 0.3rem;
 }
 
-::deep .nav-item:first-of-type {
+.nav-item:first-of-type {
     padding-top: 1rem;
 }
 
@@ -109,26 +104,20 @@
     pointer-events: none;
 }
 
-/* Collapse labels when the sidebar is in icon-rail mode. The .sidebar width itself is in
-   MainLayout.razor.css. Triggered solely by .page.sidebar-collapsed
-   (mirrored off Settings.SidebarCollapsed). MainLayout auto-flips
-   that setting on fullscreen enter/exit so fullscreen narrows the
-   rail, while the
-   chevron-toggle in the rail keeps working as an override. */
+/* The icon rail: no labels, and links as wide as the rail, or a finger would
+   have less than its 44 px, with the icons centred. */
 .page.sidebar-collapsed .nav-label {
     display: none;
 }
-/* The collapsed-rail icon-centring overrides for .nav-item / .nav-link
-   are in app.css (global). Blazor CSS isolation scopes those scoped
-   rules to the NavMenu host attribute, which the .page selector
-   doesn't carry, so they wouldn't apply here. */
-
-/* Icon-rail mode: shrink the 1.4rem day-size icons so they fit
-   comfortably inside the 4rem sidebar without touching the rail
-   borders. 1.15rem keeps them legible at arm's length on an iPad
-   while leaving ~0.5rem padding on each side. */
+.page.sidebar-collapsed .nav-item,
+.page.sidebar-collapsed .nav-collapse-row {
+    padding-inline: 0;
+}
+.page.sidebar-collapsed .nav-scrollable ::deep .nav-link {
+    justify-content: center;
+    padding: 0.5rem;
+}
 .page.sidebar-collapsed .nav-icon {
-    font-size: 1.15rem;
     width: auto;
 }
 
@@ -156,23 +145,14 @@
     outline-offset: -2px;
 }
 
-/* Phone-width responsive trim. The first-run default for phone
-   viewports already auto-collapses the rail (see
-   IAppSettings.ApplyMobileFirstRunDefaultsAsync), so this mostly
-   shapes the LOOK after a manual expand: a touch tighter than
-   desktop but still tappable above the iPad-class 44 px floor.
-   Breakpoint matches the (max-width: 600px) used elsewhere in
-   app.css for layout shifts. */
+/* Compact devices show the menu as a drawer (MainLayout.razor.css), which
+   always has room for labels: one look, collapsed or not, without the toggle. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    /* Compact devices show the menu as a drawer (MainLayout.razor.css),
-       which always has room for labels: the collapsed-rail form and its
-       toggle don't apply there. */
     .page.sidebar-collapsed .nav-label { display: inline; }
-    /* The matching .nav-link reset lives in app.css: .page doesn't
-       carry this component's scope attribute. */
+    .page.sidebar-collapsed .nav-item { padding-inline: 1rem; }
     .nav-collapse-row { display: none; }
     .nav-icon {
-        width: 1.5rem;
+        width: auto;
         height: 1.5rem;
     }
     .nav-icon svg {
@@ -182,17 +162,11 @@
     .nav-label {
         font-size: 0.85rem;
     }
-    ::deep .nav-link {
-        /* 2.75 rem ~= 44 px on default 16 px root, the iOS Human
-           Interface tap-target floor. Don't go lower without
-           reducing root font-size. */
+    .nav-scrollable ::deep .nav-link,
+    .page.sidebar-collapsed .nav-scrollable ::deep .nav-link {
+        /* 2.75 rem = 44 px, the least a finger needs. */
         min-height: 2.75rem;
-        gap: 0.5rem;
-        padding: 0.4rem 0.55rem;
-    }
-    .page.sidebar-collapsed .nav-icon {
-        /* Slightly smaller than the desktop 1.15 rem so the icon-
-           rail's 4 rem width has more breathing room. */
-        font-size: 1rem;
+        justify-content: flex-start;
+        padding: 0.4rem 0.75rem;
     }
 }

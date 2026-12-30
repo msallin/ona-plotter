@@ -319,7 +319,7 @@ public sealed class RadarOverlayManager
 
     private bool IsUserEnabled(string radarId) => _userChoice.GetValueOrDefault(radarId);
 
-    /// <summary>Map.razor calls this once a new engine host is attached
+    /// <summary>The Map page calls this once a new engine host is attached
     /// (page remount on nav back). The overlays the manager still believes
     /// are running went with the old page's map. Forget what was sent
     /// (enabled set, range cache, stream states) so the next pass
@@ -329,7 +329,7 @@ public sealed class RadarOverlayManager
     /// <para>Does NOT call <c>StopOverlayAsync</c> on the forgotten ids:
     /// the old host is gone, and calling stop on the new one would target
     /// overlays that aren't open there.</para></summary>
-    public void OnHostModuleReplaced() => _overlays.Clear();
+    public void OnEngineReplaced() => _overlays.Clear();
 
     // --- list / live-state application (gate held inside) --------------
 
@@ -716,7 +716,7 @@ public sealed class RadarOverlayManager
             return false;
         }
         finally { _overlays.EndStart(); }
-        // Map not ready / module not wired: not running; the next pass
+        // Map not ready / no engine attached: not running; the next pass
         // retries.
         if (!started)
         {
