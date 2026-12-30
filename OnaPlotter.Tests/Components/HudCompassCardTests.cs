@@ -12,7 +12,7 @@ public class HudCompassCardTests
 {
     private static NavigationData Pilot(string state, params (string Path, double Deg)[] angles)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("steering.autopilot.state", state);
         foreach (var (path, deg) in angles) data.Apply(path, deg * GeoMath.DegToRad);
         return data;

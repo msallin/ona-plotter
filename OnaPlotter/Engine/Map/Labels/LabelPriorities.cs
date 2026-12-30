@@ -24,13 +24,11 @@ public static class LabelPriorities
     /// symbol is left to be overlapped, since protecting each would drop most
     /// labels in a crowded harbour.
     /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">An undefined priority.</exception>
     public static bool ProtectsSymbol(this LabelPriority priority) => priority switch
     {
         LabelPriority.Distress or LabelPriority.Danger or LabelPriority.OwnShip => true,
         LabelPriority.Warn or LabelPriority.Aton or LabelPriority.NamedVessel or LabelPriority.Poi
             or LabelPriority.PlaceMajor or LabelPriority.Place => false,
-        _ => throw new ArgumentOutOfRangeException(nameof(priority), priority, "unknown label priority"),
     };
 
     /// <summary>The highest priority whose labels keep off the symbols of

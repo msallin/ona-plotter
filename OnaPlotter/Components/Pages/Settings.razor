@@ -1007,7 +1007,7 @@
         <button type="button"
                 class="btn btn-link text-decoration-none p-0 d-flex align-items-center"
                 style="gap:6px;"
-                aria-expanded="@advancedOpen"
+                aria-expanded="@(advancedOpen ? "true" : "false")"
                 @onclick="() => advancedOpen = !advancedOpen">
             <span style="font-size:0.8rem;" aria-hidden="true">@(advancedOpen ? "▼" : "▶")</span>
             <h5 class="page-section-header mb-0">Advanced</h5>

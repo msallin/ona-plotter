@@ -55,5 +55,5 @@ public sealed class RainRadarSource(HttpClient http, ILogger<RainRadarSource> lo
 
     // Undefined for what is no object or does not have it.
     private static JsonElement Member(JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var member) ? member : default;
+        element.TryGetField(name, out var member) ? member : default;
 }

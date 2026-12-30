@@ -272,8 +272,8 @@ public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
         reader.Read();
         while (reader.TokenType == JsonTokenType.PropertyName)
         {
-            bool isLat = reader.ValueTextEquals("latitude"u8);
-            bool isLon = !isLat && reader.ValueTextEquals("longitude"u8);
+            bool isLat = reader.IsText("latitude"u8);
+            bool isLon = !isLat && reader.IsText("longitude"u8);
             reader.Read();
             if (reader.TokenType == JsonTokenType.Null)
             {

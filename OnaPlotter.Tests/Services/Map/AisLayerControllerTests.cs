@@ -66,7 +66,7 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Updates.Count).IsEqualTo(1);
         await Assert.That(layer.V(0).Length).IsEqualTo(0);
@@ -83,7 +83,7 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.V(0).Length).IsEqualTo(1);
     }
@@ -104,9 +104,9 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, settings, tracker, time);
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         time.Advance(TimeSpan.FromSeconds(75));      // past dwell
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         // The moored vessel drops on the second push; the active one
         // stays, and is resent where it has moved on to.
@@ -129,9 +129,9 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, settings, new MooredVesselTracker(), time);
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         time.Advance(TimeSpan.FromSeconds(61));      // past the 60 s dwell
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         // The delta drops the hull only; the unchanged beacon keeps the
         // label it was sent with.
@@ -159,13 +159,13 @@ public class AisLayerControllerTests
         store.Apply(ctx, "navigation.position", pos);
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         var firstName = layer.V(0)[0].Static!.DisplayName;
 
         // Tick 2: name delta arrives (AIS Type 5 static). MUST override
         // the MMSI fallback on the next push.
         store.Apply(ctx, "name", "Salty Breeze");
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         var secondName = layer.V(1)[0].Static!.DisplayName;
 
         await Assert.That(firstName).IsEqualTo("211234567");
@@ -181,7 +181,7 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         // A representative subset of the fields.
         var entry = layer.V(0)[0];
@@ -210,7 +210,7 @@ public class AisLayerControllerTests
             sog: 1.0, cog: 0.0);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", ownLat - 100 / 111_320.0, ownLon + 90 / mPerDegLon,
             sog: 1.0, cog: 0.0);
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.speedOverGround", 0.3);    // swinging
         nav.Apply("navigation.courseOverGroundTrue", 2.0);
@@ -281,7 +281,7 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         layer.Answer = _ => layer.Updates.Count > 1 ? true : throw new InvalidOperationException("simulated failure of one push");
         var svc = NewService(store, layer);
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(47.0, 8.0);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
@@ -313,7 +313,7 @@ public class AisLayerControllerTests
         // Must not throw out. The handled-and-recovered diagnostic
         // goes to Console.WriteLine; this assertion just pins the
         // no-throw contract.
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(layer.Updates.Count).IsEqualTo(1);
     }
 
@@ -359,7 +359,7 @@ public class AisLayerControllerTests
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI);
         store.GetVessels()[0].PositionUpdatedUtc =
             now - OnaPlotter.Utilities.AisDeadReckoning.MaxProjectionAge - TimeSpan.FromSeconds(1);
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
@@ -387,7 +387,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat, ownLon + dLon, sog: 5.0, cog: 0.0);
 
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
@@ -424,7 +424,7 @@ public class AisLayerControllerTests
             double dLon = 1852.0 / (111_320.0 * Math.Cos(ownLat * Math.PI / 180.0));
             SeedVessel(store, PluginTarget, ownLat, ownLon + dLon, sog: 5.0, cog: 0.0);
         }
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
@@ -529,20 +529,20 @@ public class AisLayerControllerTests
         var store = TestAis.Store(time);
         SeedVessel(store, PluginTarget, 47.0, 8.0, sog: 0.05);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.001, 8.0, sog: 0.05);
-        var notifications = new ServerNotificationStore();
+        var notifications = new ServerNotificationStore(TestClock.New());
         notifications.Apply(PluginPath, "alarm", "m");
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, new FakeSettings { HarborMode = true }, new MooredVesselTracker(), time,
             notifications: notifications);
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         time.Advance(TimeSpan.FromSeconds(75));      // past the moored dwell
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:222" });
 
         notifications.Clear(PluginPath);              // risk over: hidden again
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(layer.Updates[2].Removed).IsEquivalentTo(new[] { PluginTarget });
     }
 
@@ -563,7 +563,7 @@ public class AisLayerControllerTests
         var store = TestAis.Store();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
         var layer = new FakeAisLayer();
-        NewService(store, layer).Push(new NavigationData());
+        NewService(store, layer).Push(new NavigationData(TestClock.New()));
 
         var u = layer.Updates[0];
         await Assert.That(u.IsFull).IsTrue();
@@ -584,10 +584,10 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, time: time);
 
-        svc.Push(new NavigationData());
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
+        svc.Push(new NavigationData(TestClock.New()));
         time.Advance(AisLayerController.MaxSkipInterval + TimeSpan.FromSeconds(1));
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Updates.Count).IsEqualTo(1);
     }
@@ -651,13 +651,13 @@ public class AisLayerControllerTests
         var settings = new FakeSettings { AisInactiveMinutes = 5, AisRemoveMinutes = 10 };
         var svc = NewService(store, layer, settings, time: time);
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         time.Advance(TimeSpan.FromSeconds(17));
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(layer.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85]);
 
         time.Advance(TimeSpan.FromSeconds(17));
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(layer.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85, 0.8]);
     }
 
@@ -669,10 +669,10 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, name: "B");
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0);
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         var u = layer.Updates[1];
         await Assert.That(u.IsFull).IsFalse();
@@ -695,10 +695,10 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Old");
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "name", "New");
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Updates[1].V0().Static!.Title).IsEqualTo("New");
     }
@@ -713,11 +713,11 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, name: "B");
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0);
         layer.Refusals = 1;
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Updates.Count).IsEqualTo(3);
         await Assert.That(layer.Updates[1].IsFull).IsFalse();
@@ -736,8 +736,8 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
         layer.Refusals = 1;
-        svc.Push(new NavigationData());
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
+        svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Updates.Count).IsEqualTo(2);
         await Assert.That(layer.Updates[1].IsFull).IsTrue();
@@ -785,7 +785,7 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var units = new FakeUnitPreferences();
         var sut = NewServiceWith(store, layer, null, new MooredVesselTracker(), null, null, null, null, units: units);
-        var own = new NavigationData();
+        var own = new NavigationData(TestClock.New());
         own.ApplyPosition(47, 8);
         sut.Push(own);
         await Assert.That(layer.V(0)[0].Static!.Subtitle).EndsWith("10.0 × 3.0 m");
@@ -845,7 +845,7 @@ public class AisLayerControllerTests
         var store = TestAis.Store();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
         var layer = new FakeAisLayer();
-        NewService(store, layer).Push(new NavigationData());
+        NewService(store, layer).Push(new NavigationData(TestClock.New()));
 
         var v = layer.V(0)[0];
         await Assert.That(v.Range).IsNull();
@@ -884,7 +884,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
         var layer = new FakeAisLayer();
-        var own = new NavigationData();
+        var own = new NavigationData(TestClock.New());
         own.ApplyPosition(ownLat, ownLon);
         own.Apply("navigation.courseOverGroundMagnetic", 0.0);
         own.Apply("navigation.speedOverGround", 5.0);
@@ -905,7 +905,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
         var layer = new FakeAisLayer();
-        var own = new NavigationData();
+        var own = new NavigationData(TestClock.New());
         own.ApplyPosition(ownLat, ownLon);
         own.Apply("navigation.courseOverGroundMagnetic", 0.0);
         own.Apply("navigation.magneticVariation", 0.0);
@@ -966,10 +966,10 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, time: time);
         layer.Refusals = 1;
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(20);
         time.Advance(TimeSpan.FromSeconds(10));
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(20);
         await Assert.That(Latest(svc).Distinct().Count()).IsEqualTo(20);
     }
@@ -986,14 +986,14 @@ public class AisLayerControllerTests
         var svc = NewService(store, layer, time: time);
         await Assert.That(svc.LatestTargets.BuiltAtUtc).IsNull();
 
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(svc.LatestTargets.BuiltAtUtc).IsEqualTo(start);
 
         // Refused builds count: the targets are that fresh.
         layer.Refusals = 2;
         time.Advance(TimeSpan.FromSeconds(10));
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
-        svc.Push(new NavigationData());
+        svc.Push(new NavigationData(TestClock.New()));
         await Assert.That(svc.LatestTargets.BuiltAtUtc).IsEqualTo(start.AddSeconds(10));
     }
 }

@@ -77,8 +77,8 @@ public sealed class WeatherApi : IWeatherApi
         foreach (var prop in root.EnumerateObject())
         {
             if (prop.Value.ValueKind != JsonValueKind.Object) continue;
-            string name = prop.Value.TextOf("name") is { Length: > 0 } n ? n : prop.Name;
-            bool isDefault = prop.Value.TryGetProperty("isDefault", out var d) && d.ValueKind == JsonValueKind.True;
+            if ((prop.Value.TextOf("name") is { Length: > 0 } n ? n : prop.NameOrNull()) is not { } name) continue;
+            bool isDefault = prop.Value.TryGetField("isDefault", out var d) && d.ValueKind == JsonValueKind.True;
             list.Add(new WeatherProvider(name, isDefault));
         }
         return list;
@@ -214,7 +214,7 @@ public sealed class WeatherApi : IWeatherApi
     };
 
     private static JsonElement? Group(JsonElement e, string name) =>
-        e.TryGetProperty(name, out var g) && g.ValueKind == JsonValueKind.Object ? g : null;
+        e.TryGetField(name, out var g) && g.ValueKind == JsonValueKind.Object ? g : null;
 
     private static string? Trimmed(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

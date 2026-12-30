@@ -47,9 +47,9 @@ public sealed class RawStreamTests
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var client = new SignalkClient(ApiTestHelpers.FixedBaseUrl(), NullLoggerFactory.Instance,
-            new NavigationData(), new TrackBuffer(TimeProvider.System), TestAis.Store(time),
+            new NavigationData(TestClock.New()), new TrackBuffer(TestClock.New()), TestAis.Store(time),
             ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), new FakeSettings(),
-            new ServerNotificationStore(), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
+            new ServerNotificationStore(TestClock.New()), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
             connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
         if (connected) client.MarkConnectionOpened();
         var ctx = new BunitContext();

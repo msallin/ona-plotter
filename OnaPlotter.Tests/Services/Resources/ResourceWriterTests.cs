@@ -20,7 +20,7 @@ public class ResourceWriterTests
         var server = new FakeResourceServer("routes");
         var api = new RouteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
         return (server, new ResourceStore(api, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System));
+            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TestClock.New()));
     }
 
     private static Task<ResourceWriteResult<SignalkRoute>> Create(ResourceStore store) =>
@@ -103,9 +103,9 @@ public class ResourceWriterTests
         {
             Content = new StringContent("""{"message":""}"""),
         });
-        var waypoints = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var waypoints = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
         await using var store = new ResourceStore(new FakeRouteApi(), waypoints, new FakeNoteApi(), new FakeRegionApi(),
-            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
+            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TestClock.New());
 
         var r = await store.UpdateWaypointAsync("w1", "Buoy", null);
 

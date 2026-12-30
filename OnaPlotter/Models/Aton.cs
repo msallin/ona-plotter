@@ -153,21 +153,20 @@ public sealed class Aton
         bool changed = false;
         if (bundle.TextOf("name") is { } name && Name != name) { Name = name; changed = true; }
         if (bundle.TextOf("mmsi") is { } mmsi && Mmsi != mmsi) { Mmsi = mmsi; changed = true; }
-        if (bundle.TryGetProperty("atonType", out var t))
+        if (bundle.TryGetField("atonType", out var t))
         {
             changed |= ApplyAtonType(t);
         }
-        if (bundle.TryGetProperty("virtual", out var virtualEl))
+        if (bundle.TryGetField("virtual", out var virtualEl))
         {
             changed |= ApplyVirtual(virtualEl);
         }
-        if (bundle.TryGetProperty("offPosition", out var offPositionEl))
+        if (bundle.TryGetField("offPosition", out var offPositionEl))
         {
             changed |= ApplyOffPosition(offPositionEl);
         }
-        if (bundle.TryGetProperty("navigation", out var nav)
-            && nav.ValueKind == JsonValueKind.Object
-            && nav.TryGetProperty("position", out var pos))
+        if (bundle.TryGetField("navigation", out var nav)
+            && nav.TryGetField("position", out var pos))
         {
             changed |= ApplyPosition(pos);
         }
@@ -190,7 +189,7 @@ public sealed class Aton
         if (rawValue.TryGetElement(out var el) && el.ValueKind == JsonValueKind.Object)
         {
             bool changed = false;
-            if (el.TryGetProperty("id", out var idEl)
+            if (el.TryGetField("id", out var idEl)
                 && idEl.ValueKind == JsonValueKind.Number
                 && idEl.TryGetInt32(out var v0))
             {

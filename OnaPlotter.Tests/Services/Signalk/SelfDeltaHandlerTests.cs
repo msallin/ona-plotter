@@ -15,12 +15,12 @@ namespace OnaPlotter.Tests.Services.Signalk;
 public class SelfDeltaHandlerTests
 {
     private readonly FakeTimeProvider _clock = new(TestClock.FixedUtcNow);
-    private readonly NavigationData _data = new();
+    private readonly NavigationData _data = new(TestClock.New());
     private readonly SignalkDeltaDispatcher _dispatcher;
 
     public SelfDeltaHandlerTests() =>
         _dispatcher = new(_data, new TrackBuffer(_clock), TestAis.Store(_clock), TestAis.Atons(_clock),
-            new ServerNotificationStore(), new RadarStateStore(_clock, new FakeBaseUrl()), _clock, NullLogger.Instance, () => { });
+            new ServerNotificationStore(TestClock.New()), new RadarStateStore(_clock, new FakeBaseUrl()), _clock, NullLogger.Instance, () => { });
 
     private void Tell(string path, string value, DateTimeOffset? at = null) => _dispatcher.Dispatch(Encoding.UTF8.GetBytes($$"""
         {"context":"vessels.self","updates":[{"timestamp":"{{at ?? _clock.GetUtcNow():O}}","values":[{"path":"{{path}}","value":{{value}}}]}]}

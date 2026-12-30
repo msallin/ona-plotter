@@ -63,7 +63,7 @@ public class SignalkSelfDeltaRoutingTests
         var time = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var ais = TestAis.Store(time);
         var track = new TrackBuffer(time);
-        var notifs = new ServerNotificationStore();
+        var notifs = new ServerNotificationStore(TestClock.New());
         var radar = new RadarStateStore(time, new FakeBaseUrl());
         var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
@@ -299,6 +299,21 @@ public class SignalkSelfDeltaRoutingTests
         r.Self("", """{"name":"\ud800","mmsi":"269123456"}""");
 
         await Assert.That(r.Client.OwnIdentity).IsEqualTo(new VesselIdentity(null, "269123456", null));
+    }
+
+    [Test]
+    [Arguments("\"$source\":\"\\ud800\"")]
+    [Arguments("\"timestamp\":\"\\ud800\"")]
+    [Arguments("\"$source\":7")]
+    public async Task A_Broken_Text_Beside_The_Values_Costs_None_Of_Them(string field)
+    {
+        var r = NewRig();
+        r.Client.ProcessMessage($$"""
+            {"context":"vessels.self","updates":[{ {{field}},"values":[
+              {"path":"\ud800","value":1}, {"path":"navigation.speedOverGround","value":3.5} ]}]}
+            """);
+
+        await Assert.That(r.Data.SpeedOverGround).IsEqualTo(3.5);
     }
 
     // --- anchor ---------------------------------------------------------

@@ -20,7 +20,7 @@ public class SignalkConnectSeedingTests
 {
     private static SignalkNotificationsSeeder Notifications(HttpClient? http = null, ServerNotificationStore? store = null)
     {
-        store ??= new();
+        store ??= new(TestClock.New());
         return new(http is null ? NoopNotificationsApi.Instance
                 : new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance),
             store, new ServerNotificationDeltaHandler(store, TestClock.New()), _ => true, () => { });
@@ -32,7 +32,7 @@ public class SignalkConnectSeedingTests
         var factory = new RecordingLoggerFactory();
 
         _ = new SignalkConnectSeeding(new HttpClient(), ApiTestHelpers.FixedBaseUrl(),
-            new NavigationData(), TestAis.Store(),
+            new NavigationData(TestClock.New()), TestAis.Store(),
             setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), factory, TestClock.New());
 
         await Assert.That(factory.Categories).Contains(typeof(SignalkDraftSeeder).FullName!);
@@ -50,7 +50,7 @@ public class SignalkConnectSeedingTests
         var factory = new RecordingLoggerFactory();
         var http = ApiTestHelpers.MockClient(_ => throw new HttpRequestException("unreachable"));
         var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(),
-            new NavigationData(), TestAis.Store(),
+            new NavigationData(TestClock.New()), TestAis.Store(),
             setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), factory, TestClock.New());
 
         await seeding.SeedCourseAsync(CancellationToken.None);
@@ -99,7 +99,7 @@ public class SignalkConnectSeedingTests
     {
         using var cts = new CancellationTokenSource();
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         store.OnPathChanged += _ => shown.TrySetResult();
         int asked = 0;
@@ -272,7 +272,7 @@ public class SignalkConnectSeedingTests
                 Reads++;
                 return Answer;
             });
-            Seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), new NavigationData(), Ais,
+            Seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), new NavigationData(TestClock.New()), Ais,
                 setSelfContext: _ => { }, seedIdentity: _ => { }, onDataChanged: () => { }, Notifications(), NullLoggerFactory.Instance, Clock);
         }
 

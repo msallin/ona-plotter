@@ -73,24 +73,22 @@ public class MobServiceFuzzTests
         boat.Disk.Hanging = random.Next(10) == 0;
         steps.Add($"plugins at {boat.PluginTail}, late hello {boat.LateHello}, MOB endpoint only {boat.MobEndpointOnly}, clears nothing {boat.ClearsNothing}, subscriber throws {boat.SubscriberThrows}, storage hangs {boat.Disk.Hanging}");
         var mobs = new List<Mob>();
-        var calls = new List<Task>();
         if (random.Next(2) == 0) boat.Connect();
 
         for (int i = 0; i < StepsPerRun; i++)
         {
-            steps.Add(Step(boat, mobs, calls, random));
+            steps.Add(Step(boat, mobs, random));
             if (CheckHelm(boat, mobs) is { } wrong) return wrong;
         }
 
         if (!boat.LinkUp) LinkChanged(boat, mobs);
         boat.Settle();
         steps.Add("settle");
-        if (calls.Find(c => !c.IsCompletedSuccessfully) is { } call) return $"a call did not finish: {call.Exception}";
         if (boat.RanOffThread) return "a request was sent beside the test, on another thread";
         return CheckHelm(boat, mobs) ?? CheckSettled(boat, mobs);
     }
 
-    private static string Step(MobBoat boat, List<Mob> mobs, List<Task> calls, Random random)
+    private static string Step(MobBoat boat, List<Mob> mobs, Random random)
     {
         switch (random.Next(30))
         {
@@ -99,7 +97,7 @@ public class MobServiceFuzzTests
                 bool fix = random.Next(4) > 0;
                 var mob = new Mob($"own{mobs.Count}", fix) { Known = true };
                 mobs.Add(mob);
-                calls.Add(boat.Service.RaiseAsync(mob.Message, fix ? 54.5 : null, fix ? 10.2 : null));
+                boat.Service.Raise(mob.Message, fix ? 54.5 : null, fix ? 10.2 : null);
                 return $"raise {mob.Message}";
             }
             case 2:
@@ -116,12 +114,12 @@ public class MobServiceFuzzTests
                 if (shown.Length == 0) return "-";
                 var entry = shown[random.Next(shown.Length)];
                 CancelHere(boat, mobs, [entry.Message]);
-                calls.Add(boat.Service.ClearAsync(MobPath.KeyOf(entry.Path)));
+                boat.Service.Clear(MobPath.KeyOf(entry.Path));
                 return $"clear {entry.Message}";
             }
             case 5 when random.Next(2) == 0:
                 CancelHere(boat, mobs, boat.ShownMobs);
-                calls.Add(boat.Service.ClearAllAsync());
+                boat.Service.ClearAll();
                 return "clear all";
             case 6:
             {

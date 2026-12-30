@@ -82,7 +82,7 @@ public class RegionEditTests
 
         public int HazardAlarmsAt(double lat, double lon)
         {
-            var nav = new NavigationData();
+            var nav = new NavigationData(TestClock.New());
             nav.ApplyPosition(lat, lon);
             return new HazardousRegionAlarmRule(Store)
                 .CheckMany(new AlarmEvaluationContext(nav, [], new FakeSettings(), TestClock.FixedUtcNow, _ => false)).Count();

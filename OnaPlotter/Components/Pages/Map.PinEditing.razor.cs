@@ -34,11 +34,11 @@ public partial class Map
     /// <summary>Opens the dialog for a waypoint, from its popup and from the
     /// Layers panel. Not for a MOB waypoint: it stays as raised, the record
     /// every plotter correlates with the MOB alarm. The copy at hand may be
-    /// from before it became one, so the store's is looked at too; the save
-    /// looks once more at the server's.</summary>
+    /// from before it became one, so the store's counts; the save looks once
+    /// more at the server's.</summary>
     private void OpenWaypointEditDialog(SignalkWaypoint wp)
     {
-        if (wp.IsMob || ResourceStore.GetWaypoint(wp.Id)?.IsMob == true)
+        if ((ResourceStore.GetWaypoint(wp.Id) ?? wp).IsMob)
         {
             Toasts.Warning($"MOB waypoint '{wp.DisplayName}' cannot be edited (correlation preserved)");
             return;

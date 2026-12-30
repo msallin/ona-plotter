@@ -405,10 +405,10 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     {
         var host = _life.Host!;
         var hit = host.HitTest(p, pointer);
+        if (!hit.IsHit) return null;
         if (hit.Target.Batch == _boat.Batch) return (_boat, -1);
         if (hit.Target.Batch == _playback.Batch) return (_playback, -1);
-        // A miss is none of the track's either.
-        return _track.TryResolve(hit, host.Hits, out var segment, out int point) ? (segment, point) : null;
+        return _track.Resolve(hit, host.Hits);
     }
 
     // The boat and playback markers: round, so each is a dot of its drawn

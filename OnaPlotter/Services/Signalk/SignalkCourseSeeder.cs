@@ -123,7 +123,7 @@ public sealed class SignalkCourseSeeder
             return false;
         }
 
-        bool hasActiveRoute = root.TryGetProperty("activeRoute", out var route)
+        bool hasActiveRoute = root.TryGetField("activeRoute", out var route)
             && route.ValueKind == JsonValueKind.Object;
         bool seeded = hasActiveRoute && _data.ApplyActiveRoute(route);
         bool hasNext = SeedNextPoint(root);
@@ -135,7 +135,7 @@ public sealed class SignalkCourseSeeder
         // arrival ring + the client APPROACH alarm threshold use
         // the server's value on the very first frame after connect,
         // rather than waiting for the next delta to land.
-        if (root.TryGetProperty("arrivalCircle", out var ac)
+        if (root.TryGetField("arrivalCircle", out var ac)
             && ac.ValueKind == JsonValueKind.Number)
         {
             seeded |= _data.Apply(
@@ -157,7 +157,7 @@ public sealed class SignalkCourseSeeder
     // ("RoutePoint" / "Waypoint" / ...); only the position counts.
     private bool SeedNextPoint(JsonElement root)
     {
-        if (!root.TryGetProperty("nextPoint", out var point) || !point.TryGetLatLon(out var lat, out var lon))
+        if (!root.TryGetField("nextPoint", out var point) || !point.TryGetLatLon(out var lat, out var lon))
             return false;
         _data.ApplyCourseNextPointPosition(lat, lon);
         return true;
@@ -165,7 +165,7 @@ public sealed class SignalkCourseSeeder
 
     private bool SeedPreviousPoint(JsonElement root)
     {
-        if (!root.TryGetProperty("previousPoint", out var point) || !point.TryGetLatLon(out var lat, out var lon))
+        if (!root.TryGetField("previousPoint", out var point) || !point.TryGetLatLon(out var lat, out var lon))
             return false;
         _data.ApplyCoursePreviousPointPosition(lat, lon);
         return true;

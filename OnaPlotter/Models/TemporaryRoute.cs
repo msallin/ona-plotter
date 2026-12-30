@@ -124,9 +124,8 @@ public static class TemporaryRoute
     /// <summary>Whether a point of the route, by its coordinatesMeta entry, is
     /// where a leg began.</summary>
     internal static bool IsLegStart(JsonElement entry) =>
-        entry is { ValueKind: JsonValueKind.Object }
-        && entry.TryGetProperty(Mark, out var mark) && mark.ValueKind == JsonValueKind.Object
-        && mark.TryGetProperty(LegStart, out var isStart) && isStart.ValueKind == JsonValueKind.True;
+        entry.TryGetField(Mark, out var mark)
+        && mark.TryGetField(LegStart, out var isStart) && isStart.ValueKind == JsonValueKind.True;
 
     // By value: neither the order of the fields nor the spelling of a number
     // counts, as a server or a client may write it anew. Null when it cannot be

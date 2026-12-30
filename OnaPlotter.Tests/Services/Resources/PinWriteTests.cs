@@ -41,9 +41,9 @@ public class PinWriteTests
             var url = ApiTestHelpers.FixedBaseUrl();
             Store = new ResourceStore(
                 type == "routes" ? new RouteApi(http, url, NullLogger<RouteApi>.Instance) : new FakeRouteApi(),
-                type == "waypoints" ? new WaypointApi(http, url, TimeProvider.System, NullLogger<WaypointApi>.Instance) : new FakeWaypointApi(),
-                type == "notes" ? new NoteApi(http, url, TimeProvider.System, NullLogger<NoteApi>.Instance) : new FakeNoteApi(),
-                new FakeRegionApi(), ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
+                type == "waypoints" ? new WaypointApi(http, url, TestClock.New(), NullLogger<WaypointApi>.Instance) : new FakeWaypointApi(),
+                type == "notes" ? new NoteApi(http, url, TestClock.New(), NullLogger<NoteApi>.Instance) : new FakeNoteApi(),
+                new FakeRegionApi(), ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TestClock.New());
         }
 
         public static async Task<Boat> LoadedAsync(string type, string? stored = null)

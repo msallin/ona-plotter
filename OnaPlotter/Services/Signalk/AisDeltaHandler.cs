@@ -103,18 +103,17 @@ internal sealed class AisDeltaHandler
                 // understands. Position first so the vessel has
                 // coordinates on the first delta; motion fields follow
                 // and update what's already in the store.
-                if (targetEl.TryGetProperty("position", out var pos)
+                if (targetEl.TryGetField("position", out var pos)
                     && pos.ValueKind == JsonValueKind.Object)
                 {
                     _ais.Apply(ctx, "position", pos, skTimestamp);
                 }
-                if (targetEl.TryGetProperty("motion", out var motion)
-                    && motion.ValueKind == JsonValueKind.Object)
+                if (targetEl.TryGetField("motion", out var motion))
                 {
-                    if (motion.TryGetProperty("course", out var cog)
+                    if (motion.TryGetField("course", out var cog)
                         && cog.ValueKind == JsonValueKind.Number)
                         _ais.Apply(ctx, "course", cog, skTimestamp);
-                    if (motion.TryGetProperty("speed", out var sog)
+                    if (motion.TryGetField("speed", out var sog)
                         && sog.ValueKind == JsonValueKind.Number)
                         _ais.Apply(ctx, "speed", sog, skTimestamp);
                 }
@@ -138,7 +137,7 @@ internal sealed class AisDeltaHandler
     // is no longer tracked; the mayara plugin deletes it the same way.
     // Input:  {"status":"lost","position":{...}}  -> true
     private static bool IsLost(JsonElement target) =>
-        target.TryGetProperty("status", out var status) && IsLostStatus(status);
+        target.TryGetField("status", out var status) && IsLostStatus(status);
 
     private static bool IsLostStatus(JsonElement status) =>
         status.IsText(LostStatus);

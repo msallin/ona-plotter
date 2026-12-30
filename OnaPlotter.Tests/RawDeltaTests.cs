@@ -41,7 +41,7 @@ public class RawDeltaTests
     [Arguments("""[1,2]""", "-")]
     [Arguments(""" "Only 'instant' and 'fixed' policies supported" """, "-")]
     [Arguments("""{"context":"vessels.self","updates":[""", "-")]
-    [Arguments("""{"context":"vessels.self","updates":[1]}""", "-")]
+    [Arguments("""{"context":"vessels.self","updates":[1]}""", "self")]
     [Arguments("", "-")]
     public async Task What_Is_No_Delta_Is_One_Row_With_Its_Text(string json, string context)
     {
@@ -85,6 +85,8 @@ public class RawDeltaTests
         "\"01234567890123456789012345678901234567890123456789012345678…\"")]
     [Arguments("""{"path":"a","value":"Bad \ud83d"}""", "a", "\"Bad \\ud83d\"")]
     [Arguments("""{"path":"\ud800","value":1}""", "(no path)", "1")]
+    [Arguments("""{"path":"a","value":{"b":1,"\ud800":2}}""", "a", "{b, ?}")]
+    [Arguments("""{"path":"a","value":1,"\ud800":0}""", "a", "1")]
     public async Task A_Value_Is_Told_In_One_Line(string value, string path, string summary)
     {
         var row = RawDelta.Parse($$"""{"updates":[{"values":[{{value}}]}]}""", Now).Single();

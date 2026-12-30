@@ -22,9 +22,11 @@ public sealed class SignalkRegion : IStoredResource
     public string Id { get; set; } = "";
 
     [JsonPropertyName("name")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Name { get; set; }
 
     [JsonPropertyName("description")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Description { get; set; }
 
     /// <summary>When true, the region marks a hazardous area; the

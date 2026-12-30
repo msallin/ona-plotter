@@ -103,8 +103,7 @@ public sealed class CourseApi : ICourseApi
 
     // {"nextPoint":{"type":"RoutePoint","position":{"latitude":54.6,"longitude":11.3}}} -> (54.6, 11.3)
     private static (double Latitude, double Longitude)? ParsePoint(JsonElement course, string name) =>
-        course.ValueKind == JsonValueKind.Object && course.TryGetProperty(name, out var point)
-            && point.TryGetLatLon(out double lat, out double lon) ? (lat, lon) : null;
+        course.TryGetField(name, out var point) && point.TryGetLatLon(out double lat, out double lon) ? (lat, lon) : null;
 
     /// <summary>What the helm reads when the server refuses a change of the
     /// course for lack of write access (HTTP 401 / 403: not logged in, or a
@@ -127,13 +126,12 @@ public sealed class CourseApi : ICourseApi
     /// </code>
     private static ActiveRoutePoint? ParseActiveRoute(JsonElement course)
     {
-        if (course.ValueKind != JsonValueKind.Object
-            || !course.TryGetProperty("activeRoute", out var route) || route.ValueKind != JsonValueKind.Object
+        if (!course.TryGetField("activeRoute", out var route) || route.ValueKind != JsonValueKind.Object
             || route.TextOf("href") is not { } href)
             return null;
-        int? pointIndex = route.TryGetProperty("pointIndex", out var index) && index.ValueKind == JsonValueKind.Number
+        int? pointIndex = route.TryGetField("pointIndex", out var index) && index.ValueKind == JsonValueKind.Number
             && index.TryGetInt32(out int i) ? i : null;
-        bool reverse = route.TryGetProperty("reverse", out var rv) && rv.ValueKind == JsonValueKind.True;
+        bool reverse = route.TryGetField("reverse", out var rv) && rv.ValueKind == JsonValueKind.True;
         return new(href, pointIndex, reverse);
     }
 

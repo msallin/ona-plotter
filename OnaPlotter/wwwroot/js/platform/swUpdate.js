@@ -13,8 +13,9 @@
 // Every function takes the ServiceWorkerContainer (and where needed the
 // reload) as a defaulted parameter so tests can pass fakes.
 
+const nothing = () => {};
 let registration = null;
-let notifyIfWaiting = () => {};
+let notifyIfWaiting = nothing;
 let lastFailure = null;
 // Installs of a host's build are retried further and further apart: each one
 // that fails may have downloaded megabytes, over a satellite link too. Counted
@@ -25,7 +26,7 @@ let pollsToRetry = 0;
 // The host's builds seen so far. One that is new here is tried at once.
 const seenBuilds = new Set();
 // Removes every listener watchForUpdate attached (stopWatching).
-let detach = () => {};
+let detach = nothing;
 
 /**
  * Starts watching for a waiting build. Calls
@@ -89,8 +90,8 @@ export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, conta
         container.removeEventListener('message', onMessage);
         reg.removeEventListener('updatefound', onUpdateFound);
         for (const worker of watched) worker.removeEventListener('statechange', onStateChange);
-        notifyIfWaiting = () => {};
-        detach = () => {};
+        notifyIfWaiting = nothing;
+        detach = nothing;
     };
     notifyIfWaiting();
     return true;

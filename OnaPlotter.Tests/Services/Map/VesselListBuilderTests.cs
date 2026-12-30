@@ -20,7 +20,7 @@ public class VesselListBuilderTests
 
     private static NavigationData Own(double lat = OwnLat, double lon = OwnLon, double cog = 0.0, double sog = 5.0)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(lat, lon);
         nav.Apply("navigation.courseOverGroundTrue", cog);
         nav.Apply("navigation.speedOverGround", sog);
@@ -120,7 +120,7 @@ public class VesselListBuilderTests
         var now = TestClock.FixedUtcNow;
         var v = Vessel("vessels.urn:mrn:imo:mmsi:111", OwnLat, OwnLon, 5.0, 0.0, now);
 
-        var list = NewBuilder().Build([v], new NavigationData(), new FakeSettings(), now);
+        var list = NewBuilder().Build([v], new NavigationData(TestClock.New()), new FakeSettings(), now);
 
         await Assert.That(list.Count).IsEqualTo(1);
         await Assert.That(list[0].DistanceNm).IsNull();
@@ -159,7 +159,7 @@ public class VesselListBuilderTests
             v.Longitude = OwnLon;
         });
 
-        var list = NewBuilder().Build([v], new NavigationData(), new FakeSettings(), now);
+        var list = NewBuilder().Build([v], new NavigationData(TestClock.New()), new FakeSettings(), now);
 
         await Assert.That(list.Single().DisplayName).IsEqualTo("Unknown");
     }

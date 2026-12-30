@@ -123,7 +123,7 @@ public class ActiveRouteControllerTests
     private static NavigationData ActiveRoute(string href, double nextLat, double nextLon, int? pointIndex = 0,
         bool reverse = false)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.activeRoute.href", href);
         data.ApplyString("navigation.course.activeRoute.name", "Test Route");
         data.ApplyCourseNextPointPosition(nextLat, nextLon);
@@ -253,7 +253,7 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
 
         // Now no active route.
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
+        await sync.SyncAsync(new NavigationData(TestClock.New()), new HashSet<string>(), []);
 
         await Assert.That(layer.ActiveRouteClears).IsEqualTo(1);
         await Assert.That(chart.Count("ClearCourseLine")).IsEqualTo(1);
@@ -373,7 +373,7 @@ public class ActiveRouteControllerTests
         var gate = Hold(api);
         var fetching = sync.SyncAsync(ActiveRoute(href, 48.01, 7.82), new HashSet<string>(), []);
 
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
+        await sync.SyncAsync(new NavigationData(TestClock.New()), new HashSet<string>(), []);
         gate.SetResult();
         await fetching;
 
@@ -481,7 +481,7 @@ public class ActiveRouteControllerTests
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82), new HashSet<string>(), []);
         layer.Failing = nameof(layer.ClearActiveRoute);
-        var stopped = new NavigationData();
+        var stopped = new NavigationData(TestClock.New());
         await Assert.That(async () => await sync.SyncAsync(stopped, new HashSet<string>(), []))
             .Throws<InvalidOperationException>();
         layer.Failing = null;
@@ -513,7 +513,7 @@ public class ActiveRouteControllerTests
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         await sync.SyncAsync(ActiveRoute(href, 48.01, 7.82), new HashSet<string>(), []);
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
+        await sync.SyncAsync(new NavigationData(TestClock.New()), new HashSet<string>(), []);
 
         await sync.SyncAsync(ActiveRoute(href, 48.01, 7.82), new HashSet<string> { "r1" }, []);
 
@@ -609,7 +609,7 @@ public class ActiveRouteControllerTests
         var next = data;
         if (!legKnown)
         {
-            next = new NavigationData();
+            next = new NavigationData(TestClock.New());
             next.ApplyString("navigation.course.activeRoute.href", href);
         }
 
@@ -635,7 +635,7 @@ public class ActiveRouteControllerTests
         await Assert.That(() => sync.SetWaypointForecast(href, false, []))
             .Throws<InvalidOperationException>();
         layer.Failing = null;
-        var unknown = new NavigationData();
+        var unknown = new NavigationData(TestClock.New());
         unknown.ApplyString("navigation.course.activeRoute.href", href);
 
         await sync.SyncAsync(unknown, new HashSet<string>(), []);
@@ -817,7 +817,6 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), enabled, []);
 
         await Assert.That(layer.Removed).IsEquivalentTo(["r1"]);
-        await Assert.That(sync.ActiveRouteRegularSuppressed).IsEqualTo("r1");
         await Assert.That(sync.SuppressesSavedRoute("r1")).IsTrue();
         await Assert.That(sync.SuppressesSavedRoute("r2")).IsFalse();
     }
@@ -841,7 +840,8 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(ActiveRoute("/resources/routes/r2", 55.1, 12.1, pointIndex: 1), enabled, available);
 
         await Assert.That(page.Restored).IsEquivalentTo(["r1"]);
-        await Assert.That(sync.ActiveRouteRegularSuppressed).IsEqualTo("r2");
+        await Assert.That(sync.SuppressesSavedRoute("r1")).IsFalse();
+        await Assert.That(sync.SuppressesSavedRoute("r2")).IsTrue();
     }
 
     [Test]
@@ -870,7 +870,7 @@ public class ActiveRouteControllerTests
         var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
         var available = new List<SignalkRoute> { new() { Id = "r1", Name = "Friday Sail" } };
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         // Deliberately apply only the href (no name) and the next-point coords.
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
         data.ApplyCourseNextPointPosition(54.6, 11.3);
@@ -898,7 +898,7 @@ public class ActiveRouteControllerTests
         api.GeometryHook = () => throw (timeout
             ? new TaskCanceledException("net_http_request_timedout, 8")
             : (Exception)new HttpRequestException("Connection refused"));
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r-slow");
         data.ApplyCourseNextPointPosition(54.5, 11.2);
         data.Apply("navigation.course.activeRoute.pointIndex", 0);
@@ -1009,7 +1009,7 @@ public class ActiveRouteControllerTests
         var enabled = new HashSet<string> { "r1" };
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82), enabled, []);
         page.IsRestoreFailing = true;
-        var none = new NavigationData();
+        var none = new NavigationData(TestClock.New());
 
         // After a while, not on the next tick.
         for (int i = 0; i < 2; i++) await sync.SyncAsync(none, enabled, []);
@@ -1218,7 +1218,7 @@ public class ActiveRouteControllerTests
         var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
-        var none = new NavigationData();
+        var none = new NavigationData(TestClock.New());
         await sync.SyncAsync(none, new HashSet<string>(), []);
 
         await Assert.That(sync.ResolvePressedWaypoint(none, 48.02, 7.84, PressMpp)).IsNull();
@@ -1261,7 +1261,7 @@ public class ActiveRouteControllerTests
         // arrived: nothing is drawn, so there is nothing to press on.
         var (sync, layer, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
         await sync.SyncAsync(data, new HashSet<string>(), []);
         await Assert.That(api.GeometryCount).IsEqualTo(1);
@@ -1278,7 +1278,7 @@ public class ActiveRouteControllerTests
         var (sync, _, api, _, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);
-        var later = new NavigationData();
+        var later = new NavigationData(TestClock.New());
         later.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
 
         await Assert.That(sync.ResolvePressedWaypoint(later, 48.01, 7.82, PressMpp)?.IsNext).IsTrue();
@@ -1543,7 +1543,7 @@ public class ActiveRouteControllerTests
         // drop them since. The first draw after it sends them again.
         var (sync, layer, api, _) = NewRecordingSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
-        var noLeg = new NavigationData();
+        var noLeg = new NavigationData(TestClock.New());
         noLeg.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
         await sync.SyncAsync(noLeg, new HashSet<string>(), []);
         sync.SetWaypointForecast("/resources/routes/r1", false, [Leg(1, "14:20")]);

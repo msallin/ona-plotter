@@ -83,7 +83,7 @@
                 <button type="button"
                         class="nav-link @(activeKind == kind ? "active" : "")"
                         role="tab"
-                        aria-selected="@(activeKind == kind)"
+                        aria-selected="@(activeKind == kind ? "true" : "false")"
                         @onclick="() => SetTab(kind)">
                     @label <span class="resources-tab-count">@CountOf(kind)</span>
                 </button>

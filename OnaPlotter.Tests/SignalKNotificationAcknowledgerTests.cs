@@ -37,7 +37,7 @@ public class SignalKNotificationAcknowledgerTests
         // A 403 on silence must surface as the read-only toast.
         var api = new ScriptedApi { Result = ApiResult.Fail("Unauthorized", 403) };
         var toasts = new FakeToastService();
-        var monitor = new NotificationActionMonitor(toasts, TimeProvider.System, new FakeSignalkClient(),
+        var monitor = new NotificationActionMonitor(toasts, TestClock.New(), new FakeSignalkClient(),
             new RecordingLogger<NotificationActionMonitor>());
         var ack = new SignalKNotificationAcknowledger(api, monitor, "id-1", canAcknowledge: true, canSilence: true);
         await ack.SilenceAsync();

@@ -100,7 +100,7 @@ internal sealed class ServerNotificationDeltaHandler
     public bool RouteListed(string path, JsonElement value)
     {
         bool hasSourceInKey = NmeaAlerts.Is(path)
-            || (CollisionAlertPaths.Owns(path) && !(value.TryGetProperty("data", out var data) && IsPluginData(data)));
+            || (CollisionAlertPaths.Owns(path) && !(value.TryGetField("data", out var data) && IsPluginData(data)));
         return !hasSourceInKey && Route(path, value, ClosestApproachPublishers.NotificationsApiSource, stampedUtc: null);
     }
 
@@ -136,9 +136,9 @@ internal sealed class ServerNotificationDeltaHandler
     /// person is in <c>data</c>.</summary>
     private static (double? Latitude, double? Longitude) ReadPosition(JsonElement el, bool isMob)
     {
-        if (isMob && el.TryGetProperty("data", out var data) && data.TryGetLatLon(out var lat, out var lon))
+        if (isMob && el.TryGetField("data", out var data) && data.TryGetLatLon(out var lat, out var lon))
             return (lat, lon);
-        if (el.TryGetProperty("position", out var position) && position.TryGetLatLon(out lat, out lon))
+        if (el.TryGetField("position", out var position) && position.TryGetLatLon(out lat, out lon))
             return (lat, lon);
         return (null, null);
     }
@@ -148,7 +148,7 @@ internal sealed class ServerNotificationDeltaHandler
     /// supported.</summary>
     private static NotificationStatus? ReadStatus(JsonElement el)
     {
-        if (!el.TryGetProperty("status", out var status) || status.ValueKind != JsonValueKind.Object) return null;
+        if (!el.TryGetField("status", out var status) || status.ValueKind != JsonValueKind.Object) return null;
         return new NotificationStatus(
             Silenced: Flag(status, "silenced"),
             Acknowledged: Flag(status, "acknowledged"),
@@ -156,7 +156,7 @@ internal sealed class ServerNotificationDeltaHandler
             CanAcknowledge: Flag(status, "canAcknowledge"));
 
         static bool Flag(JsonElement obj, string name) =>
-            obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;
+            obj.TryGetField(name, out var v) && v.ValueKind == JsonValueKind.True;
     }
 
     /// <summary><c>["visual", "sound"]</c> on a fresh alarm, <c>["visual"]</c>
@@ -164,7 +164,7 @@ internal sealed class ServerNotificationDeltaHandler
     /// array.</summary>
     private static bool? ReadMethodIncludesSound(JsonElement el)
     {
-        if (!el.TryGetProperty("method", out var method) || method.ValueKind != JsonValueKind.Array) return null;
+        if (!el.TryGetField("method", out var method) || method.ValueKind != JsonValueKind.Array) return null;
         foreach (var entry in method.EnumerateArray())
         {
             if (string.Equals(entry.TextOrNull(), "sound", StringComparison.OrdinalIgnoreCase)) return true;
@@ -178,7 +178,7 @@ internal sealed class ServerNotificationDeltaHandler
     /// read.</summary>
     private bool ApplyClosestApproach(string path, JsonElement el, NotificationValue value)
     {
-        el.TryGetProperty("data", out var data);
+        el.TryGetField("data", out var data);
         bool matchesPluginEntry = value.Id is not null
             && _store.TryGet(path, out var held)
             && string.Equals(held.Id, value.Id, StringComparison.Ordinal);

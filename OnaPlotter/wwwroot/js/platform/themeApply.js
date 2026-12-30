@@ -9,11 +9,6 @@ import { EFFECTIVE_LIGHT_CLASS, NIGHT_CLASS, THEMES, themeClass } from '../theme
 // reporting no preference is light for all three).
 export const DARK_SCHEME_QUERY = '(prefers-color-scheme: dark)';
 
-function osIsDark() {
-    return typeof window !== 'undefined' && !!window.matchMedia
-        && window.matchMedia(DARK_SCHEME_QUERY).matches;
-}
-
 export function setNightMode(enabled) {
     document.documentElement.classList.toggle(NIGHT_CLASS, !!enabled);
 }
@@ -33,7 +28,7 @@ export function setTheme(theme) {
     // two palettes; our high-contrast is a light variant with thicker
     // chrome, not a third Bootstrap palette. System resolves through
     // prefers-color-scheme so iOS dark-at-night flows match.
-    const bs = safe === 'dark' || (safe === 'system' && osIsDark()) ? 'dark' : 'light';
+    const bs = safe === 'dark' || (safe === 'system' && window.matchMedia(DARK_SCHEME_QUERY).matches) ? 'dark' : 'light';
     html.setAttribute('data-bs-theme', bs);
     // True for every light palette, whichever theme name led to it: CSS
     // rules use one `.theme-effective-light X` selector instead of one per
@@ -47,19 +42,18 @@ export function setTheme(theme) {
 // The one OS colour-scheme listener: reports every prefers-color-scheme
 // flip (sunset, manual switch, schedule) to `dotNetRef.method(isDark)`
 // and returns whether the OS is dark now. A second call replaces the
-// first listener. False, and no listener, without matchMedia.
+// first listener.
 let _schemeMql = null;
 let _schemeListener = null;
 
 export function observeSystemScheme(dotNetRef, method) {
     unobserveSystemScheme();
-    if (typeof window === 'undefined' || !window.matchMedia) return false;
     _schemeMql = window.matchMedia(DARK_SCHEME_QUERY);
     // A rejected upcall (the layout gone mid-teardown, a circuit drop) is
     // noise, as in deadman.js: swallow it.
-    _schemeListener = (e) => { dotNetRef.invokeMethodAsync(method, !!e.matches).catch(() => {}); };
+    _schemeListener = (e) => { dotNetRef.invokeMethodAsync(method, e.matches).catch(() => {}); };
     _schemeMql.addEventListener('change', _schemeListener);
-    return !!_schemeMql.matches;
+    return _schemeMql.matches;
 }
 
 export function unobserveSystemScheme() {

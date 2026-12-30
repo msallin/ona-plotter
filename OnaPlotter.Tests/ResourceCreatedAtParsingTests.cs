@@ -20,7 +20,7 @@ public class ResourceCreatedAtParsingTests
     private static async Task<List<SignalkWaypoint>> GetAllAsync(string body)
     {
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
             NullLogger<WaypointApi>.Instance);
         return await api.GetAllAsync();
     }

@@ -88,7 +88,7 @@ public sealed record ServerAutoAdvance
     public static ServerAutoAdvance? Read(JsonElement course)
     {
         if (course.ValueKind != JsonValueKind.Object) return null;
-        if (!course.TryGetProperty("autoAdvance", out var value) || value.ValueKind == JsonValueKind.Null) return Absent;
+        if (!course.TryGetField("autoAdvance", out var value) || value.ValueKind == JsonValueKind.Null) return Absent;
         return Parse(value.TextOrNull() ?? value.GetRawText());
     }
 }

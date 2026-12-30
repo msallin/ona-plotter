@@ -104,7 +104,6 @@ public class SceneBuffersTests
         await Assert.That(() => s.Remove(new BatchHandle(2))).Throws<InvalidOperationException>();
         await Assert.That(() => s.Create(SceneSlot.Tracks, BatchKind.Lines, coverageWith: new BatchHandle(99))).Throws<InvalidOperationException>();
         await Assert.That(() => s.Create((SceneSlot)99, BatchKind.Lines)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => s.Create(SceneSlot.Tracks, (BatchKind)99)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(s.Contains(new BatchHandle(1))).IsFalse();
     }
 

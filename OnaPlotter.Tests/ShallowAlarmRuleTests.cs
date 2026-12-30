@@ -18,7 +18,7 @@ public class ShallowAlarmRuleTests
 {
     private static NavigationData NavAtDepth(double depthMeters)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("environment.depth.belowTransducer", depthMeters);
         return nav;
     }
@@ -75,7 +75,7 @@ public class ShallowAlarmRuleTests
     [Arguments("environment.depth.belowSurface", 1.8)]
     public async Task Fires_On_An_Install_With_One_Depth_Reference(string path, double depth)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply(path, depth);
         await Assert.That(new ShallowAlarmRule().Check(Ctx(nav, 2.0, TestClock.FixedUtcNow))).IsNotNull();
     }
@@ -86,7 +86,7 @@ public class ShallowAlarmRuleTests
         // The keel is what touches bottom: 1.5 m under the keel with
         // 2.5 m under the transducer must alarm at a 2 m threshold, the
         // same reading the HUD shows.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("environment.depth.belowTransducer", 2.5);
         nav.Apply("environment.depth.belowKeel", 1.5);
 
@@ -198,7 +198,7 @@ public class ShallowAlarmRuleTests
         var alarm = rule.Check(Ctx(NavAtDepth(1.5), 3.0, t0));
         rule.OnDismissed(alarm!, t0);
 
-        var nav = new NavigationData(); // no depth field set
+        var nav = new NavigationData(TestClock.New()); // no depth field set
         await Assert.That(rule.Check(Ctx(nav, 3.0, t0.AddMinutes(10)))).IsNull();
 
         // Shallow again at once: still suppressed, for the 10 minutes
@@ -261,7 +261,7 @@ public class ShallowAlarmRuleTests
         var t0 = TestClock.FixedUtcNow;
         rule.OnDismissed(rule.Check(Ctx(NavAtDepth(2.0), 3.0, t0))!, t0);
         rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0));
-        rule.Check(Ctx(new NavigationData(), 3.0, t0.AddMinutes(3)));
+        rule.Check(Ctx(new NavigationData(TestClock.New()), 3.0, t0.AddMinutes(3)));
 
         rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddMinutes(5)));
 

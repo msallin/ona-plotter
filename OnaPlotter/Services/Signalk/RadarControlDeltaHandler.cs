@@ -1,6 +1,6 @@
-using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Radar;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
 
@@ -97,9 +97,7 @@ internal sealed class RadarControlDeltaHandler
     {
         if (value.TryGetNumber(out var number)) return number;
         if (value.TryGetString(out var text)) return RadarWire.ReadNumber(text);
-        return value.TryGetElement(out var element)
-            && element.ValueKind == JsonValueKind.Object
-            && element.TryGetProperty("value", out var inner)
+        return value.TryGetElement(out var element) && element.TryGetField("value", out var inner)
                 ? RadarWire.ReadNumber(inner)
                 : null;
     }

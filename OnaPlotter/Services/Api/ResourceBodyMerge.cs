@@ -69,9 +69,7 @@ internal static class ResourceBodyMerge
         var result = new JsonObject();
         foreach (var field in json.EnumerateObject())
         {
-            string name;
-            try { name = field.Name; }
-            catch (InvalidOperationException) { continue; }
+            if (field.NameOrNull() is not { } name) continue;
             result[name] = field.Value.ValueKind switch
             {
                 JsonValueKind.Object => ToObject(field.Value),

@@ -81,14 +81,10 @@ public sealed class ActiveRouteController(
     /// not to be the route's any more: no press resolves on it.</param>
     private sealed record Drawing(RoutePoints Points, int WpIndex, string Name, bool IsCurrent);
 
-    /// <summary>Id of the route whose saved polyline is hidden because the
-    /// active overlay draws it; null while none is.</summary>
-    public string? ActiveRouteRegularSuppressed => _savedLine.HiddenId;
-
     /// <summary>True when the saved polyline of route <paramref name="id"/>
     /// stays off the chart because the active overlay draws that route.
-    /// Only for the route active now: <see cref="ActiveRouteRegularSuppressed"/>
-    /// is still the former one after a switch whose chart call failed.</summary>
+    /// Only for the route active now: the line hidden last is still the former
+    /// route's after a switch whose chart call failed.</summary>
     public bool SuppressesSavedRoute(string id) =>
         _savedLine.HiddenId == id && id == _geometry.RouteId;
 

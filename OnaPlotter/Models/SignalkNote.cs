@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -22,18 +23,22 @@ public sealed class SignalkNote : IStoredResource
     public string Id { get; set; } = "";
 
     [JsonPropertyName("title")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Title { get; set; }
 
     [JsonPropertyName("description")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Description { get; set; }
 
     [JsonPropertyName("position")]
     public NotePosition? Position { get; set; }
 
     [JsonPropertyName("mimeType")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? MimeType { get; set; }
 
     [JsonPropertyName("url")]
+    [JsonConverter(typeof(LenientStringJsonConverter))]
     public string? Url { get; set; }
 
     /// <summary>UTC instant the note was first PUT to the server. The

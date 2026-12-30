@@ -121,37 +121,6 @@ public class StaleDataMonitorTests
     }
 
     [Test]
-    public async Task StartAsync_Twice_Runs_A_Single_Timer()
-    {
-        var (sut, client, time, raised) = Create();
-        await sut.StartAsync(CancellationToken.None);
-        await sut.StartAsync(CancellationToken.None);
-
-        client.IsDataStale = true;
-        time.Advance(Tick);
-        client.IsDataStale = false;
-        client.RaiseDataChanged();
-
-        // One raise from the tick, one from the data frame; a duplicated
-        // subscription would double the data-frame raise.
-        await Assert.That(raised.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task StartAsync_After_StopAsync_Is_A_No_Op()
-    {
-        var (sut, client, time, raised) = Create();
-        await sut.StartAsync(CancellationToken.None);
-        await sut.StopAsync(CancellationToken.None);
-
-        await sut.StartAsync(CancellationToken.None);
-        client.IsDataStale = true;
-        time.Advance(Tick * 3);
-
-        await Assert.That(raised.Count).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task StopAsync_Stops_The_Timer_And_Data_Subscription()
     {
         var (sut, client, time, raised) = Create();

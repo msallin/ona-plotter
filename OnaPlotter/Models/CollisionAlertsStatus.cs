@@ -76,8 +76,7 @@ public sealed record CollisionAlertsStatus(
     /// live plugin.</summary>
     public static CollisionAlertsStatus Parse(JsonElement value, DateTime receivedUtc)
     {
-        if (value.ValueKind != JsonValueKind.Object
-            || !value.TryGetProperty("evaluating", out var evalEl)
+        if (!value.TryGetField("evaluating", out var evalEl)
             || evalEl.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
             return NotEvaluating(receivedUtc);
 

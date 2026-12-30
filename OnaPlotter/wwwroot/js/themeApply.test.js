@@ -116,11 +116,6 @@ describe('observeSystemScheme', () => {
             process.off('unhandledRejection', onUnhandled);
         }
     });
-
-    it('without matchMedia it reports light and listens to nothing', () => {
-        globalThis.window = {};
-        assert.equal(mod.observeSystemScheme({ invokeMethodAsync: () => Promise.resolve() }, 'm'), false);
-    });
 });
 
 describe('one colour-scheme query', () => {

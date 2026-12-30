@@ -8,7 +8,7 @@ public class HeadingPreferenceSyncTests
     private sealed class Rig : IDisposable
     {
         public FakeSettings Settings { get; } = new() { PreferMagneticHeading = false, PreferMagneticCourse = false };
-        public NavigationData Data { get; } = new();
+        public NavigationData Data { get; } = new(TestClock.New());
         public int Notified { get; private set; }
         public Action? OnNotified { get; set; }
         public HeadingPreferenceSync Sync { get; }
@@ -33,7 +33,7 @@ public class HeadingPreferenceSyncTests
     public async Task TakesThePreferenceFromTheStart()
     {
         var settings = new FakeSettings { PreferMagneticHeading = true, PreferMagneticCourse = true };
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
 
         using var sync = new HeadingPreferenceSync(settings, data, () => { });
 

@@ -240,12 +240,7 @@ public partial class Map
     /// route by id and routes through the existing <see cref="EditRoute"/>
     /// flow so the popup path behaves identically to the Layers-panel
     /// Edit button.</summary>
-    public async Task EditRouteById(string id)
-    {
-        var route = _routes.Find(id);
-        if (route is null) { Toasts.Error("Route not found"); return; }
-        await EditRoute(route);
-    }
+    public Task EditRouteById(string id) => WithAsync(ResourceKind.Route, ResourceStore.GetRoute(id), EditRoute);
 
     private async Task EditRoute(SignalkRoute route)
     {

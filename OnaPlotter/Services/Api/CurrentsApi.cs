@@ -46,7 +46,7 @@ public sealed class CurrentsApi : ICurrentsApi
     /// </summary>
     internal static IReadOnlyList<TidalCurrent> ParseGrid(JsonElement root)
     {
-        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("points", out var points) || points.ValueKind != JsonValueKind.Array)
+        if (!root.TryGetField("points", out var points) || points.ValueKind != JsonValueKind.Array)
             throw new JsonException("currents body has no points");
         var list = new List<TidalCurrent>(points.GetArrayLength());
         foreach (var p in points.EnumerateArray())

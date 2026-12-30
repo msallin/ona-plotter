@@ -47,10 +47,10 @@ public class PathsPageTests
             var baseUrl = new FakeBaseUrl();
             var settings = new FakeSettings();
             var ais = TestAis.Store(Time);
-            var notifications = new ServerNotificationStore();
+            var notifications = new ServerNotificationStore(TestClock.New());
             var radar = new RadarStateStore(Time, baseUrl);
             Data = new NavigationData(Time);
-            var client = Client = new SignalkClient(baseUrl, NullLoggerFactory.Instance, Data, new TrackBuffer(TimeProvider.System), ais,
+            var client = Client = new SignalkClient(baseUrl, NullLoggerFactory.Instance, Data, new TrackBuffer(TestClock.New()), ais,
                 new HttpClient(), settings, notifications, TestAis.Atons(Time), radar, Time, new FakeTokens());
             Resources = new ResourceStore(Routes, new FakeWaypointApi(), Notes, Regions, client, NullLogger<ResourceStore>.Instance, Time);
             _ctx.Services.AddSingleton(client);

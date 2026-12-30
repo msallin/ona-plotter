@@ -19,8 +19,8 @@ namespace OnaPlotter.Services.Signalk;
 ///   radar targets and server notifications.</item>
 /// <item><c>atons.*</c> and <c>shore.basestations.*</c>:
 ///   <see cref="AtonDeltaHandler"/>.</item>
-/// <item>Any other context: <see cref="AisDeltaHandler"/>, which of
-///   <c>sar.*</c> takes the distress beacons only.</item>
+/// <item>Any other context: <see cref="AisDeltaHandler"/>, which takes
+///   <c>vessels.*</c> and the distress beacons of <c>sar.*</c>.</item>
 /// </list>
 /// Transport concerns (socket, reconnect, staleness, raw-frame fan-out)
 /// stay in <see cref="SignalkClient"/>.
@@ -139,7 +139,7 @@ internal sealed class SignalkDeltaDispatcher
                 }
                 // "version" tells a hello from a PUT reply or other
                 // update-less frame that might carry its own timestamp.
-                if (hasTimestamp && root.TryGetProperty("version", out _)
+                if (hasTimestamp && root.TryGetField("version", out _)
                     && SignalkTimestamp.TryParseUtc(root.TextOf("timestamp"), out var serverNow))
                 {
                     // One that waited through a sleep tells the time

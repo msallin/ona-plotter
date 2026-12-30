@@ -8,7 +8,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task Apply_ArmedAlarm_Stores()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         bool changed = s.Apply(
             "notifications.environment.depth.belowTransducer",
             "alarm",
@@ -26,7 +26,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task Failing_Subscriber_Keeps_No_Change_From_The_Others()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         var told = new List<string>();
         s.OnPathChanged += _ => throw new InvalidOperationException("subscriber");
         s.OnPathChanged += told.Add;
@@ -43,7 +43,7 @@ public class ServerNotificationStoreTests
     public async Task Apply_AClearingState_RemovesTheEntry(
         string path, string? armedMessage, string? state, string? message)
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(path, "alarm", armedMessage);
         bool changed = s.Apply(path, state, message);
 
@@ -56,7 +56,7 @@ public class ServerNotificationStoreTests
     {
         // Some plugins use "cleared" instead of "normal" for the
         // cleared state. Both have to map to a remove.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.foo", "alarm", "msg");
         s.Apply("notifications.foo", "cleared", null);
 
@@ -72,7 +72,7 @@ public class ServerNotificationStoreTests
     [Arguments(null, "id-1", true)]
     public async Task Apply_Normal_EndsOnlyTheAlarmItNames(string? heldId, string? endedId, bool isEnded)
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.helm.deadman", "alarm", "msg", id: heldId);
 
         bool changed = s.Apply("notifications.helm.deadman", "normal", "msg", id: endedId);
@@ -86,7 +86,7 @@ public class ServerNotificationStoreTests
     {
         // Calling Apply with state=normal on a path that wasn't armed
         // returns false: nothing to remove, no event needed.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         bool changed = s.Apply("notifications.foo", "normal", null);
 
         await Assert.That(changed).IsFalse();
@@ -99,7 +99,7 @@ public class ServerNotificationStoreTests
         // a no-op. The feeder is going to call Apply on every delta;
         // we only want a "changed" signal when the visible state
         // actually moved.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.foo", "alarm", "msg");
         bool secondChanged = s.Apply("notifications.foo", "alarm", "msg");
 
@@ -109,7 +109,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task Apply_DifferentMessage_Updates()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.foo", "alarm", "first");
         bool changed = s.Apply("notifications.foo", "alarm", "second");
 
@@ -127,7 +127,7 @@ public class ServerNotificationStoreTests
     [Arguments(null, " ", null)]
     public async Task Apply_Follows_The_Location_Alone(string? before, string? sent, string? after)
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.foo", "alarm", "msg", location: before);
         int version = s.Version;
 
@@ -178,7 +178,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task Reset_DropsEverything()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.a", "alarm", "x");
         s.Apply("notifications.b", "warn", "y");
         s.Reset();
@@ -192,7 +192,7 @@ public class ServerNotificationStoreTests
         // Iteration safety: callers should be able to iterate Active
         // while another caller is mutating the store. The Apply call
         // during iteration shouldn't surface as "collection modified".
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.a", "alarm", "x");
         var snap = s.Active;
 
@@ -208,7 +208,7 @@ public class ServerNotificationStoreTests
     {
         // Multi-source scenario: anchor + depth + collision all
         // armed simultaneously. Each is a separate banner entry.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.environment.depth.belowTransducer", "alarm", "shallow");
         s.Apply("notifications.navigation.anchor.position", "alarm", "dragging");
         s.Apply("notifications.security.collision.alert", "warn", "approaching");
@@ -229,7 +229,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task Apply_V2WithIdAndStatus_StoresBoth()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         var status = new NotificationStatus(
             Silenced: false, Acknowledged: false,
             CanSilence: true, CanAcknowledge: true);
@@ -250,7 +250,7 @@ public class ServerNotificationStoreTests
         // Pre-2.21 server (or non-v2-aware plugin): id and status are
         // null. The entry still lands; the alarm pipeline degrades to
         // local-only dismiss (no server ack POST).
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.foo", "alarm", "msg");
 
         var n = s.Active.Single();
@@ -265,7 +265,7 @@ public class ServerNotificationStoreTests
         // status.acknowledged=true -> server re-emits delta -> every
         // plotter (including A) hides the banner. The entry stays, with
         // the severity it was handled at.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         var armed = new NotificationStatus(false, false, true, true);
         s.Apply("notifications.navigation.anchor.position", "alarm",
             "dragging", id: "anchor-uuid-1", status: armed);
@@ -286,7 +286,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task Apply_AcknowledgedEmergency_NeverHidden()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.mob.x", "emergency", "MOB",
             status: new NotificationStatus(false, true, false, true));
         var n = s.Active.Single();
@@ -305,7 +305,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task AckedWarn_EscalatesUnackedSilent_Shows()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(CaPath, "warn", "m", id: "n", status: Unacked, methodIncludesSound: true);
         s.Apply(CaPath, "warn", "m", id: "n", status: Acked, methodIncludesSound: false);
         await Assert.That(s.Active.Single().HiddenByAcknowledge).IsTrue();
@@ -322,7 +322,7 @@ public class ServerNotificationStoreTests
     {
         // A server that keeps the ack on an escalation (or an unmanaged
         // one replaying it): the rise past the acknowledged severity shows.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(CaPath, "warn", "m", status: Acked);
         s.Apply(CaPath, "alarm", "m", status: Acked);
 
@@ -336,7 +336,7 @@ public class ServerNotificationStoreTests
     {
         // The server resets the ack on de-escalation too; expected, and
         // the warn shows (sounding on servers that restore the method).
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(CaPath, "alarm", "m", status: Acked);
         s.Apply(CaPath, "warn", "m", status: Unacked, methodIncludesSound: false);
 
@@ -350,7 +350,7 @@ public class ServerNotificationStoreTests
     {
         // The plugin refreshes the numbers every 10 s; an update at the
         // same level keeps the ack on the server.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(CaPath, "alarm", "m", status: Acked,
             collision: new CollisionAlertData("vessels.x", "ais", 100, 60, 500, 1, 5));
         s.Apply(CaPath, "alarm", "m", status: Acked,
@@ -367,7 +367,7 @@ public class ServerNotificationStoreTests
         // NotificationStatus is itself a record. Without this the store
         // would fire a "changed" event on every wire echo of the same
         // notification, which would re-render the banner needlessly.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         var status = new NotificationStatus(false, false, true, true);
         s.Apply("notifications.foo", "alarm", "msg", "id-1", status);
 
@@ -381,7 +381,7 @@ public class ServerNotificationStoreTests
     {
         // status.silenced flips on a server-side silence call; the store
         // should pick that up so a re-render reflects the new state.
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         var unsilenced = new NotificationStatus(false, false, true, true);
         s.Apply("notifications.foo", "alarm", "msg", "id-1", unsilenced);
 
@@ -460,7 +460,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task TargetRef_IsStored()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(CaPath, "warn", "m", targetRef: "vessels.urn:mrn:imo:mmsi:1");
         await Assert.That(s.Active.Single().TargetRef).IsEqualTo("vessels.urn:mrn:imo:mmsi:1");
     }
@@ -519,7 +519,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task MoveTo_Changes_Only_The_Position()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply("notifications.mob", "emergency", "MOB", "alarm-id", new NotificationStatus(true, true, false, true),
             1, 2, new DateTime(2026, 5, 3, 12, 0, 0, DateTimeKind.Utc), methodIncludesSound: true,
             targetRef: "vessels.other", source: "beacon", location: "Aft deck");
@@ -539,7 +539,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task Version_BumpsOnEveryChange_NotOnNoOps()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         int v0 = s.Version;
 
         s.Apply(CaPath, "warn", "m");
@@ -575,7 +575,7 @@ public class ServerNotificationStoreTests
     [Arguments("notifications.mobile.battery", "alarm", false, false)]
     public async Task IsMobShowing_ForAMobThatIsNotHidden(string path, string state, bool acknowledged, bool showing)
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         await Assert.That(s.IsMobShowing).IsFalse();
 
         s.Apply(path, state, "m", status: new NotificationStatus(false, acknowledged, true, true));
@@ -587,7 +587,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task AFullStore_RefusesANewPath_AndStillUpdatesTheOthers()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         for (int i = 0; i < ServerNotificationStore.MaxActiveNotifications; i++) s.Apply($"notifications.junk.{i}", "warn", null);
 
         await Assert.That(s.Apply("notifications.new", "alarm", null)).IsFalse();
@@ -602,7 +602,7 @@ public class ServerNotificationStoreTests
     [Test]
     public async Task AMobThatGetsItsAlarmIdLater_StaysOneMob()
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(SharedMob, "emergency", "MOB", source: "plugin-a");
         s.Apply(SharedMob, "emergency", "MOB", id: "id-a", source: "plugin-a");
 
@@ -616,7 +616,7 @@ public class ServerNotificationStoreTests
     [Arguments(SharedMob + ".70a8be31-0be7-4879-acbf-ad0c3e293b6d", "")]
     public async Task ARefusedMob_TakesOnlyItselfAway(string path, string left)
     {
-        var s = new ServerNotificationStore();
+        var s = new ServerNotificationStore(TestClock.New());
         s.Apply(path, "emergency", "A", source: "plugin-a");
         s.Apply(path, "emergency", "B", source: "plugin-b");
         s.RefuseMob = (_, alarm) => alarm.Message == "A";

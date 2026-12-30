@@ -113,11 +113,11 @@ internal sealed class MainLayoutRig : IAsyncDisposable
             Course = FakeCourseApi.Answering(),
             Command = FakeCourseApi.Accepting("pointIndex"),
         };
-        var notifications = new ServerNotificationStore();
+        var notifications = new ServerNotificationStore(TestClock.New());
         var alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(notifications, NoopNotificationsApi.Instance,
             NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create())], time, settings);
         var baseUrl = new FakeBaseUrl();
-        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
+        var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(TestClock.New()), new TrackBuffer(TestClock.New()),
             TestAis.Store(time), new HttpClient(), settings, notifications, TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, new FakeTokens(),
             connect ?? ((_, _) => Task.FromException<WebSocket>(new WebSocketException("no server"))));
         // As in the app, where the alarms hear of a notification first.

@@ -44,6 +44,8 @@ public class MapPageBeforeChartTests
     [Arguments("a note of the Layers panel")]
     [Arguments("a vessel of the Layers panel")]
     [Arguments("the rain radar")]
+    [Arguments("Drop anchor (A)")]
+    [Arguments("the key of the anchor")]
     public async Task What_Only_A_Chart_Can_Do_Says_That_It_Is_Not_There_Yet(string what)
     {
         var engine = new TaskCompletionSource();
@@ -65,6 +67,9 @@ public class MapPageBeforeChartTests
                 await page.ToggleLayerAsync("Weather", "Rain radar", true);
                 await Assert.That(page.Cut.FindAll(".rain-radar-opacity-row")).IsEmpty();
                 break;
+            case "the key of the anchor":
+                await page.Cut.InvokeAsync(() => page.Cut.Instance.OnKeyShortcut("a"));
+                break;
             default:
                 if (what.StartsWith("Add")) await page.ClickElementAsync(".ctrl-btn[title^='More']");
                 await page.ClickAsync(what);
@@ -72,7 +77,7 @@ public class MapPageBeforeChartTests
         }
 
         await Assert.That(page.Told).IsEquivalentTo([NotReady]);
-        await Assert.That(page.Cut.FindAll(".pin-dialog, .region-dialog")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(".pin-dialog, .region-dialog, .anchor-edit-bar")).IsEmpty();
         engine.SetResult();
         await page.ReadyAsync();
     }

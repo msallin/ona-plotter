@@ -50,7 +50,7 @@ public class MobsAtOnePathTests
     {
         using var boat = Online();
         Raise(boat, "B");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         Raise(boat, "A");
         for (int i = 0; i < 3; i++)
         {
@@ -67,7 +67,7 @@ public class MobsAtOnePathTests
         using var boat = Online();
         Raise(boat, "B");
         boat.FailingVerbs.Add("DELETE");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Drop();
         boat.RaiseFromPlugin("A", "A");
         boat.Connect();
@@ -82,7 +82,7 @@ public class MobsAtOnePathTests
         using var boat = Online();
         Raise(boat, "A");
         Raise(boat, "B");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         End(boat, "A");
         boat.RepeatStream();
         boat.DeliverStream();
@@ -100,7 +100,7 @@ public class MobsAtOnePathTests
         using var boat = Online(pluginTail);
         Raise(boat, "A");
         Raise(boat, "B");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.RepeatStream();
         boat.DeliverStream();
         await Assert.That(boat.ShownMobs).IsEmpty();
@@ -115,7 +115,7 @@ public class MobsAtOnePathTests
         using var boat = Online();
         Raise(boat, "A");
         Raise(boat, "B");
-        await boat.Service.ClearAsync(MobPath.KeyOf(boat.Store.Active.Single(n => n.Message == "B").Path));
+        boat.Service.Clear(MobPath.KeyOf(boat.Store.Active.Single(n => n.Message == "B").Path));
         boat.RepeatStream();
         boat.DeliverStream();
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
@@ -127,7 +127,7 @@ public class MobsAtOnePathTests
         using var boat = Online();
         boat.RaiseElsewhere("api", MobBoat.Bare);
         Raise(boat, "A");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Settle();
         await Assert.That(boat.ShownMobs).IsEmpty();
         await Assert.That(boat.ServerMobs.Select(m => m.Message)).IsEquivalentTo(["A"]);
@@ -160,7 +160,7 @@ public class MobsAtOnePathTests
         Raise(boat, "A");
         Raise(boat, "B");
         boat.Drop();
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Reload();
         await Assert.That(boat.ShownMobs).IsEmpty();
         boat.FailingVerbs.Add("DELETE");
@@ -174,7 +174,7 @@ public class MobsAtOnePathTests
     {
         using var boat = Online();
         boat.Store.Apply(MobBoat.Bare, "emergency", "MOB", source: "B");
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Store.Apply(MobBoat.Bare, "emergency", "MOB", source: "B");
         await Assert.That(boat.ShownMobs).IsEmpty();
         boat.Store.Apply(MobBoat.Bare, "emergency", "MOB", source: "A");
@@ -190,7 +190,7 @@ public class MobsAtOnePathTests
     {
         using var boat = Online();
         boat.Store.Apply(MobBoat.Bare, "emergency", "MOB", createdAt: boat.Clock.GetUtcNow().UtcDateTime);
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Store.Apply(MobBoat.Bare, "emergency", "MOB");
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["MOB"]);
     }
@@ -236,7 +236,7 @@ public class MobsAtOnePathTests
         boat.Settle();
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         boat.Settle();
         await Assert.That(boat.ShownMobs).IsEmpty();
         await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
@@ -255,7 +255,7 @@ public class MobsAtOnePathTests
         boat.LoseStream();
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["X"]);
 
-        await boat.Service.ClearAllAsync();
+        boat.Service.ClearAll();
         await Assert.That(boat.ServerMobs).IsEmpty();
     }
 

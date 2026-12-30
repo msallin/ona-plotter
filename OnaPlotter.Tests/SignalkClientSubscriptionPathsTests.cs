@@ -20,7 +20,7 @@ public class SignalkClientSubscriptionPathsTests
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         return new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(time), new TrackBuffer(time),
             TestAis.Store(time), ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), new FakeSettings(),
-            new ServerNotificationStore(), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
+            new ServerNotificationStore(TestClock.New()), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
             connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
     }
 

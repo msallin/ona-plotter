@@ -36,11 +36,11 @@ public class SignalkTideForecastSeederTests
             urls.Add(req.RequestUri!.ToString());
             return respond();
         });
-        data ??= new NavigationData();
+        data ??= new NavigationData(TestClock.New());
         Rig? rig = null;
         var seeder = new SignalkTideForecastSeeder(http, ApiTestHelpers.FixedBaseUrl(), data,
             NullLogger<SignalkTideForecastSeeder>.Instance, () => rig!.Changed++,
-            time ?? TimeProvider.System);
+            time ?? TestClock.New());
         rig = new Rig(seeder, data, urls);
         return rig;
     }
@@ -143,14 +143,14 @@ public class SignalkTideForecastSeederTests
         await Assert.That(a.GetHashCode()).IsEqualTo(b.GetHashCode());
         await Assert.That(a).IsNotEqualTo(shifted);
         await Assert.That(a).IsNotEqualTo(a with { Datum = "LAT" });
-        await Assert.That(new NavigationData().ApplyTideForecast(null)).IsFalse();
+        await Assert.That(new NavigationData(TestClock.New()).ApplyTideForecast(null)).IsFalse();
     }
 
     [Test]
     public async Task Seed_NotFound_DropsHeldForecast()
     {
         // No provider, or signalk-tides with no station in range.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyTideForecast(Parse(ReadmeBody));
         var r = Build(Respond(HttpStatusCode.NotFound, """{"message":"No nearby stations found"}"""), data);
 
@@ -172,7 +172,7 @@ public class SignalkTideForecastSeederTests
     public async Task Seed_NetworkFailure_KeepsHeldForecast()
     {
         // Flaky boat wifi: the predictions held are still predictions.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var held = Parse(ReadmeBody);
         data.ApplyTideForecast(held);
         var r = Build(() => throw new HttpRequestException("network down"), data);
@@ -189,7 +189,7 @@ public class SignalkTideForecastSeederTests
     [Arguments(HttpStatusCode.BadGateway)]
     public async Task Seed_OtherError_KeepsHeldForecast(HttpStatusCode status)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var held = Parse(ReadmeBody);
         data.ApplyTideForecast(held);
         var r = Build(Respond(status, ""), data);
@@ -204,7 +204,7 @@ public class SignalkTideForecastSeederTests
     {
         // The old server's 404 lands after the connection was torn down;
         // a newer connection's forecast must survive it.
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var newer = Parse(ReadmeBody);
         data.ApplyTideForecast(newer);
         using var cts = new CancellationTokenSource();
@@ -223,7 +223,7 @@ public class SignalkTideForecastSeederTests
     [Test]
     public async Task Seed_OkWithoutExtremes_DropsHeldForecast()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyTideForecast(Parse(ReadmeBody));
         var r = Build(Respond(HttpStatusCode.OK, "{}"), data);
 
@@ -264,7 +264,7 @@ public class SignalkTideForecastSeederTests
         TimerAwareFakeTimeProvider? clock = null, Action<int>? before = null)
     {
         clock ??= new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.tide.heightNow", DeltaValue.FromNumber(1.0));
         var asked = new List<int>();
         int minute = 0;

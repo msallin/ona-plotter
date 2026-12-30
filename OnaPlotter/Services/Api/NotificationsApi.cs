@@ -98,8 +98,7 @@ public sealed class NotificationsApi : INotificationsApi
     /// <inheritdoc/>
     public Task<ApiResult<string>> ReadStateAsync(string path, CancellationToken ct = default) =>
         ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.SelfNotification(path)), _logger,
-            static root => root.ValueKind == JsonValueKind.Object
-                && root.TryGetProperty("value", out var value)
+            static root => root.TryGetField("value", out var value)
                 && value.TextOf("state") is { } state
                     ? state
                     : throw new JsonException("no state"),

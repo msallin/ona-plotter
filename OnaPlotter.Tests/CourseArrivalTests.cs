@@ -130,7 +130,7 @@ public class CourseArrivalTests
     [Test]
     public async Task ADistanceBeforeTheCircle_IsNoLeaving()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyCourseNextPointPosition(47.4, 8.5);
         nav.ApplyBool(Arrival, true);
         var first = nav.LastArrival;
@@ -143,7 +143,7 @@ public class CourseArrivalTests
     [Test]
     public async Task ADistanceBeforeTheCircle_AfterThePerpendicular_IsNoLeaving()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyCourseNextPointPosition(47.4, 8.5);
         nav.ApplyBool(Perpendicular, true);
         var first = nav.LastArrival;
@@ -313,7 +313,7 @@ public class CourseArrivalTests
     [Test]
     public async Task AFlagNeverReset_WithoutACircle_HidesTheNextArrival()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyCourseNextPointPosition(47.4, 8.5);
         nav.ApplyBool(Arrival, true);
         nav.ApplyCourseNextPointPosition(47.5, 8.5);
@@ -358,7 +358,7 @@ public class CourseArrivalTests
     [Test]
     public async Task AnArrivalBeforeItsWaypoint_IsKeptUntilThatComes()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyBool(Arrival, true);
         await Assert.That(nav.LastArrival).IsNull();
         nav.ApplyCourseNextPointPosition(47.4, 8.5);
@@ -368,7 +368,7 @@ public class CourseArrivalTests
     [Test]
     public async Task AnArrivalResetBeforeItsWaypointCame_IsForgotten()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyBool(Arrival, true);
         nav.ApplyBool(Arrival, false);
         nav.ApplyCourseNextPointPosition(47.4, 8.5);

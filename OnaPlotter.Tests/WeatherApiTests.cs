@@ -202,6 +202,14 @@ public class WeatherApiTests
     // --- Providers ------------------------------------------------------
 
     [Test]
+    public async Task ParseProviders_AnIdThatIsNoText_LeavesTheProviderItsName()
+    {
+        var list = ParseProviders("""{"\ud800":{"name":"OpenMeteo"},"\udc00":{}}""");
+
+        await Assert.That(list).IsEquivalentTo([new WeatherProvider("OpenMeteo", false)]);
+    }
+
+    [Test]
     public async Task ParseProviders_ServerRegistryShape()
     {
         var list = ParseProviders("""

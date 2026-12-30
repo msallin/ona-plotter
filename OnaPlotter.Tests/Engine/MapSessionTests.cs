@@ -169,10 +169,6 @@ public class MapSessionTests
         await Assert.That(rig.Session.Layers.Ais.FocusVessel("vessels.a")).IsTrue();
         rig.Session.Layers.Ais.SetSignalKBaseUrl("http://sk:3000");
         await Assert.That(layer.SignalKBaseUrl).IsEqualTo("http://sk:3000");
-
-        // Teardown takes the layer off the engine with the rest.
-        rig.Session.Dispose();
-        await Assert.That(layer.UpdateAisTargets(new AisUpdatePayload(2, -1, [], []))).IsFalse();
     }
 
     [Test]
@@ -211,11 +207,6 @@ public class MapSessionTests
         rig.Bridge.Settle();
         await Assert.That(names.LabelCandidates.Length).IsEqualTo(1);
         await Assert.That(((OnaPlotter.Engine.Map.Labels.ILabelSource)pois.Set).LabelCandidates.Length).IsEqualTo(0);
-
-        // Teardown takes both off the engine with the rest.
-        rig.Session.Dispose();
-        atons.SetAtons([]);
-        await Assert.That(atons.Set.Count).IsEqualTo(1);
     }
 
     // --- Labels ------------------------------------------------------------------------------

@@ -600,8 +600,8 @@ public sealed class AisVessel
         foreach (var prop in obj.EnumerateObject())
         {
             // Its path would be the parent's again, and the payload walked anew.
-            if (prop.Name.Length == 0) continue;
-            string fullPath = prefix.Length == 0 ? prop.Name : $"{prefix}.{prop.Name}";
+            if (prop.NameOrNull() is not { Length: > 0 } name) continue;
+            string fullPath = prefix.Length == 0 ? name : $"{prefix}.{name}";
             if (prop.Value.ValueKind == JsonValueKind.Object)
             {
                 // Try the full dotted path first - some leaves in the

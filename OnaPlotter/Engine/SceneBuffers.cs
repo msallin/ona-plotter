@@ -401,7 +401,6 @@ public sealed class SceneBuffers
         BatchKind.TexturedQuads => IsTileSlot(slot),
         // One picture per batch: nothing of it overlaps itself.
         BatchKind.RadarPolar => false,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
     };
 
     /// <summary>The batch behind a live handle.</summary>

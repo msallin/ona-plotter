@@ -16,7 +16,7 @@ public class CogSourceResolverTests
 
     private static NavigationData NewNav(double? cogTrue = null, double? cogMag = null, double? variation = null)
     {
-        var d = new NavigationData();
+        var d = new NavigationData(TestClock.New());
         if (cogTrue is double t) d.Apply("navigation.courseOverGroundTrue", t);
         if (cogMag is double m) d.Apply("navigation.courseOverGroundMagnetic", m);
         if (variation is double v) d.Apply("navigation.magneticVariation", v);

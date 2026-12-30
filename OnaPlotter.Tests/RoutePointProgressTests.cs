@@ -81,7 +81,7 @@ public class RoutePointProgressTests
     [Test]
     public async Task The_Approach_Takes_The_Servers_Distance_Or_Else_Its_Own()
     {
-        var data = Boat(TimeProvider.System);
+        var data = Boat(TestClock.New());
         double own = GeoMath.HaversineMeters(47, 8, 47.1, 8);
         await Assert.That(RouteApproach.Of(data, [47.1, 8], 3)).IsEqualTo(new RouteApproach(own, null, null, 3));
 
@@ -101,7 +101,7 @@ public class RoutePointProgressTests
     [Test]
     public async Task Without_A_Live_Position_Nothing_Is_Known()
     {
-        await Assert.That(RouteApproach.Of(new NavigationData(), [47.1, 8], 3)).IsEqualTo(default(RouteApproach));
+        await Assert.That(RouteApproach.Of(new NavigationData(TestClock.New()), [47.1, 8], 3)).IsEqualTo(default(RouteApproach));
 
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
         var data = Boat(time);

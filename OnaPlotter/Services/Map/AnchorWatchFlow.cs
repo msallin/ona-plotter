@@ -121,8 +121,8 @@ public sealed class AnchorWatchFlow
 
     private bool IsRadiusPanelOpen => Panel is { Step: not AnchorPanelStep.Drop };
 
-    /// <summary>The chart is up. Before that nothing can be raised, dropped or
-    /// moved.</summary>
+    /// <summary>The chart is up. Before that nothing is drawn, and the pin can't
+    /// be moved.</summary>
     public void Attach(IMapLayerSource chart, ServerAnchorController drawing)
     {
         _chart = chart;
@@ -133,7 +133,7 @@ public sealed class AnchorWatchFlow
     /// else opens the panel to drop one.</summary>
     public async Task ToggleAsync()
     {
-        if (_chart is null || IsRaising) return;
+        if (IsRaising) return;
         if (Data.AnchorActive)
         {
             await RaiseAsync();

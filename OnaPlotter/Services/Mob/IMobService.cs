@@ -10,8 +10,8 @@ namespace OnaPlotter.Services.Mob;
 /// <para>
 /// Contract for callers (Map.razor + the alarm banner buttons):
 /// <list type="bullet">
-///   <item><see cref="RaiseAsync"/> on a new MOB.</item>
-///   <item><see cref="ClearAllAsync"/> on the bar-button two-tap clear
+///   <item><see cref="Raise"/> on a new MOB.</item>
+///   <item><see cref="ClearAll"/> on the bar-button two-tap clear
 ///   (clears every active MOB, cancels in-flight pending raises).</item>
 ///   <item><see cref="InitializeAsync"/> at startup - replays the
 ///   pending-raise queue from localStorage and pulls the active
@@ -44,13 +44,13 @@ public interface IMobService
     /// goes out without a position.</param>
     /// <param name="longitude">Companion to <paramref name="latitude"/>.</param>
     /// <returns>The local UUID. Used by tests + diagnostics.</returns>
-    Task<string> RaiseAsync(string? message, double? latitude, double? longitude);
+    string Raise(string? message, double? latitude, double? longitude);
 
     /// <summary>Clear every active MOB. Used by the bar-button
     /// two-tap clear. Cancels every in-flight
     /// pending retry first so a still-syncing raise can't resurrect
     /// after the helm cleared it.</summary>
-    Task ClearAllAsync();
+    void ClearAll();
 
     /// <summary>Goes on with what the last session left in localStorage,
     /// then pulls the server's active notification list and applies its

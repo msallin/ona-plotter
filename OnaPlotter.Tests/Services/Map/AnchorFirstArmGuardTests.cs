@@ -15,7 +15,7 @@ public class AnchorFirstArmGuardTests
 
     private static NavigationData Pin(double lat = Lat)
     {
-        var d = new NavigationData();
+        var d = new NavigationData(TestClock.New());
         d.ApplyAnchorPosition(lat, Lon);
         return d;
     }
@@ -39,7 +39,7 @@ public class AnchorFirstArmGuardTests
     [Test]
     public async Task Raised_Elsewhere_Stops()
     {
-        await Assert.That(AnchorFirstArmGuard.Superseded(new NavigationData(), (Lat, Lon), []))
+        await Assert.That(AnchorFirstArmGuard.Superseded(new NavigationData(TestClock.New()), (Lat, Lon), []))
             .IsEqualTo(AnchorSuperseded.RaisedElsewhere);
     }
 

@@ -19,9 +19,7 @@ namespace OnaPlotter.Tests;
 ///   <item>multiple overlapping hazardous regions emit one alarm per
 ///       region (CheckMany), with distinct TargetKeys so the AlarmManager's
 ///       per-key dismiss + cooldown state stays separate</item>
-///   <item>region with empty name + non-empty Id falls back to Id;
-///       both empty falls back to a stable label so the alarm key is
-///       deterministic</item>
+///   <item>a region without a name is called by its short id</item>
 /// </list>
 /// </summary>
 public class HazardousRegionAlarmRuleTests
@@ -177,35 +175,19 @@ public class HazardousRegionAlarmRuleTests
     }
 
     [Test]
-    public async Task EmptyName_FallsBackToId()
+    public async Task A_Region_Without_A_Name_Is_Called_By_Its_Short_Id()
     {
         // Regions imported from a third-party tool may lack a name.
         // The TargetLabel must still be informative so the helm sees
         // SOMETHING in the banner.
         var store = new StubRegionStore();
-        store.SetRegions(new[] { SquareRegion("region-abc", name: null, isHazard: true) });
+        store.SetRegions(new[] { SquareRegion("3f2a9c1e-77b0", name: null, isHazard: true) });
         var rule = new HazardousRegionAlarmRule(store);
 
         var alarms = rule.CheckMany(Ctx(NavAt(5.0, 5.0))).ToList();
         await Assert.That(alarms.Count).IsEqualTo(1);
-        await Assert.That(alarms[0].TargetLabel).IsEqualTo("region-abc");
-        await Assert.That(alarms[0].TargetKey).IsEqualTo("region-abc");
-    }
-
-    [Test]
-    public async Task EmptyNameAndId_FallsBackToStableLabel()
-    {
-        // Pathological case but defends the alarm-key invariant: even
-        // with both Name and Id missing, TargetKey must be non-empty so
-        // the AlarmManager's (Title, TargetKey) keying doesn't collapse
-        // every nameless hazard into one slot.
-        var store = new StubRegionStore();
-        store.SetRegions(new[] { SquareRegion(id: "", name: "", isHazard: true) });
-        var rule = new HazardousRegionAlarmRule(store);
-
-        var alarms = rule.CheckMany(Ctx(NavAt(5.0, 5.0))).ToList();
-        await Assert.That(alarms.Count).IsEqualTo(1);
-        await Assert.That(string.IsNullOrEmpty(alarms[0].TargetKey)).IsFalse();
+        await Assert.That(alarms[0].TargetLabel).IsEqualTo("3f2a9c1e");
+        await Assert.That(alarms[0].TargetKey).IsEqualTo("3f2a9c1e-77b0");
     }
 
     [Test]

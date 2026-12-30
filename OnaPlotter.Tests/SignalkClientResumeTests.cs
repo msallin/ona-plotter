@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -915,7 +914,7 @@ public class SignalkClientResumeTests
         }
 
         public SleepingTimeProvider Clock { get; } = new();
-        public ServerNotificationStore Alarms { get; } = new();
+        public ServerNotificationStore Alarms { get; } = new(TestClock.New());
         public AisStore Ais { get; }
         public RadarStateStore Radars { get; }
         public SignalkClient Client { get; }
@@ -1087,7 +1086,7 @@ public class SignalkClientResumeTests
         /// <summary>Handshakes seen so far.</summary>
         public int Count => _sockets.Count;
 
-        public Task Connections(int count) => Until(() => Count >= count);
+        public Task Connections(int count) => Eventually.Is(() => Count >= count);
 
         public async Task SendAsync(int connection, string text) =>
             await (await SocketAsync(connection)).SendAsync(
@@ -1102,7 +1101,7 @@ public class SignalkClientResumeTests
         public async Task<string> QueryIdAsync(int connection, int n)
         {
             string? id = null;
-            await Until(() =>
+            await Eventually.Is(() =>
             {
                 id = _queries.Where(q => q.Connection == connection).ElementAtOrDefault(n - 1).Id;
                 return id is not null;
@@ -1112,12 +1111,12 @@ public class SignalkClientResumeTests
 
         /// <summary>The client has subscribed to <paramref name="context"/>
         /// on that connection.</summary>
-        public Task Subscribed(int connection, string context) => Until(() => _subscriptions.Contains((connection, context)));
+        public Task Subscribed(int connection, string context) => Eventually.Is(() => _subscriptions.Contains((connection, context)));
 
         private async Task<WebSocket> SocketAsync(int connection)
         {
             WebSocket? socket = null;
-            await Until(() =>
+            await Eventually.Is(() =>
             {
                 socket = _sockets.Count >= connection ? _sockets[connection - 1] : null;
                 return socket is not null;
@@ -1173,16 +1172,6 @@ public class SignalkClientResumeTests
                 }
             }
             catch (Exception) when (_stop.IsCancellationRequested) { }
-        }
-
-        private static async Task Until(Func<bool> done)
-        {
-            var waited = Stopwatch.StartNew();
-            while (!done())
-            {
-                if (waited.Elapsed > Patience) throw new TimeoutException($"not within {Patience.TotalSeconds} s");
-                await Task.Delay(5);
-            }
         }
 
         public async ValueTask DisposeAsync()

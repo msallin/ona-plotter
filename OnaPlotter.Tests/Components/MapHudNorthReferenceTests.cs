@@ -29,8 +29,8 @@ public class MapHudNorthReferenceTests
         DirectionReading? lastHeading = null, bool autopilotCard = false)
     {
         ctx.Services.AddSingleton<IToastService, ToastService>();
-        ctx.Services.AddSingleton(TimeProvider.System);
-        ctx.Services.AddSingleton<INavigationAverages>(new NavigationAverages(new FakeSignalkClient { Data = data }, new FakeTrackApi(), TimeProvider.System));
+        ctx.Services.AddSingleton<TimeProvider>(TestClock.New());
+        ctx.Services.AddSingleton<INavigationAverages>(new NavigationAverages(new FakeSignalkClient { Data = data }, new FakeTrackApi(), TestClock.New()));
         return ctx.Render<MapHud>(p => p
             .Add(x => x.Data, data)
             .Add(x => x.Autopilot, new FakeAutopilot())
@@ -52,7 +52,7 @@ public class MapHudNorthReferenceTests
         // The helm reads magnetic, the server publishes headingTrue only:
         // the number is true and must not be labelled M.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingTrue", 45 * Deg);
         var cut = Render(ctx, data);
 
@@ -65,7 +65,7 @@ public class MapHudNorthReferenceTests
     public async Task Cog_MagneticPick_TrueOnlyServer_SaysTAndTooltipSaysTrue()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.courseOverGroundTrue", 95 * Deg);
         var cut = Render(ctx, data, cogSource: "magneticSmoothed");
 
@@ -78,7 +78,7 @@ public class MapHudNorthReferenceTests
     public async Task Cog_MagneticPick_MagneticPublished_SaysM()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.courseOverGroundTrue", 95 * Deg);
         data.Apply("navigation.courseOverGroundMagnetic", 85 * Deg);
         var cut = Render(ctx, data, cogSource: "magneticRealtime");
@@ -92,7 +92,7 @@ public class MapHudNorthReferenceTests
     public async Task Cog_NotPublished_IsDashes()
     {
         using var ctx = new BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         var cog = cut.FindAll(".hud-stack-tl .hud-value")[1];
         await Assert.That(cog.TextContent.Trim()).IsEqualTo("--°");
         await Assert.That(cog.GetAttribute("title")).IsEqualTo("COG not published");
@@ -105,7 +105,7 @@ public class MapHudNorthReferenceTests
         // "companion" true heading would repeat it, labelled as if it
         // were the other reference.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingTrue", 45 * Deg);
         var cut = Render(ctx, data);
         cut.Find(".hud-stack-br .hud-card").Click();
@@ -122,7 +122,7 @@ public class MapHudNorthReferenceTests
         // straight down its heading. Subtracting the raw numbers showed
         // the variation as 10° of drift.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 110 * Deg);
         data.Apply("navigation.magneticVariation", 10 * Deg);
@@ -136,7 +136,7 @@ public class MapHudNorthReferenceTests
     public async Task Drift_DifferentReferencesWithoutVariation_IsHidden()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 110 * Deg);
         var cut = Render(ctx, data);
@@ -151,7 +151,7 @@ public class MapHudNorthReferenceTests
         // Autopilot holding 110°T, compass 100°M, variation +10°: on
         // course. The raw difference read as a 10° steering error.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.ApplyString("steering.autopilot.state", "auto");
         data.Apply("steering.autopilot.target.headingTrue", 110 * Deg);
         data.Apply("navigation.headingMagnetic", 100 * Deg);
@@ -166,7 +166,7 @@ public class MapHudNorthReferenceTests
     public async Task HeadingError_SameReference_IsShown()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("steering.autopilot.state", "auto");
         data.Apply("steering.autopilot.target.headingTrue", 110 * Deg);
         data.Apply("navigation.headingTrue", 100 * Deg);
@@ -182,7 +182,7 @@ public class MapHudNorthReferenceTests
         // Helm on magnetic, pilot publishes both targets: the card's
         // target reads magnetic like the HDG beside it.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.ApplyString("steering.autopilot.state", "auto");
         data.Apply("steering.autopilot.target.headingTrue", 110 * Deg);
         data.Apply("steering.autopilot.target.headingMagnetic", 100 * Deg);
@@ -198,7 +198,7 @@ public class MapHudNorthReferenceTests
     {
         // A needle at 000 would read as a heading of north.
         using var ctx = new BunitContext();
-        var cut = Render(ctx, new NavigationData(), lastHeading: null);
+        var cut = Render(ctx, new NavigationData(TestClock.New()), lastHeading: null);
         await Assert.That(cut.FindAll(".compass-rose").Count).IsEqualTo(0);
     }
 
@@ -208,7 +208,7 @@ public class MapHudNorthReferenceTests
         // Needle at 100°M; COG 110°T is 100°M with +10° variation, so the
         // ghost sits on the needle instead of 10° off it.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 110 * Deg);
         data.Apply("navigation.magneticVariation", 10 * Deg);
@@ -222,7 +222,7 @@ public class MapHudNorthReferenceTests
     public async Task Compass_CogGhost_OtherReferenceWithoutVariation_IsHidden()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 110 * Deg);
         var cut = Render(ctx, data, lastHeading: new DirectionReading(100 * Deg, NorthReference.Magnetic));
@@ -238,7 +238,7 @@ public class MapHudNorthReferenceTests
         // Wind direction is true from the sensor and in every forecast;
         // beside magnetic numbers it must say so.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticCourse = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         data.Apply("environment.wind.directionTrue", 230 * Deg);
         data.Apply("environment.wind.speedTrue", 5.0);
         data.Apply("navigation.magneticVariation", 10 * Deg);
@@ -258,7 +258,7 @@ public class MapHudNorthReferenceTests
         // A ghost on a dial with no needle has nothing to be compared
         // with, and no north of its own to be drawn against.
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.courseOverGroundTrue", 110 * Deg);
         var cut = Render(ctx, data, lastHeading: null);
         await Assert.That(cut.FindAll(".compass-cog-ghost").Count).IsEqualTo(0);
@@ -270,7 +270,7 @@ public class MapHudNorthReferenceTests
         // Needle 110°T; the HUD shows COG 100°M with +10° variation, which
         // is 110°T: the ghost sits on the needle.
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.headingTrue", 110 * Deg);
         data.Apply("navigation.courseOverGroundMagnetic", 100 * Deg);
         data.Apply("navigation.magneticVariation", 10 * Deg);
@@ -286,7 +286,7 @@ public class MapHudNorthReferenceTests
         // would pick the true one (95°T = 85°M). Drift against HDG 100°M
         // follows the number on screen: 0°, not -15°.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 95 * Deg);
         data.Apply("navigation.courseOverGroundMagnetic", 100 * Deg);
@@ -302,7 +302,7 @@ public class MapHudNorthReferenceTests
     {
         // 10.5° of drift reads +11 like every Format number, not banker's 10.
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.headingTrue", 90 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 100.5 * Deg);
         var cut = Render(ctx, data, cogSource: "trueRealtime");

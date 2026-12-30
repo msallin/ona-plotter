@@ -116,7 +116,7 @@ public partial class Map
         // The helm's last picked window, resolution and clip-to-bounds carry
         // across reloads.
         var serverTrack = new ServerTrackController(
-            map, TrackApi, ServerTracks, Time, AisStore.AgeOf, msg => Toasts.Info(msg),
+            map, TrackApi, ServerTracks, Time, AisStore.AgeOf, Toasts,
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);

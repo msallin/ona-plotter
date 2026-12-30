@@ -90,11 +90,9 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     }
 
     /// <summary>Starts the polling timer. Returns immediately; the
-    /// first check fires <see cref="FirstCheckSeconds"/> seconds later.
-    /// Calling it again is a no-op.</summary>
+    /// first check fires <see cref="FirstCheckSeconds"/> seconds later.</summary>
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_timer is not null) return Task.CompletedTask;
         _timer = _time.CreateTimer(
             _ => _ = CheckAsync(),
             state: null,

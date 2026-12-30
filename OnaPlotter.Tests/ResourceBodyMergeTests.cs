@@ -213,7 +213,7 @@ public class ResourceBodyMergeTests
             Id = "w1", Latitude = 47.4, Longitude = 8.5, Stored = JsonElement.Parse(stored),
         };
 
-        var body = await PutBody(http => new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+        var body = await PutBody(http => new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
             NullLogger<WaypointApi>.Instance).UpdateAsync(waypoint, "B", null));
 
         await Assert.That(body).DoesNotContain("null");
@@ -248,7 +248,7 @@ public class ResourceBodyMergeTests
             Feature = new() { Type = "Feature", Properties = new() },
         };
 
-        var body = await PutBody(http => new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+        var body = await PutBody(http => new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
             NullLogger<WaypointApi>.Instance).UpdateAsync(waypoint, "B", null));
 
         await Assert.That(body).IsEqualTo(
@@ -260,7 +260,7 @@ public class ResourceBodyMergeTests
     {
         var note = new SignalkNote { Id = "n1", Title = "A", Position = new() { Latitude = 47.4, Longitude = 8.5 } };
 
-        var body = await PutBody(http => new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+        var body = await PutBody(http => new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
             NullLogger<NoteApi>.Instance).UpdateAsync(note, "B", null));
 
         await Assert.That(body).IsEqualTo(
@@ -276,7 +276,7 @@ public class ResourceBodyMergeTests
             Feature = new() { Type = "Feature" },
         };
 
-        var body = await PutBody(http => new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+        var body = await PutBody(http => new RegionApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
             NullLogger<RegionApi>.Instance).UpdatePolygonAsync(region, new RegionEdit(null, [], "B")));
 
         await Assert.That(body).IsEqualTo(

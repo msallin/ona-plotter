@@ -140,10 +140,16 @@ public class MapPageRouteDraftTests
     {
         var storage = Storage(Draft("d1", "Night run"));
         await using var page = Page(storage, "Restore");
-        if (failing is null) page.EngineGate = Task.FromException(new InvalidOperationException("no such module"));
+        var engine = new TaskCompletionSource();
+        page.EngineGate = engine.Task;
 
         await page.OpenAsync();
-        if (failing is not null) page.Fail(failing);
+        if (failing is null) engine.SetException(new InvalidOperationException("no such module"));
+        else
+        {
+            page.Fail(failing);
+            engine.SetResult();
+        }
         await page.Until(() => page.Told.Any(m => m.Contains("The chart did not start") || m.Contains("drawing failed")));
 
         await Assert.That(page.Told).DoesNotContain(m => m.StartsWith("Restored route draft"));

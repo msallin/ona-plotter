@@ -575,4 +575,21 @@ public class AtonLayerTests
         await Assert.That(snapshot.Single(a => a.Context.EndsWith('1')).Name).IsNull();
         await Assert.That(snapshot.Single(a => a.Context.EndsWith('2')).Name).IsEqualTo("Fairway");
     }
+
+    [Test]
+    public async Task Disposed_It_Leaves_Nothing_On_The_Chart()
+    {
+        var rig = new MarkRig();
+        int handles = rig.Host.Scene.HandleCount, sources = rig.Host.Labels!.SourceCount;
+        var layer = new AtonLayer(rig.Host, rig.Glyphs);
+        layer.SetAtons([Aton(rig, "atons.a", 400, 300, name: "A")]);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Touch).IsHit).IsTrue();
+
+        layer.Dispose();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Touch).IsHit).IsFalse();
+        await Assert.That((rig.Host.Scene.HandleCount, rig.Host.Labels!.SourceCount)).IsEqualTo((handles, sources));
+    }
 }

@@ -46,6 +46,7 @@ public class MapPagePopupActionTests
             "share note" => popup.NoteShare("x1"),
             "delete region" => popup.DeleteRegion("x1"),
             "edit region" => popup.EditRegion("x1"),
+            "edit route" => popup.EditRouteById("x1"),
             _ => popup.DeleteRouteById("x1", isTemporary: false),
         };
     });
@@ -63,6 +64,7 @@ public class MapPagePopupActionTests
     [Arguments("share note", "Note not found")]
     [Arguments("delete region", "Region not found")]
     [Arguments("edit region", "Region not found")]
+    [Arguments("edit route", "Route not found")]
     [Arguments("delete route", "Route not found")]
     public async Task What_Another_Client_Has_Just_Deleted_Is_Not_Found_And_Nothing_Is_Done(string action, string told)
     {

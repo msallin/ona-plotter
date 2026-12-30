@@ -262,6 +262,7 @@ public class SignalkVesselsSeederTests
     [Test]
     // One without the text a server should send, beside a position.
     [Arguments("""{"name":{"value":42},"navigation":{"position":POS}}""", null)]
+    [Arguments("""{"\ud800":1,"navigation":{"position":POS}}""", null)]
     [Arguments("""{"communication":"VHF","design":"steel","navigation":{"position":POS}}""", null)]
     [Arguments("""{"design":{"length":12},"navigation":{"position":POS}}""", null)]
     [Arguments("""{"design":{"aisShipType":{"value":null}},"navigation":{"position":POS}}""", null)]
@@ -288,7 +289,7 @@ public class SignalkVesselsSeederTests
     public async Task ATarget_WithNothingToRead_IsLeftOut_AndTheNextOneSeeded(string vessel)
     {
         var (seeder, ais) = Build(HttpStatusCode.OK, $$$"""
-            {"urn:mrn:imo:mmsi:111111111":{{{vessel}}},
+            {"\ud800":{},"urn:mrn:imo:mmsi:111111111":{{{vessel}}},
              "urn:mrn:imo:mmsi:222222222":{"name":{"value":"Bravo",{{{At}}} } } }
             """);
 

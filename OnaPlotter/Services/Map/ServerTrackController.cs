@@ -48,7 +48,7 @@ public sealed class ServerTrackController
     private readonly ServerTrackStore _store;
     private readonly TimeProvider _time;
     private readonly Func<DateTime, TimeSpan> _ageOf;
-    private readonly Action<string> _tellHelm;
+    private readonly IToastService _toasts;
 
     private bool _visible;
     // Helm-picked history window. Settings-seeded; the chart draws the
@@ -113,7 +113,7 @@ public sealed class ServerTrackController
     /// <param name="time">This device's clock.</param>
     /// <param name="ageOf">The age of a time by the server's clock
     /// (<see cref="ServerTime.AgeOf"/>).</param>
-    /// <param name="tellHelm">Tells the helm that a window has no points,
+    /// <param name="toasts">Tells the helm that a window has no points,
     /// or why it could not be read.</param>
     /// <param name="initialDuration">See <see cref="Duration"/>.</param>
     /// <param name="initialResolution">See <see cref="Resolution"/>.</param>
@@ -124,7 +124,7 @@ public sealed class ServerTrackController
         ServerTrackStore store,
         TimeProvider time,
         Func<DateTime, TimeSpan> ageOf,
-        Action<string> tellHelm,
+        IToastService toasts,
         string initialDuration,
         string initialResolution,
         bool initialWithinBounds)
@@ -134,7 +134,7 @@ public sealed class ServerTrackController
         _store = store;
         _ageOf = ageOf;
         _time = time;
-        _tellHelm = tellHelm;
+        _toasts = toasts;
         _duration = initialDuration;
         _resolution = initialResolution;
         _withinBounds = initialWithinBounds;
@@ -239,9 +239,8 @@ public sealed class ServerTrackController
             // tries again.
             if (!askedByHelm || kept.Length > 0) return false;
             Clear();
-            _tellHelm(answer.Success
-                ? "No history points returned for the selected duration."
-                : $"The ship track could not be read: {answer.Error ?? "no reason given"}");
+            if (answer.Success) _toasts.Info("No history points returned for the selected duration.");
+            else _toasts.Warning($"The ship track could not be read: {answer.Error ?? "no reason given"}");
             return false;
         }
 

@@ -20,7 +20,7 @@ public class RouteAdvancePolicyTests
     [Arguments("a mode of a later server", true, RouteAdvancer.Server)]
     public async Task Of(string? told, bool ownSwitch, RouteAdvancer expected)
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.SeedServerAutoAdvance(
             told is null ? null : told.Length == 0 ? ServerAutoAdvance.Absent : ServerAutoAdvance.Parse(told),
             data.ServerAutoAdvanceRevision);

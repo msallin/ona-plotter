@@ -167,7 +167,7 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <inheritdoc/>
-    public Task<string> RaiseAsync(
+    public string Raise(
         string? message, double? latitude, double? longitude)
     {
         var localId = Guid.NewGuid().ToString();
@@ -205,7 +205,7 @@ public sealed class MobService : IMobService, IDisposable
 
         _ = RunRaiseLoopAsync(live);
 
-        return Task.FromResult(localId);
+        return localId;
     }
 
     /// <summary>The localId of the raise behind the MOB path that ends in
@@ -234,20 +234,8 @@ public sealed class MobService : IMobService, IDisposable
     /// the server in the background until the server confirms. Another
     /// device's MOB at the same path stays up. The helm is told once when
     /// that fails, or when the server does not let the alarm be cleared.
-    /// Idempotent. The helm clears all at once
-    /// (<see cref="ClearAllAsync"/>); this is what that does to each one, for
-    /// the tests.</summary>
-    internal Task ClearAsync(string id)
-    {
-        CancelMob(id);
-        // The local clear is done; the server follows in the clear loop,
-        // which nobody waits for.
-        return Task.CompletedTask;
-    }
-
-    /// <summary>Ends one MOB on this plotter and queues what the server has
-    /// to be told.</summary>
-    private void CancelMob(string id)
+    /// Idempotent.</summary>
+    internal void Clear(string id)
     {
         string? localId = FindLocalId(id);
         LivePending? live = localId is null ? null : _pending.GetValueOrDefault(localId);
@@ -369,15 +357,14 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <inheritdoc/>
-    public Task ClearAllAsync()
+    public void ClearAll()
     {
         // Raises from here first, whether or not the store shows them:
         // their loops would still send them. Then whatever is left in
         // the store: every MOB up at this moment, whoever raised it. Keys
         // are copied before the first clear changes the collection.
-        foreach (var id in _pending.Where(p => !p.Value.Raise.ClearRequested).Select(p => p.Key).ToArray()) CancelMob(id);
-        foreach (var path in _store.Active.Select(n => n.Path).Where(p => MobPath.Is(p)).ToArray()) CancelMob(MobPath.KeyOf(path));
-        return Task.CompletedTask;
+        foreach (var id in _pending.Where(p => !p.Value.Raise.ClearRequested).Select(p => p.Key).ToArray()) Clear(id);
+        foreach (var path in _store.Active.Select(n => n.Path).Where(p => MobPath.Is(p)).ToArray()) Clear(MobPath.KeyOf(path));
     }
 
     /// <inheritdoc/>

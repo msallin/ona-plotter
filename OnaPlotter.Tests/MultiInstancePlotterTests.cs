@@ -68,7 +68,7 @@ public class MultiInstancePlotterTests
             params IAlarmRule[] localRules)
         {
             Name = name;
-            Store = new ServerNotificationStore();
+            Store = new ServerNotificationStore(TestClock.New());
             Client.Connect();
             Tracker = new PublishedAlarmTracker(Time);
             // Per-plotter API stub that delegates to the shared server.
@@ -100,7 +100,7 @@ public class MultiInstancePlotterTests
         public void Tick()
         {
             Time.Advance(TimeSpan.FromSeconds(2));
-            Manager.Evaluate(new NavigationData(), []);
+            Manager.Evaluate(new NavigationData(TestClock.New()), []);
         }
     }
 

@@ -20,7 +20,6 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
     private readonly TimeProvider _time;
     private ITimer? _timer;
     private bool _wasStale;
-    private bool _disposed;
 
     public StaleDataMonitor(ISignalkClient client, TimeProvider time)
     {
@@ -33,7 +32,6 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_disposed || _timer is not null) return Task.CompletedTask;
         _client.OnDataChanged += Check;
         var interval = TimeSpan.FromSeconds(CheckIntervalSeconds);
         _timer = _time.CreateTimer(_ => Check(), state: null, dueTime: interval, period: interval);
@@ -48,10 +46,8 @@ public sealed class StaleDataMonitor : IHostedService, IDisposable
 
     public void Dispose()
     {
-        _disposed = true;
         _client.OnDataChanged -= Check;
         _timer?.Dispose();
-        _timer = null;
     }
 
     private void Check()

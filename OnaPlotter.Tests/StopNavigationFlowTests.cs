@@ -484,7 +484,7 @@ public class StopNavigationFlowTests
         // watchdog gives up is not dimmed.
         using var rig = await StoppedPointAsync();
         rig.Client.Data.ApplyPosition(54.5, 11.2);
-        var frames = new MapFrameBuilder(TimeProvider.System);
+        var frames = new MapFrameBuilder(TestClock.New());
         FrameSources Sources() => default(FrameSources) with { CourseStopping = rig.Flow.StopInProgress };
         await Assert.That(frames.Build(rig.Client.Data, Sources()).Course!.Value.Stopping).IsTrue();
 
@@ -922,6 +922,6 @@ public class StopNavigationFlowTests
     [Test]
     public async Task Stopped_Course_Is_Null_Without_A_Course()
     {
-        await Assert.That(StoppedCourse.Of(new NavigationData())).IsNull();
+        await Assert.That(StoppedCourse.Of(new NavigationData(TestClock.New()))).IsNull();
     }
 }

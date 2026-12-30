@@ -261,7 +261,7 @@ internal sealed class CourseState(OwnFix fix, TimeProvider time)
         if (route.TextOf("href") is { } href) ApplyActiveRouteHref(href);
         if (route.TextOf("name") is { } name) ApplyActiveRouteName(name);
         // The direction comes before the index, which counts in it.
-        ApplyActiveRouteReverse(route.TryGetProperty("reverse", out var reverse) && reverse.ValueKind == JsonValueKind.True);
+        ApplyActiveRouteReverse(route.TryGetField("reverse", out var reverse) && reverse.ValueKind == JsonValueKind.True);
         ApplyActiveRoutePointIndex(route.NumberOf("pointIndex") ?? double.NaN);
         ApplyActiveRoutePointTotal(route.NumberOf("pointTotal") ?? double.NaN);
         return ActiveRouteState != before;
@@ -280,9 +280,11 @@ internal sealed class CourseState(OwnFix fix, TimeProvider time)
         Revision++;
     }
 
+    /// <summary>A blank name is none: the readers have words of their own for a
+    /// route without one.</summary>
     public void ApplyActiveRouteName(string? name)
     {
-        ActiveRouteName = name;
+        ActiveRouteName = string.IsNullOrWhiteSpace(name) ? null : name;
         Revision++;
     }
 

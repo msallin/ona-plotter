@@ -20,7 +20,7 @@ public class AnchorIncompleteAlarmRuleTests
         public FakeSignalkClient Client { get; } = new();
         public FakeTimeProvider Time { get; } = new(T0);
         public FakeSettings Settings { get; } = new();
-        public ServerNotificationStore Store { get; } = new();
+        public ServerNotificationStore Store { get; } = new(TestClock.New());
         public AnchorIncompleteAlarmRule Rule { get; }
 
         public Rig()

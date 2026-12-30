@@ -621,9 +621,7 @@ public class ResourceDataFuzzTests
                         "{\"type\":\"LineString\",\"coordinates\":{}}", "[]");
                     line = null;
                 }
-                // Text no string can be made of makes the entry unreadable.
                 string name = Pick("", "\"name\":\"R\",", "\"name\":null,", "\"name\":\"\\ud800\",");
-                if (name.Contains('\\', StringComparison.Ordinal)) line = null;
                 entries.Add((id, $"{{{name}\"distance\":{Pick("12", "null", "1e400", "-1")},\"feature\":{{\"geometry\":{geometry}}}}}"));
                 expected[id] = line is { Count: > 0 } ? line : null;
             }
@@ -770,7 +768,7 @@ public class ResourceDataFuzzTests
             Look(BaseLat, BaseLon, 10);
             var track = new ServerTrackController(Session,
                 new TrackApi(Server(body), ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance),
-                new(ApiTestHelpers.FixedBaseUrl()), TestClock.New(), _ => TimeSpan.Zero, _ => { },
+                new(ApiTestHelpers.FixedBaseUrl()), TestClock.New(), _ => TimeSpan.Zero, new FakeToastService(),
                 initialDuration: "1d", initialResolution: "1m", initialWithinBounds: clip);
             await track.ToggleAsync(true);
             Settle();

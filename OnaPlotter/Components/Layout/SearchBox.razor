@@ -91,7 +91,7 @@
                     var rowKey = $"{r.Source}-{r.Lat}-{r.Lon}-{idx}";
                     <li @key="rowKey"
                         role="option"
-                        aria-selected="@(idx == _highlight)"
+                        aria-selected="@(idx == _highlight ? "true" : "false")"
                         class="topbar-search-row @(idx == _highlight ? "topbar-search-row--active" : "")"
                         @onmousedown:preventDefault
                         @onmousedown="() => HandlePick(r)"

@@ -17,7 +17,7 @@ public class WaypointApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
         var waypoints = await api.GetAllAsync();
 
@@ -40,7 +40,7 @@ public class WaypointApiTests
             "properties": { "name": "MOB: 14:00:00", "isMob": true, "isActive": true, "mobAlarmId": "srv-1" } } }
         """;
         var http = ApiTestHelpers.JsonClient(req => { requested = req.RequestUri!.AbsoluteUri; return body; });
-        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
         var result = await api.GetAsync("wp 1");
 
@@ -58,7 +58,7 @@ public class WaypointApiTests
     public async Task WaypointApi_Get_Missing_FailsWith404()
     {
         var http = ApiTestHelpers.JsonClient(_ => "{}", HttpStatusCode.NotFound);
-        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
         var result = await api.GetAsync("gone");
 
@@ -85,7 +85,7 @@ public class WaypointApiTests
                 Content = new StringContent("\"wpt-new-42\"")
             };
         });
-        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
         var r = await api.CreateAsync(new("wpt-new-42", "Marker", 47.4, 8.5));
 
@@ -157,7 +157,7 @@ public class WaypointApiTests
             capturedUrl = req.RequestUri?.AbsoluteUri;
             return new HttpResponseMessage(HttpStatusCode.NoContent);
         });
-        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
         await api.DeleteAsync("id with space");
 
@@ -168,7 +168,7 @@ public class WaypointApiTests
     {
         int requests = 0;
         var http = ApiTestHelpers.JsonClient(_ => { requests++; return answer; });
-        return (new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance),
+        return (new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance),
             () => requests);
     }
 
@@ -235,7 +235,9 @@ public class WaypointApiTests
     [Test]
     [Arguments(48.0, 8.0)]
     [Arguments(47.0, 9.0)]
-    public async Task AWaypointThatIsElsewhereByOneFigure_IsNotMoved(double lat, double lon)
+    [Arguments(null, 8.0)]
+    [Arguments(47.0, null)]
+    public async Task AWaypointThatIsElsewhereByOneFigure_OrLostIt_IsNotMoved(double? lat, double? lon)
     {
         var (api, requests) = Counting();
         var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = lat, Longitude = lon };
@@ -254,18 +256,5 @@ public class WaypointApiTests
         var saved = await api.UpdateAsync(waypoint, null, null, new WaypointMove(91, 8, [(47, 8)]));
 
         await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Refused, 0));
-    }
-
-    [Test]
-    [Arguments(null, 8.0)]
-    [Arguments(47.0, null)]
-    public async Task AWaypointThatLostItsPosition_IsNotMoved(double? lat, double? lon)
-    {
-        var (api, requests) = Counting();
-        var waypoint = new SignalkWaypoint { Id = "wp1", Latitude = lat, Longitude = lon };
-
-        var saved = await api.UpdateAsync(waypoint, null, null, new WaypointMove(48, 9, [(47, 8)]));
-
-        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Changed, 0));
     }
 }

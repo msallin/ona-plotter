@@ -146,12 +146,7 @@ public class MapEngineFactoryTests
 
         var bridge = new FakeGlBridge();
         late.SetResult(bridge);
-        var deadline = DateTime.UtcNow + Bound;
-        while (!bridge.Log.Contains("unmount"))
-        {
-            if (DateTime.UtcNow > deadline) throw new TimeoutException("the late renderer was not let go");
-            await Task.Yield();
-        }
+        await Eventually.Is(() => bridge.Log.Contains("unmount"));
     }
 
     [Test]

@@ -2,6 +2,7 @@ using System.Net;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Startup;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -87,7 +88,8 @@ public sealed class BuddyFlow : IDisposable
 
     /// <summary>Adds a vessel to the list, or removes it, and tells the
     /// helm.</summary>
-    /// <param name="context">The vessel's Signal K context.</param>
+    /// <param name="context">The vessel's Signal K context, which begins with
+    /// "vessels." (<see cref="AisSart.TrackedContext"/>).</param>
     /// <param name="mmsi">Its MMSI, if known.</param>
     /// <param name="name">Its name, if known.</param>
     /// <param name="isBuddy">Whether it is on the list, as the helm saw
@@ -95,14 +97,14 @@ public sealed class BuddyFlow : IDisposable
     public async Task ToggleAsync(string context, string? mmsi, string? name, bool isBuddy)
     {
         // The plugin takes the URN, "urn:mrn:imo:mmsi:NNN".
-        string urn = context.StartsWith(ContextPrefix, StringComparison.Ordinal) ? context[ContextPrefix.Length..] : context;
+        string urn = context[ContextPrefix.Length..];
         string label = !string.IsNullOrWhiteSpace(name) ? name : mmsi is not null ? $"MMSI {mmsi}" : urn;
 
         var r = isBuddy ? await _api.RemoveAsync(urn) : await _api.AddAsync(urn, label);
         if (r.Success)
         {
             // Not only once the list is read again: that can fail.
-            _ais.SetBuddy(ContextPrefix + urn, !isBuddy);
+            _ais.SetBuddy(context, !isBuddy);
             var others = List.Where(b => b.Urn != urn);
             List = isBuddy ? [.. others] : [.. others, new SignalkBuddy(urn, label)];
             Changed?.Invoke();

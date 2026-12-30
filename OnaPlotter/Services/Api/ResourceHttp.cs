@@ -375,7 +375,7 @@ internal static class ResourceHttp
             // `message` is where the SK v2 standard error envelope has it.
             return doc.RootElement.TextOf("error") ?? doc.RootElement.TextOf("message");
         }
-        catch (Exception ex) when (IsMalformed(ex))
+        catch (JsonException)
         {
             // Non-JSON body - trim and cap to keep a wild 4k
             // HTML error page from blowing a toast popover.
@@ -397,11 +397,6 @@ internal static class ResourceHttp
         catch (JsonException)
         {
             return body.Trim();
-        }
-        // A name in the answer that is no valid Unicode.
-        catch (InvalidOperationException)
-        {
-            return null;
         }
     }
 }

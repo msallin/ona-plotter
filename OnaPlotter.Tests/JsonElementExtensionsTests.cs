@@ -61,6 +61,14 @@ public class JsonElementExtensionsTests
     }
 
     [Test]
+    public async Task FlattenSignalKPaths_LeavesOutANameThatIsNoText()
+    {
+        using var doc = JsonDocument.Parse("""{"a":{"value":1,"\ud800":2},"\ud800":{"value":3},"name":"Ona"}""");
+
+        await Assert.That(doc.RootElement.FlattenSignalKPaths()).IsEquivalentTo(["a"]);
+    }
+
+    [Test]
     public async Task ToLineString_ConvertsLonLatToLatLon()
     {
         // GeoJSON [[lon, lat], ...] -> [[lat, lon], ...]
@@ -131,6 +139,9 @@ public class JsonElementExtensionsTests
     [Arguments("""{"a":"\ud800"}""", null)]
     [Arguments("""{"a":1}""", null)]
     [Arguments("""{"b":"x"}""", null)]
+    [Arguments("""{"a":"x","\ud800":"y"}""", "x")]
+    [Arguments("""{"a":"x","a":"y","\ud800":"z"}""", "y")]
+    [Arguments("""{"\ud800":"y"}""", null)]
     [Arguments("""["a"]""", null)]
     public async Task TextOf_ReadsAReadableStringOfAnObject(string json, string? expected)
     {
@@ -143,6 +154,7 @@ public class JsonElementExtensionsTests
     [Arguments("""{"a":1e999}""", null)]
     [Arguments("""{"a":"1"}""", null)]
     [Arguments("""{"b":1}""", null)]
+    [Arguments("""{"a":1,"\ud800":2}""", 1.0)]
     [Arguments("""[1]""", null)]
     public async Task NumberOf_ReadsAFiniteNumberOfAnObject(string json, double? expected)
     {
@@ -154,6 +166,7 @@ public class JsonElementExtensionsTests
 
     [Test]
     [Arguments("""{"value":1.5,"timestamp":"x"}""", 1.5)]
+    [Arguments("""{"value":1.5,"\ud800":2}""", 1.5)]
     [Arguments("3.14", 3.14)]
     public async Task UnwrapValue_ReadsAnEnvelopeOrABareScalar(string json, double expected)
     {

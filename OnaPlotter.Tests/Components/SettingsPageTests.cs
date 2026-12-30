@@ -38,6 +38,19 @@ public sealed class SettingsPageTests
     }
 
     [Test]
+    public async Task Advanced_SaysWhetherItIsOpen()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        await Assert.That(Advanced(page).GetAttribute("aria-expanded")).IsEqualTo("false");
+
+        await OpenAdvanced(page);
+
+        await Assert.That(Advanced(page).GetAttribute("aria-expanded")).IsEqualTo("true");
+    }
+
+    [Test]
     public async Task EverySwitch_SetsItsOwnSetting()
     {
         await using var ctx = new BunitContext();
@@ -731,8 +744,10 @@ public sealed class SettingsPageTests
         await Assert.That(string.Join(" ", toasts.Shown.Select(t => t.Level))).IsEqualTo("Success Error Success");
     }
 
-    private static Task OpenAdvanced(IRenderedComponent<Settings> page) =>
-        page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+    private static AngleSharp.Dom.IElement Advanced(IRenderedComponent<Settings> page) =>
+        page.FindAll("button").Single(b => b.TextContent.Contains("Advanced"));
+
+    private static Task OpenAdvanced(IRenderedComponent<Settings> page) => Advanced(page).ClickAsync(new());
 
     private static AngleSharp.Dom.IElement Button(IRenderedComponent<Settings> page, string text) =>
         page.FindAll("button").Single(b => b.TextContent.Trim() == text);
@@ -762,7 +777,7 @@ public sealed class SettingsPageTests
         var settings = SettingsServiceFactory.Create(storage);
         var s = ctx.Services;
         s.AddLogging();
-        s.AddSingleton(TimeProvider.System);
+        s.AddSingleton<TimeProvider>(TestClock.New());
         s.AddSingleton(new HttpClient());
         s.AddSingleton<ISignalKBaseUrl>(ApiTestHelpers.FixedBaseUrl());
         s.AddSingleton<IKeyValueStore>(storage);

@@ -37,7 +37,7 @@ public class NavigationDataTests
         using var all = Assert.Multiple();
         foreach (var (path, value, property) in rows)
         {
-            var nav = new NavigationData();
+            var nav = new NavigationData(TestClock.New());
             await Assert.That(property(nav)).IsNull().Because(path);
             await Assert.That(nav.Apply(path, JsonSerializer.SerializeToElement(value))).IsTrue().Because(path);
             await Assert.That(property(nav)).IsEqualTo(value).Because(path);
@@ -53,7 +53,7 @@ public class NavigationDataTests
     [Arguments("navigation.course.calcValues.velocityMadeGoodToCourse")]
     public async Task Apply_UnknownPath_ReturnsFalse(string path)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.Apply(path, JsonSerializer.SerializeToElement(1.0))).IsFalse();
     }
 
@@ -64,7 +64,7 @@ public class NavigationDataTests
         // the helm's PreferMagneticHeading display toggle. Radar
         // overlay geometry depends on a true-north reference because
         // the chart is true-north Mercator.
-        var nav = new NavigationData { PreferMagneticHeading = true };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         nav.Apply("navigation.headingTrue", JsonSerializer.SerializeToElement(3.27));
         nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(3.40));
         await Assert.That(nav.HeadingTrueResolved).IsEqualTo(3.27);
@@ -77,7 +77,7 @@ public class NavigationDataTests
     [Arguments("navigation.magneticVariation", 0.035)]
     public async Task HeadingTrueResolved_WithOnlyHalfOfThePair_IsNull(string path, double radians)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply(path, JsonSerializer.SerializeToElement(radians));
         await Assert.That(nav.HeadingTrueResolved).IsNull();
     }
@@ -91,7 +91,7 @@ public class NavigationDataTests
     public async Task HeadingTrueResolved_CorrectedHeading_WrapsInto0To2Pi(
         double magnetic, double variation, double expected)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(magnetic));
         nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(variation));
         var resolved = nav.HeadingTrueResolved!.Value;
@@ -107,7 +107,7 @@ public class NavigationDataTests
     [Arguments(720.0, 10.0, 10.0)]    // an out-of-range input still lands in 0..2π
     public async Task MagneticToTrue_AddsVariation_WrapsInto0To2Pi(double magDeg, double varDeg, double expectedDeg)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(varDeg * Math.PI / 180));
         var r = nav.MagneticToTrue(magDeg * Math.PI / 180)!.Value;
         await Assert.That(r * 180 / Math.PI).IsEqualTo(expectedDeg).Within(1e-9);
@@ -120,7 +120,7 @@ public class NavigationDataTests
     {
         // No guess: a magnetic direction drawn as true is off by the
         // local variation.
-        await Assert.That(new NavigationData().MagneticToTrue(1.0)).IsNull();
+        await Assert.That(new NavigationData(TestClock.New()).MagneticToTrue(1.0)).IsNull();
     }
 
     [Test]
@@ -128,7 +128,7 @@ public class NavigationDataTests
     {
         // Variation is published rarely, and a non-finite one is dropped;
         // the last good value keeps correcting.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.magneticVariation", 0.1);
         nav.Apply("navigation.magneticVariation", double.NaN);
         await Assert.That(nav.MagneticToTrue(1.0)!.Value).IsEqualTo(1.1).Within(1e-12);
@@ -142,7 +142,7 @@ public class NavigationDataTests
     public async Task HeadingReading_FollowsThePreference_WithTheReferenceShown(
         bool preferMagnetic, bool hasTrue, bool hasMagnetic, double expectedRad, NorthReference expectedRef)
     {
-        var nav = new NavigationData { PreferMagneticHeading = preferMagnetic };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticHeading = preferMagnetic };
         if (hasTrue) nav.Apply("navigation.headingTrue", JsonSerializer.SerializeToElement(1.0));
         if (hasMagnetic) nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(2.0));
         await Assert.That(nav.HeadingReading).IsEqualTo(new DirectionReading(expectedRad, expectedRef));
@@ -157,7 +157,7 @@ public class NavigationDataTests
     public async Task CourseOverGroundReading_FollowsThePreference_WithTheReferenceShown(
         bool preferMagnetic, bool hasTrue, bool hasMagnetic, double expectedRad, NorthReference expectedRef)
     {
-        var nav = new NavigationData { PreferMagneticCourse = preferMagnetic };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticCourse = preferMagnetic };
         if (hasTrue) nav.Apply("navigation.courseOverGroundTrue", 1.0);
         if (hasMagnetic) nav.Apply("navigation.courseOverGroundMagnetic", 2.0);
         await Assert.That(nav.CourseOverGroundReading).IsEqualTo(new DirectionReading(expectedRad, expectedRef));
@@ -172,7 +172,7 @@ public class NavigationDataTests
     public async Task AutopilotTargetHeadingReading_FollowsTheHeadingPreference(
         bool preferMagnetic, bool hasTrue, bool hasMagnetic, double expectedRad, NorthReference expectedRef)
     {
-        var nav = new NavigationData { PreferMagneticHeading = preferMagnetic };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticHeading = preferMagnetic };
         if (hasTrue) nav.Apply("steering.autopilot.target.headingTrue", 1.0);
         if (hasMagnetic) nav.Apply("steering.autopilot.target.headingMagnetic", 2.0);
         await Assert.That(nav.AutopilotTargetHeadingReading).IsEqualTo(new DirectionReading(expectedRad, expectedRef));
@@ -181,7 +181,7 @@ public class NavigationDataTests
     [Test]
     public async Task ShowTrue_UsesTheCoursePreferenceAndVariation()
     {
-        var nav = new NavigationData { PreferMagneticCourse = true };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         await Assert.That(nav.ShowTrue(1.0)).IsEqualTo(new DirectionReading(1.0, NorthReference.True));
         nav.Apply("navigation.magneticVariation", 0.1);
         // Variation quantised to 0.01 deg (Directions.ShownReference).
@@ -193,7 +193,7 @@ public class NavigationDataTests
     [Test]
     public async Task HeadingReading_NoHeading_IsNull()
     {
-        var nav = new NavigationData { PreferMagneticHeading = true };
+        var nav = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         await Assert.That(nav.HeadingReading).IsNull();
         await Assert.That(nav.Heading).IsNull();
     }
@@ -203,8 +203,6 @@ public class NavigationDataTests
     {
         await Assert.That(new DirectionReading(0, NorthReference.True).Suffix).IsEqualTo("T");
         await Assert.That(new DirectionReading(0, NorthReference.Magnetic).Suffix).IsEqualTo("M");
-        await Assert.That(() => new DirectionReading(0, (NorthReference)9).Suffix)
-            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -212,7 +210,7 @@ public class NavigationDataTests
     [Arguments("design.draft.maximum", 2.10)] // some servers publish only the maximum
     public async Task Apply_DesignDraft_SetsDraftFromSignalK(string path, double draft)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply(path, JsonSerializer.SerializeToElement(draft));
         await Assert.That(nav.DraftFromSignalK).IsEqualTo(draft);
     }
@@ -223,14 +221,14 @@ public class NavigationDataTests
         // When both are published, .current wins regardless of order.
         // Guards against a race where an early .maximum delta would
         // otherwise stick even after .current arrived.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("design.draft.maximum", JsonSerializer.SerializeToElement(2.10));
         nav.Apply("design.draft.current", JsonSerializer.SerializeToElement(1.85));
         await Assert.That(nav.DraftFromSignalK).IsEqualTo(1.85);
 
         // And if .current shows up first, a later .maximum shouldn't
         // clobber it.
-        var nav2 = new NavigationData();
+        var nav2 = new NavigationData(TestClock.New());
         nav2.Apply("design.draft.current", JsonSerializer.SerializeToElement(1.85));
         nav2.Apply("design.draft.maximum", JsonSerializer.SerializeToElement(2.10));
         await Assert.That(nav2.DraftFromSignalK).IsEqualTo(1.85);
@@ -242,7 +240,7 @@ public class NavigationDataTests
     [Arguments(1.85, 2.10, "design.draft.maximum", 1.85)]
     public async Task A_Changed_Draft_Counts_At_Once(double before, double maximum, string? withdrawn, double expected)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply(withdrawn is null ? "design.draft.maximum" : "design.draft.current", before);
         nav.Apply("design.draft.maximum", maximum);
 
@@ -264,7 +262,7 @@ public class NavigationDataTests
             ("navigation.course.calcValues.route.distance", n => n.ActiveRouteDistanceRemaining),
             ("navigation.course.calcValues.route.timeToGo", n => n.ActiveRouteTimeToGo),
         ];
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         foreach (var (path, _) in rows) nav.Apply(path, 100.0);
         using var all = Assert.Multiple();
         foreach (var (path, property) in rows)
@@ -286,7 +284,7 @@ public class NavigationDataTests
     [Arguments(-1.0, false)]
     public async Task ATimeToGo_IsKeptOnlyWhileItMeansSomething(double seconds, bool kept)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         double? expected = kept ? seconds : null;
 
         nav.Apply("navigation.course.calcValues.timeToGo", 600.0);
@@ -301,7 +299,7 @@ public class NavigationDataTests
     [Test]
     public async Task Apply_NullValue_ReturnsFalse()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.Apply("navigation.speedOverGround", DeltaValue.Null)).IsFalse();
         await Assert.That(nav.SpeedOverGround).IsNull();
     }
@@ -309,7 +307,7 @@ public class NavigationDataTests
     [Test]
     public async Task Apply_StringValue_ReturnsFalse()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         var je = JsonSerializer.SerializeToElement("not a number");
         await Assert.That(nav.Apply("navigation.speedOverGround", je)).IsFalse();
     }
@@ -317,7 +315,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyPosition_SetsLatLon()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(47.39, 8.54);
         await Assert.That(nav.Latitude).IsEqualTo(47.39);
         await Assert.That(nav.Longitude).IsEqualTo(8.54);
@@ -326,7 +324,7 @@ public class NavigationDataTests
     [Test]
     public async Task Apply_NavigationPosition_ReturnsFalse_HandledSeparately()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         var je = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         await Assert.That(nav.Apply("navigation.position", je)).IsFalse();
     }
@@ -336,7 +334,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyAnchorPosition_SetsAnchorActiveTrue()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(47.39, 8.54);
         await Assert.That(nav.AnchorActive).IsTrue();
         await Assert.That(nav.AnchorLatitude).IsEqualTo(47.39);
@@ -349,7 +347,7 @@ public class NavigationDataTests
     [Arguments(true, true, false)]
     public async Task AnchorIncomplete_IsAPinWithoutARadius(bool pin, bool radius, bool expected)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         if (pin) nav.ApplyAnchorPosition(47.39, 8.54);
         if (radius) nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
         await Assert.That(nav.AnchorIncomplete).IsEqualTo(expected);
@@ -358,7 +356,7 @@ public class NavigationDataTests
     [Test]
     public async Task ClearAnchorRadius_KeepsPin()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(47.39, 8.54);
         nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
 
@@ -373,7 +371,7 @@ public class NavigationDataTests
     [Test]
     public async Task ClearAnchor_ResetsAllAnchorProperties()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(47.39, 8.54);
         nav.Apply("navigation.anchor.maxRadius", JsonSerializer.SerializeToElement(30.0));
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(12.5));
@@ -404,7 +402,7 @@ public class NavigationDataTests
     [Arguments(25.0, 25.0)]
     public async Task Apply_AnchorCurrentRadius_ThePeakKeepsTheLargest(double first, double peak)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(first));
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(18.0));
 
@@ -415,7 +413,7 @@ public class NavigationDataTests
     [Test]
     public async Task Apply_AnchorCurrentRadius_PeakResetsOnClearAnchor()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(40.0));
         nav.ClearAnchor();
         // After ClearAnchor the next anchor drop must start from a
@@ -435,7 +433,7 @@ public class NavigationDataTests
         // reset the previous-spot peak persists into the new location
         // and the HUD shows yesterday's high-water mark on tonight's
         // arrival.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(47.39, 8.54);
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(35.0));
         await Assert.That(nav.AnchorPeakRadius).IsEqualTo(35.0);
@@ -452,7 +450,7 @@ public class NavigationDataTests
     {
         // Plugins that re-broadcast the same anchor.position every
         // delta tick must not reset the peak.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(47.39, 8.54);
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(28.0));
         await Assert.That(nav.AnchorPeakRadius).IsEqualTo(28.0);
@@ -468,7 +466,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyCourseNextPointPosition_SetsActiveCourseTrue()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.HasActiveCourse).IsFalse();
         nav.ApplyCourseNextPointPosition(48.0, 9.0);
         await Assert.That(nav.HasActiveCourse).IsTrue();
@@ -481,7 +479,7 @@ public class NavigationDataTests
     [Arguments(48.1, false)]
     public async Task ApplyCourseNextPointPosition_KeepsTheCalculatedValues_OnlyForTheSameWaypoint(double lat, bool kept)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         // The values can come before the position they belong to.
         nav.Apply("navigation.course.calcValues.distance", 10);
         nav.Apply("navigation.course.calcValues.bearingTrue", 1);
@@ -499,7 +497,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyString_ActiveRouteHref_SetsProperty()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/abc")).IsTrue();
         await Assert.That(nav.ActiveRouteHref).IsEqualTo("/resources/routes/abc");
     }
@@ -523,7 +521,7 @@ public class NavigationDataTests
         // Tide-plugin timestamps are ISO 8601. Accept both explicit-UTC
         // and unqualified forms; the model must pin Kind=Utc either way
         // so downstream comparisons against DateTime.UtcNow are sound.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyString("environment.tide.timeHigh", "2026-04-18T14:32:00Z");
         nav.ApplyString("environment.tide.timeLow", "2026-04-18T20:48:00");
 
@@ -539,7 +537,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyString_TideTime_InvalidString_LeavesNull()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         // Malformed timestamp should be swallowed (no exception bubbling
         // up to crash the delta-receive loop) and the property stays null.
         nav.ApplyString("environment.tide.timeHigh", "not-a-date");
@@ -549,7 +547,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyString_TideStationName_SetsProperty()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyString("environment.tide.stationName", "Lerwick");
         await Assert.That(nav.TideStationName).IsEqualTo("Lerwick");
     }
@@ -564,7 +562,7 @@ public class NavigationDataTests
         // active-leg line FROM the previous WP TO the next WP. Without
         // this pair the line would either be missing or drawn from the
         // boat (wrong - that's the boat-to-WP heading, not the leg).
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.HasPreviousPoint).IsFalse();
         nav.ApplyCoursePreviousPointPosition(47.0, 8.5);
         await Assert.That(nav.HasPreviousPoint).IsTrue();
@@ -579,7 +577,7 @@ public class NavigationDataTests
     {
         // Autopilot state strings ("standby", "auto", "route", "wind")
         // drive HUD chip rendering; the value goes through verbatim.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.ApplyString("steering.autopilot.state", "auto")).IsTrue();
         await Assert.That(nav.AutopilotState).IsEqualTo("auto");
     }
@@ -591,12 +589,12 @@ public class NavigationDataTests
         // also publish steering.autopilot.rudderAngle; the spec path
         // wins when both are present so a server publishing both
         // doesn't flap between them. Pin both orderings.
-        var nav1 = new NavigationData();
+        var nav1 = new NavigationData(TestClock.New());
         nav1.Apply("steering.autopilot.rudderAngle", 0.05);
         nav1.Apply("steering.rudderAngle", 0.10);
         await Assert.That(nav1.RudderAngle).IsEqualTo(0.10);
 
-        var nav2 = new NavigationData();
+        var nav2 = new NavigationData(TestClock.New());
         nav2.Apply("steering.rudderAngle", 0.10);
         nav2.Apply("steering.autopilot.rudderAngle", 0.05);
         await Assert.That(nav2.RudderAngle).IsEqualTo(0.10);
@@ -609,7 +607,7 @@ public class NavigationDataTests
         // Without the fallback, the HDG HUD's "AP rudder" line would
         // stay blank and the helm couldn't see how hard the AP is
         // working to hold course.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("steering.autopilot.rudderAngle", -0.12);
         await Assert.That(nav.RudderAngle).IsEqualTo(-0.12);
     }
@@ -621,7 +619,7 @@ public class NavigationDataTests
         // casts to int at the boundary so NaN / fractional payloads from
         // a misbehaving server can't poison the HUD's "WP 3 of 7" line.
         // Pin the int conversion explicitly.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.course.activeRoute.pointIndex", 2.0);
         nav.Apply("navigation.course.activeRoute.pointTotal", 7.0);
         await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(2);
@@ -633,7 +631,7 @@ public class NavigationDataTests
     [Arguments("/resources/routes/b", false)]
     public async Task ActiveRouteHref_KeepsTheTotals_OnlyForTheSameRoute(string href, bool kept)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         // The totals can come before the route they belong to.
         nav.Apply("navigation.course.calcValues.route.distance", 9000);
         nav.Apply("navigation.course.calcValues.route.timeToGo", 7200);
@@ -645,10 +643,18 @@ public class NavigationDataTests
     }
 
     [Test]
+    public async Task A_Blank_Route_Name_Is_No_Name()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyString("navigation.course.activeRoute.name", "  ");
+        await Assert.That(nav.ActiveRouteName).IsNull();
+    }
+
+    [Test]
     public async Task ActiveRouteHref_OfAnotherRoute_ForgetsWhatTheFormerOneHad()
     {
         // A route without a name or leg sends none.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
         nav.ApplyString("navigation.course.activeRoute.name", "Passage A");
         nav.Apply("navigation.course.activeRoute.pointIndex", 2);
@@ -671,7 +677,7 @@ public class NavigationDataTests
     [Arguments(2, true, false)]
     public async Task RouteTotals_KeptOnly_OnTheSameLegAndDirection(int pointIndex, bool reverse, bool kept)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         // The totals can come before the leg they belong to.
         nav.Apply("navigation.course.calcValues.route.distance", 9000);
         nav.Apply("navigation.course.calcValues.route.timeToGo", 7200);
@@ -694,7 +700,7 @@ public class NavigationDataTests
     [Arguments("navigation.course.calcValues.arrivalCircleEntered", false)]
     public async Task ApplyBool_CourseFlags_ComeAsNotificationAndAsValue(string path, bool perpendicular)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.ApplyBool(path, true)).IsTrue();
         await Assert.That(nav.PerpendicularPassed == true).IsEqualTo(perpendicular);
         await Assert.That(nav.ArrivalCircleEntered == true).IsEqualTo(!perpendicular);
@@ -709,7 +715,7 @@ public class NavigationDataTests
     [Arguments("navigation.courseGreatCircle.activeRoute.name")]
     public async Task ApplyString_UnknownPath_ReturnsFalse(string path)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.ApplyString(path, "x")).IsFalse();
         await Assert.That(nav.ActiveRouteHref).IsNull();
     }
@@ -717,7 +723,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyBool_UnknownPath_ReturnsFalse()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.ApplyBool("some.unknown.bool.path", true)).IsFalse();
     }
 
@@ -735,7 +741,7 @@ public class NavigationDataTests
         // Lower-cased + trimmed normalisation lets downstream
         // string-equality checks (auto-night detection) work without
         // care for case drift between plugin builds.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         await Assert.That(nav.ApplyString("environment.sun", raw)).IsTrue();
         await Assert.That(nav.SunState).IsEqualTo(expected);
     }
@@ -750,7 +756,7 @@ public class NavigationDataTests
         // with empty string, which would make downstream "is it night?"
         // checks falsely match against "". null is the canonical
         // "not published" marker.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyString("environment.sun", raw);
         await Assert.That(nav.SunState).IsNull();
     }
@@ -765,7 +771,7 @@ public class NavigationDataTests
         // for Not-a-Number checks. Pin the contract so we don't start
         // filtering at apply time and surprise a downstream consumer
         // that relied on seeing the NaN.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         var ok = nav.Apply("environment.depth.belowTransducer", double.NaN);
         await Assert.That(ok).IsTrue();
         await Assert.That(nav.Depth is double d && double.IsNaN(d)).IsTrue();
@@ -778,7 +784,7 @@ public class NavigationDataTests
         // offset, or a sensor in bilge-test mode can push depth below
         // zero. Surface it raw; the HUD will render something ugly
         // which is the right signal that the sensor is mis-configured.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("environment.depth.belowTransducer", -2.5);
         await Assert.That(nav.Depth).IsEqualTo(-2.5);
     }
@@ -789,7 +795,7 @@ public class NavigationDataTests
         // Belt-and-braces: if the plugin sends a clearing delta before
         // any anchor state was ever set, we shouldn't crash and we
         // shouldn't set AnchorActive unexpectedly.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ClearAnchor();
         await Assert.That(nav.AnchorActive).IsFalse();
     }
@@ -799,7 +805,7 @@ public class NavigationDataTests
     {
         // What stays would show "WP 3 of 7" after Stop, draw a leg of no
         // route, or advance the next route at once.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyCourseNextPointPosition(47.0, 8.0);
         nav.ApplyCoursePreviousPointPosition(47.0, 8.5);
         nav.Apply("navigation.course.arrivalCircle", 75.0);
@@ -831,7 +837,7 @@ public class NavigationDataTests
     [Arguments(2.999999, 3)]   // a whole number after a floating-point round trip
     public async Task ActiveRoutePointIndex_FractionalServerValue_RoundedToNearest(double sent, int expected)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.course.activeRoute.pointIndex", sent);
         await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(expected);
     }
@@ -839,7 +845,7 @@ public class NavigationDataTests
     [Test]
     public async Task CollisionAlertsPaused_NoNumber_KeepsTheFlag()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.collisionAlerts.paused", 1.0);
         int revision = nav.CollisionAlertsPausedRevision;
 
@@ -854,7 +860,7 @@ public class NavigationDataTests
     {
         // NaN must NOT cast to 0 (which would dim the route's
         // already-passed history mid-passage). Treat as "unknown".
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("navigation.course.activeRoute.pointIndex", 5.0);
         await Assert.That(nav.ActiveRoutePointIndex).IsEqualTo(5);
         nav.Apply("navigation.course.activeRoute.pointIndex", double.NaN);
@@ -864,7 +870,7 @@ public class NavigationDataTests
     [Test]
     public async Task ApplyString_AnEmptyAutoAdvance_LeavesTheSettingHeld()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyString("navigation.course.autoAdvance", "either");
 
         bool changed = data.ApplyString("navigation.course.autoAdvance", "");

@@ -137,8 +137,8 @@ public class NotificationsApiTests
     // of the wrong type costs that field, not the list.
     [Test]
     [Arguments("""{ "path": "notifications.x", "value": { "position": { "latitude": "54° N", "longitude": 10.2 } } }""")]
-    [Arguments("""{ "path": "notifications.x", "value": { "message": 5 } }""")]
-    [Arguments("""{ "path": "notifications.x", "value": { "message": "\ud800" } }""")]
+    [Arguments("""{ "path": "notifications.x", "value": { "state": 5 } }""")]
+    [Arguments("""{ "path": "notifications.x", "value": { "state": "\ud800" } }""")]
     [Arguments("null")]
     [Arguments("\"text\"")]
     public async Task ListActive_LeavesOutOnlyTheEntryItCannotRead(string bad)
@@ -204,16 +204,16 @@ public class NotificationsApiTests
     }
 
     [Test]
-    public async Task ListActive_KeepsAnEntryWhoseLocationIsNoText()
+    public async Task ListActive_KeepsAnEntryWhoseTextsAreNone()
     {
         var http = ApiTestHelpers.JsonClient(_ => """
-            { "mob": { "path": "notifications.mob.a", "value": { "state": "emergency", "location": "\ud800" } } }
+            { "mob": { "path": "notifications.mob.a", "value": { "state": "emergency", "message": "\ud800", "location": "\ud800" } } }
             """);
         var api = new NotificationsApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
 
         var value = (await api.ListActiveAsync()).Value!["mob"].Value!;
 
-        await Assert.That((value.State, value.Location)).IsEqualTo(("emergency", (string?)null));
+        await Assert.That((value.State, value.Message, value.Location)).IsEqualTo(("emergency", (string?)null, (string?)null));
     }
 
     [Test]

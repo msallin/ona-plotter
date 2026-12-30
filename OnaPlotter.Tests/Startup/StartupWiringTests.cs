@@ -89,16 +89,16 @@ public class StartupWiringTests
         services.AddSingleton(sp => Uninit<UnusableResourceNotices>(e, "unusable"));
         services.AddSingleton(sp => Uninit<LastAnchorNotice>(e, "lastanchor"));
         services.AddSingleton(sp => Uninit<BuddyFlow>(e, "buddies"));
-        services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(new FakeSignalkClient(), new FakeTrackApi(), TimeProvider.System); });
+        services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(new FakeSignalkClient(), new FakeTrackApi(), TestClock.New()); });
         // The weather poller's first probe never answers, so it requests nothing more.
         var weatherApi = new FakeWeatherApi { Providers = () => throw new OperationCanceledException() };
         services.AddSingleton<OnaPlotter.Services.Api.IWeatherApi>(weatherApi);
         var forecasts = new OnaPlotter.Services.Weather.PointForecastSource(
-            weatherApi, new OnaPlotter.Services.Weather.PointForecastCache(TimeProvider.System), TimeProvider.System);
+            weatherApi, new OnaPlotter.Services.Weather.PointForecastCache(TestClock.New()), TestClock.New());
         services.AddSingleton(forecasts);
         services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
             new OnaPlotter.Tests.FakeRouteApi(), forecasts, new FakeSignalkClient(), new FakeUnitPreferences(), () => null,
-            TimeProvider.System,
+            TestClock.New(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
         services.AddSingleton<OnaPlotter.Services.Api.ISignalKBaseUrl>(new FakeBaseUrl());

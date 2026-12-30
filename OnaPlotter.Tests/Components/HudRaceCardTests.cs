@@ -16,14 +16,14 @@ public class HudRaceCardTests
     private static async Task<IRenderedComponent<HudRaceCard>> RenderAsync(Bunit.BunitContext ctx, double? twaDeg, double? twsMs,
         string table = "TWA,10\n40,10\n150,10")
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         if (twaDeg is double twa) data.Apply("environment.wind.angleTrueWater", twa * GeoMath.DegToRad);
         if (twsMs is double tws) data.Apply("environment.wind.speedTrue", tws);
         // By default 10 kn at every angle: the best VMG is at 40 degrees upwind.
         var polar = new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance);
         await polar.ImportAsync(table);
         ctx.Services.AddSingleton<INavigationAverages>(
-            new NavigationAverages(new FakeSignalkClient { Data = data }, new FakeTrackApi(), TimeProvider.System));
+            new NavigationAverages(new FakeSignalkClient { Data = data }, new FakeTrackApi(), TestClock.New()));
         return ctx.Render<HudRaceCard>(p => p.Add(x => x.Data, data).Add(x => x.Polar, polar));
     }
 

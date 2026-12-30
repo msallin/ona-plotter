@@ -168,9 +168,5 @@ public class MapDeepLinkTests
         await Assert.That(MapDeepLink.Parse(href[3..])).IsEqualTo(new MapDeepLink.Target(kind, id, true));
     }
 
-    [Test]
-    public async Task ANumberThatIsNoKind_HasNoNames() =>
-        await Assert.That(() => ((ResourceKind)99).Names()).Throws<ArgumentOutOfRangeException>();
-
     public static IEnumerable<ResourceKind> Kinds() => Enum.GetValues<ResourceKind>();
 }

@@ -72,7 +72,8 @@ public class AisSartAlarmRuleTests
     [Arguments("sar.", null)]
     [Arguments("vessels.urn:mrn:imo:mmsi:970123456", "vessels.urn:mrn:imo:mmsi:970123456")]
     [Arguments("vessels.sar.1", "vessels.sar.1")]
-    public async Task TrackedContext_FoldsBeaconsIntoTheVessels_AndDropsTheRestOfSar(string context, string? expected)
+    [Arguments("aircraft.urn:mrn:imo:mmsi:111232001", null)]
+    public async Task TrackedContext_FoldsBeaconsIntoTheVessels_AndDropsTheRest(string context, string? expected)
         => await Assert.That(AisSart.TrackedContext(context)).IsEqualTo(expected);
 
     // --- Alarm rule ----------------------------------------------------

@@ -38,7 +38,7 @@ public class RouteEditTests
         {
             var api = new RouteApi(new HttpClient(this), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
             Store = new ResourceStore(api, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-                ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
+                ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TestClock.New());
         }
 
         public static async Task<Boat> LoadedAsync(params string[] routes)

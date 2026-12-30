@@ -13,7 +13,7 @@ public class ShipOrientationResolverTests
         double? cogTrue = null, double? cogMag = null,
         double? variation = null)
     {
-        var d = new NavigationData();
+        var d = new NavigationData(TestClock.New());
         if (variation is double v) d.Apply("navigation.magneticVariation", v);
         if (hdgTrue is double ht) d.Apply("navigation.headingTrue", ht);
         if (hdgMag is double hm) d.Apply("navigation.headingMagnetic", hm);

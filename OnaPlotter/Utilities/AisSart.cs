@@ -40,7 +40,8 @@ public static class AisSart
     /// it has one alarm, and what the helm did to that holds when the server
     /// changes the context. Of the rest of <c>sar.*</c>, SAR aircraft
     /// (PGN 129798), nothing is tracked: an aircraft is no ship. They can't
-    /// be told by their number, as some send a ship's.
+    /// be told by their number, as some send a ship's. Nor is anything
+    /// outside the two.
     /// <code>
     /// "sar.urn:mrn:imo:mmsi:970611234"     -> "vessels.urn:mrn:imo:mmsi:970611234"
     /// "sar.urn:mrn:imo:mmsi:111232001"     -> null
@@ -49,8 +50,8 @@ public static class AisSart
     /// </summary>
     public static string? TrackedContext(string context)
     {
-        if (!context.StartsWith(SarContextPrefix, StringComparison.Ordinal)) return context;
-        return IsBeaconRange(Mmsi.Of(context))
+        if (context.StartsWith(VesselContextPrefix, StringComparison.Ordinal)) return context;
+        return context.StartsWith(SarContextPrefix, StringComparison.Ordinal) && IsBeaconRange(Mmsi.Of(context))
             ? string.Concat(VesselContextPrefix, context.AsSpan(SarContextPrefix.Length))
             : null;
     }

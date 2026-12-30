@@ -59,7 +59,7 @@ public class AisSceneControllerTests
             if (name is not null) Store.Apply(context, "name", name);
         }
 
-        public void Push() => Controller.Push(new NavigationData());
+        public void Push() => Controller.Push(new NavigationData(TestClock.New()));
     }
 
     [Test]

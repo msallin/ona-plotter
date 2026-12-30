@@ -223,8 +223,8 @@ public class MapFrameBuilderFreshnessTests
         await Assert.That(f.Laylines).IsNull();
 
         // A boat that never publishes TWA: the close-hauled default.
-        var noTwa = new MapFrameBuilder(TimeProvider.System);
-        var nav = new NavigationData();
+        var noTwa = new MapFrameBuilder(TestClock.New());
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(54.0, 11.0);
         nav.Apply("environment.wind.directionTrue", 0.0);
         var drawn = noTwa.Build(nav, default(FrameSources) with { LaylinesVisible = true });

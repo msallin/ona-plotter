@@ -101,7 +101,7 @@ internal static class AutoAdvanceFixture
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,
             data: new OnaPlotter.Models.NavigationData(time),
-            track: new TrackBuffer(TimeProvider.System),
+            track: new TrackBuffer(TestClock.New()),
             ais: TestAis.Store(time),
             http: new HttpClient(),
             settings: settings,

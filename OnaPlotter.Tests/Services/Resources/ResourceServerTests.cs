@@ -473,7 +473,7 @@ public class ResourceServerTests
         var answer = new TaskCompletionSource();
         var routes = new FakeRouteApi { LoadHook = () => throw new HttpRequestException("down") };
         var store = new ResourceStore(routes, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
-            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TimeProvider.System);
+            ResourceStoreTests.NewStubClient(), NullLogger<ResourceStore>.Instance, TestClock.New());
         await store.RefreshAllAsync();
         routes.LoadHook = () => answer.Task;
         var again = store.RefreshAllAsync();

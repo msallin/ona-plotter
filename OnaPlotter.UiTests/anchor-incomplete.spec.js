@@ -50,6 +50,8 @@ test('data before the dropped position leaves the Set-radius panel open, and the
 
     await page.goto('map');
     await waitForMapReady(page);
+    // Drop needs a live fix: the first one counts once a second confirmed it.
+    await expect(page.locator('.hud-position')).not.toHaveClass(/hud-value-dead/);
     await page.locator('.ctrl-btn', { hasText: /^\s*Anchor/ }).first().click();
     await page.locator(PANEL + ' .anchor-edit-drop').click();
     await expect(page.locator(PANEL)).toContainText('Set alarm radius');

@@ -479,7 +479,6 @@ public partial class ResourceHttpTests
     [Arguments("{\"id\":1}")]
     [Arguments("{\"id\":\"\"}")]
     [Arguments("{\"id\":\"\\ud800\"}")]
-    [Arguments("{\"id\":\"a\",\"\\ud800\":1}")]
     [Arguments("{\"state\":\"COMPLETED\"}")]
     public async Task PostCreate_JsonWithoutAnId_Fails(string answer)
     {
@@ -519,7 +518,7 @@ public partial class ResourceHttpTests
     public async Task AnEntryThatIsNull_IsOfNoUse()
     {
         var api = new WaypointApi(ApiTestHelpers.JsonClient(_ => """{ "gone": null }"""),
-            ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<WaypointApi>.Instance);
+            ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
 
         var waypoints = await api.GetAllAsync();
 

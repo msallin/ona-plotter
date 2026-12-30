@@ -47,7 +47,7 @@ public class SailSteerTests
             ais: TestAis.Store(),
             http: new HttpClient(),
             settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
+            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
             time: TestClock.New(),
@@ -76,7 +76,7 @@ public class SailSteerTests
     public async Task WithoutWindAndHeading_AConnectedFeedSaysWhatIsMissing(bool otherData, string title)
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         if (otherData) data.Apply("navigation.speedOverGround", 3.0);
         await using var client = Client(data);
         await client.StartAsync();
@@ -92,7 +92,7 @@ public class SailSteerTests
     public async Task AWindAngle_NamesItsSide(double deg, string shown)
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.wind.angleTrueWater", deg * Deg);
 
         var cut = Render(ctx, data);
@@ -104,7 +104,7 @@ public class SailSteerTests
     public async Task WithoutAPolar_TheNoGoBandReaches35DegreesEitherSideOfTheWind()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("environment.wind.directionTrue", 90 * Deg);
 
         var cut = Render(ctx, data);
@@ -128,7 +128,7 @@ public class SailSteerTests
         // rose turned by the magnetic 100 put true wind and the waypoint
         // bearing 10° off where they are.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.magneticVariation", 10 * Deg);
         var cut = Render(ctx, data);
@@ -146,7 +146,7 @@ public class SailSteerTests
         // stays north up, the lubber line and the hull go (both would read
         // as a heading of north), and the chart's words explain it.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticHeading = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticHeading = true };
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         var cut = Render(ctx, data);
 
@@ -161,7 +161,7 @@ public class SailSteerTests
     public async Task Rose_TrueHeading_HasLubberAndHull()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.headingTrue", 45 * Deg);
         var cut = Render(ctx, data);
 
@@ -178,14 +178,14 @@ public class SailSteerTests
         // true and both the suffix and the unit line say so (the dial
         // printed "true" under whatever it showed).
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticCourse = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         data.Apply("navigation.headingTrue", 45 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 50 * Deg);
         var cut = Render(ctx, data);
         await Assert.That(Texts(cut)).Contains("50°T");
 
         using var ctx2 = new BunitContext();
-        var mag = new NavigationData { PreferMagneticCourse = true };
+        var mag = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         mag.Apply("navigation.headingTrue", 45 * Deg);
         mag.Apply("navigation.courseOverGroundMagnetic", 40 * Deg);
         var cut2 = Render(ctx2, mag);
@@ -199,7 +199,7 @@ public class SailSteerTests
         // COG 0°M with +90° variation is 90° true: the line on the true
         // rose points east (x grows, y stays), not north.
         using var ctx = new BunitContext();
-        var data = new NavigationData { PreferMagneticCourse = true };
+        var data = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         data.Apply("navigation.headingTrue", 0.0);
         data.Apply("navigation.courseOverGroundMagnetic", 0.0);
         data.Apply("navigation.magneticVariation", 90 * Deg);
@@ -216,7 +216,7 @@ public class SailSteerTests
     public async Task CogLine_MagneticWithoutVariation_IsNotDrawn()
     {
         using var ctx = new BunitContext();
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.headingTrue", 0.0);
         data.Apply("navigation.courseOverGroundMagnetic", 0.0);
         var cut = Render(ctx, data);
@@ -228,7 +228,7 @@ public class SailSteerTests
     [Test]
     public async Task TheWaypoint_IsMarkedAtItsBearing_WhileACourseHasOne()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyCourseNextPointPosition(54, 11);
         using var without = new BunitContext();
         await Assert.That(Render(without, data).Markup).DoesNotContain(WaypointTitle);
@@ -248,7 +248,7 @@ public class SailSteerTests
     public async Task TheLegend_OpensAndShuts_OnTheDialsButton()
     {
         using var ctx = new BunitContext();
-        var cut = Render(ctx, new NavigationData());
+        var cut = Render(ctx, new NavigationData(TestClock.New()));
         await Assert.That(cut.FindAll(".sailsteer-legend")).IsEmpty();
 
         cut.Find(".sailsteer-help-toggle").Click();
@@ -287,7 +287,7 @@ public class SailSteerTests
     {
         using var ctx = new BunitContext();
         ctx.ShowIn(UnitSystem.Metric);
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.Apply("navigation.speedOverGround", 3.0);
         data.Apply("environment.wind.speedTrue", 6.0);
         var texts = Texts(Render(ctx, data));

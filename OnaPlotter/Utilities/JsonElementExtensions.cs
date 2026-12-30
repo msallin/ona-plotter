@@ -25,12 +25,52 @@ public static class JsonElementExtensions
         catch (InvalidOperationException) { return null; }
     }
 
+    /// <summary>A field's name; null for one that is no text
+    /// (<see cref="TextOrNull(JsonElement)"/>).</summary>
+    public static string? NameOrNull(this JsonProperty field)
+    {
+        try { return field.Name; }
+        catch (InvalidOperationException) { return null; }
+    }
+
     /// <summary>Whether it is this string, told without making one of it.</summary>
     public static bool IsText(this JsonElement element, string text)
     {
         if (element.ValueKind != JsonValueKind.String) return false;
         try { return element.ValueEquals(text); }
         catch (InvalidOperationException) { return false; }
+    }
+
+    /// <summary><see cref="IsText(JsonElement, string)"/> of the string or the
+    /// property name a reader is at.</summary>
+    public static bool IsText(this ref Utf8JsonReader reader, ReadOnlySpan<byte> utf8Text)
+    {
+        try { return reader.ValueTextEquals(utf8Text); }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    /// <summary>A field by its exact name; false when there is none, and for
+    /// what is no object. Unlike <see cref="JsonElement.TryGetProperty(string, out JsonElement)"/>
+    /// it passes a name that is no text.</summary>
+    public static bool TryGetField(this JsonElement parent, string name, out JsonElement value)
+    {
+        value = default;
+        if (parent.ValueKind != JsonValueKind.Object) return false;
+        try { return parent.TryGetProperty(name, out value); }
+        catch (InvalidOperationException) { return TryFindField(parent, name, out value); }
+    }
+
+    private static bool TryFindField(JsonElement parent, string name, out JsonElement value)
+    {
+        value = default;
+        bool isFound = false;
+        foreach (var field in parent.EnumerateObject())
+        {
+            if (field.NameOrNull() != name) continue;
+            value = field.Value;
+            isFound = true;
+        }
+        return isFound;
     }
 
     /// <summary>A field by its name in any case, as the models are read;
@@ -47,11 +87,8 @@ public static class JsonElementExtensions
     }
 
     /// <summary>Whether a field has this name, in any case.</summary>
-    public static bool IsNamed(this JsonProperty field, string name)
-    {
-        try { return field.Name.Equals(name, StringComparison.OrdinalIgnoreCase); }
-        catch (InvalidOperationException) { return false; } // A name that is no valid Unicode is another's.
-    }
+    public static bool IsNamed(this JsonProperty field, string name) =>
+        string.Equals(field.NameOrNull(), name, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Whether a region's JSON, or its feature's properties, carry the
     /// hazard mark: anything but a no.</summary>
@@ -61,14 +98,14 @@ public static class JsonElementExtensions
     /// <summary>The <see cref="TextOrNull"/> of a property; null as well for
     /// what is no object or has none.</summary>
     public static string? TextOf(this JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
+        element.TryGetField(name, out var value)
             ? value.TextOrNull()
             : null;
 
     /// <summary>The finite number of a property; null for what is no object
     /// or has none. <c>1e999</c> is a number to JSON and infinite here.</summary>
     public static double? NumberOf(this JsonElement element, string name) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value)
+        element.TryGetField(name, out var value)
             && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
             && double.IsFinite(number)
                 ? number
@@ -77,9 +114,7 @@ public static class JsonElementExtensions
     /// <summary>The <c>x</c> of a <c>{ "value": x }</c> leaf; the element
     /// itself when it has no such property.</summary>
     public static JsonElement UnwrapValue(this JsonElement element) =>
-        element.ValueKind == JsonValueKind.Object && element.TryGetProperty("value", out var inner)
-            ? inner
-            : element;
+        element.TryGetField("value", out var inner) ? inner : element;
 
     /// <summary>The <c>timestamp</c> of a <c>{ value, timestamp }</c> leaf;
     /// null for a bare value or an unreadable stamp.</summary>
@@ -103,14 +138,12 @@ public static class JsonElementExtensions
         {
             foreach (var prop in element.EnumerateObject())
             {
-                var path = prefix.Length == 0 ? prop.Name : $"{prefix}.{prop.Name}";
-                if (prop.Value.ValueKind == JsonValueKind.Object)
-                {
-                    if (prop.Value.TryGetProperty("value", out _))
-                        paths.Add(path);
-                    else
-                        Walk(prop.Value, path, paths);
-                }
+                if (prop.Value.ValueKind != JsonValueKind.Object || prop.NameOrNull() is not { } name) continue;
+                var path = prefix.Length == 0 ? name : $"{prefix}.{name}";
+                if (prop.Value.TryGetField("value", out _))
+                    paths.Add(path);
+                else
+                    Walk(prop.Value, path, paths);
             }
         }
     }
@@ -187,8 +220,7 @@ public static class JsonElementExtensions
     public static bool TryGetLatLon(this JsonElement element, out double latitude, out double longitude)
     {
         if (TryReadBareLatLon(element, out latitude, out longitude)) return true;
-        if (element.ValueKind == JsonValueKind.Object
-            && element.TryGetProperty("position", out var nested)
+        if (element.TryGetField("position", out var nested)
             && TryReadBareLatLon(nested, out latitude, out longitude))
         {
             return true;

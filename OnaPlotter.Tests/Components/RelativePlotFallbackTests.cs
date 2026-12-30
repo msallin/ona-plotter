@@ -531,7 +531,7 @@ public class RelativePlotFallbackTests
         var ais = new AisLayerController(new FakeAisLayer().Chart, TestAis.Store(), tracker,
             TestTargetThreats.Create(new CpaThreatEvaluator(tracker)), new FakeSettings(), new FakeUnitPreferences(),
             new FakeTimeProvider(new DateTimeOffset(Now)), NullLogger<AisLayerController>.Instance);
-        ais.Push(new NavigationData());
+        ais.Push(new NavigationData(TestClock.New()));
         var model = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
         model.Begin(new RelativePlotOwnShip(54.3, 10.9, new FrameRotation(0.2, 0.25), default), OrientationMode.North, Now.AddMinutes(3));
         model.AddTargets(ais.LatestTargets);

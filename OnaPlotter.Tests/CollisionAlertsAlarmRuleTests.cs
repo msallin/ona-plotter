@@ -39,7 +39,7 @@ public class CollisionAlertsAlarmRuleTests
 
         public List<AlarmInfo> Check(NavigationData? data = null, params AisVessel[] vessels) =>
             Rule.CheckMany(new AlarmEvaluationContext(
-                data ?? new NavigationData(), vessels, Settings, Now, Snoozed.Contains)).ToList();
+                data ?? new NavigationData(TestClock.New()), vessels, Settings, Now, Snoozed.Contains)).ToList();
     }
 
     private static CollisionAlertData Data(double cpaM = 778, double tcpaS = 360, string targetRef = Context) =>
