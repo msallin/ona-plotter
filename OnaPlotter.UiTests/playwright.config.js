@@ -39,6 +39,9 @@ export default defineConfig({
     timeout: 60_000,
     expect: { timeout: 10_000 },
     fullyParallel: false, // one browser, one app - keep deterministic
+    // The `write` specs put one server back as they found it, each under the
+    // other's feet if they ran side by side; and pages drawn on the CPU time out.
+    workers: 1,
     forbidOnly: !!process.env.CI,
     retries: 0,
     reporter: [['list']],

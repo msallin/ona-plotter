@@ -309,8 +309,8 @@ BASE_URL=http://localhost:5282 FUZZ_CLICKS=200 npm run test:fuzz
 ```
 
 - Without `BASE_URL` the tests run against the boat (`openplotter.local`).
-- Without `--project` both browsers run. Give WebKit `--workers=1`: pages side
-  by side time out.
+- Without `--project` both browsers run, one test at a time: the specs that
+  write share one server.
 - Specs import `test` from `./fixtures.js`, which fails a test whose page raised
   errors, and find the chart through the `data-ona-*` hooks and the test handle,
   never CSS classes (`OnaPlotter.UiTests/README.md`).
