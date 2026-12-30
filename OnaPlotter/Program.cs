@@ -246,6 +246,7 @@ builder.Services.AddScoped<OnaPlotter.Services.Map.MapEngineFactory>();
 builder.Services.AddSingleton<RadarOverlayManager>();
 // Optional: detects sbender9/signalk-buddylist-plugin at runtime.
 builder.Services.AddSingleton<IBuddyListApi, BuddyListApi>();
+builder.Services.AddSingleton<OnaPlotter.Services.Map.BuddyFlow>();
 // Optional: SignalK Weather API; needs a provider plugin (open-meteo,
 // openweather, GRIB) on the server.
 builder.Services.AddSingleton<IWeatherApi, WeatherApi>();

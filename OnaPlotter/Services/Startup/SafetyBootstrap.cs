@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Mob;
 
 namespace OnaPlotter.Services.Startup;
@@ -25,9 +26,10 @@ namespace OnaPlotter.Services.Startup;
 /// <c>AlarmEvaluationDriver</c> (data-driven and 1 Hz alarm evaluation),
 /// <c>AutoAdvanceService</c>, <c>INavigationAverages</c>,
 /// <c>RegionFlawNotices</c> (hazard areas that cannot be read),
-/// <c>UnusableResourceNotices</c> (the same of other resources) and
-/// <c>LastAnchorNotice</c> (an anchor watch lost with its server) subscribe in
-/// their constructors and nothing else injects them, so they are
+/// <c>UnusableResourceNotices</c> (the same of other resources),
+/// <c>LastAnchorNotice</c> (an anchor watch lost with its server) and
+/// <c>BuddyFlow</c> (which boats the CPA alarm leaves out) subscribe in
+/// their constructors and no component of every page injects them, so they are
 /// resolved here. Resolving at <c>StartAsync</c> rather than by
 /// constructor injection keeps them from being built before
 /// <see cref="SettingsBootstrap"/> has loaded settings; hosted services
@@ -56,6 +58,7 @@ public sealed class SafetyBootstrap : IHostedService
                 services.GetRequiredService<RegionFlawNotices>();
                 services.GetRequiredService<UnusableResourceNotices>();
                 services.GetRequiredService<LastAnchorNotice>();
+                services.GetRequiredService<BuddyFlow>();
             },
             logger)
     {

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.Startup;
 
@@ -86,6 +87,7 @@ public class StartupWiringTests
         services.AddSingleton(sp => Uninit<RegionFlawNotices>(e, "regionflaws"));
         services.AddSingleton(sp => Uninit<UnusableResourceNotices>(e, "unusable"));
         services.AddSingleton(sp => Uninit<LastAnchorNotice>(e, "lastanchor"));
+        services.AddSingleton(sp => Uninit<BuddyFlow>(e, "buddies"));
         services.AddSingleton<INavigationAverages>(sp => { e.Add("ctor:averages"); return new NavigationAverages(new FakeSignalkClient(), new FakeTrackApi(), TimeProvider.System); });
         // The weather poller's first probe never answers, so it requests nothing more.
         var weatherApi = new FakeWeatherApi { Providers = () => throw new OperationCanceledException() };
@@ -127,7 +129,7 @@ public class StartupWiringTests
         // Construction of hosted services: connection deps are injected;
         // the alarm subscribers and MOB are not built yet.
         await Assert.That(e.Log.Contains("ctor:connection-deps")).IsTrue();
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor" })
+        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor", "ctor:buddies" })
         {
             await Assert.That(e.Log.Contains(late)).IsFalse();
         }
@@ -144,7 +146,7 @@ public class StartupWiringTests
             .IsEqualTo("login,socket,refresh:startup,mob,alarms");
         // Snoozes are rehydrated before any alarm subscriber is built.
         await Assert.That(started.IndexOf("alarms")).IsLessThan(started.IndexOf("ctor:publisher"));
-        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor" })
+        foreach (var late in new[] { "ctor:publisher", "ctor:driver", "ctor:autoadvance", "ctor:averages", "ctor:anchorincomplete", "ctor:regionflaws", "ctor:unusable", "ctor:lastanchor", "ctor:buddies" })
         {
             await Assert.That(started.Contains(late)).IsTrue();
         }

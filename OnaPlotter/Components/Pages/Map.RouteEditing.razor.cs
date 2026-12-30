@@ -329,53 +329,36 @@ public partial class Map
         return SaveRouteCoreInner(activate, asCopy, ct);
     });
 
+    /// <summary>One save, from the tap to its answer. The edit may have gone on
+    /// meanwhile, and another one may be open.</summary>
+    /// <param name="Edit">The edit it is of.</param>
+    /// <param name="ExistingId">The route it writes over; null when it makes a
+    /// new one.</param>
+    /// <param name="EnteredName">The name as the panel had it.</param>
+    /// <param name="Name">The name it writes.</param>
+    /// <param name="Coords">The points, <c>[lat, lon]</c> each.</param>
+    /// <param name="PointMeta">Their names and descriptions.</param>
+    /// <param name="Changes">What it writes.</param>
+    /// <param name="AsCopy">Whether it was Save copy.</param>
+    /// <param name="Activate">Whether the navigation starts afterwards.</param>
+    /// <param name="Destination">Where the server steered at the tap.</param>
+    private sealed record RouteSave(RouteEdit Edit, string? ExistingId, string EnteredName, string Name,
+        double[][] Coords, RoutePointMeta?[]? PointMeta, RouteChanges Changes, bool AsCopy, bool Activate,
+        (string? Route, double? Latitude, double? Longitude) Destination)
+    {
+        /// <summary>Its draft, once there is something to keep.</summary>
+        public RouteDraft? Draft { get; set; }
+    }
+
     // Only a save that succeeded ends the edit: after any other the drawing is
     // still there to correct or to save again, and Cancel is one tap away.
     private async Task SaveRouteCoreInner(bool activate, bool asCopy, CancellationToken ct)
     {
-        if (_routeEdit is not { } edit) return;
-        if (_map is null)
+        if (ReadRouteSave(activate, asCopy) is not { } save) return;
+        var edit = save.Edit;
+        if (save.Changes.IsEmpty && !activate)
         {
-            Toasts.Error(ChartNotReady);
-            return;
-        }
-        // Of this edit, whatever is open once the save has its answer.
-        string entered = routeEditName;
-        string? existingId = asCopy ? null : edit.RouteId;
-        var destination = CourseDestination;
-
-        if (_map.Layers.Edit.GetEditRouteState() is not { } drawn)
-        {
-            Toasts.Error(DrawingUnread);
-            return;
-        }
-        double[][] coords = drawn.Coords;
-        if (coords.Length < 2)
-        {
-            Toasts.Warning("Add at least 2 waypoints before saving");
-            return;
-        }
-        // A route that had no name keeps none.
-        string name =
-            string.IsNullOrWhiteSpace(entered) && (existingId is null || !edit.IsOpenedName(entered))
-                ? DefaultRouteName(existingId ?? edit.NewId)
-            : asCopy ? edit.CopyName(entered)
-            : entered;
-        // The names and descriptions of the points follow them through moves,
-        // inserts, deletes and reverse.
-        var pointMeta = RoutePointMetaMerge.Apply(edit.SourceMeta, drawn.Origins, coords.Length);
-        var changes = existingId is null
-            ? edit.NewRoute(name, coords, pointMeta)
-            : edit.Changes(name, coords, pointMeta);
-        if (changes.IsEmpty && !activate)
-        {
-            if (edit.PendingCopy is { } pending)
-            {
-                Toasts.Warning($"Nothing was changed on the route, but the copy '{pending}' got no answer and may not have been saved: Save copy again, or cancel");
-                return;
-            }
-            Toasts.Info("Nothing was changed on the route");
-            await EndRouteEditForGoodAsync(edit);
+            await EndUnchangedRouteEditAsync(edit);
             return;
         }
 
@@ -383,32 +366,18 @@ public partial class Map
         // page and came back: a draft restored meanwhile would lose its place in
         // the store to the answer of this save.
         using var held = RouteDraftStore.Hold(edit.DraftId);
-        RouteDraft? draft = null;
-        if (!changes.IsEmpty)
+        if (!save.Changes.IsEmpty)
         {
-            await KeepDraftAsync();
+            await KeepDraftAsync(save, ct);
             if (ct.IsCancellationRequested) return;
         }
         ResourceWriteResult<SignalkRoute> r;
-        bool isOriginalLost = false;
         try
         {
-            if (existingId is not null)
-            {
-                edit.Sending(changes);
-                r = await ResourceStore.UpdateRouteAsync(existingId, changes, ct);
-                // Now: the answer to an earlier copy can have come meanwhile.
-                string? copy = edit.PendingCopy;
-                edit.Answered(changes, r.Outcome);
-                // The edit ends, or goes on as another new route.
-                if (copy is not null && r.Outcome is (WriteOutcome.Stored or WriteOutcome.Gone))
-                    Toasts.Warning($"The copy '{copy}' got no answer and may not have been saved: look for it in Layers");
-            }
-            else
-            {
-                r = await edit.SaveNewAsync(ResourceStore, changes, ReadOriginalAsync, KeepDraftAsync, ct);
-                isOriginalLost = edit.IsOriginalLost;
-            }
+            r = save.ExistingId is { } existingId
+                ? await WriteOverRouteAsync(existingId, save, ct)
+                : await edit.SaveNewAsync(ResourceStore, save.Changes,
+                    () => ReadOriginalAsync(edit, ct), () => KeepDraftAsync(save, ct), ct);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
@@ -423,68 +392,133 @@ public partial class Map
                     : WhatNext(r.Outcome, edit)));
             return;
         }
-        await FinishRouteSaveAsync();
+        await FinishRouteSaveAsync(save, r.Value, ct);
+    }
 
-        async Task KeepDraftAsync()
+    /// <summary>What a save of the open edit has to write now; null, and the
+    /// helm is told why, when it cannot be saved.</summary>
+    private RouteSave? ReadRouteSave(bool activate, bool asCopy)
+    {
+        if (_routeEdit is not { } edit) return null;
+        if (_map is null)
         {
-            draft = edit.Draft(existingId, name, coords, pointMeta, changes, Time.GetUtcNow().UtcDateTime);
-            await KeepRouteDraftAsync(edit, draft, ct);
+            Toasts.Error(ChartNotReady);
+            return null;
         }
-
-        // As the store has it, or else as the edit opened it, or else as the
-        // server answers, which is asked only for the edit of a draft.
-        async Task<ApiResult<SignalkRoute>?> ReadOriginalAsync()
+        if (_map.Layers.Edit.GetEditRouteState() is not { } drawn)
         {
-            if (edit.OriginalId is not { Length: > 0 } id) return null;
-            if ((ResourceStore.GetRoute(id) ?? edit.Original) is { } known) return ApiResult<SignalkRoute>.Ok(known);
-            return await RouteApi.GetAsync(id, ct);
+            Toasts.Error(DrawingUnread);
+            return null;
         }
-
-        async Task FinishRouteSaveAsync()
+        double[][] coords = drawn.Coords;
+        if (coords.Length < 2)
         {
-            var route = r.Value;
-            // The server answered after the save was given up: the helm went
-            // on, and only learns that it is saved.
-            bool isLate = ct.IsCancellationRequested;
-            bool isDraftStored;
-            if (isLate) isDraftStored = draft is not null && edit.StoredLate(draft, route.Id, asCopy);
-            else
-            {
-                _routeStored = true;
-                isDraftStored = edit.HasDraft;
-                edit.Stored(route.Id, name, coords);
-                if (ReferenceEquals(_routeEdit, edit) && routeEditName == entered) routeEditName = name;
-            }
-            if (isDraftStored) await ClearRouteDraftAsync(edit.DraftId);
-            // The draft of a later save tells of the copy as one without an
-            // answer.
-            else if (isLate && asCopy && edit.KeptDraft is { } kept)
-                await KeepRouteDraftAsync(edit, kept, CancellationToken.None);
-
-            var points = RouteShape.ReadablePoints(route);
-            Toasts.Success((isLate ? "The save that got no answer went through after all: route" : "Saved route")
-                + $" '{RouteLabel(route)}' ({points.Length} waypoints)"
-                + (_disposing && existingId is null ? "; switch it on in Layers" : ""));
-            if (isOriginalLost)
-                Toasts.Warning("The original route is gone, or cannot be read: its altitudes and other data are not in the saved one");
-            // Before the edit closes, so that no former line is left on the
-            // chart as the current one.
-            await ShowSavedRouteAsync(route, isNew: existingId is null);
-            string? goesOn = isLate ? null : CloseSavedRouteEdit(edit, ct);
-
-            if (activate && !isLate && goesOn is null && !StoredPoints.Same(points, coords))
-                Toasts.Warning("Route saved, but navigation was not started: its waypoints were changed on another plotter. Look at them, and start it in Layers");
-            // Not once the helm went on to something else: left the chart,
-            // started another edit, or somebody set another course since the
-            // tap.
-            else if (activate && (goesOn is not null || ct.IsCancellationRequested || _disposing || ShapeEditing
-                || CourseDestination != destination))
-                Toasts.Warning(goesOn is null
-                    ? "Route saved, but navigation was not started: start it in Layers"
-                    : $"{goesOn}, and navigation was not started");
-            else if (goesOn is not null) Toasts.Warning(goesOn);
-            else if (activate) await StartSavedRouteAsync(route, ct);
+            Toasts.Warning("Add at least 2 waypoints before saving");
+            return null;
         }
+        string? existingId = asCopy ? null : edit.RouteId;
+        string name = edit.NameToSave(routeEditName, asCopy, DefaultRouteName);
+        // The names and descriptions of the points follow them through moves,
+        // inserts, deletes and reverse.
+        var pointMeta = RoutePointMetaMerge.Apply(edit.SourceMeta, drawn.Origins, coords.Length);
+        var changes = existingId is null
+            ? edit.NewRoute(name, coords, pointMeta)
+            : edit.Changes(name, coords, pointMeta);
+        return new(edit, existingId, routeEditName, name, coords, pointMeta, changes, asCopy, activate, CourseDestination);
+    }
+
+    private async Task EndUnchangedRouteEditAsync(RouteEdit edit)
+    {
+        if (edit.PendingCopy is { } pending)
+        {
+            Toasts.Warning($"Nothing was changed on the route, but the copy '{pending}' got no answer and may not have been saved: Save copy again, or cancel");
+            return;
+        }
+        Toasts.Info("Nothing was changed on the route");
+        await EndRouteEditForGoodAsync(edit);
+    }
+
+    private async Task<ResourceWriteResult<SignalkRoute>> WriteOverRouteAsync(string id, RouteSave save, CancellationToken ct)
+    {
+        var edit = save.Edit;
+        edit.Sending(save.Changes);
+        var r = await ResourceStore.UpdateRouteAsync(id, save.Changes, ct);
+        // Now: the answer to an earlier copy can have come meanwhile.
+        string? copy = edit.PendingCopy;
+        edit.Answered(save.Changes, r.Outcome);
+        // The edit ends, or goes on as another new route.
+        if (copy is not null && r.Outcome is (WriteOutcome.Stored or WriteOutcome.Gone))
+            Toasts.Warning($"The copy '{copy}' got no answer and may not have been saved: look for it in Layers");
+        return r;
+    }
+
+    /// <summary>The route a new one is a copy of, as the store has it, or else
+    /// as the edit opened it, or else as the server answers, which is asked only
+    /// for the edit of a draft. Null for a copy of none.</summary>
+    private async Task<ApiResult<SignalkRoute>?> ReadOriginalAsync(RouteEdit edit, CancellationToken ct)
+    {
+        if (edit.OriginalId is not { Length: > 0 } id) return null;
+        if ((ResourceStore.GetRoute(id) ?? edit.Original) is { } known) return ApiResult<SignalkRoute>.Ok(known);
+        return await RouteApi.GetAsync(id, ct);
+    }
+
+    private Task KeepDraftAsync(RouteSave save, CancellationToken ct)
+    {
+        save.Draft = save.Edit.Draft(save.ExistingId, save.Name, save.Coords, save.PointMeta, save.Changes,
+            Time.GetUtcNow().UtcDateTime);
+        return KeepRouteDraftAsync(save.Edit, save.Draft, ct);
+    }
+
+    /// <summary>The server has <paramref name="save"/> as
+    /// <paramref name="route"/>: tells the helm, shows the route, and ends the
+    /// edit and starts the navigation if nothing speaks against it.</summary>
+    private async Task FinishRouteSaveAsync(RouteSave save, SignalkRoute route, CancellationToken ct)
+    {
+        var edit = save.Edit;
+        bool isNew = save.ExistingId is null;
+        // Before the edit takes the save over, and forgets it.
+        bool isOriginalLost = isNew && edit.IsOriginalLost;
+        // The server answered after the save was given up: the helm went
+        // on, and only learns that it is saved.
+        bool isLate = ct.IsCancellationRequested;
+        bool isDraftStored;
+        if (isLate) isDraftStored = save.Draft is { } draft && edit.StoredLate(draft, route.Id, save.AsCopy);
+        else
+        {
+            _routeStored = true;
+            isDraftStored = edit.HasDraft;
+            edit.Stored(route.Id, save.Name, save.Coords);
+            if (ReferenceEquals(_routeEdit, edit) && routeEditName == save.EnteredName) routeEditName = save.Name;
+        }
+        if (isDraftStored) await ClearRouteDraftAsync(edit.DraftId);
+        // The draft of a later save tells of the copy as one without an
+        // answer.
+        else if (isLate && save.AsCopy && edit.KeptDraft is { } kept)
+            await KeepRouteDraftAsync(edit, kept, CancellationToken.None);
+
+        var points = RouteShape.ReadablePoints(route);
+        Toasts.Success((isLate ? "The save that got no answer went through after all: route" : "Saved route")
+            + $" '{RouteLabel(route)}' ({points.Length} waypoints)"
+            + (_disposing && isNew ? "; switch it on in Layers" : ""));
+        if (isOriginalLost)
+            Toasts.Warning("The original route is gone, or cannot be read: its altitudes and other data are not in the saved one");
+        // Before the edit closes, so that no former line is left on the
+        // chart as the current one.
+        await ShowSavedRouteAsync(route, isNew);
+        string? goesOn = isLate ? null : CloseSavedRouteEdit(edit, ct);
+
+        if (save.Activate && !isLate && goesOn is null && !StoredPoints.Same(points, save.Coords))
+            Toasts.Warning("Route saved, but navigation was not started: its waypoints were changed on another plotter. Look at them, and start it in Layers");
+        // Not once the helm went on to something else: left the chart,
+        // started another edit, or somebody set another course since the
+        // tap.
+        else if (save.Activate && (goesOn is not null || ct.IsCancellationRequested || _disposing || ShapeEditing
+            || CourseDestination != save.Destination))
+            Toasts.Warning(goesOn is null
+                ? "Route saved, but navigation was not started: start it in Layers"
+                : $"{goesOn}, and navigation was not started");
+        else if (goesOn is not null) Toasts.Warning(goesOn);
+        else if (save.Activate) await StartSavedRouteAsync(route, ct);
     }
 
     /// <summary>What the helm can do about a save that failed.</summary>

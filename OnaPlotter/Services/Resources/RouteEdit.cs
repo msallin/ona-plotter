@@ -232,16 +232,23 @@ public sealed class RouteEdit
         IsOriginalLost = false;
     }
 
-    /// <summary>The name of a copy: marked as one, unless the helm entered
-    /// another name.</summary>
-    public string CopyName(string entered) =>
-        entered.Length > 0 && entered == _openedName && !entered.EndsWith(" (copy)", StringComparison.Ordinal)
+    /// <summary>The name a save writes: a copy is marked as one, unless the
+    /// helm entered another name, and a route without a name gets one, unless
+    /// the save writes over a route that had none.</summary>
+    /// <param name="entered">What the helm has entered.</param>
+    /// <param name="asCopy">Whether the save makes a copy.</param>
+    /// <param name="defaultName">The default name for the route with this
+    /// id.</param>
+    public string NameToSave(string entered, bool asCopy, Func<string, string> defaultName)
+    {
+        string? existingId = asCopy ? null : RouteId;
+        bool isOpenedName = entered == _openedName;
+        if (string.IsNullOrWhiteSpace(entered))
+            return existingId is not null && isOpenedName ? entered : defaultName(existingId ?? NewId);
+        return asCopy && isOpenedName && !entered.EndsWith(" (copy)", StringComparison.Ordinal)
             ? entered + " (copy)"
             : entered;
-
-    /// <summary>Whether the route had this name when the edit started, or was
-    /// last saved.</summary>
-    public bool IsOpenedName(string entered) => entered == _openedName;
+    }
 
     /// <summary>What to keep of a save that starts now until the server has
     /// it.</summary>

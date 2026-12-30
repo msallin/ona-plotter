@@ -616,9 +616,34 @@ public class RouteEditTests
     [Arguments("Run", "Run", "Run (copy)")]
     [Arguments("Run", "Dash", "Dash")]
     [Arguments("Run (copy)", "Run (copy)", "Run (copy)")]
-    [Arguments("", "", "")]
+    [Arguments("Run", " ", "default of the new one")]
+    [Arguments("", "", "default of the new one")]
     public async Task ACopy_IsNamedAsOne_UnlessTheHelmNamedIt(string opened, string entered, string name)
     {
-        await Assert.That(new RouteEdit(new SignalkRoute { Id = Id, Name = opened }, Opened).CopyName(entered)).IsEqualTo(name);
+        var edit = new RouteEdit(new SignalkRoute { Id = Id, Name = opened }, Opened);
+
+        await Assert.That(edit.NameToSave(entered, asCopy: true, id => id == edit.NewId ? "default of the new one" : id))
+            .IsEqualTo(name);
+    }
+
+    [Test]
+    [Arguments("Run", "Run", "Run")]
+    [Arguments("Run", "Dash", "Dash")]
+    [Arguments("Run", "", "default of r1")]
+    [Arguments(null, "", "")]
+    [Arguments(null, " ", "default of r1")]
+    public async Task ARouteThatHadNoName_KeepsNone_AndAnotherGetsOneForAnEmptiedName(string? opened, string entered, string name)
+    {
+        var edit = new RouteEdit(new SignalkRoute { Id = Id, Name = opened }, Opened);
+
+        await Assert.That(edit.NameToSave(entered, asCopy: false, id => $"default of {id}")).IsEqualTo(name);
+    }
+
+    [Test]
+    public async Task ANewRouteWithoutAName_GetsTheDefault()
+    {
+        var edit = new RouteEdit("");
+
+        await Assert.That(edit.NameToSave("", asCopy: false, id => $"default of {id}")).IsEqualTo($"default of {edit.NewId}");
     }
 }

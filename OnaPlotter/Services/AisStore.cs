@@ -264,8 +264,8 @@ public sealed class AisStore
 
     /// <summary>
     /// The number of a buddy-list read about to be sent, for
-    /// <see cref="UpdateBuddies"/>. Counted here, not by the page that
-    /// reads: a read can outlive its page and overlap the next one's.
+    /// <see cref="UpdateBuddies"/>. Counted here, for <see cref="SetBuddy"/>
+    /// outdates the reads under way.
     /// </summary>
     public int BeginBuddyRead() => ++_buddyReadsSent;
 
