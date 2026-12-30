@@ -91,7 +91,7 @@ public class MultiInstancePlotterTests
             var allRules = new List<IAlarmRule>(localRules) { bridgeRule };
             Manager = AlarmManagerFactory.Create(allRules, Time);
             Publisher = new AlarmPublisher(Manager, api, Tracker, Store, Client,
-                new ClientErrorRelay(new NoPageRuntime()), new InMemoryKv(), Time);
+                new ClientErrorRelay(new NoPageRuntime()), new InMemoryKv(), new FakeTabHolds(), Time);
         }
 
         /// <summary>Bumps the clock past AlarmManager.EvaluationIntervalMs

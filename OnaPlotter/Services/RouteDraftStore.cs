@@ -21,6 +21,10 @@ public sealed class RouteDraftStore(IKeyValueStore kv, ITabHolds tabs) : IRouteD
     /// there is no list, and gone with the first write of one.</summary>
     public const string SingleDraftKey = "route.draft.v1";
 
+    /// <summary>The topic of <see cref="ITabHolds"/>: the ids of the drafts
+    /// whose edits are open.</summary>
+    private const string TabTopic = "ona.routeEdits";
+
     // A chart that was drawn over the dateline has longitudes beyond 180, in
     // the copy of the world the helm had on the screen.
     private const double MaxLongitude = 540;
@@ -55,7 +59,7 @@ public sealed class RouteDraftStore(IKeyValueStore kv, ITabHolds tabs) : IRouteD
         }
     }
 
-    private void TellTabs() => _ = tabs.SetHeldAsync([.. _held]);
+    private void TellTabs() => _ = tabs.SetHeldAsync(TabTopic, [.. _held]);
 
     public async Task<IReadOnlyList<RouteDraft>> LoadAsync(CancellationToken ct = default)
     {
@@ -67,7 +71,7 @@ public sealed class RouteDraftStore(IKeyValueStore kv, ITabHolds tabs) : IRouteD
             return false;
         }, ct);
         if (loaded.Count == 0) return loaded;
-        var elsewhere = await tabs.HeldElsewhereAsync();
+        var elsewhere = await tabs.HeldElsewhereAsync(TabTopic);
         return [.. loaded.Where(d => !_held.Contains(d.Id ?? "") && !elsewhere.Contains(d.Id ?? ""))];
     }
 

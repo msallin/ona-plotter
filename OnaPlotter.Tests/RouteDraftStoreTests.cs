@@ -45,15 +45,6 @@ public class RouteDraftStoreTests
         }
     }
 
-    /// <summary>What two tabs know of each other.</summary>
-    private sealed class Tabs : ITabHolds
-    {
-        public Tabs? Other { get; set; }
-        private string[] _held = [];
-        public Task SetHeldAsync(string[] ids) { _held = ids; return Task.CompletedTask; }
-        public Task<string[]> HeldElsewhereAsync() => Task.FromResult(Other?._held ?? []);
-    }
-
     private static RouteDraft NewDraft(int wpCount = 3) => new(
         RouteId: "route-abc",
         Name: "Test passage",
@@ -71,7 +62,7 @@ public class RouteDraftStoreTests
     {
         // Pristine localStorage: nothing to restore. The startup
         // prompt skips silently in this case.
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await Assert.That(await LoadOneAsync(store)).IsNull();
     }
 
@@ -82,7 +73,7 @@ public class RouteDraftStoreTests
         // attributes pin the wire format; this catches a future
         // rename that would silently break drafts saved by older
         // builds.
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         var draft = NewDraft();
         await store.SaveAsync(draft);
 
@@ -104,7 +95,7 @@ public class RouteDraftStoreTests
         // An imported PredictWind route mid-edit: the per-point
         // descriptions and the route description must survive a
         // failed save + reload.
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         var draft = NewDraft() with
         {
             PointMeta = [new RoutePointMeta(null, "2026-12-15 16:00"), null, new RoutePointMeta("Buoy A", null)],
@@ -125,7 +116,7 @@ public class RouteDraftStoreTests
     [Test]
     public async Task LoadAsync_PointMetaLengthMismatch_DropsMetaKeepsCoords()
     {
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft(3) with { PointMeta = [new RoutePointMeta(null, "x")] });
 
         var loaded = await LoadOneAsync(store);
@@ -137,7 +128,7 @@ public class RouteDraftStoreTests
     [Test]
     public async Task ClearAsync_AfterSave_RemovesEntry()
     {
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft());
         await Assert.That(await LoadOneAsync(store)).IsNotNull();
 
@@ -149,7 +140,7 @@ public class RouteDraftStoreTests
     [Test]
     public async Task SaveAsync_TwiceForOneEdit_LatestWins()
     {
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft());
         await store.SaveAsync(NewDraft() with { Name = "Updated" });
 
@@ -159,7 +150,7 @@ public class RouteDraftStoreTests
     [Test]
     public async Task DraftsOfTwoEdits_AreBothKept_AndClearingOneLeavesTheOther()
     {
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft());
         await store.SaveAsync(NewDraft() with { Id = "edit-2" });
         await store.ClearAsync("edit-3");
@@ -180,7 +171,7 @@ public class RouteDraftStoreTests
         var kv = new TabStorage();
         await kv.SetAsync(RouteDraftStore.SingleDraftKey,
             """{"routeId":"r1","name":"Old","coords":[[47.4,8.5],[47.5,8.6]],"savedAt":"2026-04-25T12:00:00Z"}""");
-        var store = new RouteDraftStore(kv, new Tabs());
+        var store = new RouteDraftStore(kv, new FakeTabHolds());
         await store.SaveAsync(NewDraft());
 
         await Assert.That(kv.Keys).IsEquivalentTo(new[] { "route.drafts.v2" });
@@ -202,7 +193,7 @@ public class RouteDraftStoreTests
              {"name":"Good","coords":[[47.4,8.5],[47.5,8.6]],"savedAt":"2026-04-25T12:00:00Z","id":"g"}]
             """);
 
-        await Assert.That((await LoadOneAsync(new RouteDraftStore(kv, new Tabs())))!.Name).IsEqualTo("Good");
+        await Assert.That((await LoadOneAsync(new RouteDraftStore(kv, new FakeTabHolds())))!.Name).IsEqualTo("Good");
         await Assert.That((await kv.GetAsync(RouteDraftStore.StorageKey))!).DoesNotContain("Bad");
     }
 
@@ -214,7 +205,7 @@ public class RouteDraftStoreTests
         // crash; treat as "no draft".
         var kv = new TabStorage();
         await kv.SetAsync(RouteDraftStore.StorageKey, "{ this is not valid json");
-        var store = new RouteDraftStore(kv, new Tabs());
+        var store = new RouteDraftStore(kv, new FakeTabHolds());
 
         await Assert.That(await LoadOneAsync(store)).IsNull();
         await Assert.That(kv.Keys).IsEmpty();
@@ -225,7 +216,7 @@ public class RouteDraftStoreTests
     [Arguments(1)]
     public async Task ADraftWithoutALine_IsDropped(int points)
     {
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft(points));
 
         await Assert.That(await LoadOneAsync(store)).IsNull();
@@ -234,7 +225,7 @@ public class RouteDraftStoreTests
     [Test]
     public async Task TheOpenedRoute_Roundtrips_AndOneThatCannotBeDrawnReadsAsUnknown()
     {
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft() with
         {
             OpenedName = "Run",
@@ -258,7 +249,7 @@ public class RouteDraftStoreTests
     [Test]
     public async Task ADraftWhoseSaveIsUnderWay_IsNotOffered_ButKept()
     {
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft());
         var first = store.Hold("edit-1");
         using (store.Hold("edit-1"))
@@ -277,7 +268,7 @@ public class RouteDraftStoreTests
     public async Task ADraftWhoseEditIsOpenInAnotherTab_IsNotOffered_UntilItCloses(string? id)
     {
         var kv = new TabStorage();
-        Tabs first = new(), second = new() { Other = first };
+        FakeTabHolds first = new(), second = new() { Other = first };
         RouteDraftStore opened = new(kv, first), starting = new(kv, second);
         await opened.SaveAsync(NewDraft() with { Id = id });
         await opened.SaveAsync(NewDraft() with { Id = "edit-2" });
@@ -292,7 +283,7 @@ public class RouteDraftStoreTests
     public async Task ChangesFromTwoTabsAtOnce_AreAllKept()
     {
         var kv = new TabStorage { Answers = new() };
-        RouteDraftStore store = new(kv, new Tabs()), other = new(kv, new Tabs());
+        RouteDraftStore store = new(kv, new FakeTabHolds()), other = new(kv, new FakeTabHolds());
         Task[] changes = [store.SaveAsync(NewDraft()), other.SaveAsync(NewDraft() with { Id = "edit-2" }), store.ClearAsync("edit-1")];
         kv.Answers.SetResult();
         await Task.WhenAll(changes);
@@ -304,7 +295,7 @@ public class RouteDraftStoreTests
     public async Task OfTwoTabsThatOfferADraft_OneGetsIt()
     {
         var kv = new TabStorage();
-        Tabs first = new(), second = new() { Other = first };
+        FakeTabHolds first = new(), second = new() { Other = first };
         RouteDraftStore a = new(kv, first), b = new(kv, second);
         await a.SaveAsync(NewDraft());
         RouteDraft offeredByA = (await LoadOneAsync(a))!, offeredByB = (await LoadOneAsync(b))!;
@@ -327,7 +318,7 @@ public class RouteDraftStoreTests
     public async Task ADraftWithAPointOffTheChart_IsDropped(double lat, double lon)
     {
         // Restored it would leave the helm with a route that is not drawn.
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft() with { Coords = [[47.4, 8.5], [lat, lon]] });
 
         await Assert.That(await LoadOneAsync(store)).IsNull();
@@ -342,7 +333,7 @@ public class RouteDraftStoreTests
     {
         var kv = new TabStorage();
         await kv.SetAsync(RouteDraftStore.SingleDraftKey, stored);
-        var store = new RouteDraftStore(kv, new Tabs());
+        var store = new RouteDraftStore(kv, new FakeTabHolds());
         await Assert.That(await LoadOneAsync(store)).IsNull();
     }
 
@@ -355,7 +346,7 @@ public class RouteDraftStoreTests
         var kv = new TabStorage();
         await kv.SetAsync(RouteDraftStore.SingleDraftKey, stored);
 
-        await Assert.That(await LoadOneAsync(new RouteDraftStore(kv, new Tabs()))).IsNull();
+        await Assert.That(await LoadOneAsync(new RouteDraftStore(kv, new FakeTabHolds()))).IsNull();
     }
 
     [Test]
@@ -368,7 +359,7 @@ public class RouteDraftStoreTests
         await kv.SetAsync(RouteDraftStore.SingleDraftKey,
             $$"""{"name":"n","coords":[[47,8],[47.1,8]],"savedAt":"2026-04-25T12:00:00Z","id":"e","sentCoords":[null,[[1,2],[3,4]]],"newRoute":{{newRoute}}}""");
 
-        var loaded = await LoadOneAsync(new RouteDraftStore(kv, new Tabs()));
+        var loaded = await LoadOneAsync(new RouteDraftStore(kv, new FakeTabHolds()));
 
         await Assert.That(loaded!.SentCoords!.Length).IsEqualTo(1);
         await Assert.That(loaded.NewRoute is { } made ? string.Join(',', made.Sent.Select(s => s.Name)) : null).IsEqualTo(names);
@@ -379,7 +370,7 @@ public class RouteDraftStoreTests
     {
         // The longitude goes on beyond 180 on a chart that was panned over
         // the dateline.
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         var ok = NewDraft() with
         {
             Coords = [[-90.0, -181.0], [90.0, 200.0]],
@@ -397,7 +388,7 @@ public class RouteDraftStoreTests
         // RouteId. JsonPropertyName + nullable ref must round-trip
         // null cleanly so the restore path can decide between
         // "edit existing" and "create new".
-        var store = new RouteDraftStore(new TabStorage(), new Tabs());
+        var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         await store.SaveAsync(NewDraft() with { RouteId = null });
 
         var loaded = await LoadOneAsync(store);
