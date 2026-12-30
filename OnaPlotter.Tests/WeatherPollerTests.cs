@@ -37,7 +37,7 @@ public class WeatherPollerTests
     {
         public string BaseUrl { get; set; } = "http://boat.local:3000";
         public event Action? OnBaseUrlChanged { add { } remove { } }
-        public Uri StreamUri(string subscribe = "none") => new(BaseUrl.Replace("http", "ws") + "/signalk/v1/stream");
+        public Uri StreamUri() => new(BaseUrl.Replace("http", "ws") + "/signalk/v1/stream");
         public string Combine(string path) => BaseUrl + path;
     }
 
@@ -50,7 +50,7 @@ public class WeatherPollerTests
         if (withPosition) client.Data.ApplyPosition(Lat, Lon);
         var settings = new FakeSettings();
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
-        var route = new RouteForecastService(new Services.Resources.FakeRouteApi(), source, client, new FakeUnitPreferences(), () => null,
+        var route = new RouteForecastService(new FakeRouteApi(), source, client, new FakeUnitPreferences(), () => null,
             time, NullLogger<RouteForecastService>.Instance);
         var server = new SwitchableServer();
         var poller = new WeatherPoller(api, source, store, route, client, server, settings, time,
@@ -786,7 +786,7 @@ public class WeatherPollerTests
     }
 
     private static (WeatherPoller Poller, FakeWeatherApi Api, WeatherForecastStore Store, RouteForecastService Route,
-        RouteForecastServiceTests.CoordsRouteApi Routes, FakeSignalkClient Client, FakeTimeProvider Time)
+        FakeRouteApi Routes, FakeSignalkClient Client, FakeTimeProvider Time)
         RouteRig()
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
@@ -796,8 +796,8 @@ public class WeatherPollerTests
         client.Data.ApplyPosition(Lat, Lon);
         client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
         client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
-        var routes = new RouteForecastServiceTests.CoordsRouteApi();
-        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
+        var routes = new FakeRouteApi();
+        routes.CoordsByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
         var source = new PointForecastSource(api, new PointForecastCache(time), time);
         var route = new RouteForecastService(routes, source, client, new FakeUnitPreferences(), () => 3.0, time, NullLogger<RouteForecastService>.Instance);
         var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
@@ -810,7 +810,7 @@ public class WeatherPollerTests
     {
         var (poller, api, _, route, routes, client, time) = RouteRig();
         double[][] waypoints = [.. Enumerable.Range(1, 5).Select(i => new[] { Lat + 0.1 * i, Lon })];
-        routes.ByHref["/resources/routes/r1"] = waypoints;
+        routes.CoordsByHref["/resources/routes/r1"] = waypoints;
         var start = TestClock.FixedUtcNow;
         api.Forecast = (_, _, _) => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherPoint>>.Ok(
             [.. Enumerable.Range(0, 48).Select(h => new WeatherPoint(start.AddHours(h), WindSpeedMs: h))]);
@@ -876,7 +876,7 @@ public class WeatherPollerTests
 
         await poller.TickAsync(CancellationToken.None);
         await Assert.That(store.WarningsSupported).IsFalse();
-        await Assert.That(routes.Fetches).IsEqualTo(1);
+        await Assert.That(routes.GeometryCount).IsEqualTo(1);
 
         api.Providers = () => FakeWeatherApi.Fail<IReadOnlyList<WeatherProvider>>(503);
         await TickAfter(WeatherPoller.WarningsRefresh);
@@ -885,10 +885,10 @@ public class WeatherPollerTests
         await Assert.That(store.LastFailure).IsNull();
         await Assert.That(store.Availability).IsEqualTo(WeatherAvailability.Available);
 
-        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon + 0.1], [Lat + 0.2, Lon]];
+        routes.CoordsByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon + 0.1], [Lat + 0.2, Lon]];
         route.RouteChanged("r1");
         await TickAfter(WeatherPoller.CheckInterval);
-        await Assert.That(routes.Fetches).IsEqualTo(2);
+        await Assert.That(routes.GeometryCount).IsEqualTo(2);
         await Assert.That(route.Legs.Count).IsEqualTo(2);
 
         // The provider check is retried on its own backoff, not in 15 min.
@@ -912,7 +912,7 @@ public class WeatherPollerTests
 
         // Only the own-position attempts (backoff 1, 2, 4 min): no waypoint ones.
         await Assert.That(api.ForecastCalls.All(c => c.Lat == Lat)).IsTrue();
-        await Assert.That(routes.Fetches).IsEqualTo(1);
+        await Assert.That(routes.GeometryCount).IsEqualTo(1);
         await Assert.That(route.Legs.Count).IsEqualTo(2);
         await Assert.That(route.Legs.All(l => l.EtaUtc is not null && l.Label.EndsWith("no forecast"))).IsTrue();
         await Assert.That(route.OfflineSinceFetchUtc).IsNull();
@@ -958,7 +958,7 @@ public class WeatherPollerTests
         }
 
         await Assert.That(api.ForecastCalls.Count).IsEqualTo(1);
-        await Assert.That(routes.Fetches).IsEqualTo(0);
+        await Assert.That(routes.GeometryCount).IsEqualTo(0);
     }
 
     // --- Loop -----------------------------------------------------------

@@ -2093,7 +2093,7 @@
         {
             await ToggleRoute(route, true);
         }
-        if (RouteShape.Of(route).Bounds is not { } bounds)
+        if (SavedRoutePoints.Of(route).Bounds is not { } bounds)
         {
             if (_savedRoutes?.IsUnreadable(route.Id) != true) Toasts.Warning("Route has no mappable geometry");
             return;

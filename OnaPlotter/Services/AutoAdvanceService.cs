@@ -1,5 +1,4 @@
 using OnaPlotter.Models;
-using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Services.Routes;
@@ -8,69 +7,29 @@ using OnaPlotter.Services.ServerNotifications;
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// Waypoint auto-advance plus the manual "Next WP" action on the APPROACH
-/// banner.
+/// Waypoint auto-advance. The banners of the arrivals are
+/// <see cref="PassedWaypointBanners"/> and <see cref="NextWaypointOffers"/>,
+/// which this service tells of the course in the order they need.
 /// <para>
 /// The SignalK course-provider plugin publishes
 /// <c>perpendicularPassed</c> / <c>arrivalCircleEntered</c> on every
-/// active leg. On the false -> true edge of either (and where
-/// <see cref="RouteAdvancePolicy"/> leaves it to this plotter) the service moves
-/// the route to the next point so the boat flows through the route
-/// without a tap per waypoint, like a commercial chartplotter.
-/// </para>
-/// <para>
-/// A server can move routes on by itself; this service then moves nothing.
-/// Until the server has told, an arrival is acted on only after the course
-/// question, whose answer tells it: two that move a route on can skip a
-/// waypoint.
-/// </para>
-/// <para>
-/// Edge-triggered: a server re-publishing <c>true</c> for the same leg is
-/// not a new arrival. <see cref="Cooldown"/> additionally holds back a
-/// second advance while the new-leg delta is still in transit; tighter
-/// values get racy on slow links. A failed advance is tried again as long
-/// as a flag stays true.
-/// </para>
-/// <para>
-/// The held course can be old: a move by the helm takes a moment to reach
-/// it, and after a pause (a sleep, a reconnect, a gap in the data) another
-/// plotter may have left the leg long ago. An arrival therefore moves the
-/// route only if the server says, over REST, that it is still on the leg of
-/// that arrival. After a pause it first waits for
-/// <see cref="LiveSettle"/>, as the browser may have queued it
-/// (<see cref="NavigationData.IsBacklog"/>).
-/// </para>
-/// <para>
-/// The server's flags do not name their leg, and a late one is of the leg
-/// before. The circle counts only where the boat can be inside it
-/// (<see cref="NavigationData.IsInsideNextCircle"/>). After the course went
-/// to another leg an arrival waits for <see cref="LiveSettle"/>, in which
-/// the server resets its flags, and is then asked about. If the GPS is
-/// silent for longer, a perpendicular of the leg before counts for the
-/// current one.
-/// </para>
-/// <para>
-/// Multi-plotter idempotency: every plotter on the same server sees the
-/// same edge, so only the absolute <c>activeRoute/pointIndex</c> is ever
-/// PUT: two racing "advance by 1" would skip a waypoint. With an unknown
-/// index the helm is told instead. On the last leg there is nothing to
-/// send: the server has no next point to go to, and only the helm ends a
-/// route. An arrival there that is beyond doubt is told even if the server
-/// does not answer, once the request has failed.
+/// active leg. On the false -> true edge of either the service moves the
+/// route to the next point, so the boat flows through the route without a
+/// tap per waypoint, like a commercial chartplotter.
 /// </para>
 /// <para>Singleton, resolved at startup so it runs regardless of which
-/// page is mounted. Course API calls run from fire-and-forget delta
-/// handlers and banner taps; their failures are toasted via
-/// <see cref="IToastService.LogException"/> rather than surfacing in
-/// Blazor's error UI.</para>
+/// page is mounted. It runs from fire-and-forget delta handlers; failures
+/// are toasted via <see cref="IToastService.LogException"/> rather than
+/// surfacing in Blazor's error UI.</para>
 /// </summary>
 public sealed class AutoAdvanceService : IDisposable
 {
     /// <summary>Minimum gap between two automatic advances: long enough
     /// for advance -> new-leg delta -> flag reset round-trip on a slow
-    /// link. For the same reason the wait for the reset after a move to
-    /// another leg, before the helm is told to check.</summary>
-    public static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(8);
+    /// link; tighter values get racy. For the same reason the wait for the
+    /// reset after a move to another leg, before the helm is told to
+    /// check.</summary>
+    internal static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(8);
 
     /// <summary>No look at the data for this long is a sleep: queued frames
     /// can come before the page has heard that it is visible again. Longer
@@ -80,10 +39,12 @@ public sealed class AutoAdvanceService : IDisposable
 
     /// <summary>Wait after a connect, a sleep, a gap or a route index that
     /// came later than the flags before the server is asked about an
-    /// arrival. After another plotter's advance the server is on the next
-    /// leg at once but resets its flags only with the next position; until
-    /// then they would count for that next leg. For the same reason the wait
-    /// after the course went to another leg, whoever moved it.</summary>
+    /// arrival: the browser may have queued it
+    /// (<see cref="NavigationData.IsBacklog"/>). After another plotter's
+    /// advance the server is on the next leg at once but resets its flags
+    /// only with the next position; until then they would count for that next
+    /// leg. For the same reason the wait after the course went to another leg,
+    /// whoever moved it.</summary>
     internal static readonly TimeSpan LiveSettle = TimeSpan.FromSeconds(3);
 
     private static readonly TimeSpan LookInterval = TimeSpan.FromSeconds(1);
@@ -91,7 +52,8 @@ public sealed class AutoAdvanceService : IDisposable
     private readonly ISignalkClient _signalk;
     private readonly IAppSettings _settings;
     private readonly CourseQueue _queue;
-    private readonly IAlarmManager _alarms;
+    private readonly NextWaypointOffers _offers;
+    private readonly PassedWaypointBanners _banners;
     private readonly ServerNotificationStore _notifications;
     private readonly IToastService _toasts;
     private readonly ResourceStore _routes;
@@ -99,14 +61,6 @@ public sealed class AutoAdvanceService : IDisposable
 
     private bool _prevPerp;
     private bool _prevArr;
-    private (double? Lat, double? Lon) _nextPoint;
-
-    /// <summary>The arrival last looked at for the banners.</summary>
-    private CourseArrival? _seenArrival;
-
-    /// <summary>Runs once the banner of a passed waypoint has been held long
-    /// enough, see <see cref="HeldKey"/>.</summary>
-    private readonly ITimer _holdOver;
     private DateTimeOffset _lastAdvance = DateTimeOffset.MinValue;
 
     /// <summary>The course at the last look, as the data holds it.</summary>
@@ -157,42 +111,25 @@ public sealed class AutoAdvanceService : IDisposable
     /// known of; null once they are reset or the helm was told.</summary>
     private DateTimeOffset? _movedOnAt;
 
-    /// <summary>The server's standing arrival notifications by path, with
-    /// the leg held when each came in. After a move to another leg one may
-    /// stand until the next position. The course provider's own two are
-    /// flags and never get here, see
-    /// <see cref="Signalk.SelfDeltaHandler"/>.</summary>
-    private readonly Dictionary<string, RouteLeg> _raisedOn = new(StringComparer.Ordinal);
-
-    /// <summary>What <see cref="FollowLeg"/> last saw.</summary>
-    private (RouteLeg Leg, int? Total) _followed;
-
-    /// <summary>The last connect or disconnect; unlike
-    /// <see cref="_liveSince"/> no sleep or gap moves it.</summary>
-    private DateTimeOffset _linkedAt = DateTimeOffset.MinValue;
-
-    /// <summary>Fires when <see cref="CanMoveOn"/> may have changed for a
-    /// banner that itself did not.</summary>
-    public event Action? OnOffersChanged;
-
     public AutoAdvanceService(ISignalkClient signalk, IAppSettings settings, CourseQueue queue,
-        IAlarmManager alarms, ServerNotificationStore notifications, IToastService toasts, ResourceStore routes, TimeProvider time)
+        NextWaypointOffers offers, PassedWaypointBanners banners, ServerNotificationStore notifications, IToastService toasts,
+        ResourceStore routes, TimeProvider time)
     {
         _signalk = signalk;
         _settings = settings;
         _queue = queue;
-        _alarms = alarms;
+        _offers = offers;
+        _banners = banners;
         _notifications = notifications;
         _toasts = toasts;
         _routes = routes;
         _time = time;
         _lookAgain = time.CreateTimer(static s => ((AutoAdvanceService)s!).HandleDataChanged(), this,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        _holdOver = time.CreateTimer(static s => ((AutoAdvanceService)s!).HandleHoldOver(), this,
-            Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _signalk.OnDataChanged += HandleDataChanged;
         _signalk.OnConnectionChanged += HandleConnectionChanged;
-        _notifications.OnPathChanged += HandleNotificationChanged;
+        _notifications.OnPathChanged += _offers.HandleNotificationChanged;
+        _banners.OnHoldOver += HandleHoldOver;
     }
 
     private void HandleDataChanged() => _ = OnDataChanged();
@@ -204,10 +141,12 @@ public sealed class AutoAdvanceService : IDisposable
     {
         try
         {
-            FollowShortenedRoute();
-            FollowLeg();
-            var advance = DetectArrival();
-            ClearPassedWaypoints();
+            var data = _signalk.Data;
+            var course = (data.HasActiveCourse, data.ActiveRouteHref, data.ActiveRouteReverse, data.ActiveRoutePointIndex);
+            if (course != _lastCourse) FollowShortenedRoute();
+            _offers.FollowLeg();
+            var advance = DetectArrival(course);
+            if (!_banners.ClearPassedWaypoints(_liveSince) && _signalk.IsConnected) LookAgainSoon();
             await advance;
         }
         catch (Exception ex)
@@ -216,61 +155,11 @@ public sealed class AutoAdvanceService : IDisposable
         }
     }
 
-    /// <summary>The banner of the client's own APPROACH rule latches; it goes
-    /// once the course has moved on, whoever moved it. That of an arrival
-    /// just now stays for <see cref="WaypointApproachAlarmRule.PassedHold"/>:
-    /// auto-advance is quicker than the helm can read or hear it. A server
-    /// notification clears itself.</summary>
-    private void ClearPassedWaypoints()
-    {
-        var data = _signalk.Data;
-        (double? Lat, double? Lon) next = (data.CourseNextPointLatitude, data.CourseNextPointLongitude);
-        // The server's step to the next leg can come in two halves: the
-        // arrival is then known only after the waypoint has changed.
-        var arrival = data.LastArrival;
-        bool isBehind = data.HasActiveCourse && arrival is not null && arrival != _seenArrival
-            && !NavigationData.IsSameWaypoint((arrival.Latitude, arrival.Longitude), next);
-        if (next == _nextPoint && !isBehind)
-        {
-            _seenArrival = arrival;
-            return;
-        }
-        if (CourseMayComeBack())
-        {
-            if (_signalk.IsConnected) LookAgainSoon();
-            return;
-        }
-        bool same = NavigationData.IsSameWaypoint(next, _nextPoint);
-        _nextPoint = next;
-        _seenArrival = arrival;
-        if (!same || isBehind) ClearUnlessHeld();
-    }
-
-    /// <summary>The replay after a connect can clear a course for a moment
-    /// before it sends the same waypoint again.</summary>
-    private bool CourseMayComeBack() =>
-        !_signalk.Data.HasActiveCourse && Within(LiveSettle, _liveSince, _time.GetUtcNow());
-
-    private void ClearUnlessHeld()
-    {
-        string? next = NextPointKey();
-        string? held = HeldKey();
-        if (held is not null && held != next)
-        {
-            var over = _signalk.Data.LastArrival!.AtUtc + WaypointApproachAlarmRule.PassedHold;
-            var left = over - _time.GetUtcNow().UtcDateTime;
-            // Time went on since the arrival was found to be news.
-            _holdOver.Change(left > TimeSpan.Zero ? left : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
-        }
-        ClearOwnBanners(next, held);
-    }
-
     private void HandleHoldOver()
     {
         try
         {
-            if (CourseMayComeBack()) _holdOver.Change(LiveSettle, Timeout.InfiniteTimeSpan);
-            else ClearUnlessHeld();
+            _banners.EndHold(_liveSince);
         }
         catch (Exception ex)
         {
@@ -278,66 +167,11 @@ public sealed class AutoAdvanceService : IDisposable
         }
     }
 
-    /// <summary>The key of the banner of an arrival just now.</summary>
-    private string? HeldKey() =>
-        _signalk.Data is { HasActiveCourse: true, LastArrival: { } arrival }
-        && WaypointApproachAlarmRule.IsNews(arrival, _time.GetUtcNow().UtcDateTime)
-            ? WaypointApproachAlarmRule.TargetKeyOf(arrival.Latitude, arrival.Longitude)
-            : null;
-
-    /// <summary>The key of the next waypoint's own banner.</summary>
-    private string? NextPointKey() =>
-        _signalk.Data is { CourseNextPointLatitude: { } lat, CourseNextPointLongitude: { } lon }
-            ? WaypointApproachAlarmRule.TargetKeyOf(lat, lon)
-            : null;
-
     private void HandleConnectionChanged()
     {
-        _linkedAt = _time.GetUtcNow();
-        // The store was emptied; the server sends again what still stands.
-        _raisedOn.Clear();
-        _liveSince = _linkedAt;
+        _liveSince = _time.GetUtcNow();
+        _offers.HandleConnectionChanged();
         LookAgainSoon();
-    }
-
-    /// <summary>Only a notification that is raised anew is an arrival: an
-    /// acknowledge or a new text leaves it on its leg.</summary>
-    private void HandleNotificationChanged(string path)
-    {
-        if (!_notifications.Contains(path))
-        {
-            _raisedOn.Remove(path);
-            return;
-        }
-        if (NotificationText.DeriveRuleId(path) != AlarmRuleId.Approach) return;
-        FollowLeg();
-        // It follows nothing before the first one stands.
-        _followed = HeldLeg();
-        // The banner can be drawn before this, or not change at all.
-        if (_raisedOn.TryAdd(path, _followed.Leg)) OnOffersChanged?.Invoke();
-    }
-
-    private (RouteLeg Leg, int? Total) HeldLeg() =>
-        (RouteLeg.Of(_signalk.Data), _signalk.Data.ActiveRoutePointTotal);
-
-    /// <summary>Looks whether the course changed under a standing arrival
-    /// notification. If no leg was known when it came in, the one that
-    /// comes soon after the connect is its leg. A known one stays: the
-    /// change may be a move of another plotter.</summary>
-    private void FollowLeg()
-    {
-        if (_raisedOn.Count == 0) return;
-        var held = HeldLeg();
-        if (held == _followed) return;
-        _followed = held;
-        if (Within(LiveSettle, _linkedAt, _time.GetUtcNow()))
-        {
-            foreach (var (path, raisedOn) in _raisedOn)
-            {
-                if (raisedOn is not { RouteId.Length: > 0, Index: not null }) _raisedOn[path] = held.Leg;
-            }
-        }
-        OnOffersChanged?.Invoke();
     }
 
     /// <summary>A route that was ended early (<see cref="RouteEndFlow"/>), here or
@@ -352,8 +186,7 @@ public sealed class AutoAdvanceService : IDisposable
         var was = _heldLeg;
         _heldLeg = leg;
         if (!GoesOn(was, leg)) return;
-        foreach (var (path, raisedOn) in _raisedOn)
-            if (raisedOn == was) _raisedOn[path] = leg;
+        _offers.GoOnFrom(was, leg);
         if (_arrival is { } arrival && arrival.Leg == was) _arrival = arrival.On(leg);
         if (_lastLeg != was) return;
         _lastLeg = leg;
@@ -368,19 +201,27 @@ public sealed class AutoAdvanceService : IDisposable
 
     /// <summary>False also after the clock was set back, so that no wait
     /// lasts until it has caught up.</summary>
-    private static bool Within(TimeSpan span, DateTimeOffset since, DateTimeOffset now) =>
+    internal static bool Within(TimeSpan span, DateTimeOffset since, DateTimeOffset now) =>
         now >= since && now - since < span;
 
-    /// <summary>Runs the edge detector. Returns the advance in flight, or a
-    /// completed task when nothing fired.</summary>
-    private Task DetectArrival()
+    /// <summary>Runs the edge detector: a server that sends <c>true</c> again
+    /// for the same leg tells no new arrival. Returns the advance in flight, or
+    /// a completed task when nothing fired.
+    /// <para>The server's flags do not name their leg, and a late one is of the
+    /// leg before. The circle counts only where the boat can be inside it
+    /// (<see cref="NavigationData.IsInsideNextCircle"/>). After the course went
+    /// to another leg an arrival waits for <see cref="LiveSettle"/>, in which
+    /// the server resets its flags, and is then asked about. If the GPS is
+    /// silent for longer, a perpendicular of the leg before counts for the
+    /// current one.</para></summary>
+    /// <param name="course">The course held now.</param>
+    private Task DetectArrival((bool Active, string? RouteHref, bool? Reverse, int? Index) course)
     {
         var data = _signalk.Data;
         var now = _time.GetUtcNow();
         bool paused = data.IsBacklog || !_signalk.IsConnected || !Within(SleepGap, _lastLook, now);
         _lastLook = now;
         if (paused) _liveSince = now;
-        var course = (data.HasActiveCourse, data.ActiveRouteHref, data.ActiveRouteReverse, data.ActiveRoutePointIndex);
         if (_lastCourse.Active && course != _lastCourse) _legLeftAt = now;
         _lastCourse = course;
         bool settling = Within(LiveSettle, _liveSince, now);
@@ -425,18 +266,7 @@ public sealed class AutoAdvanceService : IDisposable
             _liveSince = now;
         }
 
-        if (_movedOnAt is { } movedOnAt)
-        {
-            // What was not heard in a pause cannot count as missing.
-            if (paused) _movedOnAt = now;
-            else if (!Within(Cooldown, movedOnAt, now))
-            {
-                _movedOnAt = null;
-                _lastLeg = leg;
-                if (_lastLeg.RouteId.Length > 0)
-                    _toasts.Warning("Waypoint reached, but it is not certain which one. Check the next waypoint.");
-            }
-        }
+        ExpireMovedOn(leg, paused, now);
 
         if (_arrival is { } arrival && !_asking)
         {
@@ -456,6 +286,26 @@ public sealed class AutoAdvanceService : IDisposable
         return Task.CompletedTask;
     }
 
+    /// <summary>Tells the helm once that the flags stay true for a leg that no
+    /// arrival is known of.</summary>
+    private void ExpireMovedOn(RouteLeg leg, bool paused, DateTimeOffset now)
+    {
+        if (_movedOnAt is not { } movedOnAt) return;
+        // What was not heard in a pause cannot count as missing.
+        if (paused) _movedOnAt = now;
+        else if (!Within(Cooldown, movedOnAt, now))
+        {
+            _movedOnAt = null;
+            _lastLeg = leg;
+            if (leg.RouteId.Length > 0)
+                _toasts.Warning("Waypoint reached, but it is not certain which one. Check the next waypoint.");
+        }
+    }
+
+    /// <summary>Whether the route is this plotter's to move. A server can move
+    /// routes on by itself, and two that do can skip a waypoint. Until the
+    /// server has told, <see cref="ConfirmCourseAsync"/> asks before anything is
+    /// moved, and its answer tells it.</summary>
     private bool MovesRouteOn => RouteAdvancePolicy.Of(_signalk.Data, _settings) == RouteAdvancer.ThisPlotter;
 
     /// <summary>What waits for time to pass must not depend on the next
@@ -463,12 +313,15 @@ public sealed class AutoAdvanceService : IDisposable
     private void LookAgainSoon() => _lookAgain.Change(LookInterval, Timeout.InfiniteTimeSpan);
 
     /// <summary>Asks the server whether it is still on the leg of
-    /// <paramref name="arrival"/>: the helm, or another plotter, may just
-    /// have moved it and the data not tell yet. False when nothing is to be
-    /// moved: the leg was left, the flags of a doubtful arrival were reset,
-    /// this plotter is not, or no longer, the one to move it, the server did not say (except about an
-    /// arrival at the last waypoint that is beyond doubt), or a sleep or a new
-    /// link came between, after which the arrival is asked about again.</summary>
+    /// <paramref name="arrival"/>. The held course can be old: a move by the
+    /// helm takes a moment to reach it, and after a pause (a sleep, a reconnect,
+    /// a gap in the data) another plotter may have left the leg long ago.
+    /// <para>False when nothing is to be moved: the leg was left, the flags of a
+    /// doubtful arrival were reset, this plotter is not, or no longer, the one to
+    /// move it, or the server did not say (except about an arrival at the last
+    /// waypoint that is beyond doubt). Also when a sleep, a new link or a request
+    /// of the helm came between, after which the arrival is asked about
+    /// again.</para></summary>
     private async Task<bool> ConfirmCourseAsync(CourseWatch watch, Arrival arrival)
     {
         ApiResult<ServerCourse> r;
@@ -494,16 +347,11 @@ public sealed class AutoAdvanceService : IDisposable
         // The answer can be handed over before anything else that waited
         // during a sleep, hence the look at the clock.
         var now = _time.GetUtcNow();
-        if (_liveSince != liveSince || !Within(SleepGap, _lastLook, now))
+        if (_liveSince != liveSince || !Within(SleepGap, _lastLook, now) || _queue.IsHelmAtIt)
         {
             _arrival ??= arrival;
-            // Nothing was moved; the wait after a pause spaces the questions.
-            _lastAdvance = DateTimeOffset.MinValue;
-            return false;
-        }
-        if (_queue.IsHelmAtIt)
-        {
-            _arrival ??= arrival;
+            // Nothing was moved; the wait after the pause, or for the helm,
+            // spaces the questions.
             _lastAdvance = DateTimeOffset.MinValue;
             return false;
         }
@@ -515,23 +363,10 @@ public sealed class AutoAdvanceService : IDisposable
             Failed(arrival, r.Error ?? "course unknown");
             return false;
         }
-        // A changed route can have another waypoint at the same number.
-        bool serverLeftIt = r.Success && (r.Value?.Route is not { } at || RouteLeg.Of(at) != arrival.Leg
-            || arrival.Seen.EndsElsewhere(r.Value.NextPoint));
         var held = SeenLeg.Of(_signalk.Data);
-        if (serverLeftIt || held.Leg != arrival.Leg || arrival.Seen.EndsElsewhere(held.End))
+        if (HasLeft(arrival, r, held))
         {
-            // The route was ended early, which either the data or the answer may
-            // not tell yet: the arrival is still to be acted on, there.
-            if (GoesOn(arrival.Leg, held.Leg) || r.Value?.Route is { } ended && GoesOn(arrival.Leg, RouteLeg.Of(ended)))
-            {
-                _arrival ??= (_lastLeg == arrival.Leg ? arrival : arrival.On(_lastLeg)) with { Doubtful = true };
-                return false;
-            }
-            // Mostly another plotter was quicker and the server resets its
-            // flags in a moment. If it does not, the boat is at the end of
-            // the new leg, and the helm hears of it.
-            if (_arrival is null) _movedOnAt = now;
+            FollowLeft(arrival, r.Value?.Route, held.Leg, now);
             return false;
         }
         // The cooldown covers what follows the advance, not the question.
@@ -540,12 +375,39 @@ public sealed class AutoAdvanceService : IDisposable
         return true;
     }
 
+    /// <summary>Whether the server, by its answer, or the held course has left
+    /// the leg of <paramref name="arrival"/>. A changed route can have another
+    /// waypoint at the same number.</summary>
+    private static bool HasLeft(Arrival arrival, ApiResult<ServerCourse> answer, SeenLeg held) =>
+        answer.Success && (answer.Value?.Route is not { } at || RouteLeg.Of(at) != arrival.Leg
+            || arrival.Seen.EndsElsewhere(answer.Value.NextPoint))
+        || held.Leg != arrival.Leg || arrival.Seen.EndsElsewhere(held.End);
+
+    /// <summary>What becomes of an arrival whose leg was left while the server
+    /// was asked.</summary>
+    private void FollowLeft(Arrival arrival, ActiveRoutePoint? server, RouteLeg held, DateTimeOffset now)
+    {
+        // The route was ended early, which either the data or the answer may
+        // not tell yet: the arrival is still to be acted on, there.
+        if (GoesOn(arrival.Leg, held) || server is { } ended && GoesOn(arrival.Leg, RouteLeg.Of(ended)))
+            _arrival ??= (_lastLeg == arrival.Leg ? arrival : arrival.On(_lastLeg)) with { Doubtful = true };
+        // Mostly another plotter was quicker and the server resets its
+        // flags in a moment. If it does not, the boat is at the end of
+        // the new leg, and the helm hears of it.
+        else if (_arrival is null) _movedOnAt = now;
+    }
+
     private Task AutoAdvanceAsync(Arrival arrival) => _queue.RunByItselfAsync(async watch =>
     {
         await AutoAdvanceAsync(watch, arrival);
         return true;
     });
 
+    /// <summary>Moves the route on from <paramref name="arrival"/>, or tells the
+    /// helm why not. Every plotter on the same server sees the same edge, so only
+    /// the absolute index is sent: two racing "advance by 1" would skip a
+    /// waypoint. On the last leg there is nothing to send: the server has no next
+    /// point to go to, and only the helm ends a route.</summary>
     private async Task AutoAdvanceAsync(CourseWatch watch, Arrival arrival)
     {
         // Nothing comes after a go-to; its APPROACH banner tells the helm.
@@ -563,7 +425,7 @@ public sealed class AutoAdvanceService : IDisposable
                 _toasts.Success("Arrived at final waypoint");
                 return;
             }
-            string? passed = NextPointKey();
+            string? passed = _banners.NextPointKey();
             // The answer and the stream both are on the leg of the arrival; only
             // a Stop can be left, which ends it.
             bool IsStillOn(SeenLeg now) => now.Leg == arrival.Leg;
@@ -575,7 +437,7 @@ public sealed class AutoAdvanceService : IDisposable
                 return;
             }
             _toasts.Info($"Next waypoint ({arrival.Reason})");
-            await ClearBannersAfterMoveAsync(passed, HeldKey());
+            await _banners.ClearAfterMoveAsync(passed, _banners.HeldKey());
         }
         catch (Exception ex)
         {
@@ -601,82 +463,12 @@ public sealed class AutoAdvanceService : IDisposable
         LookAgainSoon();
     }
 
-    /// <summary>Whether <paramref name="alarm"/> is the arrival at the held
-    /// course's next waypoint and the route goes on from there.</summary>
-    public bool CanMoveOn(AlarmInfo alarm) =>
-        alarm.RuleId == AlarmRuleId.Approach
-        && RouteLeg.Of(_signalk.Data) is { RouteId.Length: > 0, Index: int index } leg
-        && index + 1 < _signalk.Data.ActiveRoutePointTotal
-        && (IsServers(alarm)
-            ? _raisedOn.TryGetValue(alarm.TargetKey!, out var raisedOn) && raisedOn == leg
-            : alarm.TargetKey == NextPointKey());
-
-    /// <summary>Manual "Next WP" on the APPROACH banner: moves the route on
-    /// by one leg if the server is on the leg the helm saw, and clears the
-    /// banner that prompted it. Failures toast so a network blip is
-    /// visible.</summary>
-    public async Task NextWaypointAsync(AlarmInfo alarm)
-    {
-        var seen = SeenLeg.Of(_signalk.Data);
-        if (!CanMoveOn(alarm) || seen.Leg.Index is not int index)
-        {
-            _toasts.Error($"Next waypoint failed: {RouteLegMoves.CourseChanged}");
-            return;
-        }
-        try
-        {
-            string? passed = NextPointKey();
-            var r = await _queue.RunAsync(watch => watch.MoveLegAsync(seen, index + 1));
-            if (!r.Success)
-            {
-                _toasts.Error($"Next waypoint failed: {r.Error ?? "server rejected"}");
-                return;
-            }
-            await ClearBannersAfterMoveAsync(passed, heldKey: null);
-        }
-        catch (Exception ex)
-        {
-            _toasts.LogException(ex, "Next waypoint");
-        }
-    }
-
-    /// <summary>The new waypoint can be held, and near, before the server's
-    /// answer to the move is here: its banner stays.</summary>
-    private async Task ClearBannersAfterMoveAsync(string? passed, string? heldKey)
-    {
-        string? next = NextPointKey();
-        ClearOwnBanners(next == passed ? null : next, heldKey);
-        foreach (var alarm in ApproachBanners(servers: true)) await _alarms.DismissAsync(alarm);
-    }
-
-    /// <summary>Clears the client's own banners of waypoints the boat has
-    /// passed. They are not dismissed: the helm may go back to the waypoint,
-    /// and is then to hear of it again. The server's are, after a move, so
-    /// that they stay away until the server resets them.</summary>
-    private void ClearOwnBanners(string? nextKey, string? heldKey)
-    {
-        foreach (var alarm in ApproachBanners(servers: false))
-        {
-            if (alarm.TargetKey is { } key && (key == nextKey || key == heldKey)) continue;
-            _alarms.Clear(alarm);
-        }
-    }
-
-    /// <summary>A snapshot: clearing one changes the manager's set.</summary>
-    private AlarmInfo[] ApproachBanners(bool servers) =>
-        [.. _alarms.AllActiveAlarms.Where(a => a.RuleId == AlarmRuleId.Approach && IsServers(a) == servers)];
-
-    /// <summary>A notification of the server rather than an alarm of the
-    /// client's own rule.</summary>
-    private static bool IsServers(AlarmInfo alarm) =>
-        alarm.TargetKey?.StartsWith("notifications.", StringComparison.Ordinal) == true;
-
     public void Dispose()
     {
         _signalk.OnDataChanged -= HandleDataChanged;
         _signalk.OnConnectionChanged -= HandleConnectionChanged;
-        _notifications.OnPathChanged -= HandleNotificationChanged;
+        _notifications.OnPathChanged -= _offers.HandleNotificationChanged;
+        _banners.OnHoldOver -= HandleHoldOver;
         _lookAgain.Dispose();
-        _holdOver.Dispose();
     }
 }

@@ -41,7 +41,7 @@ public class AnchorWatchFlowTests
         _client = new() { Data = new(_time) };
         _client.Connect();
         _drop = new(_server, _client, _toasts, _time);
-        _stop = Plotter.StopOf(_server, _client, _ => { }, _time);
+        _stop = Plotter.StopOf(_server.Course, _client, _ => { }, _time);
         _flow = NewFlow();
         _drawing = new(_chart.Source);
         _flow.Attach(_chart.Source, _drawing);
@@ -73,8 +73,20 @@ public class AnchorWatchFlowTests
     /// <summary>The server's side of the anchor and the course: notes every
     /// request, e.g. "radius 75", and does what is asked at once unless told
     /// otherwise.</summary>
-    private sealed class Server : IAnchorAlarmApi, ICourseApi
+    private sealed class Server : IAnchorAlarmApi
     {
+        public Server() => Course = new()
+        {
+            Command = call =>
+            {
+                if (call != "clear") return null;
+                Requests.Add("clear course");
+                return CourseAnswer;
+            },
+        };
+
+        public FakeCourseApi Course { get; }
+
         private readonly Dictionary<AnchorCommand, (TaskCompletionSource<ApiResult> Answer, bool IsCancellable)> _held = [];
 
         public List<string> Requests { get; } = [];
@@ -108,21 +120,6 @@ public class AnchorWatchFlowTests
             Take(AnchorCommand.SetRadius, FormattableString.Invariant($"radius {radiusMeters}"), ct);
         public Task<ApiResult> SetPositionAsync(double latitude, double longitude, CancellationToken ct = default) =>
             Take(AnchorCommand.Move, FormattableString.Invariant($"move {latitude} {longitude}"), ct);
-
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default)
-        {
-            Requests.Add("clear course");
-            return CourseAnswer;
-        }
-
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     /// <summary>The anchor as the chart shows it.</summary>

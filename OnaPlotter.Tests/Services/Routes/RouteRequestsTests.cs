@@ -26,7 +26,7 @@ public class RouteRequestsTests
         _server.Store("other", 50, 51);
     }
 
-    private static RoutePoints Saved(Plotter ona) => RouteShape.PointsOf(ona.Store.GetRoute("r1")!)!;
+    private static RoutePoints Saved(Plotter ona) => SavedRoutePoints.PointsOf(ona.Store.GetRoute("r1")!)!;
 
     private static Task<RouteStartResult> StartAsync(Plotter ona, int index) =>
         ona.Requests.StartAsync("r1", Saved(ona), index, SeenLeg.Of(ona.Client.Data));
@@ -248,7 +248,7 @@ public class RouteRequestsTests
 
     private static async Task<ApiResult> SendAsync(Plotter ona, string request, RoutePoints seen, SeenLeg leg) => request switch
     {
-        "start" => (await ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, leg)).Course,
+        "start" => (await ona.Requests.StartAsync("other", SavedRoutePoints.PointsOf(ona.Store.GetRoute("other")!), 0, leg)).Course,
         "make next" => await ona.Requests.MakeNextAsync(seen, 2),
         "step" => await ona.Requests.StepAsync(leg, 2),
         _ => await ona.Requests.DeleteTemporaryAsync("copy"),
@@ -332,7 +332,7 @@ public class RouteRequestsTests
         _server.Hold = name => name is "GET route r1" ? answered.Task : Task.CompletedTask;
 
         var first = ona.Requests.MakeNextAsync(ona.Shown(), 2);
-        var second = ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, SeenLeg.Of(ona.Client.Data));
+        var second = ona.Requests.StartAsync("other", SavedRoutePoints.PointsOf(ona.Store.GetRoute("other")!), 0, SeenLeg.Of(ona.Client.Data));
         answered.SetResult();
         await Assert.That((await first).Success && (await second).Course.Success).IsTrue();
 
@@ -349,7 +349,7 @@ public class RouteRequestsTests
         var answered = new TaskCompletionSource();
         _server.Hold = name => name is "GET route r1" ? answered.Task : Task.CompletedTask;
         var making = ona.Requests.MakeNextAsync(ona.Shown(), 2);
-        var starting = ona.Requests.StartAsync("other", RouteShape.PointsOf(ona.Store.GetRoute("other")!), 0, SeenLeg.Of(ona.Client.Data));
+        var starting = ona.Requests.StartAsync("other", SavedRoutePoints.PointsOf(ona.Store.GetRoute("other")!), 0, SeenLeg.Of(ona.Client.Data));
 
         await ona.Stop.RequestStopAsync();
         answered.SetResult();

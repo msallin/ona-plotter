@@ -42,7 +42,7 @@ internal sealed class SavedRoutes : IDisposable
     {
         public long Key => key;
         public string Id => id;
-        public RouteShape Shape { get; } = new();
+        public WorldLine Shape { get; } = new();
         public string? Name { get; private set; }
         public double TotalMeters { get; private set; }
         private string?[]? PointLabels { get; set; }
@@ -69,17 +69,17 @@ internal sealed class SavedRoutes : IDisposable
     public bool TryGet(string id, out Route route) => _byId.TryGetValue(id, out route!);
 
     /// <summary>Adds the route, or changes the one held under its id.
-    /// <see cref="RouteShapeResult.Invalid"/> takes it off the chart.
+    /// <see cref="WorldLineResult.Invalid"/> takes it off the chart.
     /// <paramref name="described"/> says whether its name, length or point
     /// labels are other ones.</summary>
-    public RouteShapeResult Put(string id, string? name, double[][]? coords, double totalMeters, string?[]? pointLabels,
+    public WorldLineResult Put(string id, string? name, double[][]? coords, double totalMeters, string?[]? pointLabels,
         out bool described)
     {
         described = false;
         bool added = !_byId.TryGetValue(id, out var route);
         if (added) route = new Route(++_lastKey, id);
         var shape = route!.Shape.Set(coords);
-        if (shape == RouteShapeResult.Invalid)
+        if (shape == WorldLineResult.Invalid)
         {
             if (!added) Remove(id);
             return shape;
@@ -88,7 +88,7 @@ internal sealed class SavedRoutes : IDisposable
         {
             _byId.Add(id, route);
             _byKey.Add(route.Key, route);
-            shape = RouteShapeResult.Changed;
+            shape = WorldLineResult.Changed;
         }
         described = route.Describe(name, totalMeters, pointLabels);
         return shape;

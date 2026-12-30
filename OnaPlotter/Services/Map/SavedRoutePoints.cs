@@ -14,11 +14,11 @@ namespace OnaPlotter.Services.Map;
 /// <param name="Bounds">The box round the points that can be read; it goes on
 /// past 180 degrees for a route across the antimeridian. Null without
 /// any.</param>
-internal sealed record RouteShape(double[][] Line, double[] Along, GeoBounds? Bounds)
+internal sealed record SavedRoutePoints(double[][] Line, double[] Along, GeoBounds? Bounds)
 {
-    private static readonly ConditionalWeakTable<SignalkRoute, RouteShape> Read = [];
+    private static readonly ConditionalWeakTable<SignalkRoute, SavedRoutePoints> Read = [];
 
-    public static RouteShape Of(SignalkRoute route) => Read.GetValue(route, static r =>
+    public static SavedRoutePoints Of(SignalkRoute route) => Read.GetValue(route, static r =>
     {
         var points = ReadablePoints(r);
         double[][] line = RouteGeometry.IsWhole(r, points) ? points : [];

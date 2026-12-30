@@ -18,31 +18,7 @@ public class RouteForecastServiceTests
     private const string Href = "/resources/routes/r1";
     private static readonly double[][] Coords = [[54.0, 11.0], [54.1, 11.0], [54.2, 11.0], [54.3, 11.0]];
 
-    internal sealed class CoordsRouteApi : IRouteApi
-    {
-        public Dictionary<string, double[][]?> ByHref { get; } = [];
-        public int Fetches { get; private set; }
-        public Task<ResourceList<SignalkRoute>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(new ResourceList<SignalkRoute>());
-        public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
-        {
-            Fetches++;
-            return Task.FromResult(ByHref.GetValueOrDefault(href) is { } coords
-                ? ApiResult<RouteGeometry>.Ok(new(coords, null))
-                : ApiResult<RouteGeometry>.Fail("down", 503));
-        }
-        public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
-        IReadOnlyList<RoutePointMeta?>? pointMeta = null, string? description = null, SignalkRoute? copyOf = null, CancellationToken ct = default) =>
-            Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(new SignalkRoute { Id = "new-1", Name = name }));
-        public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
-        public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, System.Text.Json.Nodes.JsonObject body, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<SignalkRoute>> GetAsync(string id, CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<SignalkRoute>.Fail("not supported by this fake"));
-
-        public Task<ResourceWriteResult<SignalkRoute>> UpdateAsync(SignalkRoute stored, RouteChanges changes, CancellationToken ct = default) =>
-            Task.FromResult(ResourceWriteResult<SignalkRoute>.Stored(stored));
-    }
-
-    private sealed record Rig(RouteForecastService Service, CoordsRouteApi Routes, FakeWeatherApi Weather,
+    private sealed record Rig(RouteForecastService Service, FakeRouteApi Routes, FakeWeatherApi Weather,
         FakeSignalkClient Client, FakeTimeProvider Time)
     {
         public int Raised { get; set; }
@@ -53,8 +29,8 @@ public class RouteForecastServiceTests
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         time.SetLocalTimeZone(TimeZoneInfo.Utc);
-        var routes = new CoordsRouteApi();
-        routes.ByHref[Href] = Coords;
+        var routes = new FakeRouteApi();
+        routes.CoordsByHref[Href] = Coords;
         var weather = new FakeWeatherApi
         {
             Forecast = (_, _, _) => ApiResult<IReadOnlyList<WeatherPoint>>.Ok(Enumerable.Range(0, 48)
@@ -85,7 +61,7 @@ public class RouteForecastServiceTests
         var rig = Create();
         await rig.Tick();
 
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(0);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(0);
         await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(0);
         await Assert.That(rig.Service.Legs.Count).IsEqualTo(0);
     }
@@ -98,7 +74,7 @@ public class RouteForecastServiceTests
 
         await rig.Tick();
 
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(1);
         await Assert.That(rig.Service.Href).IsEqualTo(Href);
         await Assert.That(rig.Service.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 1, 2, 3 });
         // Waypoints 0.1 deg apart fall in different cache cells.
@@ -120,7 +96,7 @@ public class RouteForecastServiceTests
         rig.Time.Advance(TimeSpan.FromSeconds(1));
         await rig.Tick();
 
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(1);
         await Assert.That(rig.Weather.ForecastCalls.Count).IsEqualTo(3);
 
         // Past the cache window the re-plan fetches again.
@@ -140,7 +116,7 @@ public class RouteForecastServiceTests
         await rig.Tick();
 
         await Assert.That(rig.Service.Legs.Select(l => l.Index)).IsEquivalentTo(new[] { 2, 3 });
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(1);
     }
 
     [Test]
@@ -161,7 +137,7 @@ public class RouteForecastServiceTests
         await Assert.That(rig.Service.Reverse).IsFalse();
         await Assert.That(rig.Service.Legs.Select(l => (l.Index, l.Latitude)))
             .IsEquivalentTo(new[] { (1, 54.1), (2, 54.2), (3, 54.3) });
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(1);
     }
 
     [Test]
@@ -197,14 +173,14 @@ public class RouteForecastServiceTests
     public async Task OtherRoute_FetchesItsCoordinates()
     {
         var rig = Create();
-        rig.Routes.ByHref["/resources/routes/r2"] = Coords;
+        rig.Routes.CoordsByHref["/resources/routes/r2"] = Coords;
         Activate(rig.Client, 1);
         await rig.Tick();
 
         Activate(rig.Client, 1, "/resources/routes/r2");
         await rig.Tick();
 
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(2);
         await Assert.That(rig.Service.Href).IsEqualTo("/resources/routes/r2");
     }
 
@@ -212,18 +188,18 @@ public class RouteForecastServiceTests
     public async Task RouteFetchFails_RetriedAfterAMinute()
     {
         var rig = Create();
-        rig.Routes.ByHref[Href] = null;
+        rig.Routes.CoordsByHref[Href] = null;
         Activate(rig.Client, 1);
 
         await rig.Tick();
         rig.Time.Advance(TimeSpan.FromSeconds(10));
         await rig.Tick();
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(1);
 
-        rig.Routes.ByHref[Href] = Coords;
+        rig.Routes.CoordsByHref[Href] = Coords;
         rig.Time.Advance(RouteForecastService.CoordinatesRetry);
         await rig.Tick();
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(2);
         await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
     }
 
@@ -335,14 +311,14 @@ public class RouteForecastServiceTests
 
         // The helm drags WP 3 east on another plotter; the resource delta lands.
         double[][] edited = [[54.0, 11.0], [54.1, 11.0], [54.2, 11.3], [54.3, 11.0]];
-        rig.Routes.ByHref[Href] = edited;
+        rig.Routes.CoordsByHref[Href] = edited;
         rig.Service.RouteChanged("r1");
 
         await Assert.That(rig.Service.Legs.Count).IsEqualTo(0);
         await Assert.That(rig.Raised).IsEqualTo(raised + 1);
 
         await rig.Tick();
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(2);
         await Assert.That(rig.Service.Legs.Single(l => l.Index == 2).Longitude).IsEqualTo(11.3);
     }
 
@@ -368,7 +344,7 @@ public class RouteForecastServiceTests
         // The next tick plans from the edited route.
         rig.Weather.Forecast = forecast;
         await rig.Tick();
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(2);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(2);
         await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
     }
 
@@ -383,7 +359,7 @@ public class RouteForecastServiceTests
         await rig.Tick();
 
         await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
-        await Assert.That(rig.Routes.Fetches).IsEqualTo(1);
+        await Assert.That(rig.Routes.GeometryCount).IsEqualTo(1);
     }
 
     [Test]

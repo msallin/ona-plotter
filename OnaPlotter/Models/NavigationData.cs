@@ -928,7 +928,7 @@ public sealed class NavigationData
             if (ChannelOf(path) is { } channel) return ApplyReading(channel, number, sourceTicks, source);
 
             // A new number / bool / string path needs a property above, a case
-            // here and a subscription in SignalkClient.Tiers; see
+            // here and a subscription in SignalkSubscriptions.Tiers; see
             // SelfDeltaHandler for the other shapes. An instrument path that
             // goes stale is an InstrumentChannel and has its entry in
             // ChannelOf instead.

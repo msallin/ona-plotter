@@ -29,7 +29,7 @@ public class NmeaAlertsTests
             _store = new ServerNotificationStore(_time);
             _client = new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(TimeProvider.System),
                 TestAis.Store(_time), new HttpClient(), new FakeSettings(), _store, TestAis.Atons(_time),
-                new RadarStateStore(_time, new FakeBaseUrl()), _time);
+                new RadarStateStore(_time, new FakeBaseUrl()), _time, new FakeTokens());
             Alarms = AlarmManagerFactory.Create([new ServerNotificationsAlarmRule(_store, NoopNotificationsApi.Instance,
                 NoopPublishedAlarmTracker.Instance, TestNotificationMonitor.Create())], _time);
             Alarms.OnAlarmChanged += sounding => Sounding = sounding?.Place;

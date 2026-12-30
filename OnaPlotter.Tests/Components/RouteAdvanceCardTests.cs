@@ -16,33 +16,13 @@ public class RouteAdvanceCardTests
 {
     private const string AutoAdvance = "navigation.course.autoAdvance";
 
-    /// <summary>Answers a change when the test says.</summary>
-    private sealed class FakeCourseApi : ICourseApi
-    {
-        public List<RouteAdvanceMode> Sent { get; } = [];
-        public TaskCompletionSource<ApiResult> Answer { get; } = new();
-
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default)
-        {
-            Sent.Add(mode);
-            return Answer.Task;
-        }
-
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => throw new NotSupportedException();
-    }
-
     private sealed class Rig : IDisposable
     {
         private readonly BunitContext _ctx = new();
         public FakeSignalkClient Client { get; } = new();
-        public FakeCourseApi Api { get; } = new();
+        public FakeCourseApi Api { get; }
+        /// <summary>The server's answer to a change, when the test says.</summary>
+        public TaskCompletionSource<ApiResult> Answer { get; } = new();
         public FakeSettings Settings { get; } = new();
         public FakeToastService Toasts { get; } = new();
         public IRenderedComponent<RouteAdvanceCard> Card { get; }
@@ -52,6 +32,7 @@ public class RouteAdvanceCardTests
         /// <param name="api">In place of <see cref="Api"/>.</param>
         public Rig(string? told, ICourseApi? api = null)
         {
+            Api = new() { Command = call => call.StartsWith("autoAdvance=") ? Answer.Task : null };
             Client.Connect();
             if (told is { Length: 0 }) Client.Data.SeedServerAutoAdvance(ServerAutoAdvance.Absent, Client.Data.ServerAutoAdvanceRevision);
             else if (told is not null) Client.Data.ApplyString(AutoAdvance, told);
@@ -85,7 +66,7 @@ public class RouteAdvanceCardTests
         rig.Card.Find("#auto-advance-switch").Change(false);
 
         await Assert.That(rig.Settings.AutoAdvanceWaypoints).IsFalse();
-        await Assert.That(rig.Api.Sent).IsEmpty();
+        await Assert.That(rig.Api.Calls).IsEmpty();
     }
 
     [Test]
@@ -144,10 +125,10 @@ public class RouteAdvanceCardTests
     {
         using var rig = new Rig("either");
         var change = rig.Select.ChangeAsync(new() { Value = "off" });
-        await Assert.That(rig.Api.Sent).IsEquivalentTo([RouteAdvanceMode.Off]);
+        await Assert.That(rig.Api.Calls).IsEquivalentTo(["autoAdvance=Off"]);
         await Assert.That((rig.Select.Value, rig.Select.IsDisabled)).IsEqualTo(("off", true));
 
-        rig.Api.Answer.SetResult(ApiResult.Ok);
+        rig.Answer.SetResult(ApiResult.Ok);
         await change;
 
         await Assert.That((rig.Select.Value, rig.Select.IsDisabled)).IsEqualTo(("off", false));
@@ -182,7 +163,7 @@ public class RouteAdvanceCardTests
         using var rig = new Rig("either");
         var change = rig.Select.ChangeAsync(new() { Value = "off" });
         rig.ServerTells("perpendicular");
-        rig.Api.Answer.SetResult(ApiResult.Ok);
+        rig.Answer.SetResult(ApiResult.Ok);
         await change;
 
         await Assert.That(rig.Select.Value).IsEqualTo("perpendicular");

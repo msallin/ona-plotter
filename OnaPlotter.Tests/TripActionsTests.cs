@@ -132,7 +132,7 @@ public sealed class TripActionsTests : IDisposable
         await SaveAsync();
         await Assert.That(_toasts.Shown).IsEquivalentTo([(ToastLevel.Error, told)]);
 
-        _routes.CreateHook = null;
+        _routes.CreateHook = FakeRouteApi.Stores;
         await SaveAsync();
 
         await Assert.That(_toasts.Shown[^1].Level).IsEqualTo(ToastLevel.Success);

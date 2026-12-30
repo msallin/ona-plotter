@@ -72,7 +72,7 @@ internal sealed class ActiveRoute : IDisposable
     public BatchHandle Dots { get; }
     public BatchHandle Marker => _marker.Batch;
 
-    public RouteShape Shape { get; } = new();
+    public WorldLine Shape { get; } = new();
 
     /// <summary>Whether a route is drawn: set, with a leg, and not taken off
     /// since.</summary>
@@ -119,13 +119,13 @@ internal sealed class ActiveRoute : IDisposable
         if (Shape.Count < 2)
         {
             Remove();
-            return (was ? Change.Drawing : 0) | (shape == RouteShapeResult.Invalid ? Change.Invalid : 0);
+            return (was ? Change.Drawing : 0) | (shape == WorldLineResult.Invalid ? Change.Invalid : 0);
         }
         next = Math.Clamp(next, 0, Shape.Count - 1);
         routeId ??= "";
         if (!double.IsFinite(totalMeters)) totalMeters = 0;
         var change = Change.None;
-        if (!was || shape == RouteShapeResult.Changed || next != Next || stopping != Stopping) change |= Change.Drawing;
+        if (!was || shape == WorldLineResult.Changed || next != Next || stopping != Stopping) change |= Change.Drawing;
         if (next != _lastNext || Shape.World[next] != _lastAt || !string.Equals(routeId, _lastRoute, StringComparison.Ordinal))
             change |= Change.Next;
         if (!string.Equals(name, Name, StringComparison.Ordinal) || totalMeters != TotalMeters
@@ -222,9 +222,10 @@ internal sealed class ActiveRoute : IDisposable
     }
 
     /// <summary>The next waypoint's marker, each other waypoint's disc and,
-    /// with a route resource, the line. The marker and the discs reach as far
-    /// as <see cref="DiscRadiusPx"/> says for a finger too: the line about
-    /// them has its own touch target.</summary>
+    /// with a route resource, the line. The marker reaches as far as
+    /// <see cref="DestinationMarker.RadiusPx"/>, each disc as far as
+    /// <see cref="DiscRadiusPx"/> says, for a finger too: the line has its own
+    /// target.</summary>
     public void Test(HitTester tester)
     {
         if (!IsDrawn) return;

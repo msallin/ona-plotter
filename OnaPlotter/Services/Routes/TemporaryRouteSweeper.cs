@@ -13,12 +13,12 @@ namespace OnaPlotter.Services.Routes;
 ///
 /// <para><b>Never one that is or may be in use.</b> A copy goes only after this
 /// plotter has seen for <see cref="UnfollowedLooks"/> minutes in a row, looking
-/// once a minute, that it is not followed, and the server says so too at the end. That
-/// is far longer than any plotter offers the Undo of a Stop, and than a copy
-/// takes from being stored to being followed. While there is no link the course
-/// is not known: the count starts again with the next one, as it does after a
-/// sleep. It counts looks rather than comparing with when the copy was made, for
-/// the plotters' clocks differ.</para>
+/// once a minute, that it is not followed, and the server says so too at the
+/// end. That is far longer than any plotter offers the Undo of a Stop, and than
+/// a copy takes from being stored to being followed. While there is no link the
+/// course is not known: the count starts again with the next one, as it does
+/// after a sleep. It counts looks rather than comparing with when the copy was
+/// made, for the plotters' clocks differ.</para>
 ///
 /// <para>Several plotters on one server do the same: the first deletes it, the
 /// others find it gone. A login without write access deletes nothing and asks

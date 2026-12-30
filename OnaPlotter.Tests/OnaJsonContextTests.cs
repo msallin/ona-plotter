@@ -84,7 +84,6 @@ public class OnaJsonContextTests
         await Assert.That(status!.Status).IsEqualTo("loggedIn");
         await Assert.That(status.Username).IsEqualTo("admin");
         await Assert.That(status.AuthenticationRequired).IsTrue();
-        await Assert.That(status.ReadOnlyAccess).IsFalse();
         await Assert.That(status.ShouldShowLoginWarning).IsFalse();
     }
 

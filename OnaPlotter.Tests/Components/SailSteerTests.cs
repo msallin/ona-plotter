@@ -51,7 +51,7 @@ public class SailSteerTests
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
             time: TestClock.New(),
-            tokens: null,
+            tokens: new FakeTokens(),
             connect: (_, _) => Task.FromResult<WebSocket>(new FakeStreamSocket()));
         return client;
     }

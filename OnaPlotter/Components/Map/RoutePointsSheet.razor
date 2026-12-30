@@ -162,7 +162,8 @@
         _dirty = true;
     }
 
-    // The page renders on every data tick; this only when it reads differently.
+    // The page renders for reasons that do not concern the list; this only when
+    // it reads differently.
     protected override bool ShouldRender() => _dirty;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

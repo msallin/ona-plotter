@@ -55,7 +55,8 @@ public class DistressBeaconPipelineTests
                 serverNotifs: new ServerNotificationStore(Time),
                 atons: Stations,
                 radarState: new RadarStateStore(Time, new FakeBaseUrl()),
-                time: Time);
+                time: Time,
+                tokens: new FakeTokens());
             Client.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
             _manager = AlarmManagerFactory.Create(
                 [new AisSartAlarmRule(), TestCpaRule.Create(FakeCollisionAlertSource.None)], Time, _settings);

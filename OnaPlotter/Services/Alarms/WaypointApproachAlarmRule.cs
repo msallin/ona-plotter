@@ -25,7 +25,7 @@ namespace OnaPlotter.Services.Alarms;
 /// Latching (<c>AutoClear = false</c>) because this is a one-shot
 /// "you've arrived" signal, not a continuously-true condition. The rule
 /// keeps its own "last alarmed for" so the AlarmManager doesn't have to
-/// expose dismissal state to rules. <see cref="AutoAdvanceService"/> takes
+/// expose dismissal state to rules. <see cref="PassedWaypointBanners"/> takes
 /// the banner away once the course has moved on.
 /// </remarks>
 public sealed class WaypointApproachAlarmRule(ServerNotificationStore notifications) : SingleAlarmRule

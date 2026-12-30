@@ -351,6 +351,45 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    public async Task A_Link_Gone_Silent_Is_Given_Up_And_Made_Again_After_A_Backoff()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        // Each message gives the link its whole time again.
+        rig.StaysAwake(StreamWatchdog.ReceiveLimit / 2);
+        await rig.HearsAsync(server, connection: 1);
+        rig.StaysAwake(StreamWatchdog.ReceiveLimit / 2);
+        await rig.HearsAsync(server, connection: 1);
+
+        rig.StaysAwake(StreamWatchdog.ReceiveLimit);
+        await rig.BacksOffAsync(FirstBackoff);
+        await Assert.That(rig.Logged("No data from SignalK for 60s - presuming a dead link, reconnecting in 1000ms")).IsTrue();
+
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, connection: 2);
+    }
+
+    [Test]
+    public async Task A_Message_In_Many_Parts_Is_Read_Whole_And_One_Beyond_4_MB_Ends_The_Link()
+    {
+        const int limit = 4 * 1024 * 1024;
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+
+        await rig.HearsAsync(server, connection: 1, Wind(1, 4));
+        await rig.HearsAsync(server, connection: 1, Wind(2, 5).PadRight(limit));
+        await Assert.That(rig.Client.Data.WindSpeedTrue).IsEqualTo(5.0);
+
+        await server.SendAsync(1, Wind(3, 6).PadRight(limit + 1));
+        await rig.BacksOffAsync(FirstBackoff);
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, connection: 2);
+
+        await Assert.That(rig.Logged("Message buffer exceeded")).IsTrue();
+    }
+
+    [Test]
     public async Task A_Server_That_Stays_Away_Is_Asked_Ever_Less_Often_Up_To_Every_30s()
     {
         await using var server = StreamServer.Started();
@@ -715,11 +754,21 @@ public class SignalkClientResumeTests
         await using var rig = await Rig.OnLinkAsync(server);
         rig.Client.Data.ApplyCourseNextPointPosition(47.0, 8.0);
         rig.Client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
-        var course = new CourseOnLeg3();
+        var course = new FakeCourseApi { Command = FakeCourseApi.Accepting("pointIndex") };
+        var onLeg3 = FakeCourseApi.Answering(new("/resources/routes/a", 3, false));
+        course.Course = () =>
+        {
+            course.Calls.Add("asked");
+            return onLeg3();
+        };
         rig.Client.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
         rig.Client.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
-        using var advance = new AutoAdvanceService(rig.Client, new FakeSettings { AutoAdvanceWaypoints = true },
-            new CourseQueue(course, rig.Client), AlarmManagerFactory.Create([], rig.Clock), rig.Alarms, new ToastService(rig.Clock), OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore(), rig.Clock);
+        var queue = new CourseQueue(course, rig.Client);
+        var toasts = new ToastService(rig.Clock);
+        using var banners = new PassedWaypointBanners(rig.Client, AlarmManagerFactory.Create([], rig.Clock), rig.Clock);
+        using var advance = new AutoAdvanceService(rig.Client, new FakeSettings { AutoAdvanceWaypoints = true }, queue,
+            new NextWaypointOffers(rig.Client, queue, banners, rig.Alarms, toasts, rig.Clock), banners,
+            rig.Alarms, toasts, OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore(), rig.Clock);
 
         rig.Client.OnResumed();
         await rig.HearsAsync(server, 1, Delta("""{"path":"navigation.course.calcValues.arrivalCircleEntered","value":true}""", 1));
@@ -732,29 +781,6 @@ public class SignalkClientResumeTests
         rig.Clock.Advance(AutoAdvanceService.LiveSettle);
 
         await Assert.That(course.Calls).IsEquivalentTo(["asked", "pointIndex=4"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    private sealed class CourseOnLeg3 : ICourseApi
-    {
-        public List<string> Calls { get; } = [];
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
-        {
-            Calls.Add("asked");
-            return Task.FromResult(ApiResult<ServerCourse>.Ok(
-                new(new("/resources/routes/a", 3, false), ServerAutoAdvance.Absent)));
-        }
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
-        {
-            Calls.Add($"pointIndex={pointIndex}");
-            return Task.FromResult(ApiResult.Ok);
-        }
-        public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => throw new InvalidOperationException();
-        public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => throw new InvalidOperationException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => throw new InvalidOperationException();
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) => throw new InvalidOperationException();
     }
 
     private static string Wind(int second, double speed) =>
@@ -786,7 +812,7 @@ public class SignalkClientResumeTests
                 atons: TestAis.Atons(Clock),
                 radarState: Radars = new RadarStateStore(Clock, server),
                 time: Clock,
-                tokens: null,
+                tokens: new FakeTokens(),
                 connect: connect);
         }
 
@@ -952,7 +978,7 @@ public class SignalkClientResumeTests
         }
 
         public string BaseUrl => $"http://127.0.0.1:{_port}{_path}";
-        public Uri StreamUri(string subscribe = "none") => new($"ws://127.0.0.1:{_port}{_path}/signalk/v1/stream?subscribe={subscribe}");
+        public Uri StreamUri() => new($"ws://127.0.0.1:{_port}{_path}/signalk/v1/stream?subscribe=none");
         public event Action? OnBaseUrlChanged;
         public string Combine(string path) => BaseUrl + path;
 

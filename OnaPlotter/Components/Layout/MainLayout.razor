@@ -5,7 +5,7 @@
 @inject IAppSettings Settings
 @inject IToastService Toasts
 @inject IAlarmManager Alarms
-@inject AutoAdvanceService AutoAdvance
+@inject NextWaypointOffers Offers
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject OnaPlotter.Services.UpdateChecker Updates
@@ -329,11 +329,11 @@
                                 @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                             </div>
                         }
-                        @if (AutoAdvance.CanMoveOn(a))
+                        @if (Offers.CanMoveOn(a))
                         {
                             @* One-tap "arrived, on to the next leg" for
                                multi-WP routes. *@
-                            <button class="alarm-action" @onclick="() => AutoAdvance.NextWaypointAsync(a)" @onclick:stopPropagation
+                            <button class="alarm-action" @onclick="() => Offers.NextWaypointAsync(a)" @onclick:stopPropagation
                                     title="Advance the active route to the next waypoint">
                                 Next WP
                             </button>
@@ -452,9 +452,9 @@
                                     <span class="alarm-log-msg"><AlarmText Alarm="a" /></span>
                                     @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                                     <div class="alarm-log-active-actions">
-                                        @if (AutoAdvance.CanMoveOn(a))
+                                        @if (Offers.CanMoveOn(a))
                                         {
-                                            <button class="alarm-action" @onclick="() => AutoAdvance.NextWaypointAsync(a)" @onclick:stopPropagation
+                                            <button class="alarm-action" @onclick="() => Offers.NextWaypointAsync(a)" @onclick:stopPropagation
                                                     title="Advance the active route to the next waypoint">
                                                 Next WP
                                             </button>
@@ -708,7 +708,7 @@
         // UI. Audio is handled by HandleAlarmChanged, which only fires when
         // the TOP alarm transitions.
         Alarms.OnAlarmsChanged += Rerender;
-        AutoAdvance.OnOffersChanged += Rerender;
+        Offers.OnOffersChanged += Rerender;
         // UpdateChecker fires when the server's bundle hash diverges
         // from ours. The chip in the topbar above gates on
         // Updates.IsUpdateAvailable - this re-render unhides it.
@@ -1512,7 +1512,7 @@
         Settings.OnSettingsChanged -= HandleSettingsChanged;
         Alarms.OnAlarmChanged -= HandleAlarmChanged;
         Alarms.OnAlarmsChanged -= Rerender;
-        AutoAdvance.OnOffersChanged -= Rerender;
+        Offers.OnOffersChanged -= Rerender;
         Updates.OnChanged -= Rerender;
         Updates.OnChecked -= PollAppUpdate;
         AppUpdates.OnChanged -= Rerender;

@@ -7,13 +7,13 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// <see cref="RouteShape.ReadablePoints"/> turns a route resource's GeoJSON
+/// <see cref="SavedRoutePoints.ReadablePoints"/> turns a route resource's GeoJSON
 /// LineString into the [lat, lon] pairs that bounds and the
 /// route editor use. A route resource read from the server is
 /// untrusted: one bad vertex must cost that vertex, not throw out of
 /// the Edit button's handler and take the chart page down.
 /// </summary>
-public class RouteShapeTests
+public class SavedRoutePointsTests
 {
     private static SignalkRoute RouteWithCoordinates(string coordinatesJson) =>
         JsonSerializer.Deserialize<SignalkRoute>($$"""
@@ -35,7 +35,7 @@ public class RouteShapeTests
     public async Task LonLatBecomesLatLon_UnreadableSkipped(
         string coordinates, double lat1, double lat2, double lon2)
     {
-        var coords = RouteShape.ReadablePoints(RouteWithCoordinates(coordinates));
+        var coords = SavedRoutePoints.ReadablePoints(RouteWithCoordinates(coordinates));
 
         await Assert.That(coords.Length).IsEqualTo(2);
         await Assert.That(coords[0]).IsEquivalentTo(new[] { lat1, 24.95 }, CollectionOrdering.Matching);
@@ -48,7 +48,7 @@ public class RouteShapeTests
     [Arguments("[[24.95, 60.18, 1.5], [24.96, 60.18, 0]]", 0, 24.95)] // a third value (altitude) is dropped
     public async Task MalformedOrLongerPositions(string coordinates, int index, double lon)
     {
-        var coords = RouteShape.ReadablePoints(RouteWithCoordinates(coordinates));
+        var coords = SavedRoutePoints.ReadablePoints(RouteWithCoordinates(coordinates));
 
         await Assert.That(coords.Length).IsEqualTo(2);
         await Assert.That(coords[index]).IsEquivalentTo(new[] { 60.18, lon }, CollectionOrdering.Matching);
@@ -57,18 +57,18 @@ public class RouteShapeTests
     [Test]
     public async Task EmptyForNonArrayCoordinates()
     {
-        await Assert.That(RouteShape.ReadablePoints(RouteWithCoordinates("null")).Length).IsEqualTo(0);
-        await Assert.That(RouteShape.ReadablePoints(RouteWithCoordinates("{}")).Length).IsEqualTo(0);
-        await Assert.That(RouteShape.ReadablePoints(RouteWithCoordinates("[]")).Length).IsEqualTo(0);
+        await Assert.That(SavedRoutePoints.ReadablePoints(RouteWithCoordinates("null")).Length).IsEqualTo(0);
+        await Assert.That(SavedRoutePoints.ReadablePoints(RouteWithCoordinates("{}")).Length).IsEqualTo(0);
+        await Assert.That(SavedRoutePoints.ReadablePoints(RouteWithCoordinates("[]")).Length).IsEqualTo(0);
     }
 
     [Test]
     public async Task EmptyWithoutFeatureOrGeometry()
     {
-        await Assert.That(RouteShape.ReadablePoints(new SignalkRoute()).Length).IsEqualTo(0);
-        await Assert.That(RouteShape.ReadablePoints(new SignalkRoute { Feature = new GeoJsonFeature() }).Length).IsEqualTo(0);
+        await Assert.That(SavedRoutePoints.ReadablePoints(new SignalkRoute()).Length).IsEqualTo(0);
+        await Assert.That(SavedRoutePoints.ReadablePoints(new SignalkRoute { Feature = new GeoJsonFeature() }).Length).IsEqualTo(0);
         // Geometry present but no "coordinates" key: default JsonElement.
-        await Assert.That(RouteShape.ReadablePoints(new SignalkRoute
+        await Assert.That(SavedRoutePoints.ReadablePoints(new SignalkRoute
         {
             Feature = new GeoJsonFeature { Geometry = new GeoJsonGeometry { Type = "LineString" } },
         }).Length).IsEqualTo(0);
@@ -80,11 +80,11 @@ public class RouteShapeTests
     [Arguments("[[25, 60], [24, 61]]", 2)]
     public async Task Draws_Only_A_Whole_Line_And_Bounds_What_Can_Be_Read(string coordinates, int drawn)
     {
-        var shape = RouteShape.Of(RouteWithCoordinates(coordinates));
+        var shape = SavedRoutePoints.Of(RouteWithCoordinates(coordinates));
 
         await Assert.That(shape.Line.Length).IsEqualTo(drawn);
         await Assert.That(shape.Bounds).IsEqualTo(new GeoBounds(South: 60, West: 24, North: 61, East: 25));
-        await Assert.That(RouteShape.Of(RouteWithCoordinates("[]")).Bounds).IsNull();
+        await Assert.That(SavedRoutePoints.Of(RouteWithCoordinates("[]")).Bounds).IsNull();
     }
 
     [Test]
@@ -92,7 +92,7 @@ public class RouteShapeTests
     [Arguments(-179.9, 179.6, -180.4, -179.9)]
     public async Task The_Box_Of_A_Route_Across_The_Antimeridian_Goes_On_Past_180(double from, double to, double west, double east)
     {
-        var shape = RouteShape.Of(RouteWithCoordinates(string.Create(
+        var shape = SavedRoutePoints.Of(RouteWithCoordinates(string.Create(
             System.Globalization.CultureInfo.InvariantCulture, $"[[{from}, -17], [{to}, -18]]")));
 
         var box = shape.Bounds!.Value;

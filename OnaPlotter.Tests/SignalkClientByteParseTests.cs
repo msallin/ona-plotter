@@ -32,7 +32,8 @@ public class SignalkClientByteParseTests
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
+            time: TestClock.New(),
+            tokens: new FakeTokens());
 
     [Test]
     public async Task ProcessMessageBytes_Hello_Resolves_SelfContext()

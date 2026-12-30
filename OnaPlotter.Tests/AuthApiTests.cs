@@ -46,7 +46,6 @@ public class AuthApiTests
 
         await Assert.That(s).IsNotNull();
         await Assert.That(s!.Status).IsEqualTo("notLoggedIn");
-        await Assert.That(s.ReadOnlyAccess).IsTrue();
         await Assert.That(s.AuthenticationRequired).IsTrue();
         await Assert.That(s.ShouldShowLoginWarning).IsTrue();
     }
@@ -123,7 +122,6 @@ public class AuthApiTests
         await Assert.That(s).IsNotNull();
         await Assert.That(s!.Username).IsEqualTo("ona");
         await Assert.That(s.Status).IsEqualTo("loggedIn");
-        await Assert.That(s.ReadOnlyAccess).IsTrue();
         await Assert.That(s.AuthenticationRequired).IsTrue();
         await Assert.That(s.ShouldShowLoginWarning).IsFalse();
     }

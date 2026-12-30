@@ -27,11 +27,6 @@ namespace OnaPlotter.Tests.Services.Resources;
 /// </summary>
 public class ResourceStoreTests
 {
-    // --- Shared test fakes live in ResourceTestFakes.cs ------------------
-    //
-    // FakeRouteApi / FakeWaypointApi / FakeNoteApi / FakeRegionApi and
-    // ThrowingRouteApi are shared with ResourceLifecycleTests.
-
     /// <summary>SignalkClient stub that exposes only the surface
     /// ResourceStore consumes: <see cref="SignalkClient.OnResourceDelta"/>
     /// and <see cref="SignalkClient.OnConnectionChanged"/>. The real
@@ -53,7 +48,8 @@ public class ResourceStoreTests
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
+            time: TestClock.New(),
+            tokens: new FakeTokens());
     }
 
     // --- Tests --------------------------------------------------------
@@ -349,7 +345,7 @@ public class ResourceStoreTests
     public async Task RefreshAllAsync_Per_Type_Failure_Degrades_Gracefully()
     {
         // One API fetch failure shouldn't take the others down.
-        var routeApi = new ThrowingRouteApi();
+        var routeApi = new FakeRouteApi { LoadHook = () => throw new HttpRequestException("simulated server outage") };
         var waypointApi = new FakeWaypointApi();
         waypointApi.Waypoints.Add(new SignalkWaypoint { Id = "w1", Name = "Anchorage" });
 

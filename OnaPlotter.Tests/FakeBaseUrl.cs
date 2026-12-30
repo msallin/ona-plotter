@@ -16,6 +16,6 @@ internal sealed class FakeBaseUrl(string url = "http://test.local") : ISignalKBa
         }
     }
     public event Action? OnBaseUrlChanged;
-    public Uri StreamUri(string subscribe = "none") => SignalKUrls.StreamWs(BaseUrl, subscribe);
+    public Uri StreamUri() => SignalKUrls.StreamWs(BaseUrl);
     public string Combine(string path) => BaseUrl + path;
 }

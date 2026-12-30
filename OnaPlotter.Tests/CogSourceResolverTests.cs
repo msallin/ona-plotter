@@ -39,8 +39,11 @@ public class CogSourceResolverTests
     {
         await Assert.That(CogSourceResolver.Parse(null)).IsEqualTo(CogSource.TrueSmoothed);
         await Assert.That(CogSourceResolver.Parse("garbage")).IsEqualTo(CogSource.TrueSmoothed);
-        await Assert.That(CogSourceResolver.Parse(" MagLive ")).IsEqualTo(CogSource.MagneticRealtime);
     }
+
+    [Test]
+    public async Task Parse_IgnoresCaseAndBlanks() =>
+        await Assert.That(CogSourceResolver.Parse(" MAGNETICREALTIME ")).IsEqualTo(CogSource.MagneticRealtime);
 
     // - Readout: Resolve / ResolveReading ------------------------
 

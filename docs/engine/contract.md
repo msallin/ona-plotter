@@ -273,7 +273,7 @@ named below hold the thresholds.
   tester and every layer share it. A source that placed its anchor itself
   says so (`LabelCandidate.AnchorIsPlaced`, `IPopupFeature.AnchorIsPlaced`)
   and is taken as it is.
-- A route is one line in one copy (`RouteShape.Shift`); its dots, pulse,
+- A route is one line in one copy (`WorldLine.Shift`); its dots, pulse,
   label, tooltips, popup and hits take the same copy
   (`HitTester.TestPlacedPolyline`).
 - An area chooses its copy by the middle of its box (§10.8) and passes the hit
@@ -1349,7 +1349,7 @@ the same for the data and the link, once per waking.
   number the helm sees (AGENTS.md, "Route legs count in the direction of
   travel").
 - **One drawing per route.** A route's points are held once, projected
-  into one continuous world line (`RouteShape`), and drawn, hit, labelled
+  into one continuous world line (`WorldLine`), and drawn, hit, labelled
   and popped up in the one world copy on screen (§3.4). A route over the
   date line goes the short way.
 - **The course line.** While an active route is drawn the course line's

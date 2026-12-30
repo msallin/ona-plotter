@@ -43,8 +43,8 @@ SignalK server  --WS deltas-->  SignalkClient
 
 ### Data in
 
-- **New self path**: add it to the matching tier of the `SubscriptionTier` table
-  in `SignalkClient.cs`; reconnect replays that table, so no ad-hoc `subscribe`.
+- **New self path**: add it to the matching tier in `SignalkSubscriptions`;
+  reconnect replays that table, so no ad-hoc `subscribe`.
   Never send an `unsubscribe`: the server ends the whole connection for one.
   A value that isn't a plain number, bool or string also gets an entry in
   `SelfDeltaHandler.ExactPaths`.

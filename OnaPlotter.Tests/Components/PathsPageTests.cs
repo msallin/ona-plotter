@@ -46,7 +46,7 @@ public class PathsPageTests
             var radar = new RadarStateStore(Time, baseUrl);
             Data = new NavigationData(Time);
             var client = new SignalkClient(baseUrl, NullLoggerFactory.Instance, Data, new TrackBuffer(TimeProvider.System), ais,
-                new HttpClient(), settings, notifications, TestAis.Atons(Time), radar, Time);
+                new HttpClient(), settings, notifications, TestAis.Atons(Time), radar, Time, new FakeTokens());
             Resources = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
                 new FakeRegionApi(), client, NullLogger<ResourceStore>.Instance, Time);
             _ctx.Services.AddSingleton(client);
@@ -60,7 +60,7 @@ public class PathsPageTests
             _ctx.Services.AddSingleton(radar);
             _ctx.Services.AddSingleton(new RadarOverlayManager(new RadarOverlayManagerTests.FakeRadarApi(),
                 new RadarOverlayManagerTests.FakeHost(), baseUrl, settings, radar, Time,
-                NullLogger<RadarOverlayManager>.Instance, new RadarOverlayManagerTests.FakeTokens(null)));
+                NullLogger<RadarOverlayManager>.Instance, new FakeTokens()));
         }
 
         public IRenderedComponent<Paths> Open() => _ctx.Render<Paths>();

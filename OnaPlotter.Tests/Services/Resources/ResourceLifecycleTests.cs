@@ -3,7 +3,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
 
 namespace OnaPlotter.Tests.Services.Resources;
@@ -52,7 +51,8 @@ public class ResourceLifecycleTests
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
+            time: TestClock.New(),
+            tokens: new FakeTokens());
 
         var routes = new FakeRouteApi();
         var waypoints = new FakeWaypointApi();
@@ -477,7 +477,7 @@ public class ResourceLifecycleTests
         // reconcile completes (Task is RanToCompletion, not Faulted)
         // even on a REST failure, and a delta after the failure
         // populates the cache normally.
-        var routeApi = new ThrowingRouteApi();
+        var routeApi = new FakeRouteApi { LoadHook = () => throw new HttpRequestException("simulated server outage") };
         var waypointApi = new FakeWaypointApi();
         var noteApi = new FakeNoteApi();
         var regionApi = new FakeRegionApi();
@@ -492,7 +492,8 @@ public class ResourceLifecycleTests
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
+            time: TestClock.New(),
+            tokens: new FakeTokens());
         var store = new ResourceStore(routeApi, waypointApi, noteApi, regionApi, client,
             NullLogger<ResourceStore>.Instance, TimeProvider.System);
 

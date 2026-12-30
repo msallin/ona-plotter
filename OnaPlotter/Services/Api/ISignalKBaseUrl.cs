@@ -27,8 +27,9 @@ public interface ISignalKBaseUrl
     /// fire this event. SignalkClient subscribes to drive reconnect.</summary>
     event Action? OnBaseUrlChanged;
 
-    /// <summary>WebSocket stream URL derived from <see cref="BaseUrl"/>.</summary>
-    Uri StreamUri(string subscribe = "none");
+    /// <summary>WebSocket stream URL derived from <see cref="BaseUrl"/>
+    /// (<see cref="SignalKUrls.StreamWs"/>).</summary>
+    Uri StreamUri();
 
     /// <summary>Combines the base URL with a relative SignalK API path.</summary>
     string Combine(string path);
@@ -36,20 +37,13 @@ public interface ISignalKBaseUrl
 
 public sealed class SignalKBaseUrl : ISignalKBaseUrl
 {
-    private readonly IAppSettings? _settings;
+    private readonly IAppSettings _settings;
     private readonly string _fallbackUrl;
     private string _currentUrl;
 
     public event Action? OnBaseUrlChanged;
 
-    /// <summary>DI ctor. <paramref name="settings"/> is optional so the
-    /// existing test fixtures (which construct SignalKBaseUrl directly
-    /// with just config + nav) keep working without a fake settings.
-    /// In production DI wires the 3-arg form; tests can opt in by
-    /// passing a settings stub when they want to exercise the
-    /// standalone-mode path.</summary>
-    public SignalKBaseUrl(IConfiguration configuration, NavigationManager nav,
-        IAppSettings? settings = null)
+    public SignalKBaseUrl(IConfiguration configuration, NavigationManager nav, IAppSettings settings)
     {
         // Fallback URL: the original resolution (config override OR
         // page origin via NavigationManager). Cached at construction
@@ -63,16 +57,12 @@ public sealed class SignalKBaseUrl : ISignalKBaseUrl
 
         _settings = settings;
         _currentUrl = ResolveBaseUrl();
-
-        if (_settings is not null)
-        {
-            _settings.OnSettingsChanged += HandleSettingsChanged;
-        }
+        _settings.OnSettingsChanged += HandleSettingsChanged;
     }
 
     public string BaseUrl => _currentUrl;
 
-    public Uri StreamUri(string subscribe = "none") => SignalKUrls.StreamWs(BaseUrl, subscribe);
+    public Uri StreamUri() => SignalKUrls.StreamWs(BaseUrl);
 
     public string Combine(string path) => BaseUrl + path;
 
@@ -80,15 +70,10 @@ public sealed class SignalKBaseUrl : ISignalKBaseUrl
     /// the flag is on AND the URL field is non-empty; otherwise we
     /// fall through to the auto-detected origin so an empty field
     /// can't break the app.</summary>
-    private string ResolveBaseUrl()
-    {
-        if (_settings is { StandaloneMode: true } s
-            && !string.IsNullOrWhiteSpace(s.StandaloneServerUrl))
-        {
-            return s.StandaloneServerUrl;
-        }
-        return _fallbackUrl;
-    }
+    private string ResolveBaseUrl() =>
+        _settings.StandaloneMode && !string.IsNullOrWhiteSpace(_settings.StandaloneServerUrl)
+            ? _settings.StandaloneServerUrl
+            : _fallbackUrl;
 
     /// <summary>Settings-changed fan-out subscriber. Filters to URL-
     /// only changes so a theme flip doesn't churn every API client +

@@ -1,13 +1,10 @@
-using OnaPlotter.Tests.Services.Resources;
 using OnaPlotter.Tests.Services.Routes;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Resources;
-using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -52,7 +49,7 @@ public sealed class ActiveRoutePinTests
 
         rig.Button("Stop").Click();
 
-        await Assert.That(rig.Course.Clears).IsEqualTo(1);
+        await Assert.That(rig.Course.Calls).IsEquivalentTo(["clear"]);
         await Assert.That(rig.Button("Stopping...").HasAttribute("disabled")).IsTrue();
     }
 
@@ -75,7 +72,7 @@ public sealed class ActiveRoutePinTests
     {
         private readonly BunitContext _ctx = new();
         public FakeSignalkClient Client { get; } = new();
-        public ClearOnlyCourseApi Course { get; } = new();
+        public FakeCourseApi Course { get; } = new() { Command = FakeCourseApi.Accepting("clear") };
         public IRenderedComponent<ActiveRoutePin> Cut { get; }
         public string Uri => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
 
@@ -91,20 +88,6 @@ public sealed class ActiveRoutePinTests
         public AngleSharp.Dom.IElement Button(string text) => Cut.FindAll("button").Single(b => b.TextContent.Trim() == text);
 
         public void Dispose() => _ctx.Dispose();
-    }
-
-    private sealed class ClearOnlyCourseApi : ICourseApi
-    {
-        public int Clears { get; private set; }
-        public Task<ApiResult> ClearAsync(CancellationToken ct = default) { Clears++; return Task.FromResult(ApiResult.Ok); }
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default) => throw new NotSupportedException();
     }
 
     private static ActiveRoutePin.Banner Snap(

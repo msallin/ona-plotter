@@ -96,14 +96,14 @@ public class StartupWiringTests
             weatherApi, new OnaPlotter.Services.Weather.PointForecastCache(TimeProvider.System), TimeProvider.System);
         services.AddSingleton(forecasts);
         services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
-            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), forecasts, new FakeSignalkClient(), new FakeUnitPreferences(), () => null,
+            new OnaPlotter.Tests.FakeRouteApi(), forecasts, new FakeSignalkClient(), new FakeUnitPreferences(), () => null,
             TimeProvider.System,
             Microsoft.Extensions.Logging.Abstractions.NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
         services.AddSingleton<OnaPlotter.Services.Weather.WeatherForecastStore>();
         services.AddSingleton<OnaPlotter.Services.Api.ISignalKBaseUrl>(new FakeBaseUrl());
         services.AddSingleton(ApiTestHelpers.VectorBase(new FakeSettings()));
         services.AddSingleton<OnaPlotter.Services.Api.ICourseApi>(new OnaPlotter.Tests.Services.Routes.CourseServer().Course);
-        services.AddSingleton<OnaPlotter.Services.Api.IRouteApi>(new OnaPlotter.Tests.Services.Resources.FakeRouteApi());
+        services.AddSingleton<OnaPlotter.Services.Api.IRouteApi>(new OnaPlotter.Tests.FakeRouteApi());
         services.AddSingleton(OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore());
         services.AddSingleton<CourseQueue>();
         services.AddSingleton<OnaPlotter.Services.Routes.RouteRequests>();

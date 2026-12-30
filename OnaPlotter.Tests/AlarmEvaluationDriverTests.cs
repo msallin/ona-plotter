@@ -57,7 +57,8 @@ public class AlarmEvaluationDriverTests
             serverNotifs: notifications,
             atons: TestAis.Atons(time),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
-            time: time);
+            time: time,
+            tokens: new FakeTokens());
         var driver = new AlarmEvaluationDriver(manager, signalk, ais, notifications, time,
             NullLogger<AlarmEvaluationDriver>.Instance);
         return new Fixture(driver, manager, time, notifications, deadman, settings);

@@ -18,10 +18,6 @@ public class SignalKBaseUrlTests
         return new ConfigurationBuilder().AddInMemoryCollection(dict!).Build();
     }
 
-    /// <summary>
-    /// Minimal NavigationManager stub. NavigationManager is abstract with
-    /// protected Initialize; call it via a derived class.
-    /// </summary>
     /// <summary>The resolver of a page at <paramref name="page"/>, without a
     /// configured server.</summary>
     internal static SignalKBaseUrl OnPage(string page, IAppSettings settings) =>
@@ -35,7 +31,7 @@ public class SignalKBaseUrlTests
         string configured, string baseUri, string pageUri, string expected)
     {
         var bu = new SignalKBaseUrl(Config(configured),
-            new FakeNav(baseUri, pageUri));
+            new FakeNav(baseUri, pageUri), new FakeSettings());
 
         await Assert.That(bu.BaseUrl).IsEqualTo(expected);
     }
@@ -44,11 +40,11 @@ public class SignalKBaseUrlTests
     public async Task Empty_Or_Missing_Config_Falls_Back_To_Page_Origin()
     {
         var bu = new SignalKBaseUrl(Config(null),
-            new FakeNav("http://localhost:5282/", "http://localhost:5282/map"));
+            new FakeNav("http://localhost:5282/", "http://localhost:5282/map"), new FakeSettings());
         await Assert.That(bu.BaseUrl).IsEqualTo("http://localhost:5282");
 
         var bu2 = new SignalKBaseUrl(Config(""),
-            new FakeNav("http://localhost:5282/", "http://localhost:5282/map"));
+            new FakeNav("http://localhost:5282/", "http://localhost:5282/map"), new FakeSettings());
         await Assert.That(bu2.BaseUrl).IsEqualTo("http://localhost:5282");
     }
 
@@ -56,7 +52,7 @@ public class SignalKBaseUrlTests
     public async Task Combine_Joins_Path_To_BaseUrl()
     {
         var bu = new SignalKBaseUrl(Config("http://boat.local:3000"),
-            new FakeNav("http://x/", "http://x/"));
+            new FakeNav("http://x/", "http://x/"), new FakeSettings());
         await Assert.That(bu.Combine("/signalk/v1/api/vessels"))
             .IsEqualTo("http://boat.local:3000/signalk/v1/api/vessels");
     }
@@ -65,7 +61,7 @@ public class SignalKBaseUrlTests
     public async Task StreamUri_Derives_Ws_From_Http()
     {
         var bu = new SignalKBaseUrl(Config("http://boat.local:3000"),
-            new FakeNav("http://x/", "http://x/"));
+            new FakeNav("http://x/", "http://x/"), new FakeSettings());
         var stream = bu.StreamUri();
         await Assert.That(stream.Scheme).IsEqualTo("ws");
         await Assert.That(stream.Host).IsEqualTo("boat.local");
@@ -77,24 +73,20 @@ public class SignalKBaseUrlTests
     public async Task StreamUri_Derives_Wss_From_Https()
     {
         var bu = new SignalKBaseUrl(Config("https://openplotter.local"),
-            new FakeNav("http://x/", "http://x/"));
+            new FakeNav("http://x/", "http://x/"), new FakeSettings());
         var stream = bu.StreamUri();
         await Assert.That(stream.Scheme).IsEqualTo("wss");
     }
 
     [Test]
-    public async Task StreamUri_Passes_Subscribe_Parameter()
+    public async Task StreamUri_Subscribes_To_Nothing()
     {
         // "subscribe=none" keeps the firehose off at connect; the client
-        // sends explicit subscriptions after the socket is up. Must be
-        // the default so a reconnect doesn't accidentally un-filter.
+        // sends explicit subscriptions after the socket is up.
         var bu = new SignalKBaseUrl(Config("http://boat.local:3000"),
-            new FakeNav("http://x/", "http://x/"));
+            new FakeNav("http://x/", "http://x/"), new FakeSettings());
         var stream = bu.StreamUri();
-        await Assert.That(stream.Query).Contains("subscribe=none");
-
-        var subscribed = bu.StreamUri("self");
-        await Assert.That(subscribed.Query).Contains("subscribe=self");
+        await Assert.That(stream.Query).IsEqualTo("?subscribe=none");
     }
 
     [Test]

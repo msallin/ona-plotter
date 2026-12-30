@@ -406,12 +406,8 @@ public sealed class ActiveRouteController(
             return;
         }
 
-        // Pass the route name through so the active-route popup
-        // (Deactivate / Edit / Delete) can show it as a title.
-        // Falls back to Data.ActiveRouteName which the SK delta
-        // sets, then to availableRoutes if the name hasn't
-        // propagated yet, so the popup never reads "Route abc-12"
-        // for a route the helm has named.
+        // The popup's title. The stored route's name stands in until the
+        // stream tells it, so that a named route never reads "Route abc-12".
         string routeName = data.ActiveRouteName
             ?? availableRoutes.FirstOrDefault(r => r.Id == points.RouteId)?.Name
             ?? string.Empty;

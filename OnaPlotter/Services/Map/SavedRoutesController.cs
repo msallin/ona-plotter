@@ -59,7 +59,7 @@ internal sealed class SavedRoutesController(
     {
         if (!_enabled.Contains(route.Id) || isDrawnAsActive(route.Id)) return;
 
-        var shape = RouteShape.Of(route);
+        var shape = SavedRoutePoints.Of(route);
         if (shape.Line.Length == 0)
         {
             if (_unreadable.Add(route.Id)) onUnreadable(route);
@@ -69,7 +69,7 @@ internal sealed class SavedRoutesController(
         _unreadable.Remove(route.Id);
 
         map.Layers.Routes.UpdateRoute(route.Id, route.Name, shape.Line, shape.Along[^1],
-            RouteShape.LabelsOf(route));
+            SavedRoutePoints.LabelsOf(route));
     }
 
     /// <summary>The waypoint of a saved line that a long-press / right-click
@@ -87,7 +87,7 @@ internal sealed class SavedRoutesController(
         foreach (var route in routes)
         {
             if (!_enabled.Contains(route.Id) || isDrawnAsActive(route.Id)
-                || RouteWaypointHit.Resolve(RouteShape.Of(route).Line, null, lat, lon, metersPerPixel) is not { } hit
+                || RouteWaypointHit.Resolve(SavedRoutePoints.Of(route).Line, null, lat, lon, metersPerPixel) is not { } hit
                 || (pressed is not null && hit.Meters >= nearest.Meters)) continue;
             (pressed, nearest) = (route, hit);
         }

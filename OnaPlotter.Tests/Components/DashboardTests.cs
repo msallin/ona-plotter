@@ -34,7 +34,7 @@ public sealed class DashboardTests
             Client = new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(Clock), new TrackBuffer(Clock),
                 TestAis.Store(Clock), ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), Settings,
                 new ServerNotificationStore(), TestAis.Atons(Clock), new OnaPlotter.Services.Radar.RadarStateStore(Clock, new FakeBaseUrl()),
-                Clock, tokens: null, connect: (_, _) => Task.FromResult<WebSocket>(new FakeStreamSocket()));
+                Clock, tokens: new FakeTokens(), connect: (_, _) => Task.FromResult<WebSocket>(new FakeStreamSocket()));
             StaleBadgesTests.AddDashboardServices(_ctx, Client, Clock, Settings);
             _ctx.Services.AddSingleton<ILogger<Dashboard>>(Log);
         }

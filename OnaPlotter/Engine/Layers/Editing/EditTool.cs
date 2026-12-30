@@ -123,7 +123,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
     protected ThemeColors Colors { get; }
 
     /// <summary>The session's vertices, projected.</summary>
-    protected RouteShape Shape { get; } = new();
+    protected WorldLine Shape { get; } = new();
 
     long ILabelSource.LabelVersion => _labelVersion;
     ReadOnlySpan<LabelCandidate> ILabelSource.LabelCandidates => CollectionsMarshal.AsSpan(_labels);

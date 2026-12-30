@@ -1,4 +1,3 @@
-using OnaPlotter.Tests.Services.Resources;
 using OnaPlotter.Tests.Services.Routes;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
@@ -21,55 +20,18 @@ public class StopNavigationFlowTests
     private const string R1 = "/resources/routes/r1";
     private const string R2 = "/resources/routes/r2";
 
-    /// <summary>Fake course API: records every call, lets a test set the
-    /// clear's answer, run something while the clear is out (the server's
-    /// delta landing before its answer), or hold the clear open.</summary>
-    private sealed class FakeCourseApi : ICourseApi
-    {
-        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
-        /// <summary>The clear has reached the server.</summary>
-        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) =>
-            Task.FromResult(ApiResult<ServerCourse>.Ok(new(null, ServerAutoAdvance.Absent)));
-        public int ClearCalls { get; private set; }
-        public ApiResult ClearResult { get; set; } = ApiResult.Ok;
-        public Exception? ClearThrows { get; set; }
-        public Action? DuringClear { get; set; }
-        public TaskCompletionSource? Gate { get; set; }
-        public List<(string RouteId, int PointIndex, bool Reverse)> RoutesSet { get; } = [];
-        public List<(double Lat, double Lon)> PositionsSet { get; } = [];
-
-        public async Task<ApiResult> ClearAsync(CancellationToken ct = default)
-        {
-            ClearCalls++;
-            if (Gate is { } gate) await gate.Task;
-            DuringClear?.Invoke();
-            if (ClearThrows is not null) throw ClearThrows;
-            return ClearResult;
-        }
-
-        public Task<ApiResult> SetActiveRouteAsync(string routeId, int p = 0, bool r = false, CancellationToken ct = default)
-        {
-            RoutesSet.Add((routeId, p, r));
-            return Task.FromResult(ApiResult.Ok);
-        }
-
-        public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default)
-        {
-            PositionsSet.Add((lat, lon));
-            return Task.FromResult(ApiResult.Ok);
-        }
-
-        public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default)
-            => throw new NotImplementedException();
-        public Task<ApiResult> ReplaceActiveRouteAsync(string routeId, int pointIndex, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default)
-            => throw new NotImplementedException();
-    }
-
     private sealed class Rig : IDisposable
     {
-        public FakeCourseApi Api { get; } = new();
+        public FakeCourseApi Api { get; }
+        /// <summary>What a clear is answered with, or fails with.</summary>
+        public ApiResult ClearResult { get; set; } = ApiResult.Ok;
+        public Exception? ClearThrows { get; set; }
+        /// <summary>Runs while a clear is out, such as the server's delta
+        /// that lands before its answer.</summary>
+        public Action? DuringClear { get; set; }
+        /// <summary>Holds a clear open.</summary>
+        public TaskCompletionSource? Gate { get; set; }
+        public int ClearCalls => Api.Calls.Count(call => call == "clear");
         public FakeSignalkClient Client { get; } = new();
         public List<string> Warnings { get; } = [];
         public FakeRouteApi Routes { get; } = new();
@@ -80,9 +42,22 @@ public class StopNavigationFlowTests
 
         public Rig()
         {
+            var accepts = FakeCourseApi.Accepting("activeRoute", "destinationPosition");
+            Api = new()
+            {
+                Course = FakeCourseApi.Answering(),
+                Command = call => call == "clear" ? ClearAsync() : accepts(call),
+            };
             Client.Connect();
             Flow = Plotter.StopOf(Api, Client, Warnings.Add, Time, Routes);
             Flow.Changed += () => ChangedCount++;
+        }
+
+        private async Task<ApiResult> ClearAsync()
+        {
+            if (Gate is { } gate) await gate.Task;
+            DuringClear?.Invoke();
+            return ClearThrows is null ? ClearResult : throw ClearThrows;
         }
 
         public void Advance(double seconds) => Time.Advance(TimeSpan.FromSeconds(seconds));
@@ -165,7 +140,7 @@ public class StopNavigationFlowTests
     {
         using var rig = await StoppedRouteAsync();
 
-        await Assert.That(rig.Api.ClearCalls).IsEqualTo(1);
+        await Assert.That(rig.ClearCalls).IsEqualTo(1);
         await Assert.That(rig.Flow.StopInProgress).IsTrue();
         // Request out, then pending: the button and the dim follow.
         await Assert.That(rig.ChangedCount).IsEqualTo(2);
@@ -179,7 +154,7 @@ public class StopNavigationFlowTests
         var second = await rig.Flow.RequestStopAsync();
 
         await Assert.That(second.Outcome).IsEqualTo(StopNavigationOutcome.AlreadyPending);
-        await Assert.That(rig.Api.ClearCalls).IsEqualTo(1);
+        await Assert.That(rig.ClearCalls).IsEqualTo(1);
     }
 
     [Test]
@@ -189,19 +164,19 @@ public class StopNavigationFlowTests
         // before the first clear answered. One request, one toast.
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.Gate = new TaskCompletionSource();
+        rig.Gate = new TaskCompletionSource();
 
         var first = rig.Flow.RequestStopAsync();
         bool inProgress = rig.Flow.StopInProgress;
         var second = rig.Flow.RequestStopAsync();
         bool refusedAtOnce = second.IsCompleted;
-        rig.Api.Gate.SetResult();
+        rig.Gate.SetResult();
 
         await Assert.That(inProgress).IsTrue();
         await Assert.That(refusedAtOnce).IsTrue();
         await Assert.That((await second).Outcome).IsEqualTo(StopNavigationOutcome.AlreadyPending);
         await Assert.That((await first).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
-        await Assert.That(rig.Api.ClearCalls).IsEqualTo(1);
+        await Assert.That(rig.ClearCalls).IsEqualTo(1);
     }
 
     [Test]
@@ -209,7 +184,7 @@ public class StopNavigationFlowTests
     {
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.ClearResult = ApiResult.Fail("server offline");
+        rig.ClearResult = ApiResult.Fail("server offline");
 
         var failed = await rig.Flow.RequestStopAsync();
         await Assert.That(failed.Outcome).IsEqualTo(StopNavigationOutcome.Failed);
@@ -217,7 +192,7 @@ public class StopNavigationFlowTests
         await Assert.That(failed.CanUndo).IsFalse();
         await Assert.That(rig.Flow.StopInProgress).IsFalse();
 
-        rig.Api.ClearResult = ApiResult.Ok;
+        rig.ClearResult = ApiResult.Ok;
         await Assert.That((await rig.Flow.RequestStopAsync()).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
     }
 
@@ -226,13 +201,13 @@ public class StopNavigationFlowTests
     {
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.ClearThrows = new HttpRequestException("connection refused");
+        rig.ClearThrows = new HttpRequestException("connection refused");
 
         var failed = await rig.Flow.RequestStopAsync();
         await Assert.That(failed.Outcome).IsEqualTo(StopNavigationOutcome.Failed);
         await Assert.That(failed.ErrorMessage).IsEqualTo("connection refused");
 
-        rig.Api.ClearThrows = null;
+        rig.ClearThrows = null;
         await Assert.That((await rig.Flow.RequestStopAsync()).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
     }
 
@@ -245,7 +220,7 @@ public class StopNavigationFlowTests
         // stream, with no warning.
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.DuringClear = rig.None;
+        rig.DuringClear = rig.None;
 
         var result = await rig.Flow.RequestStopAsync();
         await Assert.That(result.Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
@@ -266,7 +241,7 @@ public class StopNavigationFlowTests
         // it is a replacement, not an unannounced course.
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.DuringClear = rig.None;
+        rig.DuringClear = rig.None;
 
         await rig.Flow.RequestStopAsync();
         rig.Advance(0.4);
@@ -313,7 +288,7 @@ public class StopNavigationFlowTests
         var client = new FakeSignalkClient();
         client.Connect();
         var warnings = new List<string>();
-        var api = new FakeCourseApi();
+        var api = new FakeCourseApi { Course = FakeCourseApi.Answering(), Command = FakeCourseApi.Accepting("clear") };
         using var flow = Plotter.StopOf(api, client, warnings.Add, time);
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
         await flow.RequestStopAsync();
@@ -351,7 +326,7 @@ public class StopNavigationFlowTests
         // the course stopped is the one tapped.
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.DuringClear = () => rig.Point(55.0, 12.0);
+        rig.DuringClear = () => rig.Point(55.0, 12.0);
 
         await rig.Flow.RequestStopAsync();
         rig.Point(55.0, 12.0);
@@ -368,11 +343,11 @@ public class StopNavigationFlowTests
         // replacement.
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.Gate = new TaskCompletionSource();
+        rig.Gate = new TaskCompletionSource();
 
         var request = rig.Flow.RequestStopAsync();
         await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Ok));
-        rig.Api.Gate.SetResult();
+        rig.Gate.SetResult();
         await request;
         rig.Point(55.0, 12.0);
 
@@ -680,7 +655,7 @@ public class StopNavigationFlowTests
             .IsEquivalentTo(pointGoes ? [] : new[] { StopNavigationFlow.StopNotConfirmedWarning });
         // Undo brings the route back, not the point.
         await rig.Flow.UndoAsync();
-        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 1, false)]);
+        await Assert.That(rig.Api.Calls).IsEquivalentTo(["clear", "activeRoute=r1 1 False"]);
     }
 
     // --- Cancel and Undo -----------------------------------------------------
@@ -742,11 +717,11 @@ public class StopNavigationFlowTests
         // The command failed, so the clear still out arms its stop.
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.Gate = new TaskCompletionSource();
+        rig.Gate = new TaskCompletionSource();
 
         var request = rig.Flow.RequestStopAsync();
         await rig.Flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Fail("refused")));
-        rig.Api.Gate.SetResult();
+        rig.Gate.SetResult();
         await request;
 
         await Assert.That(rig.Flow.StopInProgress).IsTrue();
@@ -759,12 +734,12 @@ public class StopNavigationFlowTests
     {
         using var rig = new Rig();
         rig.Point(54.6, 11.3);
-        rig.Api.Gate = new TaskCompletionSource();
+        rig.Gate = new TaskCompletionSource();
         var command = new TaskCompletionSource<ApiResult>();
 
         var stopping = rig.Flow.RequestStopAsync();
         var going = rig.Flow.SupersedeWithAsync(() => command.Task);
-        rig.Api.Gate.SetResult();
+        rig.Gate.SetResult();
         await stopping;
         await Assert.That(rig.Flow.StopInProgress).IsFalse();
         command.SetResult(succeeds ? ApiResult.Ok : ApiResult.Fail("refused"));
@@ -833,7 +808,7 @@ public class StopNavigationFlowTests
 
         await rig.Flow.UndoAsync();
 
-        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 2, false)]);
+        await Assert.That(rig.Api.Calls).IsEquivalentTo(["clear", "activeRoute=r1 2 False"]);
     }
 
     [Test]
@@ -844,8 +819,7 @@ public class StopNavigationFlowTests
         var r = await rig.Flow.UndoAsync();
 
         await Assert.That((r.Course.Error, r.Course.IsOutcomeUnknown)).IsEqualTo(("nothing to restore", false));
-        await Assert.That(rig.Api.RoutesSet).IsEmpty();
-        await Assert.That(rig.Api.PositionsSet).IsEmpty();
+        await Assert.That(rig.Api.Calls).IsEmpty();
     }
 
     [Test]
@@ -863,8 +837,7 @@ public class StopNavigationFlowTests
         var r = await rig.Flow.UndoAsync();
 
         await Assert.That(r.Course.Success).IsTrue();
-        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", leg, restoredReverse)]);
-        await Assert.That(rig.Api.PositionsSet).IsEmpty();
+        await Assert.That(rig.Api.Calls).IsEquivalentTo(["clear", $"activeRoute=r1 {leg} {restoredReverse}"]);
     }
 
     [Test]
@@ -878,7 +851,7 @@ public class StopNavigationFlowTests
         await Assert.That(stopped).IsEqualTo(new StopNavigationResult(StopNavigationOutcome.Stopped, CanUndo: false));
         var undone = await rig.Flow.UndoAsync();
         await Assert.That((undone.Course.Error, undone.Course.IsOutcomeUnknown)).IsEqualTo(("the leg of the route is not known", false));
-        await Assert.That(rig.Api.RoutesSet).IsEmpty();
+        await Assert.That(rig.Api.Calls).IsEquivalentTo(["clear"]);
     }
 
     [Test]
@@ -890,8 +863,7 @@ public class StopNavigationFlowTests
 
         await rig.Flow.UndoAsync();
 
-        await Assert.That(rig.Api.PositionsSet).IsEquivalentTo([(54.6, 11.3)]);
-        await Assert.That(rig.Api.RoutesSet).IsEmpty();
+        await Assert.That(rig.Api.Calls).IsEquivalentTo(["clear", "destinationPosition=54.6 11.3"]);
     }
 
     [Test]

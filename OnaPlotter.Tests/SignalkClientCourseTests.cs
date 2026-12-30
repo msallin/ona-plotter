@@ -33,7 +33,8 @@ public class SignalkClientCourseTests
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: TestAis.Atons(),
             radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New());
+            time: TestClock.New(),
+            tokens: new FakeTokens());
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return c;
     }

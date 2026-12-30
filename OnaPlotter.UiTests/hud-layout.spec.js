@@ -49,9 +49,9 @@ function buildDelta({ sog = 2.57, depth = 2.0, extra = [] } = {}) {
                 { path: 'navigation.headingTrue', value: 2.36 },               // ~135 deg (3 deg drift)
                 // Depth 2.0 m - below the 3.0 m default alarm threshold so
                 // the depth card shows its loudest variant: red bar fill,
-                // warning glyph, depth-danger digit colour. Path matches
-                // SignalkClient.SelfFastTierPaths (belowTransducer, not
-                // belowKeel which the app doesn't subscribe to).
+                // warning glyph, depth-danger digit colour. The HUD
+                // shows this path because nothing here sends belowKeel,
+                // which it prefers.
                 { path: 'environment.depth.belowTransducer', value: depth },
                 { path: 'environment.wind.angleApparent', value: 0.61 },       // ~35 deg STBD
                 { path: 'environment.wind.speedApparent', value: 9.0 },        // ~17.5 kn

@@ -93,7 +93,8 @@ public class SailSteerLabelTests
             serverNotifs: new ServerNotificationStore(),
             atons: TestAis.Atons(time),
             radarState: new RadarStateStore(time, new FakeBaseUrl()),
-            time: time);
+            time: time,
+            tokens: new FakeTokens());
         var polar = new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance);
         await polar.ImportAsync(PolarCsv);
 

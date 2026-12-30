@@ -5,8 +5,8 @@ using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Engine.Layers.Routes;
 
-/// <summary>What <see cref="RouteShape.Set"/> made of a route's points.</summary>
-internal enum RouteShapeResult
+/// <summary>What <see cref="WorldLine.Set"/> made of a route's points.</summary>
+internal enum WorldLineResult
 {
     /// <summary>The points it already holds.</summary>
     Unchanged,
@@ -25,7 +25,7 @@ internal enum RouteShapeResult
 /// go by that same copy. Points equal to the ones held cost a comparison and
 /// no allocation.
 /// </summary>
-internal sealed class RouteShape
+internal sealed class WorldLine
 {
     // Latitude, longitude per point.
     private double[] _geo = [];
@@ -50,19 +50,19 @@ internal sealed class RouteShape
     /// way round and from whichever copy its points are given.</summary>
     public double DrawnCenterX => (_min.X + _max.X) / 2 + Shift;
 
-    public RouteShapeResult Set(double[][]? coords)
+    public WorldLineResult Set(double[][]? coords)
     {
         if (!IsValid(coords))
         {
             Count = 0;
-            return RouteShapeResult.Invalid;
+            return WorldLineResult.Invalid;
         }
-        if (Holds(coords!)) return RouteShapeResult.Unchanged;
+        if (Holds(coords!)) return WorldLineResult.Unchanged;
         int n = coords!.Length;
         Resize(n);
         for (int i = 0; i < n; i++) Project(i, coords[i][0], coords[i][1]);
         if (n > 0) (_min, _max) = Polylines.Bounds(World);
-        return RouteShapeResult.Changed;
+        return WorldLineResult.Changed;
     }
 
     /// <summary>Takes an edit session's vertices, which are positions by

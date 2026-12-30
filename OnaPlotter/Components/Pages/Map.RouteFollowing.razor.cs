@@ -29,11 +29,11 @@ public partial class Map
     }
 
     public Task StartRouteAt(PressedSavedWaypoint waypoint) =>
-        StartRouteAsync(waypoint.Route.Id, RouteShape.PointsOf(waypoint.Route), waypoint.Index);
+        StartRouteAsync(waypoint.Route.Id, SavedRoutePoints.PointsOf(waypoint.Route), waypoint.Index);
 
     public PressedSavedWaypoint? NearestRouteWaypoint(string id) =>
         !Data.IsPositionStale && Data.Latitude is { } lat && Data.Longitude is { } lon
-            && _routes.Find(id) is { } route && RouteShape.Of(route).Line is { Length: > 1 } line
+            && _routes.Find(id) is { } route && SavedRoutePoints.Of(route).Line is { Length: > 1 } line
             ? new(route, RouteProgress.JoinIndex(line, lat, lon))
             : null;
 
@@ -47,7 +47,7 @@ public partial class Map
     // The points of a saved route are put together once for each version of it.
     private (SignalkRoute Route, RoutePoints? Points)? _listedSaved;
 
-    // Made once: the page renders on every data tick.
+    // Made once, not at every render of the page.
     private readonly Func<RoutePoints?> _listedPoints;
 
     private void ShowActiveRoutePoints() => OpenRoutePoints(null);
@@ -80,7 +80,7 @@ public partial class Map
     {
         if (_listedRouteId is not { } id) return _activeRouteSync?.DrawnPoints(Data);
         if (_routes.Find(id) is not { } route) return null;
-        if (!ReferenceEquals(route, _listedSaved?.Route)) _listedSaved = (route, RouteShape.PointsOf(route));
+        if (!ReferenceEquals(route, _listedSaved?.Route)) _listedSaved = (route, SavedRoutePoints.PointsOf(route));
         return _listedSaved?.Points;
     }
 
@@ -191,7 +191,7 @@ public partial class Map
     // from the hook. Dropping the anchor does clear the course
     // (AnchorWatchFlow.DropAsync).
     private Task NavigateRoute(SignalkRoute route) =>
-        StartRouteAsync(route.Id, RouteShape.PointsOf(route), 0);
+        StartRouteAsync(route.Id, SavedRoutePoints.PointsOf(route), 0);
 
     private async Task NavigateRouteAsync(string id, string label, RoutePoints? seen, int pointIndex, SeenLeg replaced)
     {

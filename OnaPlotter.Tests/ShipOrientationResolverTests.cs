@@ -34,11 +34,9 @@ public class ShipOrientationResolverTests
     }
 
     [Test]
-    public async Task Parse_CaseInsensitive_AndCommonAliases()
+    public async Task Parse_IgnoresCase()
     {
         await Assert.That(ShipOrientationResolver.Parse("HEADINGMAGNETIC")).IsEqualTo(ShipOrientationSource.HeadingMagnetic);
-        await Assert.That(ShipOrientationResolver.Parse("hdgMag")).IsEqualTo(ShipOrientationSource.HeadingMagnetic);
-        await Assert.That(ShipOrientationResolver.Parse("cogmag")).IsEqualTo(ShipOrientationSource.CogMagnetic);
     }
 
     [Test]
