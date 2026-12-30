@@ -21,7 +21,7 @@ namespace OnaPlotter.Tests;
 /// The fixtures use a head-on approach at close range so CPA is
 /// essentially zero and TCPA is distance / closing speed. The moored
 /// filter has a dwell, so exempting a near-stationary target requires
-/// two Check() calls (first tick tracks; 60s later skips). Tests
+/// two evaluations (first tick tracks; 60s later skips). Tests
 /// thread an explicit <c>now</c> through Ctx() to exercise this.
 /// </summary>
 public class CpaAlarmRuleTests
@@ -39,7 +39,7 @@ public class CpaAlarmRuleTests
 
     private static NavigationData OwnShipUnderway()
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", OwnCogRad);
         nav.Apply("navigation.speedOverGround", OwnSogMs);
@@ -70,7 +70,7 @@ public class CpaAlarmRuleTests
         DateTime? now = null)
     {
         return new AlarmEvaluationContext(
-            nav, vessels, settings, now ?? DateTime.UtcNow,
+            nav, vessels, settings, now ?? TestClock.FixedUtcNow,
             isSnoozed ?? (_ => false));
     }
 
@@ -81,7 +81,7 @@ public class CpaAlarmRuleTests
         threat.Name = null;
         threat.Callsign = "PD1234";
 
-        var alarm = TestCpaRule.Create().Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings()));
+        var alarm = TestCpaRule.Create().Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings()));
 
         await Assert.That(alarm!.TargetLabel).IsEqualTo("PD1234");
         await Assert.That(alarm.Message).StartsWith("PD1234: ");
@@ -95,7 +95,7 @@ public class CpaAlarmRuleTests
         var rule = TestCpaRule.Create();
         var nav = OwnShipUnderway();
         var threat = ThreatNorthOf(200, speedMs: 5, name: "MV Close");
-        var alarm = rule.Check(Ctx(nav, [threat], new FakeSettings()));
+        var alarm = rule.Only(Ctx(nav, [threat], new FakeSettings()));
 
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Title).IsEqualTo("CPA");
@@ -119,7 +119,7 @@ public class CpaAlarmRuleTests
         var nav = OwnShipUnderway();
         var threat = ThreatNorthOf(200, speedMs: 5, name: "MV Close");
         var settings = new FakeSettings { HarborMode = true };
-        await Assert.That(rule.Check(Ctx(nav, [threat], settings))).IsNull();
+        await Assert.That(rule.Only(Ctx(nav, [threat], settings))).IsNull();
     }
 
     [Test]
@@ -134,7 +134,7 @@ public class CpaAlarmRuleTests
         var nav = OwnShipUnderway();
         var threat = ThreatNorthOf(200, speedMs: 5);
         var settings = new FakeSettings { HarborMode = false };
-        await Assert.That(rule.Check(Ctx(nav, [threat], settings))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(nav, [threat], settings))).IsNotNull();
     }
 
     [Test]
@@ -143,11 +143,11 @@ public class CpaAlarmRuleTests
         // If own SOG is null the rule can't project - must return null
         // rather than compute on bogus defaults.
         var rule = TestCpaRule.Create();
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         // Intentionally no COG / SOG applied.
         var threat = ThreatNorthOf(200);
-        await Assert.That(rule.Check(Ctx(nav, [threat], new FakeSettings()))).IsNull();
+        await Assert.That(rule.Only(Ctx(nav, [threat], new FakeSettings()))).IsNull();
     }
 
     [Test]
@@ -160,12 +160,12 @@ public class CpaAlarmRuleTests
             Longitude = OwnLon,
             // No COG / SOG.
         };
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings()))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings()))).IsNull();
     }
 
     private static NavigationData OwnShipAt(double sogMs)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", OwnCogRad);
         nav.Apply("navigation.speedOverGround", sogMs);
@@ -185,9 +185,9 @@ public class CpaAlarmRuleTests
         berth.NavigationState = "moored";
         var t0 = TestClock.FixedUtcNow;
 
-        await Assert.That(rule.Check(Ctx(OwnShipAt(1.5 * Kn), [berth], new FakeSettings(), now: t0))!.Severity)
+        await Assert.That(rule.Only(Ctx(OwnShipAt(1.5 * Kn), [berth], new FakeSettings(), now: t0))!.Severity)
             .IsEqualTo(AlarmSeverity.Danger);
-        await Assert.That(rule.Check(Ctx(OwnShipAt(1.5 * Kn), [berth], new FakeSettings(), now: t0.AddSeconds(61)))!.Severity)
+        await Assert.That(rule.Only(Ctx(OwnShipAt(1.5 * Kn), [berth], new FakeSettings(), now: t0.AddSeconds(61)))!.Severity)
             .IsEqualTo(AlarmSeverity.Danger)
             .Because("the moored dwell no longer exempts a hull on our track");
     }
@@ -203,7 +203,7 @@ public class CpaAlarmRuleTests
         berth.Longitude = OwnLon + 20.0 / (111_320.0 * Math.Cos(OwnLat * Math.PI / 180));
         berth.NavigationState = "moored";
 
-        var alarm = rule.Check(Ctx(OwnShipAt(1.5 * Kn), [berth], new FakeSettings()));
+        var alarm = rule.Only(Ctx(OwnShipAt(1.5 * Kn), [berth], new FakeSettings()));
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(alarm.Audible).IsFalse();
     }
@@ -218,7 +218,7 @@ public class CpaAlarmRuleTests
         var moored = ThreatNorthOf(300, speedMs: 0.0, name: "Moored");
         moored.NavigationState = "moored";
 
-        var alarm = rule.Check(Ctx(OwnShipAt(6 * Kn), [moored], new FakeSettings()));
+        var alarm = rule.Only(Ctx(OwnShipAt(6 * Kn), [moored], new FakeSettings()));
 
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
@@ -232,7 +232,7 @@ public class CpaAlarmRuleTests
         var rule = TestCpaRule.Create();
         var stopped = ThreatNorthOf(600, speedMs: 0.0, name: "Stopped");
 
-        var alarm = rule.Check(Ctx(OwnShipAt(6 * Kn), [stopped], new FakeSettings()));
+        var alarm = rule.Only(Ctx(OwnShipAt(6 * Kn), [stopped], new FakeSettings()));
 
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(alarm.Audible).IsFalse()
@@ -253,8 +253,8 @@ public class CpaAlarmRuleTests
         // Fire on the first tick AND after the moored dwell would have
         // elapsed, so neither the nav-state path nor the SOG-dwell
         // heuristic can exempt it.
-        await Assert.That(rule.Check(Ctx(OwnShipAt(6 * Kn), [nuc], new FakeSettings(), now: t0))).IsNotNull();
-        await Assert.That(rule.Check(Ctx(OwnShipAt(6 * Kn), [nuc], new FakeSettings(), now: t0.AddSeconds(120)))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(OwnShipAt(6 * Kn), [nuc], new FakeSettings(), now: t0))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(OwnShipAt(6 * Kn), [nuc], new FakeSettings(), now: t0.AddSeconds(120)))).IsNotNull();
     }
 
     [Test]
@@ -271,8 +271,8 @@ public class CpaAlarmRuleTests
         target.NavigationState = navState;
         var t0 = TestClock.FixedUtcNow;
 
-        await Assert.That(rule.Check(Ctx(OwnShipAt(1 * Kn), [target], new FakeSettings(), now: t0))).IsNotNull();
-        await Assert.That(rule.Check(Ctx(OwnShipAt(1 * Kn), [target], new FakeSettings(), now: t0.AddSeconds(120)))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(OwnShipAt(1 * Kn), [target], new FakeSettings(), now: t0))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(OwnShipAt(1 * Kn), [target], new FakeSettings(), now: t0.AddSeconds(120)))).IsNotNull();
     }
 
     [Test]
@@ -284,7 +284,7 @@ public class CpaAlarmRuleTests
         var berth = ThreatNorthOf(40, speedMs: 0.0, name: "On berth");
         berth.NavigationState = "moored";
 
-        await Assert.That(rule.Check(Ctx(OwnShipAt(0.5 * Kn), [berth], new FakeSettings()))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipAt(0.5 * Kn), [berth], new FakeSettings()))).IsNull();
     }
 
     [Test]
@@ -295,7 +295,7 @@ public class CpaAlarmRuleTests
         // the filter into "ignore anyone under 2 kn".
         var rule = TestCpaRule.Create();
         var crawling = ThreatNorthOf(200, speedMs: 0.6, name: "Slow Mover");
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [crawling], new FakeSettings()))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [crawling], new FakeSettings()))).IsNotNull();
     }
 
     [Test]
@@ -305,7 +305,7 @@ public class CpaAlarmRuleTests
         // NOT fire. This is the spec: friends are never threats.
         var rule = TestCpaRule.Create();
         var buddy = ThreatNorthOf(200, name: "Sailing Companion", buddy: true);
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [buddy], new FakeSettings()))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [buddy], new FakeSettings()))).IsNull();
     }
 
     [Test]
@@ -314,7 +314,7 @@ public class CpaAlarmRuleTests
         var rule = TestCpaRule.Create();
         var threat = ThreatNorthOf(200);
         bool IsSnoozed(string ctx) => ctx == threat.Context;
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), IsSnoozed))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), IsSnoozed))).IsNull();
     }
 
     [Test]
@@ -343,8 +343,8 @@ public class CpaAlarmRuleTests
             };
         }
 
-        await Assert.That(rule.Check(Ctx(nav, [Crosser("vessels.outside", 0.25 * 1.1 * 1852)], settings))).IsNull();
-        var fired = rule.Check(Ctx(nav, [Crosser("vessels.inside", 0.25 * 0.5 * 1852)], settings));
+        await Assert.That(rule.Only(Ctx(nav, [Crosser("vessels.outside", 0.25 * 1.1 * 1852)], settings))).IsNull();
+        var fired = rule.Only(Ctx(nav, [Crosser("vessels.inside", 0.25 * 0.5 * 1852)], settings));
         await Assert.That(fired).IsNotNull();
         await Assert.That(fired!.Severity).IsEqualTo(AlarmSeverity.Danger);
     }
@@ -357,7 +357,7 @@ public class CpaAlarmRuleTests
         var rule = TestCpaRule.Create();
         var threat = ThreatNorthOf(600);
         threat.Longitude = OwnLon + 80.0 / (111_320 * Math.Cos(OwnLat * Math.PI / 180));
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings()))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings()))).IsNull();
     }
 
     [Test]
@@ -372,7 +372,7 @@ public class CpaAlarmRuleTests
         // the test threshold rather than the production default (which
         // is allowed to drift).
         var settings = new FakeSettings { TcpaAlarmMin = 30.0 };
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [threat], settings))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [threat], settings))).IsNull();
     }
 
     [Test]
@@ -389,7 +389,7 @@ public class CpaAlarmRuleTests
         // = 0.1, TcpaAlarmMin = 30) the projected CPA of ~0 clears
         // the alarm tier and the alarm fires.
         var threat = ThreatNorthOf(metresNorth: 1296, speedMs: 5);
-        await Assert.That(rule.Check(Ctx(nav, [threat], new FakeSettings()))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(nav, [threat], new FakeSettings()))).IsNotNull();
     }
 
     [Test]
@@ -407,19 +407,6 @@ public class CpaAlarmRuleTests
 
         await Assert.That(alarms.Select(a => a.TargetKey!)).IsEquivalentTo([far.Context, near.Context]);
         await Assert.That(alarms.All(a => a.RuleId == AlarmRuleId.Cpa)).IsTrue();
-    }
-
-    [Test]
-    public async Task Check_ReturnsMostImminentTarget()
-    {
-        // The single-result view is the most imminent threat, not the
-        // first in enumeration order.
-        var rule = TestCpaRule.Create();
-        var far = ThreatNorthOf(600, name: "Far");
-        var near = ThreatNorthOf(200, name: "Near");
-        var alarm = rule.Check(Ctx(OwnShipUnderway(), [far, near], new FakeSettings()));
-
-        await Assert.That(alarm!.TargetKey).IsEqualTo(near.Context);
     }
 
     [Test]
@@ -460,7 +447,7 @@ public class CpaAlarmRuleTests
         nav.Apply("navigation.speedOverGround", OwnSogMs);
         var threat = ThreatNorthOf(1500, speedMs: 5, name: "Head-on");
 
-        await Assert.That(rule.Check(Ctx(nav, [threat], new FakeSettings()))).IsNotNull();
+        await Assert.That(rule.Only(Ctx(nav, [threat], new FakeSettings()))).IsNotNull();
     }
 
     [Test]
@@ -474,7 +461,7 @@ public class CpaAlarmRuleTests
         var threat = ThreatNorthOf(3000, speedMs: 5, name: "Closing");
         threat.PositionUpdatedUtc = t0.AddSeconds(-120);
 
-        var alarm = rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), now: t0));
+        var alarm = rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), now: t0));
 
         await Assert.That(alarm!.TimeToEventMinutes!.Value).IsEqualTo(4.0).Within(0.05);
     }
@@ -487,7 +474,7 @@ public class CpaAlarmRuleTests
         var threat = ThreatNorthOf(200, speedMs: 5, name: "Lost");
         threat.PositionUpdatedUtc = t0 - OnaPlotter.Utilities.AisDeadReckoning.MaxProjectionAge - TimeSpan.FromSeconds(1);
 
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), now: t0))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), now: t0))).IsNull();
     }
 
     [Test]
@@ -496,7 +483,7 @@ public class CpaAlarmRuleTests
         // A fresh rule with an empty vessel list returns null, which
         // AlarmManager uses to auto-clear any stale CPA entry.
         var rule = TestCpaRule.Create();
-        await Assert.That(rule.Check(Ctx(OwnShipUnderway(), [], new FakeSettings()))).IsNull();
+        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [], new FakeSettings()))).IsNull();
     }
 
     [Test]
@@ -519,7 +506,7 @@ public class CpaAlarmRuleTests
         // stationary boat in an anchorage does not sound the klaxon on
         // every passing vessel.
         var rule = TestCpaRule.Create();
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 0.0);  // anchored
@@ -542,7 +529,7 @@ public class CpaAlarmRuleTests
         // A 10 kn boat keeps the chosen limits even toward an anchored
         // yacht: inside the warning distance it warns, but with no bow to
         // cross only the passing distance (50 m) could sound the alarm.
-        var alarm = rule.Check(Ctx(nav, [passing], new FakeSettings { CpaAlarmNm = 0.5 }));
+        var alarm = rule.Only(Ctx(nav, [passing], new FakeSettings { CpaAlarmNm = 0.5 }));
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
     }
 
@@ -550,12 +537,12 @@ public class CpaAlarmRuleTests
     public async Task Banner_WithoutADutyToName_EndsWithTheTime()
     {
         // No duty is named from an uncorrected magnetic course.
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(OwnLat, OwnLon);
         nav.Apply("navigation.courseOverGroundMagnetic", OwnCogRad);
         nav.Apply("navigation.speedOverGround", OwnSogMs);
 
-        var alarm = TestCpaRule.Create().Check(Ctx(nav, [ThreatNorthOf(200)], new FakeSettings()));
+        var alarm = TestCpaRule.Create().Only(Ctx(nav, [ThreatNorthOf(200)], new FakeSettings()));
 
         await Assert.That(alarm!.Message).EndsWith("′");
     }
@@ -572,7 +559,7 @@ public class CpaAlarmRuleTests
         crosser.CourseOverGround = 1.5 * Math.PI;
         crosser.NavigationState = state;
 
-        var alarm = TestCpaRule.Create().Check(
+        var alarm = TestCpaRule.Create().Only(
             Ctx(OwnShipUnderway(), [crosser], new FakeSettings { OwnVesselType = Colregs.VesselType.Sail }));
 
         await Assert.That(alarm!.Message).EndsWith($"′ - {expected}");
@@ -606,7 +593,7 @@ public class CpaAlarmRuleTests
         var threat = ThreatNorthOf(200);
         source.Covered.Add(threat.Context);
 
-        var alarm = rule.Check(Ctx(OwnShipUnderway(), [threat], new FakeSettings()));
+        var alarm = rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings()));
 
         await Assert.That(alarm).IsNotNull();
     }
@@ -615,7 +602,7 @@ public class CpaAlarmRuleTests
     public async Task Message_KeepsTheCompactCpaFormat()
     {
         var rule = TestCpaRule.Create();
-        var alarm = rule.Check(Ctx(OwnShipUnderway(), [ThreatNorthOf(600, name: "ALPHA")], new FakeSettings()));
+        var alarm = rule.Only(Ctx(OwnShipUnderway(), [ThreatNorthOf(600, name: "ALPHA")], new FakeSettings()));
 
         // Head-on at 600 m, closing 10 m/s: CPA ~0, TCPA 1 min.
         await Assert.That(alarm!.Message).StartsWith("ALPHA: CPA 0.00nm T -1′");

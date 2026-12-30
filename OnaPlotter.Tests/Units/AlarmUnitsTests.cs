@@ -17,7 +17,7 @@ public class AlarmUnitsTests
 
     private static IAlarmRule[] Rules() =>
     [
-        new ShallowAlarmRule(), new AnchorDragAlarmRule(), new AnchorTideAlarmRule(), new WindShiftAlarmRule(),
+        new ShallowAlarmRule(), new AnchorDragAlarmRule(), new AnchorTideAlarmRule(TestClock.New()), new WindShiftAlarmRule(),
         new AisSartAlarmRule(), TestCpaRule.Create(),
     ];
 
@@ -122,7 +122,7 @@ public class AlarmUnitsTests
         nav.ApplyString("environment.tide.timeLow", Now.AddHours(3).ToString("o"));
         nav.Apply("environment.tide.stationDistance", 80_000);
 
-        string message = new AnchorTideAlarmRule().Check(In(UnitSystem.ImperialUs, nav))!.Message;
+        string message = new AnchorTideAlarmRule(TestClock.New()).Check(In(UnitSystem.ImperialUs, nav))!.Message;
 
         await Assert.That(message).Contains("(1.6ft short)");
         await Assert.That(message).Contains("tide station 50 mi away");
@@ -133,7 +133,7 @@ public class AlarmUnitsTests
     {
         var nav = new NavigationData();
         nav.ApplyPosition(47, -3);
-        string beacon = new AisSartAlarmRule().Check(In(UnitSystem.Metric, nav, null, Vessel(Beacon, "RAFT", 47.01, -3, 0, 0)))!.Message;
+        string beacon = new AisSartAlarmRule().Only(In(UnitSystem.Metric, nav, null, Vessel(Beacon, "RAFT", 47.01, -3, 0, 0)))!.Message;
         await Assert.That(beacon).IsEqualTo("RAFT 1.11km");
         await Assert.That(CpaAlarmFormat.Message("ALPHA", 463, 5.4, "", UnitSystem.Metric)).IsEqualTo("ALPHA: CPA 0.46km T -5′");
         await Assert.That(CpaAlarmFormat.Message("ALPHA", 463, -1, "", UnitSystem.ImperialUk)).IsEqualTo("ALPHA: CPA 0.29mi passing");

@@ -13,10 +13,9 @@ namespace OnaPlotter.Services.Alarms;
 /// Silent while disconnected: every field is stale then, and the
 /// connection-lost signal already covers it. Silent when no fix was ever
 /// received (a boat without GPS on the network). Auto-clears on the next
-/// fix. Priority just below grounding, above DEADMAN and collision,
-/// because it disables the collision alarm.
+/// fix.
 /// </remarks>
-public sealed class PositionLostAlarmRule : IAlarmRule
+public sealed class PositionLostAlarmRule : SingleAlarmRule
 {
     private readonly ISignalkClient _client;
 
@@ -25,12 +24,12 @@ public sealed class PositionLostAlarmRule : IAlarmRule
         _client = client;
     }
 
-    public AlarmRuleId Id => AlarmRuleId.PositionLost;
+    public override AlarmRuleId Id => AlarmRuleId.PositionLost;
     private const string Title = "POSITION LOST";
-    public int Priority => 120;
-    public bool AutoClear => true;
+    public override int Priority => AlarmPriorities.PositionLost;
+    public override bool AutoClear => true;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         if (!_client.IsConnected) return null;
         var data = ctx.Data;
@@ -50,7 +49,7 @@ public sealed class PositionLostAlarmRule : IAlarmRule
         {
             // The fix still comes, but SOG / COG went silent: CPA has no own
             // motion to project and would otherwise stop without a word.
-            message = "No SOG / COG for 30 s or more - CPA alarm paused";
+            message = $"No SOG / COG for {InstrumentFreshness.LostAfter.TotalSeconds:0} s or more - CPA alarm paused";
         }
         else
         {

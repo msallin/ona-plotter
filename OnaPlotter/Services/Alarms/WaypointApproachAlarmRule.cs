@@ -28,7 +28,7 @@ namespace OnaPlotter.Services.Alarms;
 /// expose dismissal state to rules. <see cref="AutoAdvanceService"/> takes
 /// the banner away once the course has moved on.
 /// </remarks>
-public sealed class WaypointApproachAlarmRule(ServerNotificationStore notifications) : IAlarmRule
+public sealed class WaypointApproachAlarmRule(ServerNotificationStore notifications) : SingleAlarmRule
 {
     /// <summary>How long an arrival is news once the course has moved on:
     /// long enough to hear the alarm (it beeps every 3 s) and read the
@@ -41,10 +41,10 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
     internal static bool IsNews(CourseArrival arrival, DateTime nowUtc) =>
         nowUtc >= arrival.AtUtc && nowUtc - arrival.AtUtc < PassedHold;
 
-    public AlarmRuleId Id => AlarmRuleId.Approach;
+    public override AlarmRuleId Id => AlarmRuleId.Approach;
     private const string Title = "APPROACH";
-    public int Priority => 250;  // below SHALLOW (100) and CPA (200)
-    public bool AutoClear => false;
+    public override int Priority => AlarmPriorities.Approach;
+    public override bool AutoClear => false;
 
     // The (lat, lon) of the waypoint we've already alarmed for on the
     // current entry into the radius. (null, null) means "not armed" -
@@ -60,7 +60,7 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
 
     internal static string TargetKeyOf(double lat, double lon) => $"{lat:F5}|{lon:F5}";
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         // Followed in both modes, so that switching raises no old arrival.
         var arrival = ctx.Data.LastArrival;

@@ -23,41 +23,26 @@ public interface IAlarmRule
     /// Relative priority, used only as the last tie-break when ordering
     /// the active stack (<see cref="IAlarmManager.ActiveAlarms"/>).
     /// Every rule is evaluated on every tick regardless of priority.
-    /// Conventions: 100 = shallow / grounding, 200 = collision,
-    /// 300 = wind shift.
+    /// The values stand in <see cref="Alarms.AlarmPriorities"/>.
     /// </summary>
     int Priority { get; }
 
     /// <summary>
-    /// When true, the banner auto-clears as soon as <see cref="Check"/>
-    /// stops returning an alarm (SHALLOW, CPA). When false, the banner
+    /// When true, the banner auto-clears as soon as <see cref="CheckMany"/>
+    /// stops returning its alarm (SHALLOW, CPA). When false, the banner
     /// latches until the user dismisses it (WIND SHIFT - a transient
     /// notification, not a continuously-true condition).
     /// </summary>
     bool AutoClear { get; }
 
     /// <summary>
-    /// Evaluates the rule against the current snapshot. Return null to say
-    /// "no alarm"; return an AlarmInfo to raise / update. Must be cheap
-    /// because it runs on every Evaluate tick. Single-output rules
-    /// implement this; the manager wraps the result through
-    /// <see cref="CheckMany"/>.
+    /// Every alarm the rule has against the current snapshot, none when there
+    /// is nothing to tell; several where alarms can stand at once (server
+    /// notifications, distress beacons). Runs on every Evaluate tick, so it
+    /// must be cheap. A rule with at most one derives from
+    /// <see cref="Alarms.SingleAlarmRule"/>.
     /// </summary>
-    AlarmInfo? Check(AlarmEvaluationContext ctx);
-
-    /// <summary>
-    /// Multi-output variant for rules that surface several simultaneous
-    /// alarms (e.g. a server-notification feed where depth + anchor +
-    /// collision can all be active at once). Default wraps
-    /// <see cref="Check"/> as a one-or-zero sequence so existing
-    /// single-output rules don't have to change. Override when the rule
-    /// genuinely emits more than one alarm per tick.
-    /// </summary>
-    IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
-    {
-        var single = Check(ctx);
-        if (single is not null) yield return single;
-    }
+    IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx);
 
     /// <summary>
     /// Called by <see cref="AlarmManager"/> immediately after the user

@@ -36,7 +36,7 @@ public class WindShiftAlarmRuleTests
         public void Blow(double minutes, Func<int, double> twd, double? tws = null) =>
             Watching(minutes, i => Wind(twd(i), tws));
 
-        public void Silence(double minutes) => Watching(minutes, _ => new NavigationData());
+        public void Silence(double minutes) => Watching(minutes, _ => new NavigationData(TestClock.New()));
 
         public void Watching(double minutes, Func<int, NavigationData> data)
         {
@@ -50,7 +50,7 @@ public class WindShiftAlarmRuleTests
 
     private static NavigationData Wind(double twdDeg, double? twsKn = null)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         nav.Apply("environment.wind.directionTrue", twdDeg * DegToRad);
         if (twsKn is double kn) nav.Apply("environment.wind.speedTrue", kn * KnotsToMs);
         return nav;

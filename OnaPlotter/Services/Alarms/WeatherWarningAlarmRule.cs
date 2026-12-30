@@ -48,15 +48,12 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
 
     public AlarmRuleId Id => AlarmRuleId.Weather;
     private const string Title = "WEATHER";
-    /// <summary>Below WIND SHIFT (300): an advisory about the hours
-    /// ahead, not something happening to the boat now.</summary>
-    public int Priority => 400;
+    public int Priority => AlarmPriorities.Weather;
     public bool AutoClear => true;
 
     private readonly WeatherForecastStore _store;
     private readonly ServerNotificationStore _notifications;
     private readonly TimeProvider _time;
-    private readonly Lock _gate = new();
     private readonly HashSet<string> _dismissed = new(StringComparer.Ordinal);
 
     public WeatherWarningAlarmRule(WeatherForecastStore store, ServerNotificationStore notifications, TimeProvider time)
@@ -65,8 +62,6 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
         _notifications = notifications;
         _time = time;
     }
-
-    public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
 
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {
@@ -84,7 +79,7 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
         {
             if (!IsActive(w, ctx.Now, out var end)) continue;
             if (asOf is not null && w.StartUtc is null && w.EndUtc is null) continue;
-            if (IsDismissed(w.Key) || ctx.IsSnoozed(w.Key)) continue;
+            if (_dismissed.Contains(w.Key) || ctx.IsSnoozed(w.Key)) continue;
             if (notificationsPresent && RaisedByNotification(w)) continue;
             string? until = end is DateTime e ? WeatherFormat.Clock(e, ctx.Now, _time.LocalTimeZone) : null;
             yield return new AlarmInfo(
@@ -101,8 +96,7 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
 
     public void OnDismissed(AlarmInfo dismissed, DateTime at)
     {
-        if (dismissed.TargetKey is not { } key) return;
-        lock (_gate) _dismissed.Add(key);
+        if (dismissed.TargetKey is { } key) _dismissed.Add(key);
     }
 
     /// <summary>
@@ -171,17 +165,9 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
         return false;
     }
 
-    private bool IsDismissed(string key)
-    {
-        lock (_gate) return _dismissed.Contains(key);
-    }
-
     private void ForgetDismissedNotIn(IReadOnlyList<WeatherWarning> warnings)
     {
-        lock (_gate)
-        {
-            if (_dismissed.Count == 0) return;
-            _dismissed.RemoveWhere(k => !warnings.Any(w => w.Key == k));
-        }
+        if (_dismissed.Count == 0) return;
+        _dismissed.RemoveWhere(k => !warnings.Any(w => w.Key == k));
     }
 }

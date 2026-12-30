@@ -296,24 +296,10 @@ public class CollisionAlertsAlarmRuleTests
     }
 
     [Test]
-    public async Task Check_ReturnsTheMostImminent()
-    {
-        var r = new Rig();
-        r.Store.Apply(PluginPath, "alarm", "m", collision: Data(tcpaS: 600));
-        r.Store.Apply(CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
-            collision: Data(tcpaS: 60, targetRef: "vessels.urn:mrn:imo:mmsi:999999999"));
-
-        var a = r.Rule.Check(new AlarmEvaluationContext(new NavigationData(), [], r.Settings, r.Now, _ => false));
-
-        await Assert.That(a!.TargetKey).IsEqualTo("vessels.urn:mrn:imo:mmsi:999999999");
-    }
-
-    [Test]
     public async Task EmptyStore_NothingAndNoThrow()
     {
         var r = new Rig();
         await Assert.That(r.Check()).IsEmpty();
-        await Assert.That(r.Rule.Check(new AlarmEvaluationContext(new NavigationData(), [], r.Settings, r.Now, _ => false))).IsNull();
     }
 
     [Test]

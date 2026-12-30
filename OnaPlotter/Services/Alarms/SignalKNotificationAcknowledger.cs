@@ -83,17 +83,4 @@ public sealed record SignalKNotificationAcknowledger : IAlarmAcknowledger
             _monitor.ReportException(action, _id, ex);
         }
     }
-
-    public bool Equals(SignalKNotificationAcknowledger? other) =>
-        other is not null
-        && ReferenceEquals(_api, other._api)
-        && ReferenceEquals(_monitor, other._monitor)
-        && _id == other._id
-        && CanAcknowledge == other.CanAcknowledge
-        && CanSilence == other.CanSilence;
-
-    public override int GetHashCode() =>
-        HashCode.Combine(
-            System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_api),
-            _id, CanAcknowledge, CanSilence);
 }

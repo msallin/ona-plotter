@@ -118,8 +118,8 @@ public class AlarmRuleIdTests
         [
             new ShallowAlarmRule(),
             new AnchorDragAlarmRule(),
-            new AnchorTideAlarmRule(),
-            new DeadmanAlarmRule(new DeadmanTracker(TimeProvider.System)),
+            new AnchorTideAlarmRule(TestClock.New()),
+            new DeadmanAlarmRule(new DeadmanTracker(TestClock.New())),
             TestCpaRule.Create(),
             new HazardousRegionAlarmRule(Services.Resources.ResourceStoreTests.NewStore()),
             new WindShiftAlarmRule(),

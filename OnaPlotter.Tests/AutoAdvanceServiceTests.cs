@@ -62,15 +62,15 @@ public class AutoAdvanceServiceTests
         }
     }
 
-    private sealed class ApproachRule : IAlarmRule
+    private sealed class ApproachRule : SingleAlarmRule
     {
-        public AlarmRuleId Id => AlarmRuleId.Approach;
+        public override AlarmRuleId Id => AlarmRuleId.Approach;
         public string Title => "APPROACH";
-        public int Priority => 250;
-        public bool AutoClear => false;
+        public override int Priority => 250;
+        public override bool AutoClear => false;
         public bool Fire { get; set; } = true;
         public string? Key { get; set; }
-        public AlarmInfo? Check(AlarmEvaluationContext ctx) =>
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx) =>
             Fire ? new AlarmInfo(Id, Title, "100 m to WP", AlarmSeverity.Warn, TargetKey: Key
                 ?? WaypointApproachAlarmRule.TargetKeyOf(ctx.Data.CourseNextPointLatitude ?? 0, ctx.Data.CourseNextPointLongitude ?? 0)) : null;
     }

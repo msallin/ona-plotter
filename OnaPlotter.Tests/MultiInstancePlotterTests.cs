@@ -103,12 +103,12 @@ public class MultiInstancePlotterTests
     /// script when local alarms fire. Mirrors the test stub in
     /// AlarmManagerTests but keeps the multi-instance fixture self-
     /// contained so the file can be read top-to-bottom.</summary>
-    private sealed class LocalStubRule : IAlarmRule
+    private sealed class LocalStubRule : SingleAlarmRule
     {
-        public AlarmRuleId Id => TestRuleIds.For(Title);
+        public override AlarmRuleId Id => TestRuleIds.For(Title);
         public string Title { get; }
-        public int Priority { get; }
-        public bool AutoClear => true;
+        public override int Priority { get; }
+        public override bool AutoClear => true;
         public bool ShouldFire { get; set; } = true;
         public string Message { get; set; } = "msg";
         public AlarmSeverity Severity { get; set; }
@@ -131,12 +131,12 @@ public class MultiInstancePlotterTests
             PublishPath = publishPath;
         }
 
-        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx)
             => ShouldFire
                 ? new AlarmInfo(Id, Title, Message, Severity, TargetKey, TargetKey)
                 : null;
 
-        public string? GetPublishPath(AlarmInfo alarm)
+        public override string? GetPublishPath(AlarmInfo alarm)
         {
             // Prefer the explicitly-set path; fall back to a title-
             // based default that mirrors the production rules so older

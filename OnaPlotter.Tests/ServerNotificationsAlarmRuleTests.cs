@@ -90,7 +90,7 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task CheckMany_EmptyStore_YieldsNothing()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var rule = NewRule(store);
         var ctx = MakeContext();
 
@@ -103,9 +103,8 @@ public class ServerNotificationsAlarmRuleTests
     public async Task CheckMany_MultipleNotifications_AllSurface()
     {
         // Multi-output proof: simultaneous depth + anchor + collision
-        // all reach the alarm stack as distinct entries. Single-output
-        // rules (Check) couldn't return them all.
-        var store = new ServerNotificationStore();
+        // all reach the alarm stack as distinct entries.
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply("notifications.environment.depth.belowTransducer", "alarm", "shallow");
         store.Apply("notifications.navigation.anchor.position", "alarm", "dragging");
         store.Apply("notifications.security.collision.proximity", "warn", "close");
@@ -120,27 +119,13 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task Check_AlwaysReturnsNull()
-    {
-        // Rule contract: single-output Check is the IAlarmRule default
-        // path, but ServerNotificationsAlarmRule speaks via CheckMany.
-        // Check must return null so the manager doesn't double-add a
-        // bogus alarm with the placeholder title.
-        var store = new ServerNotificationStore();
-        store.Apply("notifications.foo", "alarm", "msg");
-        var rule = NewRule(store);
-
-        await Assert.That(rule.Check(MakeContext())).IsNull();
-    }
-
-    [Test]
     public async Task AutoClear_True_SoStackEntriesDropWhenStoreClears()
     {
         // The rule's contract with AlarmManager: when CheckMany no
         // longer yields a path, the manager auto-drops it from the
         // active stack. Required for the "server cleared the
         // notification" case to remove the banner without user action.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var rule = NewRule(store);
         await Assert.That(rule.AutoClear).IsTrue();
     }
@@ -219,7 +204,7 @@ public class ServerNotificationsAlarmRuleTests
         // alarm would render twice - once from the originating
         // client-side rule, once from the publish echo via the
         // bridge.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply("notifications.environment.depth.belowSurface",
             "alarm", "shallow");
         store.Apply("notifications.environment.wind.shift",
@@ -250,7 +235,7 @@ public class ServerNotificationsAlarmRuleTests
         // window is active. Without this the snooze is a no-op for
         // server-emitted notifications because the rule re-asserts
         // the alarm on every Evaluate tick.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply("notifications.environment.depth.belowSurface",
             "warn", "shallow");
         store.Apply("notifications.navigation.anchor.position",
@@ -258,8 +243,8 @@ public class ServerNotificationsAlarmRuleTests
         var rule = NewRule(store);
         var snoozed = new HashSet<string> { "notifications.environment.depth.belowSurface" };
         var ctx = new AlarmEvaluationContext(
-            new NavigationData(), [], new FakeSettings(),
-            DateTime.UtcNow, key => snoozed.Contains(key));
+            new NavigationData(TestClock.New()), [], new FakeSettings(),
+            TestClock.FixedUtcNow, key => snoozed.Contains(key));
 
         var hits = rule.CheckMany(ctx).ToArray();
 
@@ -290,10 +275,10 @@ public class ServerNotificationsAlarmRuleTests
 
     private static AlarmEvaluationContext MakeContext()
     {
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         var settings = new FakeSettings();
         return new AlarmEvaluationContext(
-            data, [], settings, DateTime.UtcNow, _ => false);
+            data, [], settings, TestClock.FixedUtcNow, _ => false);
     }
 
     // --- Audible / mute capability ------------------------------------
@@ -401,11 +386,11 @@ public class ServerNotificationsAlarmRuleTests
     {
         // CollisionAlertsAlarmRule shows these in the CPA format; the
         // bridge must not show them a second time.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply("notifications.navigation.closestApproach.urn:mrn:imo:mmsi:211234567", "alarm", "m");
         store.Apply("notifications.environment.depth.belowKeel", "alarm", "shallow");
         var rule = NewRule(store);
-        var ctx = new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(),
+        var ctx = new AlarmEvaluationContext(new NavigationData(TestClock.New()), [], new FakeSettings(),
             TestClock.FixedUtcNow, _ => false);
 
         var alarms = rule.CheckMany(ctx).ToList();
@@ -417,11 +402,11 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task AcknowledgedNotification_HiddenUntilItGetsWorse()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var acked = new NotificationStatus(false, true, true, true);
         store.Apply("notifications.environment.depth.belowKeel", "warn", "shallow", status: acked);
         var rule = NewRule(store);
-        var ctx = new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(),
+        var ctx = new AlarmEvaluationContext(new NavigationData(TestClock.New()), [], new FakeSettings(),
             TestClock.FixedUtcNow, _ => false);
         await Assert.That(rule.CheckMany(ctx)).IsEmpty();
 
@@ -440,7 +425,7 @@ public class ServerNotificationsAlarmRuleTests
     private const string BridgedMmsiPath = "notifications.security.collision.urn_mrn_imo_mmsi_211234567";
 
     private static AlarmEvaluationContext CtxWith(FakeSettings? settings = null, Func<string, bool>? snoozed = null)
-        => new(new NavigationData(), [], settings ?? new FakeSettings(), TestClock.FixedUtcNow, snoozed ?? (_ => false));
+        => new(new NavigationData(TestClock.New()), [], settings ?? new FakeSettings(), TestClock.FixedUtcNow, snoozed ?? (_ => false));
 
     private static List<string> BridgedKeys(ServerNotificationStore store, AlarmEvaluationContext ctx)
         => NewRule(store).CheckMany(ctx).Select(a => a.TargetKey!).ToList();
@@ -455,7 +440,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         // The plugin only warns but the older plotter's own rule alarms:
         // the danger must not be swallowed by a warning.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(PluginMmsiPath, pluginState, "m");
         store.Apply(BridgedMmsiPath, bridgedState, "CPA");
         await Assert.That(BridgedKeys(store, CtxWith()).Contains(BridgedMmsiPath)).IsEqualTo(bridgedShows);
@@ -464,7 +449,7 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task BridgedCollision_OtherTarget_StillShows()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(PluginMmsiPath, "alarm", "m");
         store.Apply("notifications.security.collision.urn_mrn_imo_mmsi_999999999", "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith()))
@@ -474,7 +459,7 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task BridgedCollision_NoPluginAlarm_StillShows()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(BridgedMmsiPath, "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith())).IsEquivalentTo(new[] { BridgedMmsiPath });
     }
@@ -482,7 +467,7 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task BridgedCollision_PluginAlarmAcknowledged_StillShows()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(PluginMmsiPath, "alarm", "m", status: new NotificationStatus(false, true, true, true));
         store.Apply(BridgedMmsiPath, "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith())).IsEquivalentTo(new[] { BridgedMmsiPath });
@@ -491,7 +476,7 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task BridgedCollision_PluginAlarmSnoozed_StillShows()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(PluginMmsiPath, "alarm", "m");
         store.Apply(BridgedMmsiPath, "alarm", "CPA");
         var ctx = CtxWith(snoozed: key => key == "vessels.urn:mrn:imo:mmsi:211234567");
@@ -503,7 +488,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         // The plugin's emergency shows through the snooze, so the older
         // plotter's alarm would be the same boat twice.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(PluginMmsiPath, "emergency", "m");
         store.Apply(BridgedMmsiPath, "alarm", "CPA");
         var ctx = CtxWith(snoozed: key => key == "vessels.urn:mrn:imo:mmsi:211234567");
@@ -515,7 +500,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         var settings = new FakeSettings();
         settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(PluginMmsiPath, "alarm", "m");
         store.Apply(BridgedMmsiPath, "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith(settings))).IsEquivalentTo(new[] { BridgedMmsiPath });
@@ -525,7 +510,7 @@ public class ServerNotificationsAlarmRuleTests
     public async Task BridgedCollision_RadarTarget_MatchesThePluginsRadarAlarm()
     {
         // Plugin: targets.radar:nav1-17; older plotter: radar.nav1.17.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply("notifications.navigation.closestApproach.radar:nav1-17", "alarm", "m");
         store.Apply("notifications.security.collision.radar_nav1_17", "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith())).IsEmpty();
@@ -539,7 +524,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         // Snoozed while it was an alarm: becoming an emergency brings it back.
         path ??= DerivedDataKey;
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var snoozed = CtxWith(snoozed: _ => true);
         store.Apply(path, "alarm", "m");
         await Assert.That(NewRule(store).CheckMany(snoozed)).IsEmpty();
@@ -563,13 +548,13 @@ public class ServerNotificationsAlarmRuleTests
         ais.Apply("vessels.urn:mrn:imo:mmsi:211234567", "navigation.position",
             System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = 1.0, longitude = 2.0 }));
         ais.Apply("vessels.urn:mrn:imo:mmsi:211234567", "name", "ALPHA");
-        return new(new NavigationData(), ais.GetVessels(), new FakeSettings(), TestClock.FixedUtcNow, snoozed ?? (_ => false));
+        return new(new NavigationData(TestClock.New()), ais.GetVessels(), new FakeSettings(), TestClock.FixedUtcNow, snoozed ?? (_ => false));
     }
 
     [Test]
     public async Task DerivedDataAlarm_ShownAsCpaForItsBoat()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(DerivedDataKey, "alarm", "Crossing vessel ALPHA 2.51 m away in 1.56  minutes",
             id: "dd-1", status: new NotificationStatus(false, false, true, true),
             targetRef: "vessels.urn:mrn:imo:mmsi:211234567", source: "derived-data");
@@ -589,7 +574,7 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task DerivedDataAlarm_ABoatWithoutAName_IsCalledByItsCallSign()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(DerivedDataKey, "warn", null, source: "derived-data");
         var boat = new AisVessel("vessels.urn:mrn:imo:mmsi:211234567") { Callsign = "PD1234", Mmsi = "211234567" };
 
@@ -604,7 +589,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         // Unknown boat, URN in the text, no `other`: target from the path,
         // MMSI for a name.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(DerivedDataKey, "warn", "Crossing vessel urn:mrn:imo:mmsi:211234567 0.1 m away", source: "derived-data");
         store.Apply(ClosestApproachPublishers.OtherPublisherKey(
             "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:333333333", "derived-data"), "warn", null);
@@ -624,7 +609,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         // The per-vessel snooze (the boat's context) covers it, as it does
         // the local CPA alarm on the same boat; the path is not the key.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(DerivedDataKey, "alarm", "m", targetRef: "vessels.urn:mrn:imo:mmsi:211234567");
 
         await Assert.That(NewRule(store).CheckMany(CtxWithAlpha(k => k == "vessels.urn:mrn:imo:mmsi:211234567"))).IsEmpty();
@@ -634,7 +619,7 @@ public class ServerNotificationsAlarmRuleTests
     [Test]
     public async Task DerivedDataAlarm_AcknowledgedHiddenUntilWorse()
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var acked = new NotificationStatus(false, true, true, true);
         store.Apply(DerivedDataKey, "warn", "m", status: acked);
         await Assert.That(NewRule(store).CheckMany(CtxWith())).IsEmpty();
@@ -647,7 +632,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         // Only the Collision Alerts plugin's showing alarm hides the bridged
         // duplicate; Derived Data's is its own alarm.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(DerivedDataKey, "alarm", "m", targetRef: "vessels.urn:mrn:imo:mmsi:211234567");
         store.Apply(BridgedMmsiPath, "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith()))
@@ -662,7 +647,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         // The manager keys alarms by rule and boat: two would overwrite
         // each other, last one wins. The rule hands it one per boat.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         string lowerKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "a-plugin");
         string higherKey = ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, "z-plugin");
         if (higherFirst) store.Apply(higherKey, higher, "z", source: "z-plugin");
@@ -680,7 +665,7 @@ public class ServerNotificationsAlarmRuleTests
     [Arguments(true)]
     public async Task TwoOtherPublishersOnOneBoat_SameLevel_SameOneEveryTime(bool reversed)
     {
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         string[] sources = reversed ? ["z-plugin", "a-plugin"] : ["a-plugin", "z-plugin"];
         foreach (var src in sources)
             store.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginMmsiPath, src), "alarm", src, source: src);
@@ -695,10 +680,10 @@ public class ServerNotificationsAlarmRuleTests
     {
         // The bridge never hides it: ANCHOR NOT ARMED yields to it instead,
         // so its server acknowledge / silence actions stay on the banner.
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         store.Apply(AnchorIncompleteAlarmRule.PluginAnchorAlarmPath, "alarm",
             AnchorIncompleteAlarmRule.PluginIncompleteAnchorMessage);
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.0, 11.0);
         var ctx = new AlarmEvaluationContext(data, [], new FakeSettings(), TestClock.FixedUtcNow, _ => false);
         await Assert.That(NewRule(store).CheckMany(ctx).Count()).IsEqualTo(1);

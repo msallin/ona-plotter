@@ -7,7 +7,6 @@
 @inject TimeProvider Time
 
 @{
-    var raised = TimeZoneInfo.ConvertTime(Popup.RaisedAt, Time.LocalTimeZone);
     // Whole seconds since the raise, 0 before it.
     var elapsed = MobText.Elapsed((long)Math.Max(0, Math.Floor((Time.GetUtcNow() - Popup.RaisedAt).TotalSeconds)));
 }
@@ -15,7 +14,7 @@
     <div class="mob-popup-title">MOB <span class="mob-popup-elapsed">@elapsed</span></div>
     <table class="popup-table">
         <tbody>
-            <tr><td>Time</td><td>@raised.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</td></tr>
+            <tr><td>Time</td><td>@MobText.ClockOf(Popup.RaisedAt, Time.LocalTimeZone)</td></tr>
             <tr><td>Lat</td><td>@CoordinateText.Lat(Popup.Lat, Host.PositionFormat)</td></tr>
             <tr><td>Lon</td><td>@CoordinateText.Lon(Popup.Lon, Host.PositionFormat)</td></tr>
             @if (!string.IsNullOrEmpty(Popup.OwnMmsi))

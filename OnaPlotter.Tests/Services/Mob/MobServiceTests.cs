@@ -74,7 +74,7 @@ public class MobServiceTests
     private static Fixture NewFixture()
     {
         var api = new FakeNotificationsApi();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
@@ -92,7 +92,7 @@ public class MobServiceTests
         TimeZoneInfo? localTimeZone = null)
     {
         var api = new FakeNotificationsApi();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
@@ -111,7 +111,7 @@ public class MobServiceTests
     private static (Fixture f, RecordingWaypointApi waypoints, FakeWaypointCache cache) NewFixtureWithWaypointsAndCache()
     {
         var api = new FakeNotificationsApi();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
@@ -323,7 +323,7 @@ public class MobServiceTests
         // is invoked with a helm-readable message.
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
         var api = new FakeNotificationsApi();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var waypoints = new RecordingWaypointApi();
@@ -1623,7 +1623,7 @@ public class MobServiceTests
                     Id: "uuid-1", State: "emergency", Message: "MOB",
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(48.5, 9.5),
-                    CreatedAt: DateTime.UtcNow)),
+                    CreatedAt: f.Clock.GetUtcNow().UtcDateTime)),
         };
 
         await f.Service.InitializeAsync();
@@ -1663,7 +1663,7 @@ public class MobServiceTests
                     Id: "recovered-id", State: "emergency", Message: "MOB",
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: null,
-                    CreatedAt: DateTime.UtcNow,
+                    CreatedAt: f.Clock.GetUtcNow().UtcDateTime,
                     Location: "Aft deck")),
         };
 
@@ -1695,7 +1695,7 @@ public class MobServiceTests
                 Value: new ServerNotificationDto(
                     Id: id, State: state, Message: "MOB",
                     Status: new NotificationStatusDto(false, false, false, true),
-                    Position: null, CreatedAt: DateTime.UtcNow)),
+                    Position: null, CreatedAt: f.Clock.GetUtcNow().UtcDateTime)),
         };
 
         await f.Service.InitializeAsync();
@@ -1722,7 +1722,7 @@ public class MobServiceTests
                     Id: "fire-1", State: "emergency", Message: "Fire in engine room",
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(47.5, 8.5),
-                    CreatedAt: DateTime.UtcNow)),
+                    CreatedAt: f.Clock.GetUtcNow().UtcDateTime)),
         };
 
         await f.Service.InitializeAsync();
@@ -1741,7 +1741,7 @@ public class MobServiceTests
     private static (Fixture f, FakeSignalkClient signalk) NewFixtureWithSignalk()
     {
         var api = new FakeNotificationsApi();
-        var store = new ServerNotificationStore();
+        var store = new ServerNotificationStore(TestClock.New());
         var kv = new HookedKv();
         var positions = new ResolvedPositionStore(kv);
         var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
@@ -1782,7 +1782,7 @@ public class MobServiceTests
                     Id: "uuid-recon", State: "emergency", Message: "MOB on plotter B",
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(47.5, 8.5),
-                    CreatedAt: DateTime.UtcNow)),
+                    CreatedAt: f.Clock.GetUtcNow().UtcDateTime)),
         };
 
         // WS reconnects. SignalkClient flips IsConnected false->true

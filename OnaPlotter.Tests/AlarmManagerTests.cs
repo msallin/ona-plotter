@@ -347,15 +347,15 @@ public class AlarmManagerTests
     // without having to line up real NavData / AIS conditions for each
     // rule implementation.
     private sealed class StubRule(string title, int priority, AlarmSeverity sev,
-        string? targetKey = null, bool autoClear = true) : IAlarmRule
+        string? targetKey = null, bool autoClear = true) : SingleAlarmRule
     {
-        public AlarmRuleId Id => TestRuleIds.For(title);
+        public override AlarmRuleId Id => TestRuleIds.For(title);
         public string Title => title;
-        public int Priority => priority;
-        public bool AutoClear => autoClear;
+        public override int Priority => priority;
+        public override bool AutoClear => autoClear;
         public bool ShouldFire { get; set; } = true;
         public string Message { get; set; } = "msg";
-        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx)
             => ShouldFire && !(targetKey is not null && ctx.IsSnoozed(targetKey))
                 ? new AlarmInfo(Id, title, Message, sev, targetKey, targetKey)
                 : null;
@@ -511,13 +511,13 @@ public class AlarmManagerTests
     }
 
     // Stub that stamps an arbitrary rule id, for id-keyed manager policy.
-    private sealed class IdStubRule(AlarmRuleId id, string? target) : IAlarmRule
+    private sealed class IdStubRule(AlarmRuleId id, string? target) : SingleAlarmRule
     {
-        public AlarmRuleId Id => id;
+        public override AlarmRuleId Id => id;
         public string Title => "CPA";
-        public int Priority => 200;
-        public bool AutoClear => true;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+        public override int Priority => 200;
+        public override bool AutoClear => true;
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx)
             => new AlarmInfo(id, "CPA", "msg", AlarmSeverity.Danger, target, target);
     }
 
@@ -541,15 +541,15 @@ public class AlarmManagerTests
         await Assert.That(mgr.ActiveAlarm!.RuleId).IsEqualTo(AlarmRuleId.CollisionAlerts);
     }
 
-    private sealed class FamilyRule(AlarmRuleId id, string target) : IAlarmRule
+    private sealed class FamilyRule(AlarmRuleId id, string target) : SingleAlarmRule
     {
-        public AlarmRuleId Id => id;
+        public override AlarmRuleId Id => id;
         public string Title => "CPA";
-        public int Priority => 200;
-        public bool AutoClear => true;
+        public override int Priority => 200;
+        public override bool AutoClear => true;
         public bool Fire { get; set; }
         public AlarmSeverity Severity { get; set; } = AlarmSeverity.Danger;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx)
             => Fire ? new AlarmInfo(id, "CPA", "msg", Severity, target, target) : null;
     }
 
@@ -686,14 +686,14 @@ public class AlarmManagerTests
 
     // Stub rule whose severity can be flipped between ticks. Used by
     // Dismiss_EscalatedSeverity_BypassesCooldown.
-    private sealed class EscalatingStub(string title, int priority, string? target) : IAlarmRule
+    private sealed class EscalatingStub(string title, int priority, string? target) : SingleAlarmRule
     {
-        public AlarmRuleId Id => TestRuleIds.For(title);
+        public override AlarmRuleId Id => TestRuleIds.For(title);
         public string Title => title;
-        public int Priority => priority;
-        public bool AutoClear => true;
+        public override int Priority => priority;
+        public override bool AutoClear => true;
         public AlarmSeverity CurrentSeverity { get; set; } = AlarmSeverity.Warn;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx)
             => new AlarmInfo(Id, title, "msg", CurrentSeverity, target, target);
     }
 
@@ -825,13 +825,13 @@ public class AlarmManagerTests
     }
 
     /// <summary>A CPA alarm on its own target, audible or not.</summary>
-    private sealed class CpaStub(string target, AlarmSeverity sev, bool audible, double tte) : IAlarmRule
+    private sealed class CpaStub(string target, AlarmSeverity sev, bool audible, double tte) : SingleAlarmRule
     {
-        public AlarmRuleId Id => AlarmRuleId.Cpa;
+        public override AlarmRuleId Id => AlarmRuleId.Cpa;
         public string Title => "CPA";
-        public int Priority => 200;
-        public bool AutoClear => true;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+        public override int Priority => 200;
+        public override bool AutoClear => true;
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx)
             => new(AlarmRuleId.Cpa, "CPA", target, sev, target, target, TimeToEventMinutes: tte, Audible: audible);
     }
 
@@ -956,13 +956,13 @@ public class AlarmManagerTests
     // the TTI ordering without depending on the real rule
     // implementations (which each have independent reasons to fire).
     private sealed class TtiStubRule(string title, int priority, AlarmSeverity sev,
-        double? tti, string? targetKey = null, bool autoClear = true) : IAlarmRule
+        double? tti, string? targetKey = null, bool autoClear = true) : SingleAlarmRule
     {
-        public AlarmRuleId Id => TestRuleIds.For(title);
+        public override AlarmRuleId Id => TestRuleIds.For(title);
         public string Title => title;
-        public int Priority => priority;
-        public bool AutoClear => autoClear;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx)
+        public override int Priority => priority;
+        public override bool AutoClear => autoClear;
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx)
             => new AlarmInfo(Id, title, "stub", sev, targetKey, targetKey,
                 TimeToEventMinutes: tti);
     }
@@ -1153,7 +1153,6 @@ public class AlarmManagerTests
         public AlarmRuleId Id => AlarmRuleId.Weather;
         public int Priority => 10;
         public bool AutoClear => true;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
         public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
         {
             if (ShouldFire) yield return new AlarmInfo(Id, "WEATHER", "gale", AlarmSeverity.Warn, target);
@@ -1264,7 +1263,6 @@ public class AlarmManagerTests
         public string Title => "MULTI";
         public int Priority => 250;
         public bool AutoClear => true;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
         public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx) => _supply();
     }
 

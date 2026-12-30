@@ -14,7 +14,7 @@ public class AnchorDragAlarmRuleTests
     private static NavigationData BuildNav(
         bool anchored, double? maxR = null, double? curR = null)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         if (anchored) nav.ApplyAnchorPosition(47.4, 8.5);
         if (maxR is not null) nav.Apply("navigation.anchor.maxRadius", maxR);
         if (curR is not null) nav.Apply("navigation.anchor.currentRadius", curR);

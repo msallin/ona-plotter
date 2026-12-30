@@ -89,16 +89,16 @@ public class AisSartAlarmRuleTests
     private static AlarmEvaluationContext Ctx(IReadOnlyCollection<AisVessel> vessels,
         double? ownLat = null, double? ownLon = null)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         if (ownLat is not null && ownLon is not null) nav.ApplyPosition(ownLat.Value, ownLon.Value);
-        return new AlarmEvaluationContext(nav, vessels, new FakeSettings(), DateTime.UtcNow, _ => false);
+        return new AlarmEvaluationContext(nav, vessels, new FakeSettings(), TestClock.FixedUtcNow, _ => false);
     }
 
     [Test]
     public async Task NoVessels_NoAlarm()
     {
         var rule = new AisSartAlarmRule();
-        await Assert.That(rule.Check(Ctx([]))).IsNull();
+        await Assert.That(rule.Only(Ctx([]))).IsNull();
     }
 
     [Test]
@@ -110,7 +110,7 @@ public class AisSartAlarmRuleTests
             MakeVessel("vessels.urn:mrn:imo:mmsi:211234567", "211234567", 47.5, 8.5),
             MakeVessel("vessels.urn:mrn:imo:mmsi:538123456", "538123456", 47.6, 8.6),
         };
-        await Assert.That(rule.Check(Ctx(vessels))).IsNull();
+        await Assert.That(rule.Only(Ctx(vessels))).IsNull();
     }
 
     [Test]
@@ -122,7 +122,7 @@ public class AisSartAlarmRuleTests
             MakeVessel("vessels.urn:mrn:imo:mmsi:970111222", "970111222", 47.401, 8.501),
         };
 
-        var alarm = rule.Check(Ctx(vessels, ownLat: 47.4, ownLon: 8.5));
+        var alarm = rule.Only(Ctx(vessels, ownLat: 47.4, ownLon: 8.5));
 
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Title).IsEqualTo("SART");
@@ -138,7 +138,7 @@ public class AisSartAlarmRuleTests
     public async Task DistressMmsi_FiresWithItsOwnTitle(string context, string mmsi, string title)
     {
         var rule = new AisSartAlarmRule();
-        var alarm = rule.Check(Ctx([MakeVessel(context, mmsi, 47.5, 8.5)]));
+        var alarm = rule.Only(Ctx([MakeVessel(context, mmsi, 47.5, 8.5)]));
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Title).IsEqualTo(title);
     }
@@ -172,7 +172,7 @@ public class AisSartAlarmRuleTests
         // already contains the MMSI. The rule should still fire.
         var rule = new AisSartAlarmRule();
         var v = MakeVessel("vessels.urn:mrn:imo:mmsi:970333444", mmsi: null, lat: 47.41, lon: 8.5);
-        var alarm = rule.Check(Ctx([v], ownLat: 47.4, ownLon: 8.5));
+        var alarm = rule.Only(Ctx([v], ownLat: 47.4, ownLon: 8.5));
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Title).IsEqualTo("SART");
     }

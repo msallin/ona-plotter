@@ -21,8 +21,8 @@ namespace OnaPlotter.Services.Alarms;
 /// Anchor Alarm is the cross-device backstop.</para>
 ///
 /// <para>A singleton observing <see cref="ISignalkClient.OnDataChanged"/>
-/// itself, not the rule: the alarm manager skips a disabled rule's
-/// Check, and switching the rule back on must not restart the clock.
+/// itself, not the rule: the alarm manager does not ask a disabled rule,
+/// and switching the rule back on must not restart the clock.
 /// Persistence failures are logged and tolerated (the stamp then lives
 /// for this session only).</para>
 /// </summary>
@@ -51,7 +51,6 @@ public sealed class AnchorIncompleteTracker
     private readonly IKeyValueStore _kv;
     private readonly TimeProvider _time;
     private readonly ILogger<AnchorIncompleteTracker> _logger;
-    private readonly object _lock = new();
 
     private (double Lat, double Lon)? _pin;
     private DateTime? _since;
@@ -90,21 +89,15 @@ public sealed class AnchorIncompleteTracker
 
     /// <summary>When this plotter first saw the current pin without a
     /// radius; null while the anchor is armed or not dropped.</summary>
-    public DateTime? IncompleteSinceUtc
-    {
-        get { lock (_lock) return _since; }
-    }
+    public DateTime? IncompleteSinceUtc => _since;
+
+    private void OnConnectionChanged() =>
+        _connectedSinceUtc = _client.IsConnected ? _time.GetUtcNow().UtcDateTime : null;
 
     /// <summary>Reconciles with the client's current data. Runs on every
     /// data change; the alarm rule also calls it before reading, so the
     /// rule never pairs a fresh pin with the previous pin's stamp when
     /// the evaluation driver happens to see a delta first.</summary>
-    private void OnConnectionChanged()
-    {
-        lock (_lock)
-            _connectedSinceUtc = _client.IsConnected ? _time.GetUtcNow().UtcDateTime : null;
-    }
-
     public void Observe()
     {
         var data = _client.Data;
@@ -116,69 +109,66 @@ public sealed class AnchorIncompleteTracker
         AnchorIncompleteRecord? write = null;
         string? remove = null;
 
-        lock (_lock)
+        if (!incomplete || lat is not double pinLat || lon is not double pinLon)
         {
-            if (!incomplete || lat is not double pinLat || lon is not double pinLon)
+            // The gap ended (radius set or anchor raised) if we were
+            // tracking it. An armed anchor also ends any stored gap.
+            // "No anchor data yet" right after start must NOT drop
+            // the stored stamp: the pin may still be on its way. Once
+            // the data has settled with no anchor at all, the stored
+            // gap is over.
+            bool settledWithoutAnchor = !data.AnchorActive && ownFix
+                && _connectedSinceUtc is DateTime connected
+                && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
+            if (_pin is not null || (_stored is not null && (armed || settledWithoutAnchor)))
             {
-                // The gap ended (radius set or anchor raised) if we were
-                // tracking it. An armed anchor also ends any stored gap.
-                // "No anchor data yet" right after start must NOT drop
-                // the stored stamp: the pin may still be on its way. Once
-                // the data has settled with no anchor at all, the stored
-                // gap is over.
-                bool settledWithoutAnchor = !data.AnchorActive && ownFix
-                    && _connectedSinceUtc is DateTime connected
-                    && _time.GetUtcNow().UtcDateTime - connected >= SettleAfterConnect;
-                if (_pin is not null || (_stored is not null && (armed || settledWithoutAnchor)))
-                {
-                    remove = _pin is not null
-                        ? (_persisted is { } mine ? Serialize(mine) : null)
-                        : _storedJson;
-                    _pin = null;
-                    _since = null;
-                    _stored = null;
-                    _storedJson = null;
-                    _persisted = null;
-                    _unsaved = false;
-                }
+                remove = _pin is not null
+                    ? (_persisted is { } mine ? Serialize(mine) : null)
+                    : _storedJson;
+                _pin = null;
+                _since = null;
+                _stored = null;
+                _storedJson = null;
+                _persisted = null;
+                _unsaved = false;
             }
-            else
+        }
+        else
+        {
+            var now = _time.GetUtcNow().UtcDateTime;
+            if (_pin is not { } pin || !AnchorIdentity.IsSamePin(pin.Lat, pin.Lon, pinLat, pinLon))
             {
-                var now = _time.GetUtcNow().UtcDateTime;
-                if (_pin is not { } pin || !AnchorIdentity.IsSamePin(pin.Lat, pin.Lon, pinLat, pinLon))
+                _pin = (pinLat, pinLon);
+                _since = now;
+                write = new AnchorIncompleteRecord(pinLat, pinLon, now);
+            }
+            if (_loaded && _stored is { } rec)
+            {
+                _stored = null;
+                _storedJson = null;
+                if (AnchorIdentity.IsSamePin(rec.Latitude, rec.Longitude, pinLat, pinLon)
+                    && rec.SinceUtc < _since && rec.SinceUtc <= now
+                    && now - rec.SinceUtc <= MaxAdoptedAge)
                 {
-                    _pin = (pinLat, pinLon);
-                    _since = now;
-                    write = new AnchorIncompleteRecord(pinLat, pinLon, now);
+                    _since = rec.SinceUtc;
                 }
-                if (_loaded && _stored is { } rec)
-                {
-                    _stored = null;
-                    _storedJson = null;
-                    if (AnchorIdentity.IsSamePin(rec.Latitude, rec.Longitude, pinLat, pinLon)
-                        && rec.SinceUtc < _since && rec.SinceUtc <= now
-                        && now - rec.SinceUtc <= MaxAdoptedAge)
-                    {
-                        _since = rec.SinceUtc;
-                    }
-                    write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
-                }
-                if (!_loaded)
-                {
-                    // Hold the write until the stored record has been read;
-                    // remember that the live stamp still needs saving.
-                    if (write is not null) _unsaved = true;
-                    write = null;
-                }
-                else if (write is null && _unsaved)
-                {
-                    write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
-                }
-                if (write is not null)
-                {
-                    _unsaved = false;
-                    _persisted = write;
-                }
+                write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
+            }
+            if (!_loaded)
+            {
+                // Hold the write until the stored record has been read;
+                // remember that the live stamp still needs saving.
+                if (write is not null) _unsaved = true;
+                write = null;
+            }
+            else if (write is null && _unsaved)
+            {
+                write = new AnchorIncompleteRecord(pinLat, pinLon, _since!.Value);
+            }
+            if (write is not null)
+            {
+                _unsaved = false;
+                _persisted = write;
             }
         }
 
@@ -214,12 +204,9 @@ public sealed class AnchorIncompleteTracker
         {
             _logger.LogWarning(ex, "Reading the anchor-not-armed stamp from {Key} failed", StorageKey);
         }
-        lock (_lock)
-        {
-            _stored = rec;
-            _storedJson = rec is null ? null : json;
-            _loaded = true;
-        }
+        _stored = rec;
+        _storedJson = rec is null ? null : json;
+        _loaded = true;
         // Reconcile against whatever data arrived while the read ran
         // (adopts the stored stamp, or persists the live one).
         Observe();

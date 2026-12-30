@@ -66,7 +66,7 @@ public class HazardousRegionAlarmRuleTests
 
     private static NavigationData NavAt(double? lat, double? lon)
     {
-        var nav = new NavigationData();
+        var nav = new NavigationData(TestClock.New());
         if (lat is double a && lon is double b) nav.ApplyPosition(a, b);
         return nav;
     }

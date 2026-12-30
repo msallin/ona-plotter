@@ -14,21 +14,12 @@ namespace OnaPlotter.Services.Alarms;
 ///
 /// <para>MMSI ranges (ITU-R M.585-9):
 /// 970xxxxxx = SART, 972xxxxxx = MOB, 974xxxxxx = EPIRB.</para>
-///
-/// <para>Priority 50 puts it above SHALLOW (100). A Man-Overboard
-/// beacon in range is more urgent than almost any other condition
-/// the boat can see, because someone's life depends on the response.
-/// If the boat is also aground (SHALLOW), both alarms stack.</para>
 /// </summary>
 public sealed class AisSartAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.Sart;
-    public int Priority => 50;
+    public int Priority => AlarmPriorities.Sart;
     public bool AutoClear => true;
-
-    /// <summary>One of the beacons; the manager uses
-    /// <see cref="CheckMany"/>.</summary>
-    public AlarmInfo? Check(AlarmEvaluationContext ctx) => CheckMany(ctx).FirstOrDefault();
 
     /// <summary>Every beacon on the air, each an alarm of its own: a second
     /// person in the water must sound beside the first, near or far.</summary>

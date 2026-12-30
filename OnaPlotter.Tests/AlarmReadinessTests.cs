@@ -14,11 +14,11 @@ public class AlarmReadinessTests
 {
     private static AlarmReadinessLine? For(AlarmRuleId rule, FakeSettings? settings = null,
         NavigationData? data = null, WeatherForecastStore? weather = null, UnitSystem? units = null) =>
-        AlarmReadiness.For(rule, settings ?? new FakeSettings(), data ?? new NavigationData(),
-            weather ?? new WeatherForecastStore(), DateTime.UtcNow, units ?? UnitSystem.NauticalMetric);
+        AlarmReadiness.For(rule, settings ?? new FakeSettings(), data ?? new NavigationData(TestClock.New()),
+            weather ?? new WeatherForecastStore(), TestClock.FixedUtcNow, units ?? UnitSystem.NauticalMetric);
 
     private static NavigationData Data(params (string Path, DeltaValue Value)[] values) =>
-        Data(TimeProvider.System, values);
+        Data(TestClock.New(), values);
 
     private static NavigationData Data(TimeProvider time, params (string Path, DeltaValue Value)[] values)
     {
@@ -76,7 +76,7 @@ public class AlarmReadinessTests
         var clock = new FakeTimeProvider(TestClock.FixedUtcNow);
         var rule = new DeadmanAlarmRule(new DeadmanTracker(clock));   // last touch: now
         clock.Advance(TimeSpan.FromHours(2));
-        var alarm = rule.Check(new AlarmEvaluationContext(new NavigationData(), [], settings,
+        var alarm = rule.Check(new AlarmEvaluationContext(new NavigationData(TestClock.New()), [], settings,
             clock.GetUtcNow().UtcDateTime, _ => false));
         await Assert.That(line is { Blocked: true }).IsEqualTo(alarm is null);
     }
@@ -85,7 +85,7 @@ public class AlarmReadinessTests
     public async Task Shallow_AfterADismissal_SaysItStaysQuiet()
     {
         var line = AlarmReadiness.For(AlarmRuleId.Shallow, new FakeSettings { DepthAlarmThreshold = 2 },
-            Data(("environment.depth.belowKeel", 1.2)), new WeatherForecastStore(), DateTime.UtcNow,
+            Data(("environment.depth.belowKeel", 1.2)), new WeatherForecastStore(), TestClock.FixedUtcNow,
             UnitSystem.NauticalMetric, waitingToRearm: true);
         await Assert.That(line).IsEqualTo(new AlarmReadinessLine(
             "Dismissed: stays quiet until the depth has been clear for 5 min, or falls below half.", Blocked: true));
@@ -111,7 +111,7 @@ public class AlarmReadinessTests
     public async Task AnchorDrag_NeedsACircle_OnceAnchored()
     {
         await Assert.That(For(AlarmRuleId.AnchorDrag)).IsNull();   // nothing to watch yet
-        var data = new NavigationData();
+        var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.0, 10.0);
         await Assert.That(For(AlarmRuleId.AnchorDrag, data: data)?.Text).Contains("no circle set");
         data.Apply("navigation.anchor.maxRadius", 30);
@@ -145,7 +145,7 @@ public class AlarmReadinessTests
         await Assert.That(For(AlarmRuleId.Cpa, new FakeSettings { HarborMode = true })?.Text)
             .IsEqualTo("Paused: Harbour mode is on.");
         await Assert.That(For(AlarmRuleId.Cpa)?.Text).Contains("no GPS position");
-        var sailing = new NavigationData();
+        var sailing = new NavigationData(TestClock.New());
         sailing.ApplyPosition(54.0, 10.0);
         sailing.Apply("navigation.speedOverGround", 3.0);
         sailing.Apply("navigation.courseOverGroundTrue", 1.0);
@@ -233,9 +233,9 @@ public class AlarmReadinessTests
 
     private static NavigationData WithTide((string, DeltaValue) depth, double lowInHours = 3, TimeProvider? time = null)
     {
-        var data = Data(time ?? TimeProvider.System, depth, ("environment.tide.heightNow", 2.0), ("environment.tide.heightLow", 0.5));
+        var data = Data(time ?? TestClock.New(), depth, ("environment.tide.heightNow", 2.0), ("environment.tide.heightLow", 0.5));
         data.ApplyString("environment.tide.timeLow",
-            DateTime.UtcNow.AddHours(lowInHours).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            TestClock.FixedUtcNow.AddHours(lowInHours).ToString("o", System.Globalization.CultureInfo.InvariantCulture));
         return data;
     }
 }

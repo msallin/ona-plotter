@@ -23,28 +23,17 @@ namespace OnaPlotter.Services.Alarms;
 /// disappears on its own (no helm action required). That matches
 /// every other geometry-driven rule (SHALLOW, CPA) and avoids
 /// stranding a banner after the helm has already left the danger.</para>
-///
-/// <para>Priority 150 sits between SHALLOW (100; grounding now) and
-/// CPA (200; collision soon). A hazard is a sustained-state warning
-/// of "you should not be here", which fits between the two
-/// time-flavoured tiers.</para>
 /// </summary>
 public sealed class HazardousRegionAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.Hazard;
     private const string Title = "HAZARD";
-    public int Priority => 150;
+    public int Priority => AlarmPriorities.Hazard;
     public bool AutoClear => true;
 
     private readonly IRegionStore _regions;
 
     public HazardousRegionAlarmRule(IRegionStore regions) => _regions = regions;
-
-    /// <summary>Single-output Check is unused in favour of the
-    /// CheckMany overload below; AlarmManager calls CheckMany when
-    /// it's overridden. Returning null here keeps the IAlarmRule
-    /// contract honest for any caller that bypasses CheckMany.</summary>
-    public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
 
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {

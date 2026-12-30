@@ -116,15 +116,15 @@ public class AlarmPublisherTests
     /// <summary>Stub rule used by StubAlarmManager.AllActiveEntries.
     /// Has a configurable PublishPath so tests can drive the publisher
     /// down both branches of the GetPublishPath check.</summary>
-    private sealed class PassThroughRule : IAlarmRule
+    private sealed class PassThroughRule : SingleAlarmRule
     {
         private readonly string? _publishPath;
         public PassThroughRule(string? publishPath = null) { _publishPath = publishPath; }
-        public AlarmRuleId Id => AlarmRuleId.ServerNotification;
-        public int Priority => 999;
-        public bool AutoClear => true;
-        public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
-        public string? GetPublishPath(AlarmInfo alarm) => _publishPath;
+        public override AlarmRuleId Id => AlarmRuleId.ServerNotification;
+        public override int Priority => 999;
+        public override bool AutoClear => true;
+        public override AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
+        public override string? GetPublishPath(AlarmInfo alarm) => _publishPath;
     }
 
     private sealed class FakeApi : INotificationsApi

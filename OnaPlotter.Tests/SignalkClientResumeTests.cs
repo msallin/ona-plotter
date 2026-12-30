@@ -856,7 +856,7 @@ public class SignalkClientResumeTests
                 $$"""{"requestId":"{{await server.QueryIdAsync(connection, query)}}","statusCode":404}""");
 
         /// <summary>What the SART rule says about the targets now.</summary>
-        public AlarmInfo? SartAlarm() => new AisSartAlarmRule().Check(new AlarmEvaluationContext(
+        public AlarmInfo? SartAlarm() => new AisSartAlarmRule().Only(new AlarmEvaluationContext(
             Client.Data, Ais.GetVessels(), new FakeSettings(), Clock.GetUtcNow().UtcDateTime, _ => false));
 
         public bool Logged(string part) => LogCount(part) > 0;

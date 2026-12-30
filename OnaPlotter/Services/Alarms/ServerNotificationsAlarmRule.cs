@@ -12,11 +12,8 @@ namespace OnaPlotter.Services.Alarms;
 /// on every Evaluate tick and emits one <see cref="AlarmInfo"/> per
 /// active notification.
 /// <para>
-/// Multi-output: where typical rules return a single alarm via
-/// <see cref="IAlarmRule.Check"/>, this rule overrides
-/// <see cref="CheckMany"/> so multiple simultaneous server alerts
-/// (e.g. depth + anchor at once) all reach the banner stack rather
-/// than only the highest-severity one.
+/// Multi-output: several server alerts at once (e.g. depth + anchor) all
+/// reach the banner stack, not only the most severe one.
 /// </para>
 /// <para>
 /// Title derivation tries to map well-known path prefixes to short
@@ -48,23 +45,13 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// the manager filters disabled sources per alarm, not per rule.</summary>
     public AlarmRuleId Id => AlarmRuleId.ServerNotification;
 
-    /// <summary>Sits between collision (200) and wind shift (300). The
-    /// per-AlarmInfo severity is what actually orders the stack; this
-    /// only matters for deterministic ordering between two same-
-    /// severity alarms.</summary>
-    public int Priority => 250;
+    public int Priority => AlarmPriorities.ServerNotification;
 
     /// <summary>Server clears notifications by setting state=normal or
     /// publishing null; the store removes the entry. Letting AlarmManager
     /// auto-drop the stack entry mirrors that lifecycle without needing
     /// a side-channel ClearByKey.</summary>
     public bool AutoClear => true;
-
-    /// <summary>Single-output Check is unused for this rule - the
-    /// store can have several notifications armed at once. Returning
-    /// null here is correct: the manager calls
-    /// <see cref="CheckMany"/> instead.</summary>
-    public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;
 
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {

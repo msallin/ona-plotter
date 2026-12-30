@@ -19,24 +19,24 @@ namespace OnaPlotter.Services.Alarms;
 /// swell can't make it ring for long; dismissed with no water left it has
 /// nothing worse to tell.
 /// </summary>
-public sealed class ShallowAlarmRule : IAlarmRule
+public sealed class ShallowAlarmRule : SingleAlarmRule
 {
     /// <summary>Duration the depth must remain above threshold after a
     /// user dismissal before the rule is allowed to re-fire (class
     /// summary).</summary>
     public static readonly TimeSpan RearmClearDuration = TimeSpan.FromMinutes(5);
 
-    public AlarmRuleId Id => AlarmRuleId.Shallow;
+    public override AlarmRuleId Id => AlarmRuleId.Shallow;
 
     private const string Title = "SHALLOW";
-    public int Priority => 100;    // highest priority - grounding risk
-    public bool AutoClear => true;
+    public override int Priority => AlarmPriorities.Shallow;
+    public override bool AutoClear => true;
 
     /// <summary>Cross-plotter publish path. The bridge rule on every
     /// other plotter derives Title="DEPTH" from the
     /// <c>environment.depth.*</c> prefix mapping, which is the standard
     /// SK convention for depth-attention notifications.</summary>
-    public string? GetPublishPath(AlarmInfo alarm) =>
+    public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.environment.depth.belowSurface";
 
     private double _alarmDepth;
@@ -46,7 +46,7 @@ public sealed class ShallowAlarmRule : IAlarmRule
     /// <summary>Since when the depth is clear after a dismiss.</summary>
     private DateTime? _clearSince;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         var threshold = ctx.Settings.DepthAlarmThreshold;
         // Off. Below the keel a depth can be negative, and so below 0.
@@ -95,12 +95,12 @@ public sealed class ShallowAlarmRule : IAlarmRule
         return now - since >= RearmClearDuration;
     }
 
-    public void OnDismissed(AlarmInfo dismissed, DateTime at)
+    public override void OnDismissed(AlarmInfo dismissed, DateTime at)
     {
         _dismissedDepth = _alarmDepth;
         _clearSince = null;
     }
 
     /// <inheritdoc/>
-    public bool IsWaitingToRearm => _dismissedDepth is not null;
+    public override bool IsWaitingToRearm => _dismissedDepth is not null;
 }

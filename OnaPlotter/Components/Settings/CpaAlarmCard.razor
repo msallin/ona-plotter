@@ -6,6 +6,7 @@
 
 @using System.Globalization
 @using OnaPlotter.Models
+@using OnaPlotter.Services.Alarms
 @using OnaPlotter.Services.Settings
 @implements IDisposable
 @inject IAppSettings AppSettings
@@ -76,12 +77,12 @@
     </Hint>
     <More>
         <p>CPA is the closest a boat will come to you, TCPA the time until then.</p>
-        <p>Harbour limits apply when both boats are under @Speed(3), to stopped and moored boats, and while you are
-        stopped or at anchor. A boat making @Speed(6) or more towards you while you are stopped, and one that is not
+        <p>Harbour limits apply when both boats are under @Speed(CpaLimitSelector.SlowSpeedMs), to stopped and moored boats, and while you are
+        stopped or at anchor. A boat making @Speed(CpaLimitSelector.FastTargetMs) or more towards you while you are stopped, and one that is not
         under command or restricted, keeps the limits above.</p>
         <p>While you overtake a slower boat, the alarm and warning distances shrink to harbour distances; the
         times stay.</p>
-        <p>While you are stopped, a boat that will pass within @Length(50) alarms; one making @Speed(6) or more, within the
+        <p>While you are stopped, a boat that will pass within @Length(CpaLimitSelector.StoppedMinPassingM) alarms; one making @Speed(CpaLimitSelector.FastTargetMs) or more, within the
         full alarm distance. At anchor, your anchor circle is the measure.</p>
     </More>
 </SettingField>
@@ -98,7 +99,7 @@
     </Head>
     <Hint>
         <span class="cpa-warn-audible-note">@(AppSettings.CpaWarnAudible
-            ? "The warning beeps every 3 s; the alarm keeps its klaxon."
+            ? $"The warning beeps every {AlarmAudioPolicy.WarnCadenceMs / 1000} s; the alarm keeps its klaxon."
             : "The warning shows without sound. The alarm still sounds.")</span>
     </Hint>
 </SettingField>
@@ -127,7 +128,7 @@
 
     private string Length(double meters) => $"{Units.Length.Text(meters, 0)} {Units.Length.Symbol}";
 
-    private string Speed(double knots) => $"{Units.Speed.Brief(Unit.Knots.ToSi(knots))} {Units.Speed.Symbol}";
+    private string Speed(double ms) => $"{Units.Speed.Brief(ms)} {Units.Speed.Symbol}";
 
     /// <summary>" (50 m)" after a custom value below 0.1 nm.</summary>
     private string LengthHint(double nm) => nm < 0.1 ? $" ({Length(nm * Format.MetersPerNm)})" : "";

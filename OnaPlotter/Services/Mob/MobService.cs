@@ -185,8 +185,7 @@ public sealed class MobService : IMobService, IDisposable
 
     /// <inheritdoc/>
     public Task<string> RaiseAsync(
-        string? message, double? latitude, double? longitude,
-        CancellationToken ct = default)
+        string? message, double? latitude, double? longitude)
     {
         var localId = Guid.NewGuid().ToString();
         var msg = string.IsNullOrWhiteSpace(message) ? DefaultRaiseMessage : message;
@@ -387,7 +386,7 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <inheritdoc/>
-    public Task ClearAllAsync(CancellationToken ct = default)
+    public Task ClearAllAsync()
     {
         // Raises from here first, whether or not the store shows them:
         // their loops would still send them. Then whatever is left in

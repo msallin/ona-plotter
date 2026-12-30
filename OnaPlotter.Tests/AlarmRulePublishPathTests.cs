@@ -108,7 +108,7 @@ public class AlarmRulePublishPathTests
     [Test]
     public async Task AnchorTideAlarmRule_PublishesUnderNavigationAnchorTide()
     {
-        var rule = new AnchorTideAlarmRule();
+        var rule = new AnchorTideAlarmRule(TestClock.New());
         var info = new AlarmInfo(AlarmRuleId.AnchorTide, "ANCHOR TIDE", "Keel touches bottom at LW in 2h",
             AlarmSeverity.Warn);
         await Assert.That(rule.GetPublishPath(info))
@@ -118,7 +118,7 @@ public class AlarmRulePublishPathTests
     [Test]
     public async Task DeadmanAlarmRule_PublishesUnderHelmDeadman()
     {
-        var rule = new DeadmanAlarmRule(new DeadmanTracker(TimeProvider.System));
+        var rule = new DeadmanAlarmRule(new DeadmanTracker(TestClock.New()));
         var info = new AlarmInfo(AlarmRuleId.Deadman, "DEADMAN", "No interaction for 12 min",
             AlarmSeverity.Danger);
         await Assert.That(rule.GetPublishPath(info))

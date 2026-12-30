@@ -15,10 +15,9 @@ namespace OnaPlotter.Services.Alarms;
 /// sensor), with SHALLOW off or without a threshold, and on a boat that
 /// never published depth. Its own rule, not a SHALLOW variant, so
 /// dismissing it never puts SHALLOW into its post-dismiss cooldown.
-/// Auto-clears on the next depth reading. Priority just behind SHALLOW and
-/// ahead of POSITION LOST: both disable a safety alarm, grounding first.
+/// Auto-clears on the next depth reading.
 /// </remarks>
-public sealed class DepthLostAlarmRule : IAlarmRule
+public sealed class DepthLostAlarmRule : SingleAlarmRule
 {
     private readonly ISignalkClient _client;
 
@@ -27,12 +26,12 @@ public sealed class DepthLostAlarmRule : IAlarmRule
         _client = client;
     }
 
-    public AlarmRuleId Id => AlarmRuleId.DepthLost;
+    public override AlarmRuleId Id => AlarmRuleId.DepthLost;
     private const string Title = "DEPTH LOST";
-    public int Priority => 110;
-    public bool AutoClear => true;
+    public override int Priority => AlarmPriorities.DepthLost;
+    public override bool AutoClear => true;
 
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
+    public override AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
         if (!_client.IsConnected) return null;
         if (ctx.Settings.DepthAlarmThreshold <= 0) return null;

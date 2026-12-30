@@ -43,24 +43,11 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
     /// alarm.</summary>
     private const string Title = "CPA";
 
-    /// <summary>Collision band, like <see cref="CpaAlarmRule"/>.</summary>
-    public int Priority => 200;
+    public int Priority => AlarmPriorities.CollisionAlerts;
 
     /// <summary>The plugin clears its notification when the risk passes;
     /// the banner follows.</summary>
     public bool AutoClear => true;
-
-    /// <summary>Most imminent alarm; the manager uses <see cref="CheckMany"/>.</summary>
-    public AlarmInfo? Check(AlarmEvaluationContext ctx)
-    {
-        AlarmInfo? best = null;
-        foreach (var a in CheckMany(ctx))
-        {
-            if (best is null || (a.TimeToEventMinutes ?? double.MaxValue) < (best.TimeToEventMinutes ?? double.MaxValue))
-                best = a;
-        }
-        return best;
-    }
 
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {
