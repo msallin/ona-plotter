@@ -1,827 +1,125 @@
+@using OnaPlotter.Components.Map.Hud
 @using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Alarms
 @using OnaPlotter.Services.Api
-@inject IToastService Toasts
 @inject INavigationAverages Avg
 @inject TimeProvider Time
-@implements IDisposable
 
-@* All the floating HUD panels overlaid on the map:
-   top-left (speed/course/position), top-right (wind), bottom-left (depth),
-   bottom-right (heading compass), centered-top route panel, anchor watch,
-   and autopilot control. All purely data-driven; state lives in the parent. *@
+@* Lays the HUD's cards out over the chart and holds what they share: which
+   corner is open, and the COG they show. app.css places the stacks, and hides
+   them while a route or region is edited. A corner's cards are off for a helm
+   with instruments of their own; the others have their own switches. *@
 
 @{
-    // Resolved once per render: the COG value, its tooltip, the drift
-    // row and the compass ghost all read this one reading.
-    _cog = ResolveCogReadout();
+    // Resolved once: the readout, the drift and the compass show the same COG.
+    var cogSource = CogSourceResolver.Parse(CogReadoutSource);
+    var cog = CogSourceResolver.ResolveReading(cogSource, Data, Avg.CogTrueMean30Sec, Avg.CogMagneticMean30Sec);
 }
 
-@* === Editing safety strip ===
-   While a route or polygon is being edited app.css hides the stacks
-   below (.map-container.editing). This read-only strip keeps depth and
-   SOG on screen at the left edge, clear of the edit hint, the waypoint
-   list and the edit bar (placement per layout tier in app.css, next to
-   the editing rule). Same values, colouring and freshness badges as
-   the full cards. Pointer-events stay off so a tap on it still drops a
-   waypoint on the chart underneath. role="group" names it without a
-   live region: announcing every SOG change would drown the screen reader. *@
-@if (ShowSafetyStrip)
+@if (Editing && ShowDefaultHud)
 {
-    var stripDepth = Data.DepthBelowKeel ?? Data.Depth;
-    var stripDepthFreshness = Data.DepthFreshness;
-    <div class="hud-card hud-safety-strip" role="group" aria-label="Depth and speed over ground">
-        <div class="hud-safety-cell">
-            <div class="hud-label">
-                Depth
-                @if (stripDepthFreshness == FieldFreshness.Stale)
-                {
-                    <span class="hud-stale-badge" title="@($"No live depth for {InstrumentFreshness.DepthStaleAfter.TotalSeconds:0} s or more: the last value is not shown")">No live depth</span>
-                }
-                else if (stripDepthFreshness == FieldFreshness.Dead)
-                {
-                    <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for 30 s or more: SHALLOW can't warn (DEPTH LOST)">Depth lost</span>
-                }
-            </div>
-            @* Fixed Format.DepthClass bands, not DepthAlarmThreshold: the depth alarm itself is the MainLayout banner. *@
-            <div class="hud-value hud-safety-depth @Format.DepthClass(stripDepth) @(stripDepthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Units.Depth.Text(stripDepth)<span class="hud-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(stripDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }</div>
-        </div>
-        <div class="hud-safety-cell">
-            <div class="hud-label">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</div>
-            <div class="hud-value hud-safety-sog">@Units.Speed.Text(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">@Units.Speed.Symbol</span></div>
-        </div>
-    </div>
+    <HudSafetyStrip Data="Data" />
 }
 
-@* === Top-Left: Speed (primary), Course, Position ===
-   Click to expand with STW (when a paddlewheel publishes it) and a
-   button for the position's format. The panel stays docked
-   in its corner; only its height grows, which avoids shoving the map
-   controls around. Gated by ShowDefaultHud so a helm running an
-   external instrument cluster can declutter the chart. *@
 @if (ShowDefaultHud)
 {
-<div class="hud-stack hud-stack-tl">
-    <div class="hud-card @(IsExpanded(CornerTopLeft) ? "hud-panel-expanded" : "")"
-         role="button" tabindex="0"
-         aria-expanded="@(IsExpanded(CornerTopLeft) ? "true" : "false")"
-         aria-label="Speed, course, position - click for more detail"
-         @onclick='() => ToggleExpanded(CornerTopLeft)' @onclick:stopPropagation
-         @onkeydown='e => OnHudKeyDown(e, CornerTopLeft)'
-         title="Click for more detail">
-        <div class="hud-label">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</div>
-        @* Smoothed value (30 s mean, wave-noise filter) is the
-           primary readout once the buffer warms up; live SOG falls
-           back during the 15 s warmup window. The dual "live (avg)"
-           pair would be helpful in big-screen mode but isn't shown
-           in the compact HUD - the smoothed number is what the
-           helm steers / trims to. *@
-        <div class="hud-value hud-primary"
-             title="@(Avg.SogMean30Sec is not null ? "30s mean SOG" : "Live SOG (smoothed value pending)")">
-            @Units.Speed.Text(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">@Units.Speed.Symbol</span>
-        </div>
-        <div class="hud-label" style="margin-top:4px;">COG @StaleBadges.Cog(Data, _cog?.Rad)</div>
-        <div class="hud-value"
-             title="@CogReadoutTooltip">
-            <DirectionValue Reading="_cog" />
-        </div>
-        @* Latitude over longitude where the card is as narrow as the
-           numbers above, so the position does not widen it over the chart.
-           The expanded view adds a button for the format underneath. *@
-        @* A stale fix stays readable (a radio call, MOB) but struck
-           through and badged, never as a live position. *@
-        <div class="hud-position @(Data.IsPositionStale ? "hud-value-dead" : "")">@CoordinateText.Position(Data.Latitude, Data.Longitude, Live.PositionFormat)</div>
-        @if (Data.IsPositionStale)
-        {
-            <div class="hud-label">@StaleBadges.Position(Data)</div>
-        }
-        @if (IsExpanded(CornerTopLeft))
-        {
-            <div class="hud-extra">
-                @if (Data.SpeedThroughWater is not null || Stale(InstrumentChannel.SpeedThroughWater))
-                {
-                    <div class="hud-extra-row" title="Speed through water (paddlewheel / sonic log). SOG-STW =~ current along track.">
-                        <span class="hud-extra-k">STW</span>
-                        <span class="hud-extra-v">@Units.Speed.Text(Data.SpeedThroughWater)<span class="hud-unit">@Units.Speed.Symbol</span>@StaleBadges.For(Data, InstrumentChannel.SpeedThroughWater)</span>
-                    </div>
-                }
-                @{ var nextFormat = Live.PositionFormat.Next().Label(); }
-                <button type="button" class="hud-extra-row hud-position-format"
-                        title="@($"Show positions as {nextFormat}")"
-                        aria-label="@($"Positions are shown as {Live.PositionFormat.Label()}. Show them as {nextFormat}")"
-                        @onclick="OnNextPositionFormat" @onclick:stopPropagation @onkeydown:stopPropagation>
-                    <span class="hud-extra-k">Position as</span>
-                    <span class="hud-extra-v">@Live.PositionFormat.Label() &#8250; @nextFormat</span>
-                </button>
-            </div>
-        }
+    <div class="hud-stack hud-stack-tl">
+        <HudCorner Corner="HudCorner.Place.TopLeft" Label="Speed, course, position"
+                   Expanded="IsExpanded(HudCorner.Place.TopLeft)" OnToggle="Toggle" Context="expanded">
+            <HudSpeedCard Data="Data" Expanded="expanded" Cog="cog" CogSource="cogSource"
+                          PositionFormat="Live.PositionFormat" OnNextPositionFormat="OnNextPositionFormat" />
+        </HudCorner>
     </div>
-</div>
+
+    <div class="hud-stack hud-stack-tr">
+        <HudCorner Corner="HudCorner.Place.TopRight" Label="Wind"
+                   Expanded="IsExpanded(HudCorner.Place.TopRight)" OnToggle="Toggle" Context="expanded">
+            <HudWindCard Data="Data" Expanded="expanded" />
+        </HudCorner>
+    </div>
+
+    <div class="hud-stack hud-stack-bl">
+        <HudCorner Corner="HudCorner.Place.BottomLeft" Label="Depth and tide"
+                   Expanded="IsExpanded(HudCorner.Place.BottomLeft)" OnToggle="Toggle" Context="expanded">
+            <HudDepthCard Data="Data" Expanded="expanded"
+                          AlarmThresholdMeters="DepthAlarmThreshold"
+                          TrendMetersPerMinute="Live.DepthTrendMetersPerMinute"
+                          TideVisible="TideVisible" />
+        </HudCorner>
+    </div>
 }
 
-@* === Top-Right: Wind (apparent + true when available) ===
-   Expanded: port/starboard-labelled angles, TWD absolute from north,
-   Beaufort labels for the speeds. Gated by ShowDefaultHud. *@
-@if (ShowDefaultHud)
-{
-<div class="hud-stack hud-stack-tr">
-    <div class="hud-card @(IsExpanded(CornerTopRight) ? "hud-panel-expanded" : "")"
-         role="button" tabindex="0"
-         aria-expanded="@(IsExpanded(CornerTopRight) ? "true" : "false")"
-         aria-label="Wind - click for more detail"
-         @onclick='() => ToggleExpanded(CornerTopRight)' @onclick:stopPropagation
-         @onkeydown='e => OnHudKeyDown(e, CornerTopRight)'
-         title="Click for more detail">
-        @* One dial carries both arrows, apparent (blue) and true (green),
-           so the angle between them IS the lift / header you're sailing
-           in. The number below is the 1 min mean AWS; TWA / TWS / TWD
-           are in the expanded view. A compact map hides the dial, so
-           the label swaps from "AW/TW" to "AWS" there (app.css, Compact
-           HUD): with no dial the label names the number. *@
-        <div class="hud-label" title="Apparent + True wind: AW arrow (blue) is what you feel; TW arrow (green) is what a stationary observer would measure. The angle between them is the lift/header."><span class="wind-label-dial">AW/TW</span><span class="wind-label-aws">AWS</span> @StaleBadges.AnyWind(Data)</div>
-        @* Same dial radius as the HDG compass (r=24 in a -26..26 viewBox)
-           so the two dials read as a matched pair across the right column. *@
-        <svg width="52" height="52" viewBox="-26 -26 52 52" class="wind-dial"
-             role="img" aria-label="Wind: apparent and true">
-            @* Rim + cardinals route through CSS classes so the colour
-               flips with the HUD card theme. Hard-coded
-               rgba(255,255,255,...) values would vanish on the white
-               light-theme card, leaving arrows but no rim or tick
-               marks. *@
-            <circle cx="0" cy="0" r="24" fill="none"
-                    class="hud-dial-rim" stroke-width="1"/>
-            <line x1="0" y1="-24" x2="0" y2="-20" class="hud-dial-tick-major" stroke-width="1"/>
-            <line x1="0" y1="20"  x2="0" y2="24"  class="hud-dial-tick-minor" stroke-width="1"/>
-            <line x1="-24" y1="0" x2="-20" y2="0" class="hud-dial-tick-minor" stroke-width="1"/>
-            <line x1="20" y1="0"  x2="24" y2="0"  class="hud-dial-tick-minor" stroke-width="1"/>
-            @* True wind first so apparent overlays it. Both arrows scaled
-               to match the HDG needle proportions. An arrow needs a live
-               angle as well as a live speed: without the angle it would
-               point at the bow, a head wind nobody measured. *@
-            @if (Data.WindSpeedTrue is not null && Data.WindAngleTrue is not null)
-            {
-                <g style="transform: rotate(@TrueWindAngleDegStr);">
-                    <polygon points="0,-20 4,-7 0,-11 -4,-7" fill="#22c55e" opacity="0.85"/>
-                </g>
-            }
-            @if (Data.WindSpeedApparent is not null && Data.WindAngleApparent is not null)
-            {
-                <g style="transform: rotate(@WindAngleDegStr);">
-                    <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#3b82f6"/>
-                </g>
-            }
-            <circle cx="0" cy="0" r="2" class="hud-dial-center"/>
-        </svg>
-        @* Apparent wind speed - smoothed (1 min mean) once warm,
-           live AWS during the warmup window. Compact-HUD shows one
-           number; the gust / mean pair is a candidate for big-screen
-           mode where there's room. The expanded view spells out
-           AWA + TWS + TWA + TWD numerically. *@
-        @if (Data.WindSpeedApparent is not null || Stale(InstrumentChannel.WindSpeedApparent))
-        {
-            <div class="hud-value"
-                 title="@(Avg.AwsMean1Min is not null ? "1 min mean AWS" : "Live AWS (smoothed value pending)")">
-                @Units.Speed.Text(Avg.AwsMean1Min ?? Data.WindSpeedApparent)<span class="hud-unit">@Units.Speed.Symbol</span>
-            </div>
-        }
-        @if (IsExpanded(CornerTopRight))
-        {
-            <div class="hud-extra">
-                @* Glossary tooltips: helms onboarding from a non-sailing
-                   background asked what AWA / AWS / TWA / TWS / TWD
-                   meant. Hovering / long-pressing the row label spells
-                   it out. The two-letter prefix is too compact to
-                   spell out inline without breaking the column-aligned
-                   readout, so the title attribute carries it. *@
-                @if (SignedAwa is not null || Stale(InstrumentChannel.WindAngleApparent))
-                {
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k" title="Apparent Wind Angle: angle off the bow (P/S) of the wind you feel underway.">AWA</span>
-                        <span class="hud-extra-v">@(SignedAwa ?? "--")</span>
-                    </div>
-                }
-                @if (Data.WindSpeedApparent is not null || Stale(InstrumentChannel.WindSpeedApparent))
-                {
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k" title="Apparent Wind Speed: wind you feel underway (vector sum of true wind + boat motion).">AWS</span>
-                        <span class="hud-extra-v">@Units.Speed.Text(Avg.AwsMean1Min ?? Data.WindSpeedApparent)<span class="hud-unit">@Units.Speed.Symbol</span></span>
-                    </div>
-                }
-                @if (SignedTwa is not null || Stale(InstrumentChannel.WindAngleTrue))
-                {
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k" title="True Wind Angle: angle off the bow (P/S) of the wind a stationary observer would measure.">TWA</span>
-                        <span class="hud-extra-v">@(SignedTwa ?? "--")</span>
-                    </div>
-                }
-                @if (Data.WindSpeedTrue is not null || Stale(InstrumentChannel.WindSpeedTrue))
-                {
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k" title="True Wind Speed: wind speed independent of boat motion.">TWS</span>
-                        <span class="hud-extra-v">@Units.Speed.Text(Avg.TwsMean1Min ?? Data.WindSpeedTrue)<span class="hud-unit">@Units.Speed.Symbol</span></span>
-                    </div>
-                }
-                @if (Data.WindDirectionTrue is not null || Stale(InstrumentChannel.WindDirectionTrue))
-                {
-                    <div class="hud-extra-row" title="True wind direction (compass, from)">
-                        <span class="hud-extra-k" title="True Wind Direction: compass bearing the true wind is coming FROM.">TWD</span>
-                        <span class="hud-extra-v"><DirectionValue Reading="Directions.AsTrue(Data.WindDirectionTrue)" /></span>
-                    </div>
-                }
-                @* Beaufort is a scale of the true wind: the apparent one
-                   reads a force or more high upwind. Smoothed, so a gust
-                   doesn't flip the force and back. *@
-                @if (WeatherFormat.Beaufort(Avg.TwsMean1Min ?? Data.WindSpeedTrue) is string bf)
-                {
-                    <div class="hud-extra-row" title="Beaufort scale (true wind)">
-                        <span class="hud-extra-k">Bft</span>
-                        <span class="hud-extra-v">@bf</span>
-                    </div>
-                }
-            </div>
-        }
-    </div>
-</div>
-}
-
-@* === Bottom-Left: Depth (+ tide when a plugin feeds it) === *@
-@* Tide was a separate HUD card above depth; merging because they answer
-   the same question from a sailor's point of view - water under the
-   boat NOW (depth) and where it's heading (tide). Depth alarm threshold
-   still lives here; a tide row appears only when the plugin publishes.
-   Gated by ShowDefaultHud. *@
-@if (ShowDefaultHud)
-{
-<div class="hud-stack hud-stack-bl">
-    <div class="hud-card @(IsExpanded(CornerBottomLeft) ? "hud-panel-expanded" : "")"
-         role="button" tabindex="0"
-         aria-expanded="@(IsExpanded(CornerBottomLeft) ? "true" : "false")"
-         aria-label="Depth and tide - click for more detail"
-         @onclick='() => ToggleExpanded(CornerBottomLeft)' @onclick:stopPropagation
-         @onkeydown='e => OnHudKeyDown(e, CornerBottomLeft)'
-         title="Click for more detail">
-        <div class="hud-label">
-            Depth
-            @{
-                var depthFreshness = Data.DepthFreshness;
-            }
-            @if (depthFreshness == FieldFreshness.Stale)
-            {
-                <span class="hud-stale-badge" title="@($"No live depth for {InstrumentFreshness.DepthStaleAfter.TotalSeconds:0} s or more: the last value is not shown")">No live depth</span>
-            }
-            else if (depthFreshness == FieldFreshness.Dead)
-            {
-                <span class="hud-stale-badge hud-dead-badge" title="Depth sensor silent for 30 s or more: SHALLOW can't warn (DEPTH LOST)">Depth lost</span>
-            }
-        </div>
-        @* Match HDG / COG sizing (plain .hud-value) instead of the
-           SOG-style hero treatment. The depth number is mission-
-           critical but it's already the visual focus of its card, and
-           a hero-sized one crowds out the alarm-threshold subline
-           below.
-           Prefer environment.depth.belowKeel ("metres under keel" -
-           what the helm is actually reading the chart for) and fall
-           back to belowTransducer when the bus doesn't publish the
-           belowKeel path. The Format.DepthClass colouring tracks
-           whichever value the HUD actually shows, so a small belowKeel
-           reading still tints amber / red the same as a small
-           belowTransducer one. *@
-        @{
-            var displayDepth = Data.DepthBelowKeel ?? Data.Depth;
-        }
-        <div class="hud-value @Format.DepthClass(displayDepth) @(depthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Units.Depth.Text(displayDepth)<span class="hud-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(displayDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }@if (IsExpanded(CornerBottomLeft) && FormatDepthTrend() is string trendLabel)
-            {
-                @* Trend arrow is only meaningful when the user has room
-                   to parse it - compact card stays to just "depth &
-                   threshold" so the number stays big. Press / click the
-                   card to expand and the trend arrow + m/min rate join
-                   the depth reading in-line. *@
-                <span class="depth-trend @DepthTrendClass()"
-                      title="1-minute average change">@((MarkupString)trendLabel)</span>
-            }</div>
-        @if (DepthAlarmThreshold > 0)
-        {
-            <div class="hud-threshold @(IsBelowDepthThreshold ? "threshold-active" : "")"
-                 title="Depth alarm threshold (from Settings)">
-                alarm &lt;@Units.Depth.Text(DepthAlarmThreshold)@Units.Depth.Symbol
-            </div>
-        }
-        @if (HasTideData && NextExtreme is var (label, height, time))
-        {
-            <div class="depth-tide-row @(TideStationFar ? "tide-far" : "")"
-                 title="@TideRowTitle">
-                <span class="depth-tide-arrow"
-                      aria-label="@TideDirectionLabel(label)">@TideArrow(label)</span>
-                <span class="depth-tide-label">@label</span>
-                <span class="depth-tide-time">@FormatInterval(time)</span>
-                @if (TideStationFar)
-                {
-                    @* Far station: the times and heights are another
-                       place's tide. Marked, not hidden - still the best
-                       estimate on board. *@
-                    <span class="depth-tide-far" aria-label="Tide station far away, prediction less reliable">~</span>
-                }
-                <span class="depth-tide-height">
-                    @Units.Height.Text(height)@Units.Height.Symbol
-                </span>
-            </div>
-        }
-        @if (IsExpanded(CornerBottomLeft))
-        {
-            <div class="hud-extra">
-                @if (Data.TideHeightNow is double th)
-                {
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k">Tide now</span>
-                        <span class="hud-extra-v">@Units.Height.Text(th)<span class="hud-unit">@Units.Height.Symbol</span></span>
-                    </div>
-                }
-                @if (!string.IsNullOrWhiteSpace(Data.TideStationName))
-                {
-                    @* Hard-cap the station name in the HUD card; the
-                       BL depth card has limited horizontal real estate
-                       and a 40-char NOAA name pushes the row off the
-                       card. Full name stays in the row's title for
-                       desktop hover (no helm benefit on touch but
-                       cheap). Dashboard renders the full name - it
-                       has the room. *@
-                    <div class="hud-extra-row @(TideStationFar ? "tide-far" : "")" title="@TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units)">
-                        <span class="hud-extra-k">Station</span>
-                        <span class="hud-extra-v">@TruncateStation(Data.TideStationName!)</span>
-                    </div>
-                }
-                @if (TidePrediction.FormatDistance(Data.TideStationDistance, Units) is { } stationDistance)
-                {
-                    <div class="hud-extra-row @(TideStationFar ? "tide-far" : "")"
-                         title="@(TideStationFar ? "Tide station far away: prediction less reliable" : "Distance to the tide station")">
-                        <span class="hud-extra-k">Station dist</span>
-                        <span class="hud-extra-v">@stationDistance</span>
-                    </div>
-                }
-                @if (StaleBadges.AnyCurrent(Data) is { } currentBadge)
-                {
-                    <div class="hud-extra-row" title="Tidal-current set (direction) and drift (speed)">
-                        <span class="hud-extra-k">Current</span>
-                        <span class="hud-extra-v">--@currentBadge</span>
-                    </div>
-                }
-                else if (Data.CurrentDrift is double drift && Data.CurrentSet is double set)
-                {
-                    <div class="hud-extra-row" title="Tidal-current set (direction) and drift (speed)">
-                        <span class="hud-extra-k">Current</span>
-                        <span class="hud-extra-v">
-                            @Units.Speed.Text(drift)<span class="hud-unit">@Units.Speed.Symbol</span>
-                            &nbsp;<DirectionValue Reading="Directions.AsTrue(set)" />
-                        </span>
-                    </div>
-                }
-                @if (HasTideData && NextExtreme is var (turn, _, _))
-                {
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k">Phase</span>
-                        <span class="hud-extra-v">@TideDirectionLabel(turn)</span>
-                    </div>
-                }
-            </div>
-        }
-    </div>
-</div>
-}
-
-@* === Bottom-right stack: weather + radar + race + autopilot + heading compass ===
-   Heading compass is the always-on anchor (last in DOM = corner-most
-   visually). Race appears above when in race mode + polar present.
-   Autopilot above heading when ShowAutopilotHud is enabled. Radar
-   sits above those when ShowRadarHud is on AND the server actually
-   has radars; the weather card tops the stack when ShowWeatherHud is
-   on AND the server has a weather provider. Flex column auto-stacks
-   them with --hud-gap, so adding/removing cards just collapses the
-   gap - no sibling pixel offsets to keep in sync. *@
+@* Bottom right: the compass is always nearest the corner, the others stack up
+   above it. *@
 <div class="hud-stack hud-stack-br">
+    @if (ShowWeatherHud)
+    {
+        <HudWeatherCard ExpandAll="ExpandAllHud" />
+    }
 
-@if (ShowWeatherHud)
-{
-    <OnaPlotter.Components.Map.Hud.HudWeatherCard ExpandAll="ExpandAllHud" />
-}
+    @if (ShowRadarHud)
+    {
+        <HudRadarCard
+            Radars="Radars"
+            Capabilities="RadarCapabilities"
+            StreamStates="RadarStreamStates"
+            OnSetPower="OnSetRadarPower"
+            OnSetRange="OnSetRadarRange" />
+    }
 
-@if (ShowRadarHud)
-{
-    @* HudRadarCard guards Radars.Count == 0 internally so a server
-       without a radar plugin shows nothing rather than an empty
-       card; the wrapping `if` here keeps the parameter wiring
-       cheap when the user has the feature off. *@
-    <OnaPlotter.Components.Map.Hud.HudRadarCard
-        Radars="Radars"
-        Capabilities="RadarCapabilities"
-        StreamStates="RadarStreamStates"
-        OnSetPower="OnSetRadarPower"
-        OnSetRange="OnSetRadarRange" />
-}
+    @* Only in race mode, and with a polar: a cruiser has no use for it. *@
+    @if (SailingMode == "race" && Polar is { HasPolar: true } polar)
+    {
+        <HudRaceCard Data="Data" Polar="polar" />
+    }
 
-@* === Race HUD (race mode + polar + wind; otherwise hidden) ===
-   Compact performance card: current TWA, target boat speed from the
-   polar, actual speed, optimal TWA for the current tack. Only shown
-   in Race mode so cruisers don't get numbers they don't need, and
-   only with a polar and live wind. *@
-@if (ShowRacePanel && Polar is { HasPolar: true } polar)
-{
-        <div class="hud-card race-panel">
-            <div class="hud-label">Race</div>
-            @{
-                // Polar lookup uses smoothed TWA/TWS so the target
-                // boat speed + optimal-TWA chips don't flap with every
-                // gust - the polar curve is steep enough that a 1 kn
-                // wind oscillation flips the target reading by ~0.3 kn,
-                // which the helm reads as a trim problem and
-                // unnecessarily chases the trim. Live values fall back
-                // during the warmup window. The boat's speed is smoothed
-                // as the SOG of the top-left HUD is.
-                var speed = BoatSpeed.For(Data, Avg.StwMean30Sec, Avg.SogMean30Sec);
-                var figures = PolarFigures.From(polar, speed,
-                    Avg.TwaMean30Sec ?? Data.WindAngleTrue, Avg.TwsMean1Min ?? Data.WindSpeedTrue);
-                int twaDeg = (int)Math.Round(figures.TwaDeg!.Value);
-            }
-            <div class="race-row">
-                <span class="race-k">TWA</span>
-                <span class="race-v">@twaDeg&deg;</span>
-            </div>
-            <div class="race-row">
-                <span class="race-k">Target</span>
-                <span class="race-v">@Units.Speed.Text(Unit.Knots.ToSi(figures.TargetKn))<span class="hud-unit">@Units.Speed.Symbol</span></span>
-            </div>
-            <div class="race-row @PolarBands.CssClass(figures.Band)">
-                <span class="race-k" title="@(speed.IsByLog ? "Speed through the water, by the log" : "Speed over ground: the boat has no log")">@(speed.IsByLog ? "BSP" : "SOG") @StaleBadges.For(Data, speed.Channel)</span>
-                <span class="race-v">@Units.Speed.Text(speed.Ms)<span class="hud-unit">@Units.Speed.Symbol</span></span>
-                @if (figures.Ratio is double ratio)
-                {
-                    <span class="race-perf">@((ratio * 100).ToString("F0"))%</span>
-                }
-            </div>
-            @if (figures.Optimum is { } o)
-            {
-                int optDeg = (int)Math.Round(o.TwaDeg);
-                <div class="race-opt" title="@($"VMG {PolarSpeed(o.VmgKn)} @ {PolarSpeed(o.BspKn)} BSP")">
-                    <span class="race-k">Opt TWA</span>
-                    <span class="race-v">@optDeg&deg;</span>
-                    <span class="race-opt-delta @OptDeltaClass(twaDeg, optDeg)">
-                        @FormatOptDelta(twaDeg, optDeg)
-                    </span>
-                </div>
-            }
-        </div>
-}
+    @* Off by default: its buttons command the boat and are easily hit by a
+       stray touch. The expanded compass card below shows the pilot's state,
+       target and rudder in any case. *@
+    @if (ShowAutopilotHud)
+    {
+        <HudAutopilotCard Data="Data" Autopilot="Autopilot" Editing="Editing" />
+    }
 
-@* === Autopilot control ===
-   Off by default (Settings.ShowAutopilotHud). The extended HDG HUD
-   below already shows AP state / target / rudder; this panel adds
-   tappable engage + heading-nudge controls that deserve an explicit
-   opt-in per user feedback (accidental taps on a touch device).
-   Stacked just above the heading compass so the helm sees AP state
-   and the compass needle in the same eye scan. *@
-@if (ShowAutopilotCard)
-{
-        <div class="hud-card autopilot-panel @ApCardClass @(Editing ? "ap-compact" : "")">
-            <div class="hud-label">Autopilot</div>
-            <div class="ap-state">@(Data.AutopilotStateReported?.ToUpperInvariant() ?? "--")</div>
-            @StaleBadges.Autopilot(Data)
-            @if (ApTargetHeading is { } apTarget)
-            {
-                <div class="hud-value route-value @LastReportedClass(Data.AutopilotTargetHeadingReading is not null)" style="font-size:1.1rem;">
-                    <DirectionValue Reading="apTarget" />
-                </div>
-            }
-            @StaleBadges.AutopilotTarget(Data)
-            @* Heading nudge buttons. Disabled unless the autopilot says it
-               steers (in standby a +10 nudge is meaningless and would
-               mislead the helm into thinking they applied it; a pilot
-               that fell silent or off-line won't take one). When
-               engaged, a tap fires a brief toast with the signed delta - helm with cold gloves
-               or a brushed sleeve has audit trail of what the boat
-               just got told to do, complementing the chime + visual
-               heading change but surfacing it inline. *@
-            @* Port (minus) on the left, starboard (plus) on the right,
-               split by a wide gap and colour-coded, so a lurch can't
-               turn a +1 into a -1. *@
-            @* While a route or region is being edited the card stays on
-               screen only when engaged (or when nobody can tell), lifted
-               over the chart the helm is tapping to place waypoints. It shrinks to state, target
-               and Stby: a stray waypoint tap must not land on a nudge or
-               a mode button. *@
-            @if (Editing)
-            {
-            <div class="ap-modes">
-                <button class="ap-mode-btn"
-                        @onclick='() => SetAutopilotStateAsync("standby")'>Stby</button>
-            </div>
-            }
-            else
-            {
-            <div class="ap-controls">
-                <button class="ap-btn ap-btn-port" disabled="@(!ApSteering)"
-                        aria-label="10 degrees to port"
-                        @onclick="() => NudgeAutopilotHeading(-10)">-10</button>
-                <button class="ap-btn ap-btn-port" disabled="@(!ApSteering)"
-                        aria-label="1 degree to port"
-                        @onclick="() => NudgeAutopilotHeading(-1)">-1</button>
-                <span class="ap-controls-gap" aria-hidden="true"></span>
-                <button class="ap-btn ap-btn-stbd" disabled="@(!ApSteering)"
-                        aria-label="1 degree to starboard"
-                        @onclick="() => NudgeAutopilotHeading(1)">+1</button>
-                <button class="ap-btn ap-btn-stbd" disabled="@(!ApSteering)"
-                        aria-label="10 degrees to starboard"
-                        @onclick="() => NudgeAutopilotHeading(10)">+10</button>
-            </div>
-            @* Engaging the autopilot into any non-standby mode is potentially
-               dangerous on a charter boat where crew can knock a button in
-               passing. Stby stays an instant tap (that's the "safety"
-               direction). Auto / Wind / Route require a hold
-               (HoldToConfirm); an accidental tap does nothing. *@
-            <div class="ap-modes">
-                <button class="ap-mode-btn @(AutopilotStates.IsStandby(Data.AutopilotState) ? "active" : "")"
-                        @onclick='() => SetAutopilotStateAsync("standby")'>Stby</button>
-                @if (EngageButtonsShown)
-                {
-                    <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.IsAuto(Data.AutopilotState) ? "active" : "") @(holding == "auto" ? "holding" : "")"
-                            style="@HoldToConfirm.Style"
-                            @onpointerdown='@(() => ApHoldStart("auto"))'
-                            @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
-                            @onpointercancel="ApHoldEnd" title="Hold to engage Auto">Auto</button>
-                    <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.IsWind(Data.AutopilotState) ? "active" : "") @(holding == "wind" ? "holding" : "")"
-                            style="@HoldToConfirm.Style"
-                            @onpointerdown='@(() => ApHoldStart("wind"))'
-                            @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
-                            @onpointercancel="ApHoldEnd" title="Hold to engage Wind">Wind</button>
-                    <button class="ap-mode-btn ap-engage-btn @(AutopilotStates.Is(Data.AutopilotState, "route") ? "active" : "") @(holding == "route" ? "holding" : "")"
-                            style="@HoldToConfirm.Style"
-                            @onpointerdown='@(() => ApHoldStart("route"))'
-                            @onpointerup="ApHoldEnd" @onpointerleave="ApHoldEnd"
-                            @onpointercancel="ApHoldEnd" title="Hold to engage Route">Route</button>
-                }
-            </div>
-            }
-        </div>
-}
-
-@* === Heading compass (default corner-most card) ===
-   Expanded layout (top to bottom):
-     * HDG T/M: the OTHER heading reference (when primary is magnetic
-       the row shows true, and vice versa) so a helm cross-checking
-       the chart's true grid against a magnetic compass can read both
-       in one card.
-     * Drift: signed COG-HDG delta, rough leeway / set indicator.
-       (XTE lives on the route card, next to DTW / BRG.)
-     * AP block: state + target (true and/or magnetic, mode-aware) +
-       heading error + rudder, when the autopilot is publishing.
-   Gated by ShowDefaultHud (the autopilot / radar / race cards above
-   have their own gates - toggling "default cards" off doesn't affect
-   them, so a helm running an external instrument cluster + the
-   autopilot card stays coherent). *@
-@if (ShowDefaultHud)
-{
-    <div class="hud-card @(IsExpanded(CornerBottomRight) ? "hud-panel-expanded" : "")"
-         role="button" tabindex="0"
-         aria-expanded="@(IsExpanded(CornerBottomRight) ? "true" : "false")"
-         aria-label="Heading compass - click for more detail"
-         @onclick='() => ToggleExpanded(CornerBottomRight)' @onclick:stopPropagation
-         @onkeydown='e => OnHudKeyDown(e, CornerBottomRight)'
-         title="Click for more detail">
-        <div class="hud-label">HDG @StaleBadges.AnyHeading(Data)</div>
-        @* A silent compass dims the needle: it holds the last heading
-           so the helm sees where it pointed, not a live reading. *@
-        <svg width="52" height="52" viewBox="-26 -26 52 52" class="compass-dial @(Data.IsHeadingStale ? "hud-value-dead" : "")">
-            <circle cx="0" cy="0" r="24" fill="none" class="hud-dial-rim" stroke-width="1"/>
-            @CompassNorth
-            @CompassEast
-            @CompassSouth
-            @CompassWest
-            @* Needle shape: wide arrowhead forward, short tail. Rotated as a
-               whole so the pointer always tracks heading. No heading, no
-               needle (one at 000 would read as a heading). *@
-            @if (Live.LastHeading is not null)
-            {
-                <g class="compass-rose" style="transform: rotate(@HeadingDegStr);">
-                    <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#60a5fa" stroke="none"/>
-                    <polygon points="0,12 3,4 0,6 -3,4" fill="rgba(96,165,250,0.5)" stroke="none"/>
-                </g>
-            }
-            @* COG ghost pointer: hollow triangle pointing along the
-               course-over-ground vector, in the needle's reference. The
-               angular delta against the heading needle reads as leeway /
-               set pre-attentively (the arrow drifting off the boat axis).
-               Hidden when COG isn't published yet, or can't be put in the
-               needle's reference. *@
-            @if (CompassCog is not null)
-            {
-                <g class="compass-cog-ghost" style="transform: rotate(@CourseDegStr);">
-                    <polygon points="0,-20 4.5,-7 0,-9 -4.5,-7"
-                             fill="none" stroke="#7CC4FF" stroke-width="1.2"/>
-                </g>
-            }
-            <circle cx="0" cy="0" r="2.5" fill="#60a5fa"/>
-            @* The compass-rose center dot keeps its accent blue -
-               it carries semantic meaning (matches the heading
-               needle), so it doesn't theme-flip with the rim. *@
-        </svg>
-        @* Suffix T or M so the helm knows which reference the number
-           is in. With 15° magnetic variation in some cruising grounds
-           that's the difference between the rocks and the channel.
-           Taken from the reading itself, not the preference: a helm on
-           magnetic whose server publishes only headingTrue reads a true
-           number, labelled T. Degree symbol sits inline (white) with the
-           value; only the T/M suffix dims to the muted unit colour. *@
-        <div class="hud-value"><DirectionValue Reading="Data.HeadingReading" /></div>
-        @if (IsExpanded(CornerBottomRight))
-        {
-            <div class="hud-extra">
-                @* Row order goes from "what is the boat doing"
-                   (alternate heading reference) -> "how is it tracking
-                   the chart" (Drift) -> "what is the autopilot
-                   trying to make it do" (state, targets, error, rudder).
-                   Helm scan path: confirm direction, confirm position
-                   relative to leg, confirm pilot is healthy. *@
-
-                @* Alternate heading reference: when the primary HDG
-                   reads in the helm's preferred frame (T or M), the
-                   other one is one tap away in the expanded card. So
-                   a helm cruising on magnetic still sees true heading
-                   when they want to cross-check the chart's true grid,
-                   and vice versa. *@
-                @* The companion is the reference the primary does NOT show:
-                   the primary may itself be the fallback reference. *@
-                @if (AlternateHeading is { } alt)
-                {
-                    <div class="hud-extra-row" title="@(alt.Reference == OnaPlotter.Models.NorthReference.True ? "True heading - companion to the primary magnetic reading." : "Magnetic heading - companion to the primary true reading.")">
-                        <span class="hud-extra-k">HDG</span>
-                        <span class="hud-extra-v"><DirectionValue Reading="alt" /></span>
-                    </div>
-                }
-
-                @if (LeewayDeg is int lw)
-                {
-                    <div class="hud-extra-row" title="Signed delta between COG and HDG; rough leeway indicator.">
-                        <span class="hud-extra-k">Drift</span>
-                        <span class="hud-extra-v">@(lw > 0 ? "+" : "")@lw&deg;</span>
-                    </div>
-                }
-
-                @if (Data.HasReading(InstrumentChannel.AutopilotState))
-                {
-                    string? ap = Data.AutopilotStateReported;
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k">AP</span>
-                        <span class="hud-extra-v @LastReportedClass(Data.AutopilotState is not null)">@(ap?.ToUpperInvariant() ?? "--")</span>
-                        @StaleBadges.Autopilot(Data)
-                    </div>
-                    @* Target is mode-specific: wind mode tracks an AWA
-                       target (-port / +stbd), other modes use a true
-                       heading. Prefer the wind target whenever present
-                       so a helm running in wind mode doesn't see a
-                       stale heading target from a previous leg. *@
-                    @if (AutopilotStates.IsWind(ap) && Data.Reported(InstrumentChannel.AutopilotTargetWindAngle) is double twa)
-                    {
-                        <div class="hud-extra-row" title="Target apparent wind angle">
-                            <span class="hud-extra-k">AP TWA</span>
-                            <span class="hud-extra-v @LastReportedClass(Data.IsLive(InstrumentChannel.AutopilotTargetWindAngle))">@FormatTwa(twa)&deg;</span>
-                        </div>
-                    }
-                    else
-                    {
-                        @if (ApTarget(InstrumentChannel.AutopilotTargetHeadingTrue) is double targetTrue)
-                        {
-                            <div class="hud-extra-row" title="Autopilot target heading (true).">
-                                <span class="hud-extra-k">AP tgt</span>
-                                <span class="hud-extra-v @LastReportedClass(Data.IsLive(InstrumentChannel.AutopilotTargetHeadingTrue))"><DirectionValue Reading="Directions.Reading(targetTrue, NorthReference.True)" /></span>
-                            </div>
-                        }
-                        @if (ApTarget(InstrumentChannel.AutopilotTargetHeadingMagnetic) is double targetMagnetic)
-                        {
-                            <div class="hud-extra-row" title="Autopilot target heading (magnetic).">
-                                <span class="hud-extra-k">AP tgt</span>
-                                <span class="hud-extra-v @LastReportedClass(Data.IsLive(InstrumentChannel.AutopilotTargetHeadingMagnetic))"><DirectionValue Reading="Directions.Reading(targetMagnetic, NorthReference.Magnetic)" /></span>
-                            </div>
-                        }
-                    }
-                    @if (StaleBadges.AutopilotTarget(Data) is { } noTarget)
-                    {
-                        <div class="hud-extra-row">
-                            <span class="hud-extra-k">AP tgt</span>
-                            <span class="hud-extra-v">--</span>
-                            @noTarget
-                        </div>
-                    }
-                    @* Heading error: signed delta between target heading
-                       and current heading, shortest way round. Only shown
-                       when both are available AND we're not in wind mode
-                       (where the target is an AWA, not a compass course). *@
-                    @if (HeadingErrorDeg is int err)
-                    {
-                        <div class="hud-extra-row" title="Target heading minus current heading (shortest way round)">
-                            <span class="hud-extra-k">HDG err</span>
-                            <span class="hud-extra-v @LastReportedClass(Data.AutopilotTargetHeadingReading is not null)">@(err > 0 ? "+" : "")@err&deg;</span>
-                        </div>
-                    }
-                    @if (Data.RudderAngle is double rud)
-                    {
-                        <div class="hud-extra-row" title="Rudder angle, negative = port">
-                            <span class="hud-extra-k">Rudder</span>
-                            @* Bare &deg; like every angle in the HUD
-                               (DirectionValue, Drift, HDG err, AP TWA):
-                               same colour and size as the digit, no gap. *@
-                            <span class="hud-extra-v">@FormatRudder(rud)&deg;</span>
-                        </div>
-                    }
-                    else if (StaleBadges.Rudder(Data) is { } noRudder)
-                    {
-                        <div class="hud-extra-row">
-                            <span class="hud-extra-k">Rudder</span>
-                            <span class="hud-extra-v">--</span>
-                            @noRudder
-                        </div>
-                    }
-                }
-            </div>
-        }
-    </div>
-}
+    @if (ShowDefaultHud)
+    {
+        <HudCorner Corner="HudCorner.Place.BottomRight" Label="Heading compass"
+                   Expanded="IsExpanded(HudCorner.Place.BottomRight)" OnToggle="Toggle" Context="expanded">
+            <HudCompassCard Data="Data" Expanded="expanded" Cog="cog" LastHeading="Live.LastHeading" />
+        </HudCorner>
+    }
 </div>
 
-@* === Bottom-center stack: anchor + route + forecast time ===
-   Route progress when navigating, anchor watch when at anchor. The
-   two are NOT mutually exclusive - a helm planning the next leg
-   from the hook still sees both cards (the anchor stays armed until
-   they raise it explicitly). Each child guards its own rendering
-   with the Snapshot.Visible flag, so the stack collapses to nothing
-   when neither is active. Sits above the .map-controls bar via
-   .hud-stack-bc's --panel-bottom anchor.
-
-   Anchor renders BEFORE route in the markup - the stack is a
-   flex column so DOM order = visual stacking order, and the helm
-   asked for anchor on top when both are active (peak drift +
-   alarm radius is the time-critical readout while at the dock).
-   The forecast time comes last, nearest the thumb: it is the one the
-   helm drags.
-
-   Route and anchor are child components that draw only when their
-   own snapshot changed (their ShouldRender), not on every repaint of
-   the HUD. *@
+@* Bottom centre: anchor, route and forecast time. Anchor and route can both
+   show, for a helm planning the next leg from the hook; the anchor is on top,
+   its drift being what is urgent. The forecast time is nearest the thumb,
+   which drags it. *@
 <div class="hud-stack hud-stack-bc">
-    <OnaPlotter.Components.Map.Hud.HudAnchorCard
+    <HudAnchorCard
         Snapshot="@BuildAnchorSnapshot()"
         OnAdjust="OnAdjustAnchor" />
 
-    <OnaPlotter.Components.Map.Hud.HudRouteCard
+    <HudRouteCard
         Snapshot="@BuildRouteSnapshot()"
         BigHud="@BigType"
         OnPrevWaypoint="OnPrevWaypoint"
         OnNextWaypoint="OnNextWaypoint"
         OnShowPoints="OnShowRoutePoints" />
 
-    <OnaPlotter.Components.Map.Hud.ForecastTimeBar
+    <ForecastTimeBar
         Forecasts="Forecasts"
         OnChoose="OnChooseForecastTime" />
 </div>
 
 @code {
-    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
-
     [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
     [Parameter, EditorRequired] public IAutopilotApi Autopilot { get; set; } = null!;
 
     /// <summary>The forecasts on the chart, for the bar that chooses their
     /// time; null until the chart is there.</summary>
-    [Parameter] public OnaPlotter.Services.Map.ForecastOverlays? Forecasts { get; set; }
+    [Parameter] public ForecastOverlays? Forecasts { get; set; }
     [Parameter] public Action<int>? OnChooseForecastTime { get; set; }
-
-    /// <summary>Wraps Autopilot.AdjustHeadingAsync with a brief
-    /// audit-trail toast so a glove brush in heavy weather doesn't
-    /// silently send the boat 10 deg off course. The check that the
-    /// pilot steers is also enforced via the disabled binding on the
-    /// buttons; the
-    /// guard here is belt-and-braces against a future click handler
-    /// re-enabling them without reading the state.</summary>
-    private async Task NudgeAutopilotHeading(int deltaDeg)
-    {
-        if (!ApSteering) return;
-        string change = $"{(deltaDeg >= 0 ? "+" : "")}{deltaDeg}°";
-        if (TellAutopilotFailure(await Autopilot.AdjustHeadingAsync(deltaDeg), change)) return;
-        Toasts.Show($"Autopilot {change}", ToastLevel.Info, durationSec: 2);
-    }
-
-    private async Task SetAutopilotStateAsync(string state) =>
-        TellAutopilotFailure(await Autopilot.SetStateAsync(state), state);
-
-    /// <summary>Tells the helm that the pilot did not take a command, or may
-    /// not have: the card goes on showing what the pilot reports, which looks
-    /// like a slow answer. True when it told.</summary>
-    private bool TellAutopilotFailure(ApiResult result, string command)
-    {
-        if (result.Success) return false;
-        Toasts.Error(result.IsOutcomeUnknown
-            ? $"Autopilot: no answer to {command}. Check the pilot"
-            : $"Autopilot refused {command}: {result.Error}");
-        return true;
-    }
 
     private (string Href, bool Reverse, int Index, string Line)? _nextWpForecast;
 
@@ -922,8 +220,6 @@
     /// the strip follows <see cref="ShowDefaultHud"/>.</summary>
     [Parameter] public bool Editing { get; set; }
 
-    private bool ShowSafetyStrip => Editing && ShowDefaultHud;
-
     /// <summary>When true, render the dedicated Radar control card
     /// (status / range stepper / Stby / Transmit). The card guards
     /// itself against an empty <see cref="Radars"/> list, so this
@@ -941,12 +237,12 @@
     /// <summary>Radar devices the SignalK server knows about. Empty
     /// list (default) is "no radar plugin"; the radar HUD card uses
     /// it as its visibility gate.</summary>
-    [Parameter] public IReadOnlyList<OnaPlotter.Models.RadarInfo> Radars { get; set; } = [];
+    [Parameter] public IReadOnlyList<RadarInfo> Radars { get; set; } = [];
 
     /// <summary>Per-radar static capabilities (range whitelist, control
     /// metadata). Drives the range stepper's option list.</summary>
-    [Parameter] public IReadOnlyDictionary<string, OnaPlotter.Models.RadarCapabilities?> RadarCapabilities { get; set; } =
-        new Dictionary<string, OnaPlotter.Models.RadarCapabilities?>();
+    [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> RadarCapabilities { get; set; } =
+        new Dictionary<string, RadarCapabilities?>();
 
     /// <summary>Spoke-stream state per open radar overlay; the radar
     /// card's NO DATA / NO HDG chip.</summary>
@@ -956,7 +252,7 @@
     /// <summary>Forwarded from the radar HUD's Stby / Transmit buttons
     /// up to Map.razor
     /// (<see cref="OnaPlotter.Services.Radar.RadarOverlayManager.SetPowerAsync"/>).</summary>
-    [Parameter] public EventCallback<(string radarId, OnaPlotter.Models.RadarPower power)> OnSetRadarPower { get; set; }
+    [Parameter] public EventCallback<(string radarId, RadarPower power)> OnSetRadarPower { get; set; }
 
     /// <summary>Forwarded from the radar HUD's range stepper up
     /// to Map.razor
@@ -967,58 +263,8 @@
     /// Optional - the race card hides when null or no polar is loaded.</summary>
     [Parameter] public IPolarService? Polar { get; set; }
 
-    /// <summary>The threshold line is tinted when SHALLOW's own depth is
-    /// below the threshold.</summary>
-    private bool IsBelowDepthThreshold =>
-        Data.FreshGroundingDepth is double d
-        && DepthAlarmThreshold > 0
-        && d < DepthAlarmThreshold;
-
-    // A polar's speed is in knots, whatever the helm reads: "5.2kn".
-    private string PolarSpeed(double knots) => Units.Speed.Text(Unit.Knots.ToSi(knots)) + Units.Speed.Symbol;
-
-    // --- Depth trend glyph -------------------------------------------
-    // Arrows (not colour) carry the main signal so a colour-blind
-    // helmsman reads "deeper" / "shallower" at a glance. A small
-    // threshold suppresses noise: rates under 0.05 m/min are just
-    // transducer jitter at anchor, not a real trend.
-    private string? FormatDepthTrend()
-    {
-        if (Live.DepthTrendMetersPerMinute is not double mpm) return null;
-        if (double.IsNaN(mpm) || double.IsInfinity(mpm)) return null;
-        if (Math.Abs(mpm) < 0.05) return null;
-        string arrow = mpm < 0 ? "\u2193" : "\u2191";          // ↓ ↑
-        string mag = Units.Depth.Text(Math.Abs(mpm));
-        return $"<span class=\"depth-trend-arrow\">{arrow}</span>&thinsp;{mag}<span class=\"hud-unit\">{Units.Depth.Symbol}/min</span>";
-    }
-
-    // Shallower at a fast rate is the alarm-adjacent case; highlight it
-    // amber to draw the helm's eye. Getting deeper is just information.
-    private string DepthTrendClass()
-    {
-        if (Live.DepthTrendMetersPerMinute is not double mpm) return "";
-        if (mpm <= -0.3) return "depth-trend-warn";
-        return "";
-    }
-
-    // --- HUD click-to-expand ----------------------------------------
-    // Track at most one expanded panel at a time; clicking the same
-    // corner toggles it closed. Single decision point so future
-    // expanded panels inherit the "only one open" behaviour without
-    // extra wiring.
-    //
-    // Constants for the corner identifiers so a typo ("br" -> "rb")
-    // becomes a compile error instead of "panel never expands".
-    // Stays as raw strings (rather than an enum) because the same
-    // values flow through dozens of @onclick lambda call sites + an
-    // aria-expanded attribute - enum boxing each call would cost
-    // more than it saves. The const block below is the single source.
-    private const string CornerTopLeft     = "tl";
-    private const string CornerTopRight    = "tr";
-    private const string CornerBottomLeft  = "bl";
-    private const string CornerBottomRight = "br";
-
-    private string? expandedHud;
+    // At most one corner is open.
+    private HudCorner.Place? _open;
 
     /// <summary>When true, every corner renders in its expanded state
     /// regardless of click. Driven by <c>IAppSettings.ExpandAllHud</c>
@@ -1037,295 +283,27 @@
     /// <summary>The helm asks for the next position format.</summary>
     [Parameter] public EventCallback OnNextPositionFormat { get; set; }
 
-    /// <summary>Helm's "Show tide" toggle. AND-s with the data
-    /// presence in <see cref="HasTideData"/> so the depth-card tide
-    /// row + extras only render when both the data is published AND
-    /// the helm hasn't decided to hide it.</summary>
+    /// <summary>The helm's "Show tide", for the depth card.</summary>
     [Parameter] public bool TideVisible { get; set; } = true;
 
     /// <summary>Helm-picked source for the HUD numerical COG readout.
     /// One of <c>"trueSmoothed"</c> / <c>"trueRealtime"</c> /
     /// <c>"magneticSmoothed"</c> / <c>"magneticRealtime"</c>;
-    /// <see cref="OnaPlotter.Utilities.CogSourceResolver"/> parses
+    /// <see cref="CogSourceResolver"/> parses
     /// + falls back to a published axis when the picked one isn't
     /// on the wire.</summary>
     [Parameter] public string CogReadoutSource { get; set; } =
-        OnaPlotter.Utilities.CogSourceResolver.DefaultSetting;
+        CogSourceResolver.DefaultSetting;
 
-    // The COG readout of the render in progress (set at the top of the
-    // markup from ResolveCogReadout).
-    private OnaPlotter.Models.DirectionReading? _cog;
+    private bool IsExpanded(HudCorner.Place corner) => ExpandAllHud || _open == corner;
 
-    private OnaPlotter.Models.DirectionReading? ResolveCogReadout() => OnaPlotter.Utilities.CogSourceResolver.ResolveReading(
-        OnaPlotter.Utilities.CogSourceResolver.Parse(CogReadoutSource),
-        Data,
-        smoothedTrue: Avg.CogTrueMean30Sec,
-        smoothedMagnetic: Avg.CogMagneticMean30Sec);
-
-    // Describes the value shown, not the pick: a smoothed magnetic pick
-    // on a true-only server shows the true mean (or the live true COG).
-    private string CogReadoutTooltip
+    private void Toggle(HudCorner.Place corner)
     {
-        get
-        {
-            if (_cog is not { } r) return "COG not published";
-            bool magnetic = r.Reference == OnaPlotter.Models.NorthReference.Magnetic;
-            bool smoothed = OnaPlotter.Utilities.CogSourceResolver.IsSmoothed(
-                    OnaPlotter.Utilities.CogSourceResolver.Parse(CogReadoutSource))
-                && (magnetic ? Avg.CogMagneticMean30Sec : Avg.CogTrueMean30Sec) is not null;
-            var axisLabel = magnetic ? "magnetic" : "true";
-            return smoothed
-                ? $"30 s mean COG ({axisLabel})"
-                : $"Live COG ({axisLabel})";
-        }
-    }
-
-    /// <summary>The heading in the reference the primary HDG does not
-    /// show, for the expanded card; null when that path isn't published.</summary>
-    private OnaPlotter.Models.DirectionReading? AlternateHeading => Data.HeadingReading?.Reference switch
-    {
-        OnaPlotter.Models.NorthReference.Magnetic when Data.HeadingTrue is double t =>
-            new OnaPlotter.Models.DirectionReading(t, OnaPlotter.Models.NorthReference.True),
-        OnaPlotter.Models.NorthReference.True when Data.HeadingMagnetic is double m =>
-            new OnaPlotter.Models.DirectionReading(m, OnaPlotter.Models.NorthReference.Magnetic),
-        _ => null,
-    };
-
-    // Single source of truth for "is this corner showing its extras".
-    // Global toggle wins over per-corner click state; that way enabling
-    // ExpandAllHud while a corner is already open doesn't behave
-    // differently from enabling it when everything is collapsed.
-    private bool IsExpanded(string corner) =>
-        ExpandAllHud || expandedHud == corner;
-
-    private void ToggleExpanded(string corner)
-    {
-        // No-op while ExpandAllHud is on - per-corner clicks would be
-        // invisible (always expanded), so swallowing the toggle keeps
-        // aria-expanded honest and avoids a state the operator can't
-        // perceive.
+        // Every corner is open then: a tap would change nothing the helm sees,
+        // and show once the setting is off.
         if (ExpandAllHud) return;
-        expandedHud = expandedHud == corner ? null : corner;
+        _open = _open == corner ? null : corner;
     }
-
-    // Keyboard parity with the mouse click. Enter / Space match the
-    // implicit button behaviour; Esc collapses without swallowing.
-    private void OnHudKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e, string corner)
-    {
-        switch (e.Key)
-        {
-            case "Enter":
-            case " ":
-                ToggleExpanded(corner);
-                break;
-            case "Escape":
-                if (expandedHud == corner) expandedHud = null;
-                break;
-        }
-    }
-
-    // --- Expanded-panel data helpers --------------------------------
-    // A stale reading reads null (NavigationData), so its number already
-    // shows "--"; its row stays, and StaleBadges says why: the sensor
-    // went silent, as opposed to a boat that has no such sensor.
-    private bool Stale(InstrumentChannel channel) => Data.IsStale(channel);
-
-    // Apparent + true wind angles shown as "35\u00B0 STBD" / "90\u00B0 PORT".
-    // SignalK publishes the angle in radians relative to bow
-    // (positive starboard). Smoothed to match the dial-arrow
-    // rotation so the textual readout doesn't disagree with the
-    // arrow's pointing.
-    private string? SignedAwa => FormatSignedAngle(Avg.AwaMean30Sec ?? Data.WindAngleApparent);
-    private string? SignedTwa => FormatSignedAngle(Avg.TwaMean30Sec ?? Data.WindAngleTrue);
-
-    private static string? FormatSignedAngle(double? rad)
-    {
-        if (rad is not double v) return null;
-        double deg = v * GeoMath.RadToDeg;
-        string side = deg >= 0 ? "STBD" : "PORT";
-        return $"{(int)Math.Round(Math.Abs(deg))}\u00B0 {side}";
-    }
-
-    // Leeway proxy: signed difference between COG and HDG, in degrees.
-    // Positive means the boat's ground track is starboard of its heading
-    // (wind / current pushing it right). Not a true leeway angle because
-    // tidal current + windage both contribute; useful as an indicator.
-    // Always returns the rounded delta (including 0) when both inputs
-    // are present, so the row stays visible at zero crossings - hiding-
-    // on-zero made the HUD flap as the value oscillated through 0.
-    // Compared in one reference (Directions.SignedDifference): a true COG
-    // against a magnetic heading would show the variation as drift.
-    // The COG is the one the card above shows (_cog), so drift agrees
-    // with the numbers beside it; rounded like Format (half away from 0).
-    private int? LeewayDeg =>
-        _cog is { } cog && Data.HeadingReading is { } hdg
-        && OnaPlotter.Utilities.Directions.SignedDifference(cog, hdg, Data.MagneticVariation) is double d
-            ? (int)Math.Round(d * GeoMath.RadToDeg, MidpointRounding.AwayFromZero)
-            : null;
-
-    // Autopilot heading error: signed shortest-way-round delta between
-    // target heading and current heading, degrees. Null when either
-    // input is missing, when the AP is in wind mode (target is an AWA,
-    // not a compass course), or when the magnitude is below 1 deg
-    // (sensor / digitisation noise). Consumed by the extended HDG HUD.
-    // Target and heading are compared in one reference
-    // (Directions.SignedDifference): the true target against a magnetic
-    // heading would show the variation as a steering error.
-    private int? HeadingErrorDeg
-    {
-        get
-        {
-            if (Data.AutopilotStateReported is not { } state) return null;
-            if (AutopilotStates.IsWind(state)) return null;
-            if (ApTargetHeading is not { } tgt || Data.HeadingReading is not { } hdg) return null;
-            if (OnaPlotter.Utilities.Directions.SignedDifference(tgt, hdg, Data.MagneticVariation) is not double d)
-                return null;
-            int rounded = (int)Math.Round(d * GeoMath.RadToDeg);
-            return Math.Abs(rounded) >= 1 ? rounded : null;
-        }
-    }
-
-    // Rudder angle formatter: signed degrees with a single decimal so
-    // half-degree AP commands are readable. SignalK publishes rudder
-    // as radians; negative = port per the spec, which matches the
-    // convention most helms use ("-5 is 5 to port"). We keep the sign.
-    private static string FormatRudder(double rad)
-    {
-        double deg = rad * GeoMath.RadToDeg;
-        return deg.ToString("+0.0;-0.0;0", System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    // Target-AWA formatter: signed degrees, no leading zero. Positive =
-    // starboard tack target, negative = port, matching the wind-data
-    // convention used throughout the app.
-    private static string FormatTwa(double rad)
-    {
-        double deg = rad * GeoMath.RadToDeg;
-        return deg.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    // --- Race HUD gating ---------------------------------------------
-    private bool ShowRacePanel =>
-        SailingMode == "race"
-        && Data.WindAngleTrue.HasValue
-        && Data.WindSpeedTrue.HasValue;
-
-    /// <summary>Difference between actual TWA and optimal TWA as a
-    /// signed angle + "PT/STB" compass direction for the needed tack.
-    /// Zero means we're at the peak; positive means the optimal is a
-    /// higher angle (bear away); negative means lower (head up).</summary>
-    private static string FormatOptDelta(int actualTwa, int optTwa)
-    {
-        int delta = optTwa - actualTwa;
-        if (delta == 0) return "on";
-        return delta > 0 ? $"+{delta}\u00B0" : $"{delta}\u00B0";
-    }
-
-    private static string OptDeltaClass(int actualTwa, int optTwa)
-    {
-        int absDelta = Math.Abs(optTwa - actualTwa);
-        if (absDelta <= 2) return "race-opt-on";
-        if (absDelta <= 6) return "race-opt-near";
-        return "race-opt-far";
-    }
-
-    // --- Tide ---------------------------------------------------------
-    // True when at least the current height is published AND the
-    // helm hasn't disabled the tide HUD via Settings. The visibility
-    // gate AND-s the data presence so a helm in non-tidal waters can
-    // hide the slot entirely without us also having to suppress the
-    // "next HW / LW" label-string formatting elsewhere on the card.
-    private bool HasTideData =>
-        TideVisible
-        && (Data.TideHeightNow is not null
-            || Data.TideTimeHigh is not null
-            || Data.TideTimeLow is not null);
-
-    /// <summary>The next high or low water, whichever comes first.
-    /// Returns null when the tide plugin isn't publishing extremes yet.</summary>
-    private (string Label, double Height, DateTime Time)? NextExtreme
-    {
-        get
-        {
-            var now = Time.GetUtcNow().UtcDateTime;
-            DateTime? hi = Data.TideTimeHigh > now ? Data.TideTimeHigh : null;
-            DateTime? lo = Data.TideTimeLow > now ? Data.TideTimeLow : null;
-            if (hi is null && lo is null) return null;
-            if (hi is not null && (lo is null || hi < lo))
-                return ("HW", Data.TideHeightHigh ?? double.NaN, hi.Value);
-            return ("LW", Data.TideHeightLow ?? double.NaN, lo!.Value);
-        }
-    }
-
-    /// <summary>The prediction comes from a station beyond
-    /// <see cref="TidePrediction.FarStationMeters"/>; false when the
-    /// plugin publishes no distance.</summary>
-    private bool TideStationFar => TidePrediction.IsStationFar(Data.TideStationDistance);
-
-    /// <summary>Hover text of the tide row, e.g. "Tide - Eleuthera Island,
-    /// east coast · 42 km (far station, less reliable)".</summary>
-    private string TideRowTitle
-    {
-        get
-        {
-            var station = TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units);
-            var title = station is null ? "Tide" : $"Tide - {station}";
-            return TideStationFar ? title + " (far station, less reliable)" : title;
-        }
-    }
-
-    // The water rises to a high water and falls to a low one.
-    private static string TideArrow(string turn) => turn == "HW" ? "\u25B2" : "\u25BC";
-    private static string TideDirectionLabel(string turn) => turn == "HW" ? "flooding" : "ebbing";
-
-    private string FormatInterval(DateTime futureUtc) => Format.Interval(futureUtc, Time.GetUtcNow().UtcDateTime);
-
-    // Wind dial arrow rotations - 30 s circular mean once the
-    // buffer warms up, falling back to the live angle during warmup.
-    // Smoothing keeps the arrows from twitching every wave / gust;
-    // helm reads the dial as a stable picture, not a strobing one.
-    private string WindAngleDegStr
-    {
-        get
-        {
-            var rad = Avg.AwaMean30Sec ?? Data.WindAngleApparent;
-            return rad is not null ? $"{(rad.Value * GeoMath.RadToDeg):F0}deg" : "0deg";
-        }
-    }
-
-    private string TrueWindAngleDegStr
-    {
-        get
-        {
-            var rad = Avg.TwaMean30Sec ?? Data.WindAngleTrue;
-            return rad is not null ? $"{(rad.Value * GeoMath.RadToDeg):F0}deg" : "0deg";
-        }
-    }
-
-    // The needle is the sticky last heading (Live.LastHeading, the page's copy
-    // of Data.HeadingReading); without one there is no needle, rather
-    // than one pointing at 000.
-    private string HeadingDegStr => $"{((Live.LastHeading?.Rad ?? 0) * GeoMath.RadToDeg):F0}deg";
-
-    /// <summary>
-    /// The COG for the hollow ghost pointer on the compass, in the
-    /// needle's reference (the dial's north is the heading's north):
-    /// drifting arrow off the heading needle = leeway/set in one glance,
-    /// so a COG in the other reference must not add the variation to it.
-    /// Null hides the ghost: no COG, no needle to compare it with, or the
-    /// references differ and no variation is known. The COG is the one
-    /// the HUD shows (<see cref="_cog"/>).
-    /// </summary>
-    private OnaPlotter.Models.DirectionReading? CompassCog =>
-        _cog is { } cog && Live.LastHeading is { } hdg
-            ? OnaPlotter.Utilities.Directions.Convert(cog, hdg.Reference, Data.MagneticVariation)
-            : null;
-
-    /// <summary>
-    /// COG rotation in degrees, formatted for the SVG transform (see
-    /// <see cref="CompassCog"/>).
-    /// </summary>
-    private string CourseDegStr => $"{((CompassCog?.Rad ?? 0) * GeoMath.RadToDeg):F0}deg";
 
     /// <summary>Why ANCHOR TIDE can't work right now, as an actionable hint;
     /// null when it can. The rule itself says what is missing.</summary>
@@ -1342,7 +320,7 @@
     // Build child-card snapshots. Composing records here keeps the child
     // components pure - they only read from Snapshot and can decide
     // "no change" with a single record-equality check.
-    private OnaPlotter.Components.Map.Hud.HudRouteCard.RouteHudSnapshot BuildRouteSnapshot() =>
+    private HudRouteCard.RouteHudSnapshot BuildRouteSnapshot() =>
         new(
             Visible: Data.HasActiveCourse,
             Name: Data.ActiveRouteName,
@@ -1361,7 +339,7 @@
             NextWpForecast: BigType ? NextWpForecastForActiveLeg() : null,
             Shown: Data.ShownReference);
 
-    private OnaPlotter.Components.Map.Hud.HudAnchorCard.AnchorHudSnapshot BuildAnchorSnapshot() =>
+    private HudAnchorCard.AnchorHudSnapshot BuildAnchorSnapshot() =>
         new(
             // Visible whenever a pin exists. Dropped without a radius
             // (v2 two-step flow, step 2 pending) the card renders its
@@ -1386,119 +364,4 @@
             Incomplete: Data.AnchorIncomplete,
             PluginSilent: Data.IsAnchorPluginSilent,
             Shown: Data.ShownReference);
-
-    // NOAA / UKHO station names often run 40+ chars. The BL depth-
-    // card width budget is tight; a long name pushes the row off the
-    // card. 18 chars + a 3-char ellipsis (21 visible). Only the HUD
-    // truncates; the Dashboard renders the full name. Title attribute on the row carries the full name
-    // for desktop hover.
-    private const int HudStationNameMaxChars = 18;
-    private static string TruncateStation(string s) =>
-        s.Length <= HudStationNameMaxChars ? s : s[..HudStationNameMaxChars] + "...";
-
-    // The compass letters never change, so they are formatted once.
-    private static readonly MarkupString CompassNorth = CompassLetter(0, -18, "N", "hud-dial-cardinal-major");
-    private static readonly MarkupString CompassEast = CompassLetter(18, 0, "E", "hud-dial-cardinal-minor");
-    private static readonly MarkupString CompassSouth = CompassLetter(0, 19, "S", "hud-dial-cardinal-minor");
-    private static readonly MarkupString CompassWest = CompassLetter(-18, 0, "W", "hud-dial-cardinal-minor");
-
-    // Class-routed so the colour follows --hud-ink-dim / --hud-ink-stale
-    // and flips with theme; a hard-coded fill is invisible on the light card.
-    private static MarkupString CompassLetter(double x, double y, string letter, string cls)
-        => new(SvgText.Element(x, y, letter, cssClass: cls, fontSize: 7, coordFormat: null));
-
-    // --- Autopilot hold-to-engage ---
-    // The CSS `.holding` class draws the bar during the wait.
-    private string? holding;
-    private CancellationTokenSource? _apHoldCts;
-
-    private void ApHoldStart(string mode)
-    {
-        _apHoldCts?.Cancel();
-        _apHoldCts = new CancellationTokenSource();
-        holding = mode;
-        _ = RunApHoldAsync(mode, _apHoldCts.Token);
-    }
-
-    /// <summary>Once a pilot reported a state the card stays, with Stby: a
-    /// pilot that fell silent may still be steering.</summary>
-    private bool ShowAutopilotCard => ShowAutopilotHud && Data.HasReading(InstrumentChannel.AutopilotState);
-
-    /// <summary>True while Auto / Wind / Route are on screen: the full
-    /// autopilot card, not the compact one editing shows, of a pilot whose
-    /// state is known (live or last reported).</summary>
-    private bool EngageButtonsShown => ShowAutopilotCard && !Editing && Data.AutopilotStateReported is not null;
-
-    /// <summary>The pilot steers by its live or last reported word.</summary>
-    private bool ApSteering => AutopilotStates.IsSteering(Data.AutopilotStateReported);
-
-    /// <summary>Green only for a pilot that says live that it steers. One
-    /// that is neither that nor idle (silent, off-line, or its last word
-    /// was that it steers) is "ap-unconfirmed"; app.css keeps both on
-    /// screen while a route is edited.</summary>
-    private string ApCardClass =>
-        AutopilotStates.IsSteering(Data.AutopilotState) ? "ap-engaged"
-        : AutopilotStates.IsIdle(Data.AutopilotStateReported) ? ""
-        : "ap-unconfirmed";
-
-    /// <summary>A last reported target heading may be shown: in any mode
-    /// but auto it is left over from an earlier leg, and only a live one
-    /// counts.</summary>
-    private bool ApTargetHolds => AutopilotStates.IsAuto(Data.AutopilotStateReported);
-
-    private double? ApTarget(InstrumentChannel channel) =>
-        ApTargetHolds || Data.IsLive(channel) ? Data.Reported(channel) : null;
-
-    /// <summary><see cref="ApTarget"/> in the helm's reference.</summary>
-    private DirectionReading? ApTargetHeading =>
-        ApTargetHolds ? Data.AutopilotTargetHeadingReported : Data.AutopilotTargetHeadingReading;
-
-    private static string LastReportedClass(bool live) => live ? "" : "hud-last-reported";
-
-    /// <summary>Drops a pending hold once a render has taken the engage
-    /// buttons away (editing started, the card was switched off, the
-    /// autopilot state dropped out). The pointerup that would end the
-    /// hold can no longer reach the hold, so the timer would otherwise
-    /// engage the autopilot from a press that is already over, even if
-    /// the buttons come back before it runs out.</summary>
-    protected override void OnAfterRender(bool firstRender)
-    {
-        if (!EngageButtonsShown) CancelApHold();
-    }
-
-    private async Task RunApHoldAsync(string mode, CancellationToken ct)
-    {
-        try
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(HoldToConfirm.Ms), Time, ct);
-            // Second line of defence behind OnAfterRender: the parameters
-            // or the data may already have taken the buttons away before
-            // the HUD repainted.
-            if (ct.IsCancellationRequested || !EngageButtonsShown) return;
-            holding = null;
-            await SetAutopilotStateAsync(mode);
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (OperationCanceledException) { /* user released before the threshold */ }
-    }
-
-    private void ApHoldEnd()
-    {
-        if (CancelApHold()) _ = InvokeAsync(StateHasChanged);
-    }
-
-    /// <summary>Cancels a pending hold; true when one was drawn as
-    /// holding, so the caller can repaint the button.</summary>
-    private bool CancelApHold()
-    {
-        _apHoldCts?.Cancel();
-        _apHoldCts = null;
-        if (holding is null) return false;
-        holding = null;
-        return true;
-    }
-
-    /// <summary>The map page is going away (the helm navigated off the
-    /// chart): a hold still pending must not engage the autopilot.</summary>
-    public void Dispose() => CancelApHold();
 }

@@ -1,0 +1,9 @@
+@* The depth in the helm's unit. A shallow one has a sign besides the colour
+   (Format.DepthClass), for a colour-blind helm. *@
+@Units.Depth.Text(Meters)<span class="hud-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(Meters)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }
+
+@code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    [Parameter, EditorRequired] public double? Meters { get; set; }
+}

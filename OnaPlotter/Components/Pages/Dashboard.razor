@@ -50,12 +50,7 @@
                     Label="SOG" Badge="StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)">
             @Units.Speed.Text(Data.SpeedOverGround)<span class="dash-unit">@Units.Speed.Symbol</span>
         </MetricCard>
-        @* Prefer environment.depth.belowKeel ("metres under keel" - the
-           helm-relevant safety reading) and fall back to belowTransducer
-           when the bus doesn't publish belowKeel. Same selection logic as
-           the corner HUD on the Map page so both surfaces show the same
-           number. *@
-        @{ var dashDepth = Data.DepthBelowKeel ?? Data.Depth; }
+        @{ var dashDepth = Data.ShownDepth; }
         <MetricCard Column="col-md-4 col-sm-6" Primary="true" ValueClass="@($"metric-xl {Format.DepthClass(dashDepth)}")"
                     Label="Depth" Badge="DepthBadge">
             @Units.Depth.Text(dashDepth)<span class="dash-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(dashDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }
@@ -435,7 +430,7 @@
             Speed(d.SpeedOverGround), Speed(d.SpeedThroughWater), d.HasReading(InstrumentChannel.SpeedThroughWater),
             Q(d.CourseOverGround, 2), Q(d.Heading, 2),
             d.CourseOverGroundReading?.Suffix, d.HeadingReading?.Suffix, d.ShownReference,
-            Depth(d.DepthBelowKeel ?? d.Depth),
+            Depth(d.ShownDepth),
             Q(d.WindAngleApparent, 2), Speed(d.WindSpeedApparent),
             Q(d.WindAngleTrue, 2), Speed(d.WindSpeedTrue), Q(d.WindDirectionTrue, 2),
             positions, CoordinateText.ShownLat(d.Latitude, positions), CoordinateText.ShownLon(d.Longitude, positions),

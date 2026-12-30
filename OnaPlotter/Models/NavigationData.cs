@@ -128,8 +128,13 @@ public sealed class NavigationData
         InstrumentChannel.DepthBelowKeel, InstrumentChannel.DepthBelowTransducer, InstrumentChannel.DepthBelowSurface,
     ];
 
+    /// <summary>The depth every readout shows: the live one under the keel,
+    /// which is what the helm reads the chart for, else under the
+    /// transducer.</summary>
+    public double? ShownDepth => DepthBelowKeel ?? Depth;
+
     /// <summary>The depth card's freshness: <see cref="FieldFreshness.Live"/>
-    /// while the shown depth (keel, else transducer) is live,
+    /// while <see cref="ShownDepth"/> is live,
     /// <see cref="FieldFreshness.Dead"/> once every published depth is
     /// lost, <see cref="FieldFreshness.Stale"/> in between and
     /// <see cref="FieldFreshness.Missing"/> without any depth.</summary>
@@ -137,7 +142,7 @@ public sealed class NavigationData
     {
         get
         {
-            if (DepthBelowKeel is not null || Depth is not null) return FieldFreshness.Live;
+            if (ShownDepth is not null) return FieldFreshness.Live;
             if ((_instruments.LostMask & InstrumentFreshness.DepthBits) != 0 && IsDepthLost) return FieldFreshness.Dead;
             bool held = _instruments.IsHeld(InstrumentChannel.DepthBelowKeel)
                 || _instruments.IsHeld(InstrumentChannel.DepthBelowTransducer)

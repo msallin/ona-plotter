@@ -1,0 +1,17 @@
+@using OnaPlotter.Models
+
+@* Says beside a depth that shows dashes why it does. Nothing for a live
+   depth, or a boat without a sounder. *@
+@if (Freshness == FieldFreshness.Stale)
+{
+    <span class="hud-stale-badge" title="@($"No live depth for {InstrumentFreshness.DepthStaleAfter.TotalSeconds:0} s or more: the last value is not shown")">No live depth</span>
+}
+else if (Freshness == FieldFreshness.Dead)
+{
+    <span class="hud-stale-badge hud-dead-badge" title="@($"Depth sensor silent for {InstrumentFreshness.LostAfter.TotalSeconds:0} s or more: SHALLOW can't warn (DEPTH LOST)")">Depth lost</span>
+}
+
+@code {
+    /// <summary><see cref="NavigationData.DepthFreshness"/>.</summary>
+    [Parameter, EditorRequired] public FieldFreshness Freshness { get; set; }
+}
