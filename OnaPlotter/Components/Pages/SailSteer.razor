@@ -355,7 +355,7 @@
         ReadoutKind.StaleLabel => LabelCls(stale: true),
         ReadoutKind.Value => "sailsteer-value",
         ReadoutKind.MissingValue => "sailsteer-value sailsteer-value-muted",
-        _ => "sailsteer-unit",
+        ReadoutKind.Unit => "sailsteer-unit",
     };
 
     /// <summary>Half-width of the no-go zone without a polar: about the
@@ -389,12 +389,13 @@
         $"North up \u00b7 {OnaPlotter.Components.Map.RotationFallbackChip.Detail(ChartRotationFallback.NoTrueHeading)}";
 
     /// <summary>The unit line under a readout: which north it is in.</summary>
-    internal static string ReferenceWord(OnaPlotter.Models.DirectionReading? reading) => reading?.Reference switch
-    {
-        OnaPlotter.Models.NorthReference.True => "true",
-        OnaPlotter.Models.NorthReference.Magnetic => "magnetic",
-        _ => "",
-    };
+    internal static string ReferenceWord(OnaPlotter.Models.DirectionReading? reading) => reading is { } shown
+        ? shown.Reference switch
+        {
+            OnaPlotter.Models.NorthReference.True => "true",
+            OnaPlotter.Models.NorthReference.Magnetic => "magnetic",
+        }
+        : "";
 
     /// <summary>Half-width of the no-go zone in degrees: the polar's best
     /// upwind angle, and <see cref="NoGoHalfWidthFallbackDeg"/> without a polar
@@ -509,7 +510,7 @@
             LabelKind.Twd => (null, "var(--sk-accent)"),
             LabelKind.TargetStarboard => ("sailsteer-halo", "var(--sev-ok)"),
             LabelKind.TargetPort => ("sailsteer-halo", "var(--sev-danger)"),
-            _ => ("sailsteer-halo", "var(--sev-warn)"),
+            LabelKind.Awd => ("sailsteer-halo", "var(--sev-warn)"),
         };
         return new(SvgText.Element(label.X, label.Y, label.Face.Text, cssClass: cls, styleFill: fill,
             fontSize: label.Face.FontSize,
@@ -518,7 +519,7 @@
 
     /// <summary>Caps re-renders at 4 Hz: the steering SVG is rebuilt on
     /// every render and self deltas arrive 25-35 times a second.</summary>
-    private RenderThrottle? _renderThrottle;
+    private RenderThrottle _renderThrottle = null!;
 
     protected override async Task OnInitializedAsync()
     {
@@ -528,7 +529,7 @@
         await Polar.InitializeAsync();
     }
 
-    private void HandleDataChanged() => _renderThrottle?.Request();
+    private void HandleDataChanged() => _renderThrottle.Request();
 
     private async void RequestRender()
     {
@@ -539,6 +540,6 @@
     public void Dispose()
     {
         SignalkClient.OnDataChanged -= HandleDataChanged;
-        _renderThrottle?.Dispose();
+        _renderThrottle.Dispose();
     }
 }

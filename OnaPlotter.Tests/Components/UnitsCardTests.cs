@@ -74,4 +74,32 @@ public class UnitsCardTests
         await Assert.That(units.Refreshes).IsEqualTo(1);
         await Assert.That(ServerLine(card)).StartsWith("Metric System, for everybody.");
     }
+
+    [Test]
+    public async Task WhileTheServerIsAsked_ItCannotBeAskedAgain()
+    {
+        await using var ctx = new BunitContext();
+        var units = new SlowServer();
+        ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
+        ctx.Services.AddSingleton<IUnitPreferences>(units);
+        var card = ctx.Render<UnitsCard>();
+
+        var asking = card.Find("button.btn").ClickAsync(new());
+        await Assert.That(card.Find("button.btn").TextContent).IsEqualTo("Asking...");
+        await Assert.That(card.Find("button.btn").HasAttribute("disabled")).IsTrue();
+
+        units.Answer.SetResult();
+        await asking;
+        await Assert.That(card.Find("button.btn").HasAttribute("disabled")).IsFalse();
+    }
+
+    private sealed class SlowServer : IUnitPreferences
+    {
+        public TaskCompletionSource Answer { get; } = new();
+        public UnitSystem Current => UnitSystem.NauticalMetric;
+        public ServerUnits? Server => null;
+        public ServerUnitsState State => ServerUnitsState.Unknown;
+        public event Action? Changed { add { } remove { } }
+        public Task RefreshAsync() => Answer.Task;
+    }
 }

@@ -42,11 +42,8 @@ public static class SkAdminLoginUrl
     /// </returns>
     public static string Build(string skBaseUrl, string pageUri)
     {
-        string trimmed = (skBaseUrl ?? string.Empty).TrimEnd('/');
+        string trimmed = skBaseUrl.TrimEnd('/');
         string loginUrl = trimmed + LoginPath;
-
-        if (string.IsNullOrEmpty(trimmed) || string.IsNullOrEmpty(pageUri))
-            return loginUrl;
 
         Uri sk, page;
         try

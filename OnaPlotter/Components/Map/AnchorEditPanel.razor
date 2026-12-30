@@ -111,11 +111,11 @@
     [Parameter] public double? AutoPreviewRadius { get; set; }
 
     /// <summary>The parts of <see cref="AutoPreviewRadius"/>, e.g.
-    /// "swing 38 m + tide drop 4 m + 5 m margin".</summary>
+    /// "swing 38 m + tide drop 4 m + 5 m margin"; set whenever it is.</summary>
     [Parameter] public string? AutoBreakdown { get; set; }
 
     /// <summary>The margin Auto adds, to explain Auto until there is a
-    /// breakdown.</summary>
+    /// radius.</summary>
     [Parameter] public double AutoMarginMeters { get; set; }
 
     /// <summary>A drop or a Set is on its way to the server.</summary>
@@ -186,13 +186,9 @@
 
     private string TitleLabel => Step == AnchorPanelStep.Drop ? "Drop anchor" : "Set alarm radius";
 
-    private string AutoTooltip => (AutoPreviewRadius, AutoBreakdown) switch
-    {
-        (double r, string b) when !string.IsNullOrEmpty(b) => $"Auto: {Radius(r)} {Units.Length.Symbol} = {b}",
-        (double r, _)                                    => $"Auto: {Radius(r)} {Units.Length.Symbol}",
-        (null, string b) when !string.IsNullOrEmpty(b)  => b,
-        _ => $"Auto = swing + tide drop + {Units.Length.Text(AutoMarginMeters, 0)} {Units.Length.Symbol} margin (waiting for anchor pin / GPS)",
-    };
+    private string AutoTooltip => AutoPreviewRadius is double r
+        ? $"Auto: {Radius(r)} {Units.Length.Symbol} = {AutoBreakdown}"
+        : $"Auto = swing + tide drop + {Units.Length.Text(AutoMarginMeters, 0)} {Units.Length.Symbol} margin (waiting for anchor pin / GPS)";
 
     /// <summary>What Set would send; null on Auto without a value.</summary>
     private double? EffectiveRadius => _pickedNumeric ?? AutoPreviewRadius;

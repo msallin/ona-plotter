@@ -133,8 +133,7 @@
             if (outcome == AttachOutcome.Attached)
             {
                 // Push the picture the fallback may already be showing.
-                try { await InvokeAsync(StateHasChanged); }
-                catch (ObjectDisposedException) { }
+                await InvokeAsync(StateHasChanged);
                 return;
             }
             try { await Task.Delay(wait, Time, ct); }
@@ -243,9 +242,9 @@
         };
         if (!Model.HasOwnPosition) lines.Add(("relative-plot-warn", "No own position: nothing can be placed"));
         else if (Model.PositionStale) lines.Add(("relative-plot-warn", "Position stale: relative to the last fix"));
-        if (Model.RotationFallback != ChartRotationFallback.None)
-            lines.Add(("relative-plot-warn", "North up \u00b7 " + RotationFallbackChip.Detail(Model.RotationFallback)));
-        if (Model.AisStale && Model.AisAge is TimeSpan aisAge) lines.Add(("relative-plot-warn", "AIS " + Age(aisAge) + " old"));
+        if (RotationFallbackChip.Detail(Model.RotationFallback) is { } whyNorthUp)
+            lines.Add(("relative-plot-warn", "North up \u00b7 " + whyNorthUp));
+        if (Model.AisStale) lines.Add(("relative-plot-warn", "AIS " + Age(Model.AisAge!.Value) + " old"));
         return lines;
     }
 
@@ -254,7 +253,6 @@
         LegendDensity.Normal => "",
         LegendDensity.Dense => " relative-plot-dense",
         LegendDensity.Denser => " relative-plot-denser",
-        _ => throw new ArgumentOutOfRangeException(nameof(density), density, null),
     };
 
     internal static string OrientationText(OrientationMode o) => o switch
@@ -262,7 +260,6 @@
         OrientationMode.North => "North up",
         OrientationMode.Course => "Course up",
         OrientationMode.Head => "Head up",
-        _ => throw new ArgumentOutOfRangeException(nameof(o), o, null),
     };
 
     /// <summary>A step of the plot's scale, which is in nautical miles,

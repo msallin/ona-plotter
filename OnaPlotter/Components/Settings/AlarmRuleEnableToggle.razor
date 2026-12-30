@@ -9,8 +9,8 @@
 <div class="form-check form-switch mb-2">
     <input class="form-check-input" type="checkbox" role="switch"
            id="@_id"
-           checked="@(!AppSettings.DisabledAlarmRules.Contains(_label))"
-           @onchange="OnChanged" />
+           @bind:get="!AppSettings.DisabledAlarmRules.Contains(_label)"
+           @bind:set="SwitchAsync" />
     <label class="form-check-label fw-bold" for="@_id">@_label</label>
 </div>
 
@@ -28,22 +28,17 @@
 
     public void Dispose() => AppSettings.OnSettingsChanged -= Redraw;
 
-    private async void Redraw()
-    {
-        try { await InvokeAsync(StateHasChanged); }
-        catch (ObjectDisposedException) { }
-    }
+    private void Redraw() => _ = InvokeAsync(StateHasChanged);
 
     protected override void OnParametersSet()
     {
-        _label = Rule.PersistedKey()
-            ?? throw new InvalidOperationException($"Alarm source {Rule} cannot be toggled");
+        // Only a rule of this plotter has a switch, and each of those has a key.
+        _label = Rule.PersistedKey()!;
         _id = $"alarm-rule-toggle-{_label}";
     }
 
-    private async Task OnChanged(ChangeEventArgs e)
+    private async Task SwitchAsync(bool on)
     {
-        bool on = e.Value is bool b && b;
         string[] keys = AlsoControls?.PersistedKey() is { } also ? [_label, also] : [_label];
         await AppSettings.SetAlarmRulesDisabledAsync(keys, disabled: !on);
     }

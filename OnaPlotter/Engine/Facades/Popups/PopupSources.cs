@@ -32,8 +32,8 @@ public interface IPopupFeature
     double GapPx { get; }
 
     /// <summary>Whether the chart pans to show the whole popup (not for an
-    /// AtoN or a POI). A tooltip never pans.</summary>
-    bool AutoPan { get; }
+    /// AtoN or a POI). Read of a popup only: a tooltip never pans.</summary>
+    bool AutoPan => false;
 
     /// <summary>The box's content; read on open and whenever
     /// <see cref="TryAnchor"/> found it changed.</summary>
@@ -41,8 +41,8 @@ public interface IPopupFeature
 
     /// <summary>Whether the tap this feature was made by closes its popup
     /// when it shows already: a marker's popup toggles, but a tap on an AIS
-    /// target's crosses or segment keeps it. A tooltip never reads it.</summary>
-    bool TapCloses { get; }
+    /// target's crosses or segment keeps it. Read of a popup only.</summary>
+    bool TapCloses => false;
 
     /// <summary>Whether <paramref name="other"/> is this box's feature: its
     /// box is kept when it opens again.</summary>
@@ -71,7 +71,7 @@ public interface IPopupSource
 public interface IPopupOpener
 {
     /// <summary>Opens the feature's popup, as a tap on it would.</summary>
-    event Action<IPopupFeature>? Opened;
+    event Action<IPopupFeature> Opened;
 }
 
 /// <summary>The gaps between a marker's centre and its popup's tip.</summary>
@@ -108,8 +108,8 @@ public sealed class OwnBoatPopups(OwnShipLayer ownShip, AisLayer ais) : IPopupSo
         public bool TryAnchor(out WorldPoint world, out bool changed)
         {
             changed = false;
-            world = default;
-            if (ownShip.LastFix is not { } fix) return false;
+            // A boat that was drawn keeps its fix.
+            var fix = ownShip.LastFix!.Value;
             if (fix.Lat != _lat || fix.Lon != _lon)
             {
                 (_lat, _lon) = (fix.Lat, fix.Lon);
@@ -135,16 +135,16 @@ public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
 
     public AisPopups(AisLayer ais)
     {
-        _ais = ais ?? throw new ArgumentNullException(nameof(ais));
+        _ais = ais;
         ais.VesselFocused += OnFocused;
     }
 
-    public event Action<IPopupFeature>? Opened;
+    public event Action<IPopupFeature> Opened = delegate { };
 
     public void Dispose() => _ais.VesselFocused -= OnFocused;
 
     // The layer holds the vessel it says it focused.
-    private void OnFocused(string context) => Opened?.Invoke(new Feature(_ais, context, tapCloses: false));
+    private void OnFocused(string context) => Opened(new Feature(_ais, context, tapCloses: false));
 
     public IPopupFeature? Popup(in HitResult hit, WorldPoint at) =>
         _ais.TryResolveHit(hit, out var context, out var part)
@@ -203,14 +203,12 @@ public static class MarkPopups
     /// <summary>The aids' to navigation popups.</summary>
     public static IPopupSource Atons(AtonLayer atons)
     {
-        ArgumentNullException.ThrowIfNull(atons);
         return new Source<AtonPayload>(atons.TryResolveHit, atons.TryGetShown, a => new AtonPopup(a));
     }
 
     /// <summary>The marine POIs' popups.</summary>
     public static IPopupSource MarinePois(MarinePoiLayer pois)
     {
-        ArgumentNullException.ThrowIfNull(pois);
         return new Source<MarinePoiPayload>(pois.TryResolveHit, pois.TryGetShown, p => new MarinePoiPopup(p));
     }
 
@@ -231,8 +229,6 @@ public static class MarkPopups
             private T? _shown;
 
             public double GapPx => PopupGaps.Marker;
-
-            public bool AutoPan => false;
 
             public bool TapCloses => true;
 

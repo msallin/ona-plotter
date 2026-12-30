@@ -5,8 +5,7 @@
     <Head>
         <label class="form-check form-switch m-0" for="@Id">
             <input class="form-check-input" type="checkbox" role="switch" id="@Id"
-                   checked="@Value"
-                   @onchange="e => OnChange.InvokeAsync(e.Value is true)" />
+                   @bind:get="Value" @bind:set="OnChange.InvokeAsync" />
             <span class="form-check-label @(Bold ? "fw-bold" : null)">@(Label ?? Name)</span>
         </label>
     </Head>

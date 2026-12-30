@@ -28,6 +28,7 @@ public class ChartUnavailableTests
 
         public IRenderedComponent<ChartUnavailable> Cut { get; }
         public int Reloads => _ctx.Services.GetRequiredService<BunitNavigationManager>().History.Count(h => h.Options.ForceLoad);
+        public int Probes => _probe.Invocations.Count;
         public bool ReloadDisabled => Button("Reload").HasAttribute("disabled");
 
         public AngleSharp.Dom.IElement Button(string text) => Cut.FindAll("button").Single(b => b.TextContent.Trim() == text);
@@ -83,6 +84,30 @@ public class ChartUnavailableTests
         await tap;
 
         await Assert.That(rig.Reloads).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Second_Tap_During_The_Check_Asks_The_Server_Once()
+    {
+        await using var rig = new Rig();
+        var tap = rig.Button("Reload").ClickAsync(new());
+        // bUnit delivers it though the button is disabled.
+        await rig.Button("Reload").ClickAsync(new());
+
+        await Assert.That(rig.Probes).IsEqualTo(1);
+        rig.Answer(wouldFail: false);
+        await tap;
+    }
+
+    [Test]
+    public async Task A_Page_That_Is_Going_Is_Not_Reloaded()
+    {
+        await using var rig = new Rig();
+        var tap = rig.Button("Reload").ClickAsync(new());
+        rig.Break(new JSDisconnectedException("gone"));
+        await tap;
+
+        await Assert.That((rig.Reloads, rig.ReloadDisabled)).IsEqualTo((0, false));
     }
 
     [Test]

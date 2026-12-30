@@ -104,4 +104,17 @@ public class HudDepthCardTests
         await Assert.That(Rows()).IsEquivalentTo(new[] { "Current" });
         await Assert.That(cut.FindAll(".depth-tide-row")).IsEmpty();
     }
+
+    [Test]
+    [Arguments("environment.current.drift")]
+    [Arguments("environment.current.setTrue")]
+    public async Task HalfACurrent_IsNotShown(string path)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.Apply(path, 1.0);
+        var cut = Render(ctx, data);
+
+        await Assert.That(cut.FindAll(".hud-extra-k").Select(k => k.TextContent)).DoesNotContain("Current");
+    }
 }

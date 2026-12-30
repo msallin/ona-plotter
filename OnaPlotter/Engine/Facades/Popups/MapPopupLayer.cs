@@ -86,13 +86,13 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     public MapPopupLayer(GlEngineHost host, IMapPopupHost page, IPopupFrame frame, ILogger logger,
         ViewLayer view, IEditSessionState edits, params IPopupSource[] sources)
     {
-        _host = host ?? throw new ArgumentNullException(nameof(host));
-        _page = page ?? throw new ArgumentNullException(nameof(page));
-        _frame = frame ?? throw new ArgumentNullException(nameof(frame));
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _view = view ?? throw new ArgumentNullException(nameof(view));
-        _edits = edits ?? throw new ArgumentNullException(nameof(edits));
-        _sources = sources ?? throw new ArgumentNullException(nameof(sources));
+        _host = host;
+        _page = page;
+        _frame = frame;
+        _logger = logger;
+        _view = view;
+        _edits = edits;
+        _sources = sources;
         _calls = new PageCalls<IMapPopupHost>(page, logger, "[map]");
         _onGesture = OnGesture;
         _onHover = OnHover;
@@ -120,7 +120,6 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     /// when it shows already.</summary>
     public void Open(IPopupFeature feature)
     {
-        ArgumentNullException.ThrowIfNull(feature);
         if (_disposed) return;
         try { Show(_popup, feature); }
         catch (Exception ex) { Fail(_popup, ex); }

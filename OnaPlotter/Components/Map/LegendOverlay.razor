@@ -235,7 +235,6 @@
     {
         var figure = Units.Depth.DepthFigure(SampleM);
         builder.AddContent(0, figure.Whole);
-        if (figure.Tenth < 0) return;
         if (!Units.Depth.LowersTenths)
         {
             builder.AddContent(1, $".{figure.Tenth}");
@@ -252,7 +251,7 @@
         {
             var figure = Units.Depth.DepthFigure(SampleM);
             string depth = $"{Units.Depth.DepthText(SampleM)} {Units.Depth.Symbol}";
-            return Units.Depth.LowersTenths && figure.Tenth >= 0
+            return Units.Depth.LowersTenths
                 ? $"A {figure.Whole} with a small lowered {figure.Tenth} is {depth}."
                 : $"{Units.Depth.DepthText(SampleM)} is {depth}.";
         }

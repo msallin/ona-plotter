@@ -57,4 +57,36 @@ public class HudCompassCardTests
 
         await Assert.That(Row(Render(ctx, data), "AP tgt")).Contains("--").And.Contains("No live AP target");
     }
+
+    [Test]
+    [Arguments("navigation.headingTrue")]
+    [Arguments("navigation.headingMagnetic")]
+    public async Task ACompassWithOneHeading_HasNoRowForTheOther(string path)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, Pilot("auto", (path, 110)));
+
+        await Assert.That(Row(cut, "HDG")).IsNull();
+    }
+
+    [Test]
+    public async Task AHeadingError_NeedsAHeadingInTheTargetsReference()
+    {
+        using var ctx = new Bunit.BunitContext();
+        // No variation: a magnetic target says nothing about a true heading.
+        var cut = Render(ctx, Pilot("auto",
+            ("navigation.headingTrue", 110), ("steering.autopilot.target.headingMagnetic", 130)));
+
+        await Assert.That(Row(cut, "AP tgt")).IsNotNull();
+        await Assert.That(Row(cut, "HDG err")).IsNull();
+    }
+
+    [Test]
+    public async Task WithoutAHeading_ThereIsNoHeadingError()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, Pilot("auto", ("steering.autopilot.target.headingTrue", 130)));
+
+        await Assert.That(Row(cut, "HDG err")).IsNull();
+    }
 }

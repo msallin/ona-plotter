@@ -53,7 +53,6 @@ public class MapKeyboardShortcutsTests
     [Test]
     public async Task EveryAction_DispatchesToItsOwnHandler()
     {
-        // A new MapShortcut without a dispatch arm throws here.
         var handler = new RecordingHandler();
         foreach (var action in Enum.GetValues<MapShortcut>())
         {

@@ -30,7 +30,7 @@ public partial class Map
 
     // Without a first frame the helm has nothing to draw on. A chart that
     // failed after one still takes and keeps what an edit draws.
-    private bool IsChartUnstarted => _engineHealth is { HasFailed: true, HasDrawnFirstFrame: false };
+    private bool IsChartUnstarted => _live!.Map.Health is { HasFailed: true, HasDrawnFirstFrame: false };
 
     /// <summary>A route or region is being drawn or edited (the HUD
     /// steps aside; the anchor panel is not shape editing).</summary>

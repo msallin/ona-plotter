@@ -25,7 +25,7 @@
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
     private AlarmReadinessLine? _line;
-    private RenderThrottle? _throttle;
+    private RenderThrottle _throttle = null!;
 
     protected override void OnInitialized()
     {
@@ -41,14 +41,14 @@
 
     public void Dispose()
     {
-        _throttle?.Dispose();
+        _throttle.Dispose();
         Client.OnDataChanged -= HandleChange;
         Client.OnConnectionChanged -= HandleChange;
         AppSettings.OnSettingsChanged -= HandleChange;
         Weather.Changed -= HandleChange;
     }
 
-    private void HandleChange() => _throttle?.Request();
+    private void HandleChange() => _throttle.Request();
 
     /// <summary>Renders only when the line actually changes.</summary>
     private void RefreshAndRender() => _ = InvokeAsync(() =>

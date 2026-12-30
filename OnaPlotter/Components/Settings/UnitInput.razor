@@ -20,7 +20,7 @@
        aria-label="@(Label is null ? null : $"{Label} in {_unit.Name}")"
        placeholder="@Placeholder" disabled="@Disabled"
        @bind:get="_text" @bind:set="OnTyped" @bind:event="oninput"
-       @onchange="e => EnterAsync(e.Value?.ToString())"
+       @onchange="e => EnterAsync((string)e.Value!)"
        @onfocus="Hold" @onblur="Release" @onkeydown="OnKeyAsync" />
 <span class="@UnitCssClass">@_unit.Symbol@ChildContent</span>
 
@@ -86,7 +86,7 @@
     private void OnTyped(string? text)
     {
         _isHeld = _isTyped = true;
-        _text = text ?? "";
+        _text = text!;
     }
 
     // The browser tells of a change before this.
@@ -96,9 +96,9 @@
         OnParametersSet();
     }
 
-    private Task EnterAsync(string? typed)
+    private Task EnterAsync(string typed)
     {
-        typed = typed?.Trim() ?? "";
+        typed = typed.Trim();
         return typed != Write(Value) && Read(typed) is double entered ? TakeAsync(entered) : TakeAsync(null);
     }
 

@@ -3,6 +3,7 @@
    from theme tokens, so that night and high-contrast modes follow. *@
 
 @page "/wind"
+@using System.Globalization
 @using OnaPlotter.Models
 @using OnaPlotter.Components.Wind
 @implements IDisposable
@@ -33,9 +34,9 @@
                         title="Trailing window for the rose, chips, and history charts"
                         aria-label="Trailing time window"
                         @onchange="OnWindowSelectChanged">
-                    @foreach (var entry in WindowOptionsLong)
+                    @foreach (var option in WindowOptions)
                     {
-                        <option value="@entry.Minutes" selected="@(windowMinutes == entry.Minutes)">@entry.DropdownLabel</option>
+                        <option value="@option.Minutes" selected="@(option == _window)">@option.DropdownLabel</option>
                     }
                 </select>
                 <div class="btn-group btn-group-sm" role="group" aria-label="Wind reference">
@@ -50,7 +51,7 @@
                 </div>
                 <button type="button"
                         class="btn btn-sm @(helpMode ? "btn-primary" : "btn-outline-secondary") wind-help-btn ms-auto"
-                        aria-pressed="@helpMode"
+                        aria-pressed="@(helpMode ? "true" : "false")"
                         title="What's in the rose / chips / charts?"
                         @onclick="ToggleHelpMode">?</button>
             </div>
@@ -82,7 +83,7 @@
             </div>
 
             @{
-                string windowLabel = WindowLabel(windowMinutes);
+                string windowLabel = _window.ShortLabel;
                 string speedLabel = Source.SpeedLabel;
             }
             @if (WindStats is (double gust, double lull, double mean, double sigma))
@@ -139,7 +140,7 @@
         <WindRoseDial />
 
         <WindRoseDots Samples="Avg.ApparentWind"
-                      Range="Avg.ApparentWind.Visible(TimeSpan.FromMinutes(windowMinutes), MaxRenderedRoseDots)" />
+                      Range="Avg.ApparentWind.Visible(TimeSpan.FromMinutes(_window.Minutes), MaxRenderedRoseDots)" />
 
         @if (PolarTwsKn is double polarTwsKn)
         {
@@ -219,7 +220,7 @@
                         {
                             ShiftStrength.Strong => "wind-shift-strong",
                             ShiftStrength.Mid => "wind-shift-mid",
-                            _ => "wind-shift-weak",
+                            ShiftStrength.Weak => "wind-shift-weak",
                         };
                         @* No figure when steady: "-0.0°/min" reads as broken. *@
                         if (trend.Direction == ShiftDirection.Steady)
@@ -342,46 +343,47 @@
 
     private void ToggleHelpMode() => helpMode = !helpMode;
 
+    // The long label is the dropdown's, the short one the chips' tooltips'.
+    private sealed record WindowOption(int Minutes, string ShortLabel, string DropdownLabel);
+
+    private static readonly WindowOption[] WindowOptions =
+    [
+        new(1,    "1m",  "Last 1 min"),
+        new(2,    "2m",  "Last 2 min"),
+        new(10,   "10m", "Last 10 min"),
+        new(15,   "15m", "Last 15 min"),
+        new(30,   "30m", "Last 30 min"),
+        new(60,   "1h",  "Last 1 hour"),
+        new(120,  "2h",  "Last 2 hours"),
+        new(240,  "4h",  "Last 4 hours"),
+        new(480,  "8h",  "Last 8 hours"),
+        new(960,  "16h", "Last 16 hours"),
+        new(1440, "24h", "Last 24 hours"),
+    ];
+
     // The trailing window of the rose, the chips and the charts.
-    private int windowMinutes = 60;
+    private WindowOption _window = Array.Find(WindowOptions, o => o.Minutes == 60)!;
 
     /// <summary>The longest window fetched from the server.</summary>
     private int _seededMinutes;
 
-    // The long label is the dropdown's, the short one the chips' tooltips'.
-    private static readonly (int Minutes, string ShortLabel, string DropdownLabel)[] WindowOptionsLong =
-    [
-        (1,    "1m",  "Last 1 min"),
-        (2,    "2m",  "Last 2 min"),
-        (10,   "10m", "Last 10 min"),
-        (15,   "15m", "Last 15 min"),
-        (30,   "30m", "Last 30 min"),
-        (60,   "1h",  "Last 1 hour"),
-        (120,  "2h",  "Last 2 hours"),
-        (240,  "4h",  "Last 4 hours"),
-        (480,  "8h",  "Last 8 hours"),
-        (960,  "16h", "Last 16 hours"),
-        (1440, "24h", "Last 24 hours"),
-    ];
-
+    // A value that is none of the options changes nothing.
     private async Task OnWindowSelectChanged(ChangeEventArgs e)
     {
-        if (e.Value is string s && int.TryParse(s, out int min))
-        {
-            await OnWindowChangedAsync(min);
-        }
+        if (!int.TryParse(e.Value as string, CultureInfo.InvariantCulture, out int minutes)
+            || Array.Find(WindowOptions, o => o.Minutes == minutes) is not { } chosen) return;
+        _window = chosen;
+        if (chosen.Minutes > _seededMinutes) await ReseedAsync(chosen.Minutes);
     }
 
     // Long enough to smooth sensor jitter, short enough to catch a veer; not
     // the chosen window, over which a shift would average away.
     private const int ShiftRateWindowMin = 5;
 
-    // Any reading, live or held, of either wind: a boat with apparent data only
-    // still has a rose and chips.
+    // Any reading of either wind, live ones among them: a boat with apparent
+    // data only still has a rose and chips.
     private bool HasAnyWind =>
-        SignalkClient.Data is { WindAngleApparent: not null, WindSpeedApparent: not null }
-            or { WindDirectionTrue: not null, WindSpeedTrue: not null }
-        || Avg.Twd.Count > 0
+        Avg.Twd.Count > 0
         || Avg.Tws.Count > 0
         || Avg.Awa.Count > 0
         || Avg.Aws.Count > 0;
@@ -398,7 +400,7 @@
             if (key != _statsKey)
             {
                 // No warm-up: figures of a part of the window are of use.
-                _stats = source.Stats(TimeSpan.FromMinutes(windowMinutes), warmupRatio: 0) is { } s
+                _stats = source.Stats(TimeSpan.FromMinutes(_window.Minutes), warmupRatio: 0) is { } s
                     ? (Unit.Knots.FromSi(s.Gust), Unit.Knots.FromSi(s.Lull), Unit.Knots.FromSi(s.Mean), Unit.Knots.FromSi(s.Sigma))
                     : null;
                 _statsKey = key;
@@ -409,14 +411,6 @@
 
     private HistorySeriesKey _statsKey;
     private (double Gust, double Lull, double Mean, double Sigma)? _stats;
-
-    /// <summary>The window as the chips' tooltips name it, such as "1h".</summary>
-    private static string WindowLabel(int minutes)
-    {
-        foreach (var entry in WindowOptionsLong)
-            if (entry.Minutes == minutes) return entry.ShortLabel;
-        return $"{minutes}m";
-    }
 
     /// <summary>The true wind's shift in degrees a minute, positive
     /// clockwise. Only while TWD is live: the slope before a sensor went silent
@@ -471,17 +465,7 @@
 
         // From the server's history, so that shift and chips need no wait. Not
         // awaited: the page does not hang on the server.
-        _ = ReseedAsync(windowMinutes);
-    }
-
-    private async Task OnWindowChangedAsync(int newMinutes)
-    {
-        if (newMinutes == windowMinutes) return;
-        windowMinutes = newMinutes;
-        if (newMinutes > _seededMinutes)
-        {
-            await ReseedAsync(newMinutes);
-        }
+        _ = ReseedAsync(_window.Minutes);
     }
 
     /// <summary>A sleep or an outage leaves a hole in the samples, which the
@@ -489,25 +473,19 @@
     /// far, which a later change of window does not ask for again.</summary>
     private void HandleConnectionChanged()
     {
-        if (SignalkClient.IsConnected) _ = InvokeAsync(() => ReseedAsync(Math.Max(windowMinutes, _seededMinutes)));
+        if (SignalkClient.IsConnected) _ = InvokeAsync(() => ReseedAsync(Math.Max(_window.Minutes, _seededMinutes)));
     }
 
     private async Task ReseedAsync(int windowMin)
     {
-        if (_disposed) return;
         _seedCts?.Cancel();
         _seedCts?.Dispose();
         _seedCts = new CancellationTokenSource();
         var ct = _seedCts.Token;
-        try
-        {
-            if (!await Avg.SeedWindAsync(TimeSpan.FromMinutes(windowMin), ct) || ct.IsCancellationRequested) return;
+        if (!await Avg.SeedWindAsync(TimeSpan.FromMinutes(windowMin), ct) || ct.IsCancellationRequested) return;
 
-            _seededMinutes = Math.Max(_seededMinutes, windowMin);
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (OperationCanceledException) { }
-        catch (ObjectDisposedException) { }
+        _seededMinutes = Math.Max(_seededMinutes, windowMin);
+        await InvokeAsync(StateHasChanged);
     }
 
     /// <summary>The least time between two renders. Own-boat changes come 25
@@ -515,10 +493,10 @@
     /// starve taps at a shorter interval; three a second still reads as
     /// live.</summary>
     private static readonly TimeSpan HandleDataThrottle = TimeSpan.FromMilliseconds(300);
-    private RenderThrottle? _handleDataThrottle;
-    private ITimer? _chartClock;
+    private RenderThrottle _handleDataThrottle = null!;
+    private ITimer _chartClock = null!;
 
-    private void HandleSignalkDataThrottled() => _handleDataThrottle?.Request();
+    private void HandleSignalkDataThrottled() => _handleDataThrottle.Request();
 
     private async void HandleSignalkData()
     {
@@ -527,7 +505,6 @@
             await InvokeAsync(StateHasChanged);
         }
         catch (ObjectDisposedException) { }
-        catch (Exception ex) { Logger.LogHandledError("[wind] data tick failed", ex); }
     }
 
     public void Dispose()
@@ -535,8 +512,8 @@
         _disposed = true;
         SignalkClient.OnDataChanged -= HandleSignalkDataThrottled;
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
-        _chartClock?.Dispose();
-        _handleDataThrottle?.Dispose();
+        _chartClock.Dispose();
+        _handleDataThrottle.Dispose();
         _seedCts?.Cancel();
         _seedCts?.Dispose();
     }
@@ -551,7 +528,7 @@
     private readonly record struct HistorySeriesKey(object Source, long Version, int WindowMinutes, long Period, Unit SpeedUnit);
 
     private HistorySeriesKey KeyFor(object source, long version)
-        => new(source, version, windowMinutes, Time.GetUtcNow().Ticks / NavigationAverages.WindSamplePeriod.Ticks, Units.Speed);
+        => new(source, version, _window.Minutes, Time.GetUtcNow().Ticks / NavigationAverages.WindSamplePeriod.Ticks, Units.Speed);
 
     private HistorySeriesKey _dirSeriesKey;
     private HistorySeriesKey _spdSeriesKey;
@@ -568,7 +545,7 @@
         var key = KeyFor(source, source.Version);
         if (key != _spdSeriesKey)
         {
-            _spdSeries = source.ChartIn(TimeSpan.FromMinutes(windowMinutes), MaxRenderedChartPoints, Units.Speed.FromSi);
+            _spdSeries = source.ChartIn(TimeSpan.FromMinutes(_window.Minutes), MaxRenderedChartPoints, Units.Speed.FromSi);
             _spdSeriesKey = key;
         }
         return _spdSeries;
@@ -582,7 +559,7 @@
         var key = KeyFor(source, source.Version);
         if (key != _dirSeriesKey)
         {
-            _dirSeries = source.ChartIn(TimeSpan.FromMinutes(windowMinutes), MaxRenderedChartPoints);
+            _dirSeries = source.ChartIn(TimeSpan.FromMinutes(_window.Minutes), MaxRenderedChartPoints);
             _dirSeriesKey = key;
         }
         return _dirSeries;

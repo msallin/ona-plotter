@@ -91,6 +91,8 @@ public class ForecastTimeBarTests
         await Assert.That(rig.Time).IsEqualTo("Mon 11:00, +47 h");
         await Assert.That(rig.Button("+1 h").HasAttribute("disabled")).IsTrue();
         rig.Bar.Find("input").Input("x");
+        rig.Bar.Find("input").Input((string?)null);
+        await Assert.That(rig.Time).IsEqualTo("Mon 11:00, +47 h");
 
         rig.Button("Now").Click();
         await Assert.That((rig.Time, rig.Bar.Find("input").GetAttribute("value"))).IsEqualTo(("Now", "0"));

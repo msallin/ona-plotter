@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Weather;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Weather;
 using OnaPlotter.Utilities;
 
@@ -92,6 +93,42 @@ public class WeatherHereSheetTests
                 throw new InvalidOperationException("message missing");
         }, TimeSpan.FromSeconds(10));
         await Assert.That(cut.FindAll(".wx-row").Count).IsEqualTo(0);
+    }
+
+    // Answers only when the request is given up.
+    private sealed class SilentWeatherApi : IWeatherApi
+    {
+        public CancellationToken Asked { get; private set; }
+
+        public async Task<OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherPoint>>> GetPointForecastAsync(
+            double lat, double lon, int count, CancellationToken ct = default)
+        {
+            Asked = ct;
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            throw new System.Diagnostics.UnreachableException();
+        }
+
+        public Task<OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherProvider>>> GetProvidersAsync(
+            CancellationToken ct = default) => throw new NotSupportedException();
+
+        public Task<OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherWarning>>> GetWarningsAsync(
+            double lat, double lon, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    [Test]
+    public async Task DismissedWhileTheForecastIsAskedFor_GivesUpTheRequest()
+    {
+        var (ctx, _) = Context();
+        using var __ = ctx;
+        var api = new SilentWeatherApi();
+        var time = new FakeTimeProvider(Now);
+        ctx.Services.AddSingleton(new PointForecastSource(api, new PointForecastCache(time), time));
+        ctx.Render<WeatherHereSheet>(p => p.Add(x => x.Latitude, 47.5).Add(x => x.Longitude, -8.25).Add(x => x.OnDismiss, () => { }));
+
+        await ctx.DisposeComponentsAsync();
+
+        await Assert.That(api.Asked.IsCancellationRequested).IsTrue();
+        await Assert.That(ctx.Renderer.UnhandledException.IsCompleted).IsFalse();
     }
 
     [Test]

@@ -295,4 +295,19 @@ public class HudRouteCardTests
         cut.Render(p => p.Add(x => x.Snapshot, Snap(distance: 1400)));
         await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("the ETAs are a minute on");
     }
+
+    [Test]
+    [Arguments(false, 1200.0, "")]
+    [Arguments(true, 1200.0, "route-panel-long-units")]
+    [Arguments(false, 93_600.0, "route-panel-next-day")]
+    [Arguments(true, 93_600.0, "route-panel-long-units route-panel-next-day")]
+    public async Task LongFigures_AreGivenRoom(bool imperial, double ttg, string classes)
+    {
+        using var ctx = Context();
+        ctx.ShowIn(imperial ? UnitSystem.ImperialUs : UnitSystem.NauticalMetric);
+        var cut = Render(ctx, Snap(ttg: ttg), bigHud: true);
+
+        var room = cut.Find(".route-panel").ClassList.Where(c => c is "route-panel-long-units" or "route-panel-next-day");
+        await Assert.That(string.Join(' ', room)).IsEqualTo(classes);
+    }
 }

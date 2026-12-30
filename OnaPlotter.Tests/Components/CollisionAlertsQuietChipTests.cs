@@ -131,7 +131,7 @@ public class CollisionAlertsQuietChipTests
 
         await Assert.That(cut.Find(".collision-quiet-headline").TextContent).EndsWith("(last reported)");
         await Assert.That(cut.Find(element + ".collision-quiet-chip").GetAttribute("title")).IsEqualTo(title);
-        await Assert.That(CollisionAlertsQuietChip.Headline(CollisionAlertsQuiet.None, stale: true)).IsEmpty();
+        await Assert.That(CollisionAlertsQuietChip.Headline(CollisionAlertsQuiet.None, stale: true)).IsNull();
     }
 
     [Test]

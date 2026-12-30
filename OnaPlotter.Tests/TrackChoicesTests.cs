@@ -27,6 +27,8 @@ public sealed class TrackChoicesTests
     [Arguments("0h")]
     [Arguments("-1d")]
     [Arguments("7w")]
+    [Arguments("7a")]
+    [Arguments("7k")]
     [Arguments("1e3s")]
     [Arguments("99999999d")]
     public async Task Anything_Else_Gives_The_Default(string choice) =>

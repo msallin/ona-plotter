@@ -32,7 +32,7 @@
         </div>
         <div class="forecast-bar-controls">
             <button type="button" class="forecast-bar-btn @(later ? "" : "active")" aria-pressed="@(later ? "false" : "true")"
-                    @onclick="() => Choose(0)">Now</button>
+                    @onclick="() => OnChoose(0)">Now</button>
             <button type="button" class="forecast-bar-btn" disabled="@(!later)" aria-label="One hour earlier"
                     @onclick="() => Move(-1)">-1 h</button>
             <input type="range" class="range-slider forecast-bar-slider" min="0" max="@ForecastTime.MaxSteps" step="1" value="@step"
@@ -61,7 +61,7 @@
     /// <summary>The helm chose a time, in steps from now. Not an
     /// <see cref="EventCallback"/>, which would render the page and its HUD at
     /// every hour the slider passes.</summary>
-    [Parameter] public Action<int>? OnChoose { get; set; }
+    [Parameter] public Action<int> OnChoose { get; set; } = static _ => { };
 
     private ForecastOverlays? _heard;
     private bool _changed = true;
@@ -89,18 +89,16 @@
     private static string Title(ForecastOverlays forecasts) =>
         forecasts.All.Where(f => f.Enabled).ToList() is [var one] ? ForecastBarText.Name(one.Kind) : "Wind and current";
 
-    private void Choose(int step) => OnChoose?.Invoke(step);
-
     // From the step of this moment: the clock may have gone on since the
     // bar was rendered.
     private void Move(int steps)
     {
-        if (Forecasts is { } forecasts) Choose(forecasts.Time.Step + steps);
+        if (Forecasts is { } forecasts) OnChoose(forecasts.Time.Step + steps);
     }
 
     private void OnSlide(ChangeEventArgs e)
     {
-        if (int.TryParse(e.Value?.ToString(), out int step)) Choose(step);
+        if (int.TryParse(e.Value?.ToString(), out int step)) OnChoose(step);
     }
 
     private void Rerender() => _ = InvokeAsync(() =>

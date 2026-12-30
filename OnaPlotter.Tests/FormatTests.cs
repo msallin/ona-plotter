@@ -68,6 +68,10 @@ public class FormatTests
     }
 
     [Test]
+    public async Task TimeToGo_Unknown_IsADash() =>
+        await Assert.That(Format.TimeToGo(null)).IsEqualTo("--");
+
+    [Test]
     public async Task TimeToGo_UnderHour_MinutesSeconds()
     {
         // 5m30s = 330s

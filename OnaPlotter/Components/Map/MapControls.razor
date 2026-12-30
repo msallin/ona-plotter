@@ -546,7 +546,7 @@
         bool ShowKeyboardHints, bool MoreMenuOpen,
         bool StopConfirming, bool MobClearConfirming, bool AnchorClearConfirming);
 
-    private RenderState? _renderedState;
+    private RenderState _renderedState;
 
     private RenderState CurrentRenderState() => new(
         Follow, FollowWaiting, OrientationLabel, NightMode, AnchorActive, AnchorIncomplete, AnchorDropping,

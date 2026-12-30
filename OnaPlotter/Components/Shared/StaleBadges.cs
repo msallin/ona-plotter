@@ -143,6 +143,5 @@ public static class StaleBadges
             or InstrumentChannel.AutopilotTargetHeadingMagnetic
             or InstrumentChannel.AutopilotTargetWindAngle => ("AP target", "autopilot target"),
         InstrumentChannel.RudderAngle or InstrumentChannel.AutopilotRudderAngle => ("rudder", "rudder angle"),
-        _ => throw new ArgumentOutOfRangeException(nameof(c), c, "No badge label for this channel"),
     };
 }

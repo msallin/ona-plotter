@@ -116,8 +116,6 @@ public static class ChartMarkText
 
     public static ChartMarkContent Of(IReadOnlyList<ChartMarkFacts> marks, UnitSystem units)
     {
-        ArgumentNullException.ThrowIfNull(marks);
-        ArgumentNullException.ThrowIfNull(units);
         var first = marks[0];
         string? name = NameOf(marks);
         string? category = IsHazard(first) ? HazardCategory(first) : null;

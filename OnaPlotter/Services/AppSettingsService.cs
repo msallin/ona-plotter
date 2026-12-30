@@ -846,7 +846,6 @@ public sealed class AppSettingsService : IAppSettings
         CpaSailingArea.Coastal => "coastal",
         CpaSailingArea.Offshore => "offshore",
         CpaSailingArea.Custom => "custom",
-        _ => throw new ArgumentOutOfRangeException(nameof(area), area, null),
     };
 
     /// <summary>Sets the four numbers, each held to its range, and warning
@@ -927,7 +926,7 @@ public sealed class AppSettingsService : IAppSettings
         {
             // Normalised as AlarmRuleIds.PersistedKey writes them. An empty
             // key would poison the set with "".
-            var key = (persistedKey ?? string.Empty).Trim().ToUpperInvariant();
+            var key = persistedKey.Trim().ToUpperInvariant();
             if (key.Length == 0) continue;
             changed |= disabled ? _disabledAlarmRules.Add(key) : _disabledAlarmRules.Remove(key);
         }
@@ -1070,7 +1069,6 @@ public sealed class AppSettingsService : IAppSettings
     {
         Colregs.VesselType.Power => "power",
         Colregs.VesselType.Sail => "sail",
-        _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
     };
 
     public Task SetOwnVesselTypeAsync(Colregs.VesselType value) => SetAsync(s_ownVesselType, value);
@@ -1255,7 +1253,7 @@ public sealed class AppSettingsService : IAppSettings
     // password isn't a server-state change (the auto-login flow re-issues
     // a JWT on its own schedule), so neither fans out OnSettingsChanged;
     // that would cascade into the WS reconnect path for no reason.
-    public Task SetStoredUsernameAsync(string value) => SetQuietAsync(s_storedUsername, value ?? "");
+    public Task SetStoredUsernameAsync(string value) => SetQuietAsync(s_storedUsername, value);
 
     public Task SetStoredPasswordAsync(string server, string password) =>
         SetQuietAsync(s_storedPassword, $"{server} {password}");

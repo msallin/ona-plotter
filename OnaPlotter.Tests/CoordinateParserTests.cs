@@ -122,6 +122,8 @@ public class CoordinateParserTests
     [Arguments("+3 W", Lon, CoordinateError.HemisphereConflict)]
     [Arguments("3 30 W", Lat, CoordinateError.WrongAxis)]
     [Arguments("47 38 N", Lon, CoordinateError.WrongAxis)]
+    [Arguments("3 30 E", Lat, CoordinateError.WrongAxis)]
+    [Arguments("47 38 S", Lon, CoordinateError.WrongAxis)]
     [Arguments("3°30'O", Lon, CoordinateError.LetterO)] // Ost or Ouest
     [Arguments("o 3 30", Lon, CoordinateError.LetterO)]
     public async Task Anything_Else_Is_Refused_With_Its_Reason(string text, CoordinateAxis axis, CoordinateError expected)

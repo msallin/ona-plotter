@@ -107,7 +107,6 @@ else
         RouteAdvanceMode.ArrivalCircle when lacksCircle =>
             "The active course has no arrival circle, so the route is not moved on.",
         RouteAdvanceMode.ArrivalCircle or RouteAdvanceMode.Perpendicular or RouteAdvanceMode.Either or null => null,
-        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
     };
 
     /// <summary>Sends the helm's choice. Whatever comes of it, the control

@@ -19,15 +19,15 @@ public sealed class NotePopups : IPopupSource, IPopupOpener, IDisposable
 
     public NotePopups(NotesRegionsLayer layer)
     {
-        _layer = layer ?? throw new ArgumentNullException(nameof(layer));
+        _layer = layer;
         layer.NoteFocused += OnFocused;
     }
 
-    public event Action<IPopupFeature>? Opened;
+    public event Action<IPopupFeature> Opened = delegate { };
 
     public void Dispose() => _layer.NoteFocused -= OnFocused;
 
-    private void OnFocused(long key) => Opened?.Invoke(new Feature(_layer, key, tooltip: false));
+    private void OnFocused(long key) => Opened(new Feature(_layer, key, tooltip: false));
 
     public IPopupFeature? Popup(in HitResult hit, WorldPoint at) =>
         _layer.Notes.TryResolveHit(hit, out _) ? new Feature(_layer, hit.Target.Key, tooltip: false) : null;
@@ -82,15 +82,15 @@ public sealed class RegionPopups : IPopupSource, IPopupOpener, IDisposable
 
     public RegionPopups(NotesRegionsLayer layer)
     {
-        _layer = layer ?? throw new ArgumentNullException(nameof(layer));
+        _layer = layer;
         layer.RegionFocused += OnFocused;
     }
 
-    public event Action<IPopupFeature>? Opened;
+    public event Action<IPopupFeature> Opened = delegate { };
 
     public void Dispose() => _layer.RegionFocused -= OnFocused;
 
-    private void OnFocused(long key, WorldPoint at) => Opened?.Invoke(new Feature(_layer, key, at));
+    private void OnFocused(long key, WorldPoint at) => Opened(new Feature(_layer, key, at));
 
     public IPopupFeature? Popup(in HitResult hit, WorldPoint at) =>
         _layer.Regions.TryResolveHit(hit, out long key) ? new Feature(_layer, key, at) : null;
@@ -106,8 +106,6 @@ public sealed class RegionPopups : IPopupSource, IPopupOpener, IDisposable
         public double GapPx => PopupGaps.Marker;
 
         public bool AutoPan => true;
-
-        public bool TapCloses => false;
 
         // The copy the region is drawn in, which for a point at its end may
         // be another than the one nearest the view's centre.

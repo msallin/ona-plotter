@@ -30,9 +30,9 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
         private readonly float _depth;
         private WorldPoint _at;
         private int _zoom;
-        // The choice the place was last found in, and the one it was read in.
-        private long _version, _readIn = -1;
-        private IReadOnlyList<ChartMarkFacts> _shown = [];
+        // The choice the place was last found in.
+        private long _version;
+        private List<ChartMarkFacts> _shown;
 
         public Feature(S57Marks marks, int mark)
         {
@@ -41,11 +41,10 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
             (_symbol, _depth, _at) = (chosen.Symbol, chosen.DepthM, chosen.At);
             _zoom = ZoomOf(mark);
             _version = marks.ChoiceVersion;
+            _shown = Place(mark);
         }
 
         public double GapPx => PopupGaps.Marker;
-
-        public bool AutoPan => false;
 
         public bool TapCloses => true;
 
@@ -62,25 +61,13 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
             var place = Place(mark);
             changed = !place.SequenceEqual(_shown);
             if (changed) _shown = place;
-            _readIn = _version;
             return true;
         }
 
-        public MapAnchored Content()
-        {
-            if (_readIn != _marks.ChoiceVersion)
-            {
-                int mark = Find();
-                // The layer closes the box; the chart has nothing here to tell.
-                if (mark < 0) throw new InvalidOperationException("the mark is not on the chart");
-                _shown = Place(mark);
-                _readIn = _marks.ChoiceVersion;
-            }
-            return new ChartMarkPopup(_shown);
-        }
+        public MapAnchored Content() => new ChartMarkPopup(_shown);
 
         // Two marks of one place have one box.
-        public bool Is(IPopupFeature other) => other is Feature f && f._marks == _marks && IsNear(f._at, f._zoom);
+        public bool Is(IPopupFeature other) => other is Feature f && IsNear(f._at, f._zoom);
 
         private int ZoomOf(int mark) => _marks.TileOf(mark).Tile.Z;
 
@@ -181,7 +168,8 @@ public sealed class ChartMarkPopups(S57Marks marks) : IPopupSource
                     S57Fact.Visibility => facts with { Visibility = Text(number, text) },
                     S57Fact.Status => facts with { Status = Text(number, text) },
                     S57Fact.Note => facts with { Note = Text(number, text) },
-                    _ => facts,
+                    // Not kept in a tile, or kept as another (S57MarkReader).
+                    S57Fact.None or S57Fact.NationalName or S57Fact.Depth or S57Fact.NationalNote or S57Fact.Count => facts,
                 };
             }
             return facts;

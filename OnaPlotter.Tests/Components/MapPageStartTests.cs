@@ -438,6 +438,24 @@ public class MapPageStartTests
         await Assert.That(page.Settings.ChartsSeeded).IsFalse();
     }
 
+    [Test]
+    [Arguments(false, "Chart Chart c1: ", ToastLevel.Info)]
+    [Arguments(true, "Chart Chart c1: could not enable", ToastLevel.Error)]
+    public async Task A_Chart_That_Cannot_Be_Shown_Says_Why_Under_Its_Name(bool isRefused, string told, ToastLevel level)
+    {
+        await using var page = new MapPageFixture();
+        page.Settings.ChartsSeeded = true;
+        page.Charts.Add(Chart("c1"));
+        if (isRefused) page.Fail("AddChartLayer");
+        else page.Charts[0].TilemapUrl = null;
+        await page.RenderAsync();
+
+        await page.ToggleLayerAsync("Charts", "Chart c1", on: true);
+
+        var toast = page.Toasts.Active.Single();
+        await Assert.That((toast.Message.StartsWith(told), toast.Level)).IsEqualTo((true, level));
+    }
+
     // The helm leaves as the resources are drawn, or as the keys are set up.
     [Test]
     [Arguments("AddWaypointMarker")]
@@ -462,6 +480,58 @@ public class MapPageStartTests
         for (int i = 0; i < 5; i++) await page.Cut.InvokeAsync(async () => await Task.Yield());
 
         await Assert.That(await page.Cut.InvokeAsync(Asked)).IsEqualTo(before);
+    }
+
+    /// <summary>Answers a read of <paramref name="key"/> when the test
+    /// says.</summary>
+    private sealed class HeldKv(string key) : InMemoryKv
+    {
+        public TaskCompletionSource<string?> Answer { get; } = new();
+        public bool IsAsked { get; private set; }
+
+        public override Task<string?> GetAsync(string asked, CancellationToken ct = default)
+        {
+            if (asked != key) return base.GetAsync(asked, ct);
+            IsAsked = true;
+            return Answer.Task;
+        }
+    }
+
+    [Test]
+    public async Task A_Page_Left_While_The_Tip_Is_Looked_Up_Leaves_Its_Link_Alone()
+    {
+        var storage = new HeldKv("hints.mapLongPress.v1.dismissed") { Values = { ["hints.welcome.v1.dismissed"] = "1" } };
+        await using var page = new MapPageFixture { Storage = storage };
+        page.Routes.Routes.Add(Route("r1"));
+        await page.OpenAsync("focus=route:r1");
+        await page.Until(() => storage.IsAsked);
+
+        await page.LeaveAsync();
+        page.GoTo("history");
+        await page.Cut.InvokeAsync(() => storage.Answer.SetResult(null));
+        await page.Cut.InvokeAsync(() => { });
+
+        await Assert.That(page.Address).EndsWith("/history");
+        await Assert.That(page.Calls.ContainsKey("FitBounds")).IsFalse();
+        await Assert.That(page.Told).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Start_That_Fails_After_The_Page_Was_Left_Tells_Nothing_And_The_Next_Visit_Starts()
+    {
+        await using var page = Page();
+        var navigator = page.JSInterop.Setup<JsonElement>("readNavigator");
+        await page.OpenAsync();
+        await page.Until(() => navigator.Invocations.Count == 1);
+
+        await page.LeaveAsync();
+        await page.Cut.InvokeAsync(() => navigator.SetException(new JsonException("cut off")));
+        await Assert.That(page.Log).IsEmpty();
+
+        page.JSInterop.Setup<JsonElement>("readNavigator").SetResult(default);
+        await page.OpenAsync();
+        await page.ReadyAsync();
+        await Assert.That(page.Told).IsEmpty();
     }
 
     // A page with a route, a waypoint, a note and a region, opened while the

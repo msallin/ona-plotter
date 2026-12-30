@@ -1,4 +1,3 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
@@ -25,11 +24,10 @@ public partial class Map
         PollDeferredReinit();
         if (!firstRender) return;
 
+        // Left during its start, with a call in flight that nobody waits for any
+        // more. While the page is mounted a failure is a real bug and surfaces.
         try { await StartAsync(); }
-        catch (ObjectDisposedException) { /* the page left during its start */ }
-        // Likewise, with a browser call in flight whose DOM is gone. While the
-        // page is mounted a JSException is a real bug and surfaces.
-        catch (JSException) when (_disposing) { }
+        catch (Exception) when (_disposing) { }
     }
 
     /// <summary>The steps of the start. Their order is behaviour: each builds
@@ -124,6 +122,8 @@ public partial class Map
             initialWithinBounds: Settings.ServerTrackWithinBounds);
         return new LiveChart(map)
         {
+            EngineRestart = new MapEngineRestart(
+                new PageEdits(this, anchorMove: true), map.Reinit, () => SignalkClient.IsConnected, Time),
             Anchor = new ServerAnchorController(map),
             StopDim = new CourseStopDim(StopFlow, map),
             SavedRoutes = new SavedRoutesController(
@@ -204,7 +204,7 @@ public partial class Map
         // colours first.
         Attempt("Set the chart's theme", () => map.Layers.Style.SetChartTheme(Settings.ChartTheme));
         // Context loss and restore, tile stalls: Map.EngineHealth.razor.cs.
-        AttachEngineHealth(map);
+        AttachEngineHealth(map.Health);
 
         // Tell the chart where the SignalK server lives so its origin-bound
         // URLs (flag images) target the configured server rather than the

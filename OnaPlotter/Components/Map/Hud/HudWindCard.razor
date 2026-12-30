@@ -28,13 +28,13 @@
        measured. *@
     @if (Data.WindSpeedTrue is not null && Data.WindAngleTrue is not null)
     {
-        <g style="transform: rotate(@Rotation(twa));">
+        <g style="transform: rotate(@Rotation(twa!.Value));">
             <polygon points="0,-20 4,-7 0,-11 -4,-7" fill="#22c55e" opacity="0.85"/>
         </g>
     }
     @if (Data.WindSpeedApparent is not null && Data.WindAngleApparent is not null)
     {
-        <g style="transform: rotate(@Rotation(awa));">
+        <g style="transform: rotate(@Rotation(awa!.Value));">
             <polygon points="0,-20 5,-6 0,-10 -5,-6" fill="#3b82f6"/>
         </g>
     }
@@ -103,7 +103,7 @@
     [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
     [Parameter] public bool Expanded { get; set; }
 
-    private static string Rotation(double? rad) => $"{rad * GeoMath.RadToDeg:F0}deg";
+    private static string Rotation(double rad) => $"{rad * GeoMath.RadToDeg:F0}deg";
 
     /// <summary>An angle off the bow with its side: "35\u00B0 STBD".</summary>
     private static string Signed(double? rad)

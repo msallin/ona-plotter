@@ -487,4 +487,49 @@ public class HudRadarCardTests
         cut.Find(".radar-hud-picker").Change("r2");
         await Assert.That(cut.RenderCount).IsEqualTo(++drawn).Because("another radar chosen");
     }
+
+    // --- unknowns --------------------------------------------------------
+
+    [Test]
+    public async Task An_Unknown_Range_Reads_Dashes_And_Is_Not_Stepped_From()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var asked = new List<int>();
+        var cut = Render(ctx, [Radar("r1", range: null)], Steps, onRange: t => asked.Add(t.Item2));
+
+        await Assert.That(cut.Find(".radar-hud-range-value").TextContent.Trim()).IsEqualTo("--");
+        // A browser does not deliver a tap on a disabled button; one already
+        // on its way when the button greyed out does arrive.
+        Down(cut);
+        Up(cut);
+
+        await Assert.That(asked).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(0, 463)] // below the first
+    [Arguments(1, 3704)] // above the last
+    public async Task A_Step_Past_The_End_Asks_Nothing(int button, int range)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var asked = new List<int>();
+        var cut = Render(ctx, [Radar("r1", range: range)], Steps, onRange: t => asked.Add(t.Item2));
+
+        cut.FindAll(".radar-hud-range-step")[button].Click();
+
+        await Assert.That(asked).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("gone")]
+    public async Task A_Pick_Of_No_Listed_Radar_Keeps_The_Shown_One(string? picked)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, [Radar("aft"), Radar("bow")]);
+
+        cut.Find(".radar-hud-picker").Change(picked);
+
+        await Assert.That(Shown(cut)).IsEqualTo("aft");
+    }
 }

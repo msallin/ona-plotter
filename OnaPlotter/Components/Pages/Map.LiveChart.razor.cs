@@ -44,6 +44,10 @@ public partial class Map
     {
         public MapSession Map { get; } = map;
 
+        /// <summary>Whether the engine has lost its GPU context, and when it is
+        /// asked to rebuild itself.</summary>
+        public required MapEngineRestart EngineRestart { get; init; }
+
         /// <summary>The server's anchor.</summary>
         public required ServerAnchorController Anchor { get; init; }
 

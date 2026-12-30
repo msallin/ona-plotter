@@ -127,7 +127,7 @@ else if (Snapshot.Visible)
     [Parameter] public EventCallback OnAdjust { get; set; }
 
     // What the card last drew, see ShouldRender.
-    private (AnchorHudSnapshot, UnitSystem, bool)? _drawn;
+    private (AnchorHudSnapshot, UnitSystem, bool) _drawn;
 
     // Whether OnAdjust is wired decides if the card is a button.
     private (AnchorHudSnapshot, UnitSystem, bool) Drawing =>
@@ -138,11 +138,9 @@ else if (Snapshot.Visible)
     protected override bool ShouldRender() => _drawn != Drawing;
 
     /// <summary>Keyboard activation for the tappable card (Enter /
-    /// Space, as a native button). Inert when OnAdjust isn't wired: the
-    /// card then has no tabindex and can't take focus anyway.</summary>
+    /// Space, as a native button).</summary>
     private async Task OnKeyDown(Microsoft.AspNetCore.Components.Web.KeyboardEventArgs e)
     {
-        if (!OnAdjust.HasDelegate) return;
         if (e.Key is "Enter" or " ") await OnAdjust.InvokeAsync();
     }
 

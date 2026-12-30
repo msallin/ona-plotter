@@ -19,14 +19,15 @@ public sealed class WindRoseTests
     {
         private readonly BunitContext _ctx = new();
         private readonly SignalkClient _client;
-        private readonly PolarService _polar = new(new InMemoryKv(), NullLogger<PolarService>.Instance);
+        private readonly PolarService _polar;
 
         public FakeTimeProvider Clock { get; } = TestClock.New();
         public FakeTrackApi Track { get; } = new();
         public FakeSettings Settings { get; } = new();
 
-        public Rig()
+        public Rig(IKeyValueStore? polarStore = null)
         {
+            _polar = new(polarStore ?? new InMemoryKv(), NullLogger<PolarService>.Instance);
             _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             _client = StaleBadgesTests.ClientOver(new NavigationData(Clock), Clock);
             _ctx.Services.AddSingleton(_client);
@@ -45,6 +46,14 @@ public sealed class WindRoseTests
         public void TrueSpeed(double knots)
         {
             Receive("environment.wind.speedTrue", Unit.Knots.ToSi(knots));
+            Clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        /// <summary>One value of the wind, and time for the page to draw
+        /// it.</summary>
+        public void Reading(string path)
+        {
+            Receive(path, 1);
             Clock.Advance(TimeSpan.FromSeconds(1));
         }
 
@@ -232,6 +241,98 @@ public sealed class WindRoseTests
         storage.SetResult();
 
         await Assert.That(rig.Track.Requests).IsEmpty();
+    }
+
+    /// <summary>A storage that answers for the polar once it is let.</summary>
+    private sealed class SlowStore(Task until) : IKeyValueStore
+    {
+        public async Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
+        {
+            await until;
+            return null;
+        }
+
+        public Task SetAsync(string key, string value, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task RemoveAsync(string key, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    [Test]
+    public async Task APageLeftWhileThePolarLoads_AsksForNoHistory()
+    {
+        var storage = new TaskCompletionSource();
+        await using var rig = new Rig(new SlowStore(storage.Task));
+        rig.Open();
+
+        await rig.LeaveAsync();
+        storage.SetResult();
+
+        await Assert.That(rig.Track.Requests).IsEmpty();
+    }
+
+    [Test]
+    public async Task TheHelp_OpensAndShuts()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        await Assert.That(page.FindAll(".wind-help-panel")).IsEmpty();
+        await Assert.That(page.Find(".wind-help-btn").GetAttribute("aria-pressed")).IsEqualTo("false");
+
+        page.Find(".wind-help-btn").Click();
+
+        await Assert.That(page.Find(".wind-help-panel").TextContent).Contains("Apparent vs True");
+        await Assert.That(page.Find(".wind-help-btn").GetAttribute("aria-pressed")).IsEqualTo("true");
+
+        page.Find(".wind-help-btn").Click();
+
+        await Assert.That(page.FindAll(".wind-help-panel")).IsEmpty();
+    }
+
+    [Test]
+    public async Task ATapOnTheChosenWind_KeepsNothing()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        // Chosen elsewhere meanwhile: the page has nothing new to say.
+        rig.Settings.WindHeroMode = WindReference.True;
+
+        Choose(page, "Apparent");
+
+        await Assert.That(rig.Settings.WindHeroMode).IsEqualTo(WindReference.True);
+    }
+
+    [Test]
+    [Arguments("7")]
+    [Arguments("an hour")]
+    [Arguments(null)]
+    public async Task AWindowThatIsNoneOfThoseOffered_ChangesNothing(string? value)
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        rig.Wind();
+        rig.Clock.Advance(NavigationAverages.WindSamplePeriod);
+        rig.Wind();
+
+        page.Find("select").Change(value);
+
+        await Assert.That(page.Find(".wind-badges [title^='Mean']").GetAttribute("title")).EndsWith("over the last 1h");
+        await Assert.That(rig.Track.Requests.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("environment.wind.directionTrue")]
+    [Arguments("environment.wind.speedTrue")]
+    [Arguments("environment.wind.angleApparent")]
+    [Arguments("environment.wind.speedApparent")]
+    public async Task AnyReadingOfTheSession_IsNotAMissingSensor(string path)
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        await Assert.That(page.FindAll(".instrument-empty-state")).IsNotEmpty();
+
+        rig.Reading(path);
+
+        await Assert.That(page.FindAll(".instrument-empty-state")).IsEmpty();
     }
 
     private static int Dots(IRenderedComponent<WindRose> page) => page.FindAll(".wind-rose-svg .wind-rose-speed circle").Count;

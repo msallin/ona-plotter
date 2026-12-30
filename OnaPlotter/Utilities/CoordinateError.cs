@@ -76,6 +76,5 @@ public static class CoordinateErrors
             "Give E or W: O means east in some languages, west in others",
         CoordinateError.Ambiguous => "Can be read in more than one way. Add N or S and E or W",
         CoordinateError.NoPair => "This is not a latitude and a longitude",
-        _ => throw new ArgumentOutOfRangeException(nameof(error), error, null),
     };
 }

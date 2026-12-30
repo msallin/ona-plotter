@@ -10,7 +10,9 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Services.Weather;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -41,6 +43,25 @@ public sealed class DashboardTests
 
         public IRenderedComponent<Dashboard> Open() => _ctx.Render<Dashboard>();
 
+        public WeatherForecastStore Weather => _ctx.Services.GetRequiredService<WeatherForecastStore>();
+
+        /// <summary>A forecast of the active route, planned over these
+        /// waypoints.</summary>
+        public RouteForecastService ForecastRoute(string href, double[][] waypoints)
+        {
+            var routes = new FakeRouteApi { CoordsByHref = { [href] = waypoints } };
+            var weather = new FakeWeatherApi
+            {
+                Forecast = (_, _, _) => ApiResult<IReadOnlyList<WeatherPoint>>.Ok(
+                    [.. Enumerable.Range(0, 48).Select(h => new WeatherPoint(Clock.GetUtcNow().UtcDateTime.AddHours(h), WindSpeedMs: 7))]),
+            };
+            var service = new RouteForecastService(routes,
+                new PointForecastSource(weather, new PointForecastCache(Clock), Clock), Client, new FakeUnitPreferences(), () => 3.0,
+                Clock, NullLogger<RouteForecastService>.Instance);
+            _ctx.Services.AddSingleton(service);
+            return service;
+        }
+
         public Task LoadPolar(string csv) => _ctx.Services.GetRequiredService<IPolarService>().ImportAsync(csv);
 
         public void UseScripts(IJSRuntime scripts) => _ctx.Services.AddSingleton(scripts);
@@ -48,6 +69,24 @@ public sealed class DashboardTests
         public void OnAPhone() => _ctx.JSInterop.SetupModule("./js/platform/viewport.js").Setup<bool>("isMobile").SetResult(true);
 
         public void Receive(string path, double value) => Receive(path, value.ToString(CultureInfo.InvariantCulture));
+
+        /// <summary>What arrives now is on the page: past the render
+        /// throttle.</summary>
+        public async Task Show(IRenderedComponent<Dashboard> page, Action arrives)
+        {
+            await page.InvokeAsync(arrives);
+            await page.InvokeAsync(() => Clock.Advance(TimeSpan.FromMilliseconds(250)));
+        }
+
+        public void Receive(string path, DateTime utc) => Receive(path, $"\"{utc:O}\"");
+
+        /// <summary>A route the server activated, and the waypoint the boat
+        /// goes to.</summary>
+        public void Activate(string route, double latitude, double longitude)
+        {
+            Receive("navigation.course.activeRoute", route);
+            Receive("navigation.course.nextPoint.position", $$"""{"latitude":{{latitude.ToString(CultureInfo.InvariantCulture)}},"longitude":{{longitude.ToString(CultureInfo.InvariantCulture)}}}""");
+        }
 
         public void Receive(string path, string json) => Client.ProcessMessage(
             $$"""{"context":"vessels.self","updates":[{"$source":"bus","timestamp":"{{Clock.GetUtcNow():O}}","values":[{"path":"{{path}}","value":{{json}} }]}]}""");
@@ -66,7 +105,9 @@ public sealed class DashboardTests
         public bool Disposed { get; private set; }
 
         public ValueTask<T> InvokeAsync<T>(string identifier, object?[]? args) =>
-            ValueTask.FromResult((T)(object)(identifier == "import" ? this : true));
+            Fails && identifier == "isMobile"
+                ? ValueTask.FromException<T>(new JSException("no matchMedia"))
+                : ValueTask.FromResult((T)(object)(identifier == "import" ? this : true));
 
         // The analyser (BL0016) wants every interop call in a try.
         public ValueTask<T> InvokeAsync<T>(string identifier, CancellationToken cancellationToken, object?[]? args)
@@ -74,6 +115,8 @@ public sealed class DashboardTests
             try { return InvokeAsync<T>(identifier, args); }
             catch (JSDisconnectedException) { throw; }
         }
+
+        public bool Fails { get; init; }
 
         public ValueTask DisposeAsync()
         {
@@ -97,7 +140,7 @@ public sealed class DashboardTests
     private static string Sog(IRenderedComponent<Dashboard> page) => page.Find(".metric-xl").TextContent.Trim();
 
     private static AngleSharp.Dom.IElement Section(IRenderedComponent<Dashboard> page, string title) =>
-        page.FindAll("details.dashboard-section").Single(d => d.QuerySelector(".page-section-header")!.TextContent.Trim() == title);
+        page.FindAll("details.dashboard-section").Single(d => d.QuerySelector(".page-section-header")!.ChildNodes[0].TextContent.Trim() == title);
 
     private static int Cards(IRenderedComponent<Dashboard> page, string title) => Section(page, title).QuerySelectorAll(".card").Length;
 
@@ -120,6 +163,23 @@ public sealed class DashboardTests
         var page = rig.Open();
 
         await Assert.That(Section(page, "Polar performance").TextContent).Contains(words);
+    }
+
+    [Test]
+    [Arguments(10.0, "depth-ok")]
+    [Arguments(8.5, "depth-warn")]
+    [Arguments(5.0, "depth-danger")]
+    public async Task ThePerformance_IsColouredByHowCloseTheBoatSailsToHerPolar(double knots, string colour)
+    {
+        await using var rig = new Rig();
+        await rig.LoadPolar("TWA,10\n40,10\n150,10");
+        rig.Receive("environment.wind.angleTrueWater", 1.5);
+        rig.Receive("environment.wind.speedTrue", Unit.Knots.ToSi(10));
+        rig.Receive("navigation.speedOverGround", Unit.Knots.ToSi(knots));
+
+        var page = rig.Open();
+
+        await Assert.That(Section(page, "Polar performance").QuerySelector(".metric-xl")!.ClassList).Contains(colour);
     }
 
     [Test]
@@ -223,5 +283,254 @@ public sealed class DashboardTests
         await page.InvokeAsync(() => rig.Receive("navigation.speedOverGround", 3));
 
         await Assert.That(rig.Log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
+    }
+
+    [Test]
+    public async Task AViewportThatCannotBeAsked_LeavesEverySectionOpen_AndLetsTheScriptGo()
+    {
+        await using var rig = new Rig();
+        var script = new PhoneScript { Fails = true };
+        rig.UseScripts(script);
+
+        var page = rig.Open();
+
+        await Assert.That(Cards(page, "Wind")).IsEqualTo(4);
+        await Assert.That(script.Disposed).IsTrue();
+    }
+
+    [Test]
+    public async Task AReadingThatLooksTheSame_IsNotDrawnAgain()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        await page.InvokeAsync(() => rig.Receive("environment.depth.belowKeel", 4.21));
+        int renders = page.RenderCount;
+
+        await page.InvokeAsync(() =>
+        {
+            rig.Clock.Advance(TimeSpan.FromMilliseconds(250));
+            rig.Receive("environment.depth.belowKeel", 4.22);
+        });
+
+        await Assert.That(page.RenderCount).IsEqualTo(renders);
+    }
+
+    [Test]
+    [Arguments("environment.depth.belowTransducer")]
+    [Arguments("environment.depth.belowSurface")]
+    public async Task ADepthThatFellSilent_IsNamed_WhicheverSensorItWas(string path)
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        await page.InvokeAsync(() => rig.Receive(path, 4));
+
+        await page.InvokeAsync(() =>
+        {
+            for (int second = 0; second <= 60; second++) rig.Clock.Advance(TimeSpan.FromSeconds(1));
+        });
+
+        await Assert.That(Section(page, "Primary").TextContent).Contains("No live depth");
+    }
+
+    private static string Text(AngleSharp.Dom.IElement element) =>
+        string.Join(' ', element.TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static string Card(IRenderedComponent<Dashboard> page, string section, string label) =>
+        Text(Section(page, section).QuerySelectorAll(".card-body").Single(c => c.QuerySelector("h6")!.TextContent.Trim() == label));
+
+    private static bool Has(IRenderedComponent<Dashboard> page, string section, string label) =>
+        Section(page, section).QuerySelectorAll("h6").Any(h => h.TextContent.Trim() == label);
+
+    [Test]
+    public async Task TheTide_TellsTheHeight_TheNextHighAndLow_AndTheStation()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        var now = rig.Clock.GetUtcNow().UtcDateTime;
+        await Assert.That(page.Markup).DoesNotContain("Height now");
+
+        await rig.Show(page, () =>
+        {
+            rig.Receive("environment.tide.stationName", "\"Kiel\"");
+            rig.Receive("environment.tide.stationDistance", 4200);
+            rig.Receive("environment.tide.heightNow", 1.2);
+            rig.Receive("environment.tide.heightHigh", 2.5);
+            rig.Receive("environment.tide.heightLow", 0.4);
+            rig.Receive("environment.tide.timeHigh", now.AddMinutes(125));
+            rig.Receive("environment.tide.timeLow", now.AddMinutes(31));
+        });
+
+        await Assert.That(Text(Section(page, "Tide").QuerySelector(".page-section-header")!)).Contains("Kiel · 4.2 km");
+        await Assert.That(page.Markup).DoesNotContain("far station");
+        await Assert.That(Card(page, "Tide", "Height now")).Contains("1.2m above chart datum");
+        await Assert.That(Card(page, "Tide", "Next HW")).Contains("2.5 m, in 2h04").And.Contains($"{now.AddMinutes(125).ToLocalTime():HH:mm}");
+        await Assert.That(Card(page, "Tide", "Next LW")).Contains("0.4 m, in 30m").And.Contains($"{now.AddMinutes(31).ToLocalTime():HH:mm}");
+    }
+
+    [Test]
+    public async Task ATideStationFarAway_IsSaidToBeLessReliable()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+
+        await rig.Show(page, () =>
+        {
+            rig.Receive("environment.tide.stationDistance", TidePrediction.FarStationMeters + 1);
+            rig.Receive("environment.tide.heightNow", 1);
+        });
+
+        await Assert.That(Text(Section(page, "Tide"))).Contains("far station, less reliable");
+    }
+
+    [Test]
+    [Arguments("environment.tide.timeHigh", "Next HW")]
+    [Arguments("environment.tide.timeLow", "Next LW")]
+    public async Task ATideTimeAlone_HasItsCard_WithoutAHeight_AndNoneOnceItIsPast(string path, string label)
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+
+        await page.InvokeAsync(() => rig.Receive(path, rig.Clock.GetUtcNow().UtcDateTime.AddHours(1)));
+
+        await Assert.That(Card(page, "Tide", label)).EndsWith("in 1h");
+        await Assert.That(Has(page, "Tide", "Height now")).IsFalse();
+
+        await rig.Show(page, () => rig.Receive(path, rig.Clock.GetUtcNow().UtcDateTime.AddMinutes(-1)));
+
+        await Assert.That(Has(page, "Tide", label)).IsFalse();
+    }
+
+    [Test]
+    public async Task TheTide_IsNotShown_WhenTheHelmHidIt()
+    {
+        await using var rig = new Rig();
+        rig.Settings.TideVisible = false;
+        var page = rig.Open();
+
+        await page.InvokeAsync(() => rig.Receive("environment.tide.heightNow", 1.2));
+
+        await Assert.That(page.Markup).DoesNotContain("Tide");
+    }
+
+    [Test]
+    public async Task TheActiveRoute_HasItsName_AndACardForEachValueThatIsThere()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        await Assert.That(page.Markup).DoesNotContain("DTG");
+
+        await rig.Show(page, () =>
+        {
+            rig.Activate("""{"href":"/resources/routes/r1","name":"Home leg"}""", 54.1, 11);
+            rig.Receive("navigation.course.calcValues.distance", Unit.NauticalMiles.ToSi(2));
+            rig.Receive("navigation.course.calcValues.bearingTrue", 90 * GeoMath.DegToRad);
+        });
+
+        await Assert.That(Card(page, "Home leg", "DTG")).IsEqualTo("DTG 2.00nm");
+        await Assert.That(Card(page, "Home leg", "BRG")).IsEqualTo("BRG 90°T");
+        foreach (var missing in new[] { "VMG", "XTE", "TTG", "ETA" })
+            await Assert.That(Has(page, "Home leg", missing)).IsFalse();
+
+        await rig.Show(page, () =>
+        {
+            rig.Receive("navigation.course.calcValues.velocityMadeGood", Unit.Knots.ToSi(4));
+            rig.Receive("navigation.course.calcValues.crossTrackError", 20);
+            rig.Receive("navigation.course.calcValues.timeToGo", 3900);
+        });
+
+        await Assert.That(Card(page, "Home leg", "VMG")).IsEqualTo("VMG 4.0kn");
+        await Assert.That(Card(page, "Home leg", "XTE")).StartsWith("XTE 20");
+        await Assert.That(Card(page, "Home leg", "TTG")).IsEqualTo("TTG 1h05m");
+        await Assert.That(Card(page, "Home leg", "ETA")).IsEqualTo($"ETA {Format.Eta(3900, rig.Clock.GetLocalNow())}");
+    }
+
+    [Test]
+    public async Task AGoTo_WithoutARouteName_IsStillTheActiveRoute()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+
+        await page.InvokeAsync(() => rig.Receive("navigation.course.nextPoint.position", """{"latitude":54,"longitude":11}"""));
+
+        await Assert.That(Has(page, "Active Route", "DTG")).IsTrue();
+    }
+
+    [Test]
+    public async Task TheRouteForecast_IsOfTheRouteAndTheDirectionTheBoatSails()
+    {
+        const string Href = "/resources/routes/r1";
+        await using var rig = new Rig();
+        var forecast = rig.ForecastRoute(Href, [[54.0, 11.0], [54.1, 11.0]]);
+        rig.Weather.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
+        var page = rig.Open();
+        await Assert.That(page.Markup).DoesNotContain("Route forecast");
+
+        await rig.Show(page, () =>
+        {
+            rig.Receive("navigation.position", """{"latitude":53.9,"longitude":11}""");
+            rig.Activate($$"""{"href":"{{Href}}","pointIndex":0}""", 54, 11);
+        });
+        await page.InvokeAsync(() => forecast.TickAsync(mayFetch: true, default));
+
+        await Assert.That(Text(Section(page, "Route forecast"))).Contains("WP 1").And.Contains("WP 2");
+
+        await rig.Show(page, () => rig.Receive("navigation.course.activeRoute", $$"""{"href":"{{Href}}","reverse":true}"""));
+
+        await Assert.That(Text(Section(page, "Route forecast"))).Contains("Waiting for the route forecast");
+
+        await rig.Show(page, () => rig.Receive("navigation.course.activeRoute", """{"href":"/resources/routes/r2","reverse":false}"""));
+
+        await Assert.That(Text(Section(page, "Route forecast"))).Contains("Waiting for the route forecast");
+    }
+
+    private static WeatherPointForecast ForecastAt(Rig rig, double latitude)
+    {
+        var now = rig.Clock.GetUtcNow().UtcDateTime;
+        return new(latitude, 11, now, [.. Enumerable.Range(0, 24).Select(h => new WeatherPoint(now.AddHours(h), WindSpeedMs: 5))]);
+    }
+
+    private static string Weather(IRenderedComponent<Dashboard> page) => Text(Section(page, "Weather"));
+
+    private static string FirstTime(IRenderedComponent<Dashboard> page) => Section(page, "Weather").QuerySelector(".wx-time")!.TextContent;
+
+    [Test]
+    public async Task TheForecast_IsShown_OnlyWithAProvider_AndItsRowsMoveOnWithTheClock()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        await Assert.That(page.Markup).DoesNotContain("dash-weather");
+        // Without a provider the clock redraws nothing.
+        await page.InvokeAsync(() => rig.Clock.Advance(TimeSpan.FromMinutes(1)));
+        int renders = page.RenderCount;
+        await page.InvokeAsync(() => rig.Clock.Advance(TimeSpan.FromMinutes(1)));
+        await Assert.That(page.RenderCount).IsEqualTo(renders);
+
+        await page.InvokeAsync(() => rig.Weather.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo"));
+        await Assert.That(Weather(page)).Contains("Loading forecast");
+
+        await page.InvokeAsync(() => rig.Weather.ApplyForecast(ForecastAt(rig, 54)));
+        string first = FirstTime(page);
+
+        await page.InvokeAsync(() =>
+        {
+            for (int minute = 0; minute < 180; minute++) rig.Clock.Advance(TimeSpan.FromMinutes(1));
+        });
+
+        await Assert.That(FirstTime(page)).IsNotEqualTo(first);
+    }
+
+    [Test]
+    public async Task AnOfflineForecast_SaysThatItIsForAnotherPlace_OnceTheBoatsIsKnown()
+    {
+        await using var rig = new Rig();
+        rig.Weather.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
+        rig.Weather.ApplyForecast(ForecastAt(rig, 54));
+        rig.Weather.ApplyFailure(WeatherFailure.ProviderError, "down");
+        var page = rig.Open();
+        await Assert.That(Weather(page)).DoesNotContain("for a place");
+
+        await rig.Show(page, () => rig.Receive("navigation.position", """{"latitude":55,"longitude":11}"""));
+
+        await Assert.That(Weather(page)).Contains("for a place");
     }
 }

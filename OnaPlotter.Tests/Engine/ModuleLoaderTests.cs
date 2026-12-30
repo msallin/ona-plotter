@@ -39,13 +39,14 @@ public class ModuleLoaderTests
         }
 
         var third = _modules.Loader.Load("glPopup", Url);
-        var other = _modules.Loader.Load("glVisibility", "./js/gl/glVisibility.js");
         _modules.Arrive();
-        await Task.WhenAll(third, other);
+        await third;
+        // One after the other: two that wait together go on in any order.
+        await _modules.Loader.Load("glVisibility", "./js/gl/glVisibility.js");
 
         await Assert.That(string.Join(", ", _modules.Asked)).IsEqualTo(
-            $"glPopup:0 {Url}, glPopup:1 {Url}#1, glPopup:2 {Url}#2, glVisibility:0 ./js/gl/glVisibility.js, "
-            + $"glPopup {Url}#2, glVisibility ./js/gl/glVisibility.js");
+            $"glPopup:0 {Url}, glPopup:1 {Url}#1, glPopup:2 {Url}#2, glPopup {Url}#2, "
+            + "glVisibility:0 ./js/gl/glVisibility.js, glVisibility ./js/gl/glVisibility.js");
     }
 
     [Test]

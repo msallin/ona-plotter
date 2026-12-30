@@ -13,14 +13,15 @@ namespace OnaPlotter.Tests.Components;
 /// (<see cref="MapHudTests"/>).</summary>
 public class HudRaceCardTests
 {
-    private static async Task<IRenderedComponent<HudRaceCard>> RenderAsync(Bunit.BunitContext ctx, double? twaDeg, double? twsMs)
+    private static async Task<IRenderedComponent<HudRaceCard>> RenderAsync(Bunit.BunitContext ctx, double? twaDeg, double? twsMs,
+        string table = "TWA,10\n40,10\n150,10")
     {
         var data = new NavigationData();
         if (twaDeg is double twa) data.Apply("environment.wind.angleTrueWater", twa * GeoMath.DegToRad);
         if (twsMs is double tws) data.Apply("environment.wind.speedTrue", tws);
-        // 10 kn at every angle: the best VMG is at 40 degrees upwind.
+        // By default 10 kn at every angle: the best VMG is at 40 degrees upwind.
         var polar = new PolarService(new InMemoryKv(), NullLogger<PolarService>.Instance);
-        await polar.ImportAsync("TWA,10\n40,10\n150,10");
+        await polar.ImportAsync(table);
         ctx.Services.AddSingleton<INavigationAverages>(
             new NavigationAverages(new FakeSignalkClient { Data = data }, new FakeTrackApi(), TimeProvider.System));
         return ctx.Render<HudRaceCard>(p => p.Add(x => x.Data, data).Add(x => x.Polar, polar));
@@ -51,5 +52,15 @@ public class HudRaceCardTests
     {
         using var ctx = new Bunit.BunitContext();
         await Assert.That((await RenderAsync(ctx, twaDeg, twsMs)).Markup.Trim()).IsEmpty();
+    }
+
+    [Test]
+    public async Task APolarWithoutAnUpwindAngle_AdvisesNone()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = await RenderAsync(ctx, 120, 5, "TWA,10\n150,10");
+
+        await Assert.That(cut.FindAll(".race-panel").Count).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".race-opt")).IsEmpty();
     }
 }

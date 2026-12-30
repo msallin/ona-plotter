@@ -105,7 +105,6 @@ public static class ShipOrientationResolver
                 (s == source ? smoothedCogTrue : null) ?? data.CourseOverGroundTrue,
             ShipOrientationSource.CogMagnetic =>
                 ToTrue(data, (s == source ? smoothedCogMagnetic : null) ?? data.CourseOverGroundMagnetic),
-            _ => throw new ArgumentOutOfRangeException(nameof(s), s, null),
         };
 
         foreach (var step in FallbackChain(source))

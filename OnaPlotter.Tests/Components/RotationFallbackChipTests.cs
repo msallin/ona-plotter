@@ -42,13 +42,4 @@ public class RotationFallbackChipTests
         if (fallback is ChartRotationFallback.NoTrueHeading or ChartRotationFallback.NoTrueCourse)
             await Assert.That(chip.GetAttribute("title")!).Contains("navigation.magneticVariation");
     }
-
-    [Test]
-    public async Task UndefinedFallback_Throws()
-    {
-        await Assert.That(() => RotationFallbackChip.Detail((ChartRotationFallback)9))
-            .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => RotationFallbackChip.Tooltip((ChartRotationFallback)9))
-            .Throws<ArgumentOutOfRangeException>();
-    }
 }

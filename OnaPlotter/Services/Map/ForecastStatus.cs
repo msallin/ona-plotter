@@ -42,5 +42,6 @@ public enum ForecastState
 /// <summary>The state of a forecast on the chart.</summary>
 /// <param name="State">The state.</param>
 /// <param name="FetchedUtc">When the oldest of what the chart shows was
-/// fetched; null when it shows nothing.</param>
+/// fetched; null when it shows nothing, never of
+/// <see cref="ForecastState.Stale"/>.</param>
 public readonly record struct ForecastStatus(ForecastState State, DateTime? FetchedUtc = null);

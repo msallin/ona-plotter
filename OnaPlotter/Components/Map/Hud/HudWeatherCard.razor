@@ -59,7 +59,7 @@
     [Parameter] public bool ExpandAll { get; set; }
 
     private bool _expanded;
-    private ITimer? _refresh;
+    private ITimer _refresh = null!;
 
     protected override void OnInitialized()
     {
@@ -78,7 +78,7 @@
         WeatherCardState.Loading => "loading…",
         WeatherCardState.NeedsLogin => "log in to SignalK",
         WeatherCardState.Empty => "no forecast",
-        _ => "unavailable",
+        WeatherCardState.Unavailable or WeatherCardState.NoProvider or WeatherCardState.Ok => "unavailable",
     };
 
     private void Toggle()
@@ -110,6 +110,6 @@
     public void Dispose()
     {
         Store.Changed -= HandleChanged;
-        _refresh?.Dispose();
+        _refresh.Dispose();
     }
 }

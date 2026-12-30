@@ -1,5 +1,6 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Vector;
@@ -18,12 +19,12 @@ public class ChartMarkPopupsTests
 
     // Depths, and these features at the middle of the view in the tiles of the
     // zooms given.
-    private static byte[] Tile(int z, int x, int y, (string Layer, (string, object)[] Tags)[] marks)
+    private static byte[] Tile(int z, int x, int y, (string Layer, (string, object)[] Tags)[] marks, int dx = 0, int dy = 0)
     {
         var tile = new MvtWriter().Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 3.0)));
         int px = (int)Math.Round((Center.X * (1 << z) - x) * 4096), py = (int)Math.Round((Center.Y * (1 << z) - y) * 4096);
         if (px is >= 0 and < 4096 && py is >= 0 and < 4096)
-            foreach (var (layer, tags) in marks) tile.Layer(layer, l => l.Points([px, py], tags));
+            foreach (var (layer, tags) in marks) tile.Layer(layer, l => l.Points([px + dx, py + dy], tags));
         return tile.ToArray();
     }
 
@@ -187,6 +188,190 @@ public class ChartMarkPopupsTests
         var told = Told(Tap(rig, 0, 0)!).Single();
 
         await Assert.That((told.DepthM, told.DepthQuality, told.Incomplete)).IsEqualTo((3.0, (string?)null, true));
+    }
+
+    [Test]
+    public async Task Every_Fact_Of_A_Tile_Is_Told()
+    {
+        var rig = Rig(
+            ("BOYLAT", [("COLPAT", "1"), ("COLOUR", 3), ("STATUS", "5"), ("CATLAM", 1)]),
+            ("LIGHTS", [("SIGGRP", "(2+1)"), ("SIGPER", 6.0), ("HEIGHT", "4.6"), ("VALNMR", 5), ("ORIENT", "7"),
+                ("SECTR1", "45"), ("SECTR2", 120.5)]),
+            ("WRECKS", [("VALSOU", 3.0), ("WATLEV", 3), ("QUASOU", "4")]));
+
+        var told = Told(Tap(rig, 0, 0)!);
+
+        var buoy = told.Single(m => m.Class == S57Class.BoyLat);
+        await Assert.That((buoy.Patterns, buoy.Colours, buoy.Status, buoy.Category)).IsEqualTo(("1", "3", "5", "1"));
+        var light = told.Single(m => m.Class == S57Class.Lights);
+        await Assert.That((light.Group, light.PeriodS, light.HeightM, light.RangeM)).IsEqualTo(("(2+1)", 6.0, 4.6, 5 * 1852.0));
+        await Assert.That((light.OrientationDeg, light.SectorFromDeg, light.SectorToDeg)).IsEqualTo((7.0, 45.0, 120.5));
+        var wreck = told.Single(m => m.Class == S57Class.Wrecks);
+        await Assert.That((wreck.WaterLevel, wreck.DepthQuality)).IsEqualTo(("3", "4"));
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments("6 s")]
+    [Arguments("six")]
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    public async Task A_Measure_That_Is_No_Number_Is_Not_Told(object period)
+    {
+        var rig = Rig(("LIGHTS", [("COLOUR", "1"), ("SIGPER", period)]));
+
+        await Assert.That(Told(Tap(rig, 0, 0)!).Single().PeriodS).IsNull();
+    }
+
+    [Test]
+    public async Task An_Islet_At_The_Place_Is_No_Part_Of_What_Is_Told()
+    {
+        var rig = Rig(("LNDARE", []), ("BOYLAT", Can));
+
+        await Assert.That(Told(Tap(rig, 0, -5)!).Select(m => m.Class)).IsEquivalentTo(new S57Class?[] { S57Class.BoyLat });
+    }
+
+    // Marks of one chart and, on top of it, another's: a column of tiles each.
+    private static S57Rig TwoCharts(int dx, int dy)
+    {
+        var rig = new S57Rig
+        {
+            Server = (z, x, y) => Tile(z, x, y, [("BOYLAT", Can)]),
+            File = (url, z, x, y) => url.Contains("other", StringComparison.Ordinal)
+                ? Tile(z, x, y, [("WRECKS", [("VALSOU", 2.0), ("WATLEV", 3)])], dx, dy) : null,
+        };
+        rig.Add("other");
+        return rig.Settle();
+    }
+
+    [Test]
+    [Arguments(0, 0, 2)]
+    [Arguments(0, 40, 1)]
+    [Arguments(40, 0, 1)]
+    public async Task Only_The_Marks_Of_One_Place_Share_A_Box(int dx, int dy, int told)
+    {
+        var rig = TwoCharts(dx, dy);
+
+        await Assert.That(Told(Tap(rig, 0, -5)!).Count).IsEqualTo(told);
+    }
+
+    [Test]
+    public async Task A_Mark_Of_The_Place_Whose_Tile_Is_Gone_Is_Left_Out()
+    {
+        var rig = TwoCharts(0, 0);
+        var chosen = rig.Marks.Chosen.ToArray();
+        int wreck = Array.FindIndex(chosen, m => m.Symbol.IsHazard);
+        var feature = Tap(rig, 0, -5)!;
+        await Assert.That(Told(feature).Count).IsEqualTo(2);
+        int buoy = 1 - wreck;
+
+        rig.Host.VectorTiles.Drop(rig.Marks.TileOf(wreck));
+        var hit = new HitResult(HitKind.Icon, new HitTarget(SceneSlot.ChartMarks, 0, rig.Marks.Batch, buoy), 0, 0);
+
+        await Assert.That(Told(new ChartMarkPopups(rig.Marks).Popup(hit, default)!).Select(m => m.Class))
+            .IsEquivalentTo(new S57Class?[] { S57Class.BoyLat });
+    }
+
+    // The chart's popups as the page has them, over the rig's engine.
+    private sealed class Layered
+    {
+        public Layered(S57Rig rig)
+        {
+            var edits = new FakeEditSession();
+            var view = new ViewLayer(rig.Host, rig.Page, rig.Log, edits, TestClock.New());
+            Popups = new MapPopupLayer(rig.Host, Page, Frame, rig.Log, view, edits, new ChartMarkPopups(rig.Marks));
+        }
+
+        public FakePopupHost Page { get; } = new();
+        public MapPopupLayerTests.FakePopupFrame Frame { get; } = new();
+        public MapPopupLayer Popups { get; }
+    }
+
+    private static void TapMark(S57Rig rig)
+    {
+        var at = rig.Camera.WorldToScreen(Center);
+        rig.Bridge.Pointer(PointerEventType.Down, 1, at.X, at.Y - 5, PointerKind.Touch);
+        rig.Bridge.StrayFrame();
+        rig.Bridge.Pointer(PointerEventType.Up, 1, at.X, at.Y - 5, PointerKind.Touch, buttons: 0);
+        rig.Settle();
+    }
+
+    [Test]
+    public async Task A_Marks_Box_Sits_On_It_Without_Moving_The_Chart_And_A_Second_Tap_Closes_It()
+    {
+        var rig = Rig(("BOYLAT", Can));
+        var chart = new Layered(rig);
+        var center = rig.Camera.Center;
+
+        TapMark(rig);
+        chart.Frame.Sink!.OnBoxSize(chart.Popups.PopupId, 200, 1000);
+        rig.Settle();
+
+        await Assert.That(rig.Camera.Center).IsEqualTo(center);
+        chart.Frame.Sink!.OnBoxSize(chart.Popups.PopupId, 200, 100);
+        rig.Settle();
+        // Its tip's point 1 px above the mark.
+        double markY = rig.Camera.WorldToScreen(Center).Y;
+        await Assert.That(chart.Frame.Places[^1].Box.Y).IsEqualTo(Math.Round(markY - 1 - PopupPlacement.TipPx - 100));
+
+        TapMark(rig);
+        await chart.Popups.CallsRun;
+        await Assert.That(chart.Popups.PopupId).IsEqualTo(0);
+        await Assert.That(chart.Page.Hidden.Count).IsEqualTo(1);
+    }
+
+    // A wreck at the middle and one like it at a distance; the chart's update
+    // has at the middle what is given here.
+    private static S57Rig Recharted(string? layer, double depthM)
+    {
+        static byte[] Wrecks(int z, int x, int y, string? here, double meters)
+        {
+            int px = (int)Math.Round((Center.X * (1 << z) - x) * 4096), py = (int)Math.Round((Center.Y * (1 << z) - y) * 4096);
+            var tile = new MvtWriter();
+            if (px is < 0 or >= 4096 || py is < 0 or >= 4096) return tile.ToArray();
+            (string Name, object)[] Tags(double depth) => [("VALSOU", depth), ("WATLEV", 3)];
+            if (here is not null) tile.Layer(here, l => l.Points([px, py], Tags(meters)));
+            return tile.Layer(here == "WRECKS" ? "OBSTRN" : "WRECKS", l => l.Points([px + 600, py], Tags(2.0))).ToArray();
+        }
+        return new S57Rig
+        {
+            Server = (z, x, y) => Wrecks(z, x, y, "WRECKS", 2.0),
+            File = (url, z, x, y) => url.Contains("update", StringComparison.Ordinal) ? Wrecks(z, x, y, layer, depthM) : null,
+        }.Settle();
+    }
+
+    [Test]
+    [Arguments(null, 2.0)] // no longer charted
+    [Arguments("WRECKS", 3.0)] // surveyed at another depth
+    [Arguments("UWTROC", 2.0)] // charted as something else
+    public async Task A_Box_Goes_With_Its_Mark_Though_Others_Stay(string? layer, double depthM)
+    {
+        var rig = Recharted(layer, depthM);
+        var box = Tap(rig, 0, 0)!;
+        await Assert.That(box.TryAnchor(out _, out _)).IsTrue();
+
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Add("update");
+        rig.Settle();
+
+        await Assert.That(rig.Marks.Chosen.Length).IsGreaterThan(0);
+        await Assert.That(box.TryAnchor(out _, out _)).IsFalse();
+    }
+
+    private sealed class SomeOtherBox : IPopupFeature
+    {
+        public double GapPx => 0;
+        public bool TryAnchor(out WorldPoint world, out bool changed) => throw new NotSupportedException();
+        public MapAnchored Content() => throw new NotSupportedException();
+        public bool Is(IPopupFeature other) => false;
+    }
+
+    [Test]
+    public async Task A_Marks_Box_Is_No_Other_Features()
+    {
+        var box = Tap(Rig(("BOYLAT", Can)), 0, -5)!;
+
+        await Assert.That(box.Is(new SomeOtherBox())).IsFalse();
     }
 
     [Test]

@@ -461,4 +461,13 @@ public class RollingDirectionSeriesTests
         }
         await Assert.That(SettledDeg(s)).IsNull();
     }
+
+    [Test]
+    public async Task Mean_OfSamplesThatAllHaveNoWeight_Null()
+    {
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
+        s.Add(1.0, weight: 0);
+
+        await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsNull();
+    }
 }

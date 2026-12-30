@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
@@ -31,11 +32,11 @@ public class UnitPreferencesTests
         public int Asked { get; private set; }
         public int Changes { get; private set; }
 
-        public Rig()
+        public Rig(ILogger<UnitPreferences>? log = null, bool listens = true)
         {
             Login = new LoginStatusPoller(Auth, Server, Time, NullLogger<LoginStatusPoller>.Instance);
-            Sut = new UnitPreferences(this, Settings, Client, Server, Login, Time, NullLogger<UnitPreferences>.Instance);
-            Sut.Changed += () => Changes++;
+            Sut = new UnitPreferences(this, Settings, Client, Server, Login, Time, log ?? NullLogger<UnitPreferences>.Instance);
+            if (listens) Sut.Changed += () => Changes++;
         }
 
         public Task<ApiResult<ServerUnits>> GetAsync(CancellationToken ct)
@@ -219,6 +220,44 @@ public class UnitPreferencesTests
         rig.Gate = null;
         rig.Time.Advance(UnitPreferences.RetryInterval);
         await Assert.That(rig.Sut.State).IsEqualTo(ServerUnitsState.Offered);
+    }
+
+    [Test]
+    public async Task UnitsOnaDoesNotHave_AreLoggedOnce()
+    {
+        var log = new RecordingLogger<UnitPreferences>();
+        var rig = new Rig(log) { Answer = ApiResult<ServerUnits>.Ok(InFeet with { Unknown = "psi for pressure" }) };
+        rig.Client.Connect();
+        await rig.Sut.RefreshAsync();
+
+        await Assert.That(log.Entries.Count).IsEqualTo(1);
+        await Assert.That(log.Entries[0].Message).Contains("psi for pressure");
+    }
+
+    [Test]
+    public async Task AChoiceMadeBeforeAnythingListens_Counts()
+    {
+        var rig = new Rig(listens: false);
+
+        await rig.Settings.SetUnitsAsync(UnitChoice.Metric);
+
+        await Assert.That(rig.Sut.Current).IsEqualTo(UnitSystem.Metric);
+    }
+
+    // The host stops it, and the container disposes it once more.
+    [Test]
+    public async Task AnAnswerAfterTheEnd_IsNotTaken()
+    {
+        var rig = new Rig { Gate = new() };
+        rig.Client.Connect();
+        var late = rig.Gate;
+
+        await rig.Sut.StopAsync(default);
+        rig.Sut.Dispose();
+        late.SetResult(ApiResult<ServerUnits>.Ok(InFeet));
+
+        await Assert.That(rig.Sut.Current).IsEqualTo(UnitSystem.NauticalMetric);
+        await Assert.That(rig.Changes).IsEqualTo(0);
     }
 
     [Test]

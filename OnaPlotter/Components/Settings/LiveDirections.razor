@@ -18,7 +18,7 @@
     [Parameter, EditorRequired] public Func<NavigationData, double?> MagneticReading { get; set; } = static _ => null;
 
     private (string True, string Magnetic) _shown;
-    private RenderThrottle? _throttle;
+    private RenderThrottle _throttle = null!;
 
     protected override void OnInitialized()
     {
@@ -31,7 +31,6 @@
 
     public void Dispose()
     {
-        if (_throttle is null) return;
         Client.OnDataChanged -= _throttle.Request;
         _throttle.Dispose();
     }

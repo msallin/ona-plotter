@@ -44,6 +44,20 @@ public class NavigationAveragesTests
     }
 
     [Test]
+    public async Task CogMagnetic_Sampled_WithTheSpeed()
+    {
+        var h = new SampleHarness();
+        h.Nav.Apply("navigation.speedOverGround", 4.0);
+        h.Nav.Apply("navigation.courseOverGroundMagnetic", 1.0);
+        h.Sample();
+        h.Clock.Advance(TimeSpan.FromSeconds(16));
+        h.Sample();
+
+        await Assert.That(h.Avg.CogMagneticMean30Sec!.Value).IsEqualTo(1.0).Within(1e-9);
+        await Assert.That(h.Avg.CogTrueMean30Sec).IsNull();
+    }
+
+    [Test]
     public async Task Tws_Sampled_From_WindSpeedTrue()
     {
         var h = new SampleHarness();

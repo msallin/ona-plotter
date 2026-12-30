@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -15,6 +16,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Services.Weather;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -72,6 +74,129 @@ public sealed class SettingsPageTests
             await Assert.That(stored()).IsEqualTo(!before).Because(label);
             await Assert.That(SwitchNamed(page, label).HasAttribute("checked")).IsEqualTo(!before).Because(label);
         }
+    }
+
+    [Test]
+    public async Task EveryRadioButton_SetsItsOwnSetting()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        // In an order in which every tap changes something.
+        (string Id, Func<bool> Chosen)[] radios =
+        [
+            ("theme-light", () => settings.Theme == "light"),
+            ("theme-dark", () => settings.Theme == "dark"),
+            ("theme-high-contrast", () => settings.Theme == "high-contrast"),
+            ("theme-system", () => settings.Theme == "system"),
+            ("mode-race", () => settings.SailingMode == "race"),
+            ("mode-cruise", () => settings.SailingMode == "cruise"),
+            ("vessel-sail", () => settings.OwnVesselType == OnaPlotter.Utilities.Colregs.VesselType.Sail),
+            ("vessel-power", () => settings.OwnVesselType == OnaPlotter.Utilities.Colregs.VesselType.Power),
+            ("hdg-mag", () => settings.PreferMagneticHeading),
+            ("hdg-true", () => !settings.PreferMagneticHeading),
+        ];
+
+        foreach (var (id, chosen) in radios)
+        {
+            await page.Find("#" + id).ChangeAsync(new() { Value = "on" });
+
+            await Assert.That(chosen()).IsTrue().Because(id);
+            await Assert.That(page.Find("#" + id).HasAttribute("checked")).IsTrue().Because(id);
+        }
+    }
+
+    [Test]
+    [Arguments("0", "0 = off")]
+    [Arguments("1", "1 = 2x")]
+    [Arguments("2", "2 = 4x (recommended)")]
+    [Arguments("5", "5 = 32x")]
+    public async Task TheUpscaleLevel_SaysHowFarItEnlarges(string level, string text)
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+
+        await page.Find("#chart-upscale-levels").ChangeAsync(new() { Value = level });
+
+        await Assert.That(page.Find("#chart-upscale-levels").ParentElement!.QuerySelector("small")!.TextContent.Trim())
+            .IsEqualTo(text);
+    }
+
+    [Test]
+    public async Task TheWelcomeCard_IsShownAgainOnTheMap()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+
+        await Button(page, "Show welcome card again on the Map page").ClickAsync(new());
+
+        await Assert.That(ctx.Services.GetRequiredService<NavigationManager>().Uri).EndsWith("/map?welcome=1");
+    }
+
+    [Test]
+    public async Task TheTideCheck_SaysWhereTheLowsComeFrom_AsSoonAsThatChanges()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var now = TestClock.FixedUtcNow;
+        ctx.Services.AddSingleton<TimeProvider>(new FakeTimeProvider(now));
+        var data = ctx.Services.GetRequiredService<NavigationData>();
+        var client = ctx.Services.GetRequiredService<SignalkClient>();
+        data.Apply(SkPaths.Environment.Tide.HeightNow, 1.2);
+        data.Apply(SkPaths.Environment.Tide.HeightLow, 0.3);
+        data.ApplyString(SkPaths.Environment.Tide.TimeLow, now.AddHours(3).ToString("o"));
+        data.Apply(SkPaths.Environment.Tide.StationDistance, 45_000);
+        var page = ctx.Render<Settings>();
+        string Check() => page.Find(".anchor-tide-check").TextContent;
+        int high = 1;
+        void Delta() => client.ProcessMessage($$"""
+            {"context":"vessels.self","updates":[{"values":[{"path":"environment.tide.heightHigh","value":{{++high}}}]}]}
+            """);
+        await Assert.That(Check()).Contains("Next low only (no tides resource");
+        await Assert.That(page.Find(".tide-station-far").TextContent).Contains("Station over");
+
+        int renders = page.RenderCount;
+        await page.InvokeAsync(Delta);
+        await Assert.That(page.RenderCount).IsEqualTo(renders);
+
+        // A forecast in another datum, a metre off the published low.
+        data.ApplyTideForecast(Forecast(1.3));
+        await page.InvokeAsync(Delta);
+        await Assert.That(Check()).Contains("doesn't match the published tide");
+
+        data.ApplyTideForecast(Forecast(0.3));
+        await page.InvokeAsync(Delta);
+        await Assert.That(Check()).Contains("Lowest low over 24 h from the tides resource");
+
+        TideForecast Forecast(double level) =>
+            new("MLLW", "Station", [new TideExtreme(now.AddHours(3), level, IsLow: true)]);
+    }
+
+    [Test]
+    public async Task WithoutTideData_ThereIsNoTideCheck()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+
+        await Assert.That(page.Find(".anchor-tide-check").TextContent.Trim()).IsEqualTo("");
+    }
+
+    // Set on another plotter between the render and the tap: nothing was chosen.
+    [Test]
+    public async Task NightModeSwitch_ThatChangesNothing_IsNoManualChoice()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        ctx.Services.GetRequiredService<NavigationData>().ApplyString("environment.sun", "day");
+        var page = ctx.Render<Settings>();
+        await page.InvokeAsync(() => settings.SetNightModeAsync(true));
+
+        await SwitchNamed(page, "Night Mode").ChangeAsync(new() { Value = true });
+
+        await Assert.That(settings.LastManualNightOverrideSunCluster).IsNull();
     }
 
     // What a screen reader calls it, and what a tap on the text reaches.
@@ -186,6 +311,10 @@ public sealed class SettingsPageTests
         await Assert.That(IsOn(shallow)).IsTrue();
         await Assert.That(page.Find("label[for=alarms-master-switch]").TextContent.Trim()).EndsWith(": some are off");
         await Assert.That(settings.DisabledAlarmRules).DoesNotContain("SHALLOW");
+
+        await page.Find("#alarms-master-switch").ChangeAsync(new() { Value = true });
+
+        await Assert.That(settings.DisabledAlarmRules).IsEmpty();
     }
 
     // The top bar and "Night Mode at dusk" change it while the page is open.
@@ -206,7 +335,7 @@ public sealed class SettingsPageTests
     }
 
     [Test]
-    public async Task CourseAndHeadingDropdowns_SetTheirOwnSource()
+    public async Task EveryDropdownOfASource_SetsItsOwnSetting()
     {
         await using var ctx = new BunitContext();
         var settings = AddServices(ctx);
@@ -215,9 +344,12 @@ public sealed class SettingsPageTests
         await page.Find("#cog-readout-source").ChangeAsync(new() { Value = "magneticSmoothed" });
         await page.Find("#own-cog-vector-source").ChangeAsync(new() { Value = "trueRealtime" });
         await page.Find("#ship-orientation").ChangeAsync(new() { Value = "cogMagnetic" });
+        await page.Find("#position-format").ChangeAsync(new() { Value = "dms" });
 
         await Assert.That((settings.CogReadoutSource, settings.OwnCogVectorSource, settings.ShipOrientationSource))
             .IsEqualTo(("magneticSmoothed", "trueRealtime", "cogMagnetic"));
+        await Assert.That(settings.PositionFormat).IsEqualTo(OnaPlotter.Utilities.CoordinateFormat.Dms);
+        await Assert.That(page.Find("#position-format").GetAttribute("value")).IsEqualTo("dms");
     }
 
     [Test]
@@ -515,6 +647,38 @@ public sealed class SettingsPageTests
 
         await Assert.That(page.FindAll(".polar-plot")).IsEmpty();
         await Assert.That(page.FindAll(".polar-status-ok")).IsEmpty();
+    }
+
+    // A stray tap must not discard a polar that took work to prepare.
+    [Test]
+    public async Task ADeclinedRemoval_KeepsThePolar()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        ctx.Services.AddSingleton<IConfirmationService>(new FakeConfirmationService { AutoConfirm = false });
+        var page = ctx.Render<Settings>();
+        page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(PolarCsv, "good.csv"));
+        await page.WaitForAssertionAsync(async () => await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty());
+
+        await Button(page, "Remove Polar").ClickAsync(new());
+
+        await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty();
+    }
+
+    [Test]
+    public async Task TheOpenedPolarHelp_StaysOpenWhenThePageDrawsAgain()
+    {
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        var card = page.FindComponent<OnaPlotter.Components.Settings.PolarCard>();
+        AngleSharp.Dom.IElement Help() => card.Find("details");
+        await Assert.That(Help().HasAttribute("open")).IsFalse();
+
+        await Help().TriggerEventAsync("ontoggle", EventArgs.Empty);
+        card.Render();
+
+        await Assert.That(Help().HasAttribute("open")).IsTrue();
     }
 
     [Test]

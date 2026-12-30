@@ -169,7 +169,7 @@
     }
 
     // What the card last drew, see ShouldRender.
-    private (IReadOnlyList<RadarInfo>, IReadOnlyDictionary<string, RadarCapabilities?>, IReadOnlyDictionary<string, RadarStreamState>, UnitSystem, RadarInfo?, int?)? _drawn;
+    private (IReadOnlyList<RadarInfo>, IReadOnlyDictionary<string, RadarCapabilities?>, IReadOnlyDictionary<string, RadarStreamState>, UnitSystem, RadarInfo?, int?) _drawn;
 
     // RadarOverlayManager replaces the collections on a change and never edits
     // them, so their references tell. The radar chosen and the range asked of

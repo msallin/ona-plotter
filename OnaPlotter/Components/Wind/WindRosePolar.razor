@@ -4,13 +4,10 @@
 @using System.Text
 @inject IPolarService Polar
 
-@if (Polar.GetPolarCurve(TwsKn) is { Length: > 0 } curve)
-{
-    <polyline fill="none" style="stroke: var(--sk-cyan);" stroke-width="2" opacity="0.7"
-              stroke-dasharray="4,3" points="@Points(curve)">
-        <title>Boat polar: target boat speed at each TWA for the current TWS (@Units.Speed.Text(Unit.Knots.ToSi(TwsKn)) @Units.Speed.Symbol)</title>
-    </polyline>
-}
+<polyline fill="none" style="stroke: var(--sk-cyan);" stroke-width="2" opacity="0.7"
+          stroke-dasharray="4,3" points="@Points(Polar.GetPolarCurve(TwsKn))">
+    <title>Boat polar: target boat speed at each TWA for the current TWS (@Units.Speed.Text(Unit.Knots.ToSi(TwsKn)) @Units.Speed.Symbol)</title>
+</polyline>
 
 @code {
     /// <summary>Knots, rounded by the caller to what is worth a redraw.</summary>

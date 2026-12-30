@@ -1,8 +1,8 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Rolling buffer of (timestamp, scalar) samples retained for up to
-/// <see cref="MaxRetention"/>; queries (mean / stats) operate on a
+/// Rolling buffer of (timestamp, scalar) samples retained for up to the
+/// time given to the constructor; queries (mean / stats) operate on a
 /// caller-chosen sub-window of that retention. One buffer per channel serves
 /// every consumer, such as the HUD's 1 min wind mean and the Wind page's chips
 /// over the chosen window.
@@ -26,17 +26,13 @@ public sealed class RollingScalarSeries
 
     private readonly record struct Sample(DateTime Ts, double Value) : ITimedSample;
 
-    /// <summary>Longest sub-window any consumer is expected to ask
-    /// about. Samples older than this are evicted automatically;
-    /// queries with a window past this return null.</summary>
-    public TimeSpan MaxRetention => _buffer.MaxRetention;
-
     /// <summary>Increments whenever the retained sample set changes
     /// (append, seed, eviction). Lets renderers cache a projection of
     /// the buffer and skip rebuilding it while nothing changed.</summary>
     public long Version => _buffer.Version;
 
-    /// <param name="maxRetention">Longest window any consumer queries.</param>
+    /// <param name="maxRetention">Longest window any consumer queries.
+    /// Older samples are evicted; queries past it find nothing.</param>
     public RollingScalarSeries(TimeSpan maxRetention, TimeProvider time)
         => _buffer = new TimeWindowBuffer<Sample>(maxRetention, time);
 
@@ -54,7 +50,6 @@ public sealed class RollingScalarSeries
     /// dropped as in <see cref="Add"/>.</summary>
     public void Seed(IEnumerable<(DateTime Ts, double Value)> samples, TimeSpan minGap)
     {
-        ArgumentNullException.ThrowIfNull(samples);
         _buffer.Seed(samples
             .Where(s => double.IsFinite(s.Value))
             .Select(s => new Sample(s.Ts, s.Value)), minGap);
@@ -71,7 +66,7 @@ public sealed class RollingScalarSeries
     /// storage without copying the window. <paramref name="project"/>
     /// converts each stored value to the display unit (m/s to kn) before
     /// it is measured. Empty when nothing is in the window or the window
-    /// exceeds <see cref="MaxRetention"/>.
+    /// exceeds the retention.
     /// </summary>
     public ChartSeries ChartIn(TimeSpan window, int maxVertices, Func<double, double>? project = null)
     {
@@ -89,7 +84,7 @@ public sealed class RollingScalarSeries
     /// Mean of samples falling inside the trailing <paramref name="window"/>,
     /// or null when:
     /// <list type="bullet">
-    ///   <item><paramref name="window"/> exceeds <see cref="MaxRetention"/>
+    ///   <item><paramref name="window"/> exceeds the retention
     ///   (we don't have data that far back), or</item>
     ///   <item>no samples land in the window, or</item>
     ///   <item>the buffer has been fed for less than

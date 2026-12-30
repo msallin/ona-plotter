@@ -1131,6 +1131,7 @@ public class MapHudTests
     [Arguments("navigation.speedThroughWater", "stw")]
     [Arguments("steering.rudderAngle", "rudder")]
     [Arguments("environment.tide.stationDistance", "dist")]
+    [Arguments("environment.tide.timeHigh", "time")]
     public async Task HudSnapshot_ChangesWithFieldsOutsideTheOldGate(string path, string kind)
     {
         var data = new NavigationData();
@@ -1142,6 +1143,8 @@ public class MapHudTests
             data.ApplyPosition(47.0, 8.0);
         else if (kind == "dist")
             data.Apply(path, 42_000.0);
+        else if (kind == "time")
+            data.ApplyString(path, "2030-01-01T12:00:00Z");
         else
             data.Apply(path, 0.5);
 
@@ -1227,6 +1230,20 @@ public class MapHudTests
         var cut = await RenderRaceAsync(ctx, data, time);
 
         await Assert.That(RaceRow(cut, "SOG")).Contains("5.8kn").And.Contains("58%");
+    }
+
+    [Test]
+    public async Task RaceCard_SteersBySmoothedWind()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        var cut = await RenderRaceAsync(ctx, data, time, new StubNavigationAverages
+        {
+            TwaMean30Sec = 100 * GeoMath.DegToRad,
+            TwsMean1Min = Unit.Knots.ToSi(10),
+        });
+
+        await Assert.That(RaceRow(cut, "TWA")).Contains("100");
     }
 
     [Test]
@@ -2108,6 +2125,51 @@ public class MapHudTests
         data.Apply("navigation.course.activeRoute.pointIndex", 1);
         cut.Render();
         await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(null, "Next WP 14:20")]
+    [Arguments("/resources/routes/r1", null)]
+    public async Task NextWpForecast_WithoutARouteOrALine_IsTakenOff(string? href, string? line)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var data = new NavigationData();
+        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
+        data.ApplyCourseNextPointPosition(54.6, 11.3);
+        var cut = Render(ctx, data);
+        cut.Render(p => p.Add(x => x.BigType, true));
+        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", false, 1, "Next WP 14:20"));
+        await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(1);
+
+        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast(href, false, 1, line));
+
+        await Assert.That(cut.FindAll(".route-wx-row")).IsEmpty();
+    }
+
+    [Test]
+    public async Task NextWpForecast_DrawsWhenAnyPartOfItIsNew()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new NavigationData());
+        Task Push(string href, bool reverse, int index, string line) =>
+            cut.InvokeAsync(() => cut.Instance.SetNextWpForecast(href, reverse, index, line));
+        await Push("/resources/routes/r1", false, 1, "Next WP 14:20");
+        int drawn = cut.RenderCount;
+
+        await Push("/resources/routes/r1", false, 1, "Next WP 14:20");
+        await Assert.That(cut.RenderCount).IsEqualTo(drawn).Because("nothing is new");
+
+        await Push("/resources/routes/r1", false, 1, "Next WP 14:30");
+        await Assert.That(cut.RenderCount).IsGreaterThan(drawn).Because("another line");
+        drawn = cut.RenderCount;
+        await Push("/resources/routes/r1", false, 2, "Next WP 14:30");
+        await Assert.That(cut.RenderCount).IsGreaterThan(drawn).Because("another waypoint");
+        drawn = cut.RenderCount;
+        await Push("/resources/routes/r1", true, 2, "Next WP 14:30");
+        await Assert.That(cut.RenderCount).IsGreaterThan(drawn).Because("turned round");
+        drawn = cut.RenderCount;
+        await Push("/resources/routes/r2", true, 2, "Next WP 14:30");
+        await Assert.That(cut.RenderCount).IsGreaterThan(drawn).Because("another route");
     }
 
     // --- The helm's units ------------------------------------------------------------

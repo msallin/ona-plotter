@@ -20,14 +20,16 @@ public class MapPageNextWaypointTests
 
     private int _index;
     private bool _reverse;
+    private string _name = "";
 
-    private string Course => $$"""{"href":"/resources/routes/r1","name":"Passage","pointIndex":{{_index}},"pointTotal":3,"reverse":{{(_reverse ? "true" : "false")}}}""";
+    private string Course => $$"""{"href":"/resources/routes/r1","name":{{_name}},"pointIndex":{{_index}},"pointTotal":3,"reverse":{{(_reverse ? "true" : "false")}}}""";
 
     /// <summary>The page on the way to the first waypoint of a route
     /// along 8 E: 47.0, 47.1 and 47.2 N.</summary>
-    private async Task<MapPageFixture> SailAsync(bool reverse = false)
+    private async Task<MapPageFixture> SailAsync(bool reverse = false, string name = "\"Passage\"")
     {
         _reverse = reverse;
+        _name = name;
         var page = new MapPageFixture(keepsResources: true);
         page.Settings.BigType = true;
         page.Kept("routes").Server["r1"] = JsonNode.Parse("""
@@ -121,6 +123,82 @@ public class MapPageNextWaypointTests
 
         await Assert.That(page.Told).Contains(m => m.StartsWith("Skip to WP 3 failed: the course has changed"));
         await Assert.That(_made).IsEmpty();
+    }
+
+    // The course is another one before the page has drawn it, or its route has
+    // fewer waypoints by now.
+    [Test]
+    [Arguments("r1", 2, "null")]
+    [Arguments("r1", 2, """{"href":"/resources/routes/r2","pointIndex":0,"pointTotal":3,"reverse":false}""")]
+    [Arguments("r2", 2, null)]
+    [Arguments("r1", 3, null)]
+    public async Task A_Tap_On_A_Waypoint_That_Is_Not_Of_The_Course_Any_More_Changes_Nothing(string route, int waypoint, string? course)
+    {
+        await using var page = await SailAsync();
+        if (course is not null) await page.SendAsync("vessels.self", ("navigation.course.activeRoute", course));
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.JumpToRouteWaypoint(route, waypoint));
+
+        await Assert.That(page.Told.Single()).StartsWith($"Skip to WP {waypoint + 1} failed: the course has changed");
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(0);
+        await Assert.That(_made).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("""{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":3,"reverse":true}""", "Skip to WP 2 failed: the course has changed")]
+    [Arguments("""{"href":"/resources/routes/r2","pointIndex":0,"pointTotal":3,"reverse":false}""", "Skip to WP 2 failed: the course has changed")]
+    [Arguments("""{"href":"/resources/routes/r1","pointIndex":1,"pointTotal":3,"reverse":false}""", "WP 2 is already next")]
+    public async Task A_Menu_From_Before_The_Course_Changed_Makes_Nothing_Next(string course, string told)
+    {
+        await using var page = await SailAsync();
+        await Assert.That(await OfferedAt(page, 47.1)).IsEqualTo("Make WP 2 next");
+        await page.SendAsync("vessels.self", ("navigation.course.activeRoute", course));
+
+        await page.ClickAsync("Make WP 2 next");
+
+        await Assert.That(page.Told.Single()).StartsWith(told);
+        await Assert.That(_made).IsEmpty();
+    }
+
+    // The server has moved on, and the chart still shows the leg before.
+    [Test]
+    public async Task A_Tap_On_The_Waypoint_That_Has_Become_The_Next_One_Asks_Nothing()
+    {
+        await using var page = await SailAsync();
+        MoveOn();
+        await page.SendAsync("vessels.self", ("navigation.course.activeRoute", Course));
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.JumpToRouteWaypoint("r1", 1));
+
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(0);
+        await Assert.That(page.Told).IsEmpty();
+        await Assert.That(_made).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("null")]
+    [Arguments("\" \"")]
+    public async Task A_Route_Without_A_Name_Is_Asked_About_As_The_Active_One(string name)
+    {
+        await using var page = await SailAsync(name: name);
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.JumpToRouteWaypoint("r1", 2));
+
+        await Assert.That(page.Confirmations.LastMessage).IsEqualTo("Skip to waypoint 3 of the active route?");
+    }
+
+    // There is no leg to go back to.
+    [Test]
+    public async Task A_Skip_From_A_Leg_The_Server_Does_Not_Number_Offers_No_Undo()
+    {
+        await using var page = await SailAsync();
+        await page.ReceiveAsync("vessels.self", ("navigation.course.activeRoute", """{"href":"/resources/routes/r1","pointTotal":3,"reverse":false}"""));
+        await Assert.That(await OfferedAt(page, 47.2)).IsEqualTo("Make WP 3 next");
+
+        await page.ClickAsync("Make WP 3 next");
+
+        await Assert.That(_made).IsEquivalentTo([2]);
+        await Assert.That(page.Toasts.Active.Single(t => t.Message == "Skipped to WP 3").ActionLabel).IsNull();
     }
 
     [Test]
