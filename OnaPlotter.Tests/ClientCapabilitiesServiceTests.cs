@@ -63,10 +63,14 @@ public class ClientCapabilitiesServiceTests
         await Assert.That(capabilities.IsSlowClient).IsFalse();
     }
 
+    public static IEnumerable<Func<Exception>> NoAnswer() =>
+        [() => new JSException("not a function"), () => new JSDisconnectedException("gone")];
+
     [Test]
-    public async Task A_Browser_That_Fails_To_Answer_Is_Fast()
+    [MethodDataSource(nameof(NoAnswer))]
+    public async Task A_Browser_That_Fails_To_Answer_Is_Fast(Exception fault)
     {
-        var capabilities = new ClientCapabilitiesService(new NavigatorRuntime(null));
+        var capabilities = new ClientCapabilitiesService(new NavigatorRuntime("", fault));
 
         await capabilities.InitializeAsync();
 
@@ -74,8 +78,8 @@ public class ClientCapabilitiesServiceTests
     }
 
     /// <summary>Answers every call with <paramref name="json"/>, read as
-    /// Blazor reads it; without one the call fails.</summary>
-    private sealed class NavigatorRuntime(string? json) : IJSRuntime
+    /// Blazor reads it, or fails with <paramref name="fault"/>.</summary>
+    private sealed class NavigatorRuntime(string json, Exception? fault = null) : IJSRuntime
     {
         private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
 
@@ -87,8 +91,8 @@ public class ClientCapabilitiesServiceTests
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
         {
             Asked.Add(identifier);
-            return json is null
-                ? throw new JSException("not a function")
+            return fault is not null
+                ? throw fault
                 : ValueTask.FromResult(JsonSerializer.Deserialize<TValue>(json, Options)!);
         }
     }

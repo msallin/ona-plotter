@@ -1,12 +1,13 @@
 // Tests for the Release publish as a whole: the real wwwroot through the
 // real bundle (bundle-interop.mjs) and stamp (stamp-cache-name.mjs) steps,
-// read back through the real service worker's install, and the MSBuild
-// and Docker wiring that runs those steps. Run via:
+// read back through the real service worker's install, the MSBuild and
+// Docker wiring that runs those steps, and the workflow's npm publish.
+// Run via:
 //   node --test scripts/__tests__/release-publish.test.mjs
 
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, sep } from 'node:path';
@@ -206,5 +207,71 @@ describe('MSBuild and Docker wiring', () => {
         const docker = read('Dockerfile');
         assert.match(docker, new RegExp(`^ARG DOTNET_SDK_VERSION=${pinned.replaceAll('.', '\\.')}$`, 'm'));
         assert.match(docker, /^FROM mcr\.microsoft\.com\/dotnet\/sdk:\$\{DOTNET_SDK_VERSION\}-resolute AS build$/m);
+    });
+});
+
+describe('npm publish step', () => {
+    const script = read('.github/workflows/publish.yml')
+        .match(/- name: Publish to npm\n[\s\S]*?\n {8}run: \|\n((?: {10}.*\n|\n)+)/)[1]
+        .replace(/^ {10}/gm, '');
+    const tarball = 'signalk-onaplotter-1.2.3.tgz';
+
+    /** Runs the step on a packed tarball, with an `npm` whose `view` answers
+     *  as `view` (shell) says. Returns the step's result, the npm calls and
+     *  what the release would attach. */
+    function run(t, view, version = '1.2.3') {
+        const dir = mkdtempSync(join(tmpdir(), 'ona-npm-'));
+        t.after(() => rmSync(dir, { recursive: true, force: true }));
+        writeFileSync(join(dir, 'npm'), `#!/bin/sh
+echo "$*" >> calls
+case "$1" in
+    view) ${view} ;;
+    pack) echo "from npm" > ${tarball} ;;
+esac
+`, { mode: 0o755 });
+        writeFileSync(join(dir, tarball), 'built here\n');
+        writeFileSync(join(dir, 'step.sh'), script);
+        // The flags GitHub runs a step's bash with.
+        const step = spawnSync('bash', ['-eo', 'pipefail', 'step.sh'], {
+            cwd: dir, encoding: 'utf8',
+            env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, VERSION: version, COMMIT: 'c0ffee' },
+        });
+        const calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+        return { ...step, calls, attached: readFileSync(join(dir, tarball), 'utf8') };
+    }
+
+    const notFound = "echo 'npm error code E404' >&2; exit 1";
+
+    it('publishes the packed tarball of a version npm does not have', (t) => {
+        const { status, calls } = run(t, notFound);
+        assert.equal(status, 0);
+        assert.deepEqual(calls, ['view signalk-onaplotter@1.2.3 gitHead',
+            `publish ./${tarball} --provenance --access public --tag latest`]);
+    });
+
+    it('keeps a pre-release off the latest tag', (t) => {
+        const { calls } = run(t, notFound, '1.2.3-rc.1');
+        assert.match(calls.at(-1), / --tag rc$/);
+    });
+
+    it('releases npm\'s tarball of a version it has from this commit', (t) => {
+        const { status, calls, attached } = run(t, 'echo c0ffee');
+        assert.equal(status, 0);
+        assert.deepEqual(calls.slice(1), ['pack signalk-onaplotter@1.2.3']);
+        assert.equal(attached, 'from npm\n');
+    });
+
+    it('fails for a version npm has from another commit', (t) => {
+        const { status, calls, stderr } = run(t, 'echo badcab');
+        assert.equal(status, 1);
+        assert.match(stderr, /signalk-onaplotter@1\.2\.3 from commit badcab, not from c0ffee/);
+        assert.equal(calls.length, 1);
+    });
+
+    it('publishes nothing when npm cannot be asked', (t) => {
+        const { status, calls, stderr } = run(t, "echo 'npm error code ETIMEDOUT' >&2; exit 1");
+        assert.equal(status, 1);
+        assert.match(stderr, /ETIMEDOUT/);
+        assert.equal(calls.length, 1);
     });
 });

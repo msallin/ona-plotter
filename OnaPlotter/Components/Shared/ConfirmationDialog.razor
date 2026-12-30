@@ -47,8 +47,8 @@
             <input type="text"
                    class="confirm-input"
                    @ref="_inputRef"
-                   value="@prompt.Text"
-                   @oninput='e => prompt.Text = e.Value?.ToString() ?? ""'
+                   @bind="prompt.Text"
+                   @bind:event="oninput"
                    @onkeydown="OnInputKeyDown"
                    autocomplete="off"
                    spellcheck="false"
@@ -63,8 +63,8 @@
                 {
                     <label class="confirm-multichoice-item">
                         <input type="checkbox"
-                               checked="@multi.Selected.Contains(opt)"
-                               @onchange="e => multi.Select(opt, (bool)(e.Value ?? false))" />
+                               @bind:get="multi.Selected.Contains(opt)"
+                               @bind:set="picked => multi.Select(opt, picked)" />
                         <span>@opt</span>
                     </label>
                 }

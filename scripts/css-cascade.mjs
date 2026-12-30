@@ -4,8 +4,8 @@
 // so a base rule that comes later and sets the same property
 // at the same or a higher specificity, or with !important, wins on the
 // very screens the override is for. app.css's convention is to put such
-// overrides behind the base rule, to prefix them with .map-container, or
-// to let the base rule read a token the tier redefines;
+// overrides behind the base rule, as specific as it is, or to let the
+// base rule read a token the tier redefines;
 // scripts/__tests__/app-css-cascade.test.mjs runs this over app.css.
 //
 // A heuristic, not a cascade engine: two selectors "plausibly match the

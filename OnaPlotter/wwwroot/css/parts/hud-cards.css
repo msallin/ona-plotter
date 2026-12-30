@@ -281,8 +281,8 @@
     .hud-stack-br .hud-card .compass-dial {
         display: none !important;
     }
-    .map-container .hud-stack-tr .wind-label-dial { display: none; }
-    .map-container .hud-stack-tr .wind-label-aws { display: inline; }
+    .hud-stack-tr .wind-label-dial { display: none; }
+    .hud-stack-tr .wind-label-aws { display: inline; }
 
     /* Anchor values at corner size. */
     .map-container:not(.big-type) .anchor-panel {

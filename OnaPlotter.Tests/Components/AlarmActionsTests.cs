@@ -194,4 +194,24 @@ public class AlarmActionsTests
         await Assert.That(rig.Stands).IsFalse();
         await Assert.That(rig.Page.Alarms.DismissedHistory.Single().Reason).IsEqualTo(reason);
     }
+
+    [Test]
+    public async Task A_Release_That_Comes_Right_After_The_Time_Still_Counts()
+    {
+        await using var rig = new Rig(Danger, Text);
+        await rig.OnAsync(Text, e => e.PointerDownAsync(new()));
+
+        await rig.OnAsync(Text, e =>
+        {
+            // The timer goes off while the page is at the release.
+            var renderer = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            rig.Page.Time.Advance(TimeSpan.FromMilliseconds(600));
+            SynchronizationContext.SetSynchronizationContext(renderer);
+            return e.PointerUpAsync(new());
+        });
+        await rig.WaitAsync(0);
+
+        await Assert.That(rig.Stands).IsTrue();
+    }
 }

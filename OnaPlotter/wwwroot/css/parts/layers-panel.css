@@ -88,7 +88,7 @@ html:fullscreen .chart-panel {
 
 /* Short map: flush above the bar over all the height, covering cards. */
 @container map (max-height: 440px) {
-    .map-container .chart-panel {
+    .chart-panel {
         --layers-bottom: var(--panel-bottom);
         --layers-slide: 0px;
         --layers-left-bound: var(--hud-edge);
@@ -97,7 +97,7 @@ html:fullscreen .chart-panel {
 /* Narrow map: a bottom sheet, 60 % at most so own ship stays in view. After the
    short-map rule so it wins on both. */
 @container map (max-width: 719px) {
-    .map-container .chart-panel {
+    .chart-panel {
         --layers-bottom: var(--panel-bottom);
         left: var(--hud-edge);
         right: var(--hud-edge);

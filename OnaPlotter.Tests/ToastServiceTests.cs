@@ -167,12 +167,11 @@ public class ToastServiceTests
         var logger = new RecordingLogger<ToastService>();
         var svc = new ToastService(TestClock.New(), logger);
 
-        svc.LogException(new InvalidOperationException("oops"), "Save waypoint 'A\nB'");
+        svc.LogException(new InvalidOperationException("oops"), "Save waypoint 'A\n\u0001B\tC'");
 
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
         await Assert.That(logger.Entries[0].Level).IsEqualTo(LogLevel.Error);
-        await Assert.That(logger.Entries[0].Message).DoesNotContain("\n");
-        await Assert.That(logger.Entries[0].Message).Contains("failed");
+        await Assert.That(logger.Entries[0].Message).IsEqualTo("OnaPlotter: Save waypoint 'A  B\tC' failed");
     }
 
     [Test]
@@ -237,5 +236,38 @@ public class ToastServiceTests
         svc.Dismiss(id);
 
         await Assert.That(svc.Active.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Every_Card_Is_Announced_As_It_Comes_And_Goes()
+    {
+        var clock = TestClock.New();
+        var svc = new ToastService(clock);
+        var onScreen = new List<int>();
+        svc.OnChanged += () => onScreen.Add(svc.Active.Count);
+
+        svc.Info("Saved");
+        svc.ShowAction("Route deleted", "Undo", () => Task.CompletedTask, durationSec: 6);
+        svc.Pinned("MOB! 47.123 N 8.456 E");
+        svc.PinnedAction("Alarm sound unavailable", "Retry", () => Task.CompletedTask);
+        await Assert.That(string.Join(' ', onScreen)).IsEqualTo("1 2 3 4");
+
+        clock.Advance(TimeSpan.FromSeconds(4));
+        clock.Advance(TimeSpan.FromSeconds(2));
+        await Assert.That(string.Join(' ', onScreen)).IsEqualTo("1 2 3 4 3 2");
+    }
+
+    [Test]
+    public async Task A_Card_Tapped_Away_Takes_No_Later_One_With_It_When_Its_Time_Is_Up()
+    {
+        var clock = TestClock.New();
+        var svc = new ToastService(clock);
+        svc.Show("Saved", durationSec: 1);
+        svc.Dismiss(svc.Active[0].Id);
+        svc.Show("Saved", durationSec: 3);
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+
+        await Assert.That(svc.Active.Count).IsEqualTo(1);
     }
 }

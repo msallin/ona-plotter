@@ -15,7 +15,7 @@ const read = (name) => readFileSync(join(UI_TESTS, name), 'utf8');
 const specs = readdirSync(UI_TESTS).filter(n => n.endsWith('.spec.js'));
 
 describe('UiTests sources', () => {
-    // fixtures.js clears the MOBs a spec raised and makes WebKit's
+    // fixtures.js clears the alarms a spec raised and makes WebKit's
     // screenshots of the chart current.
     it('every spec takes test from fixtures.js', () => {
         for (const name of specs) {

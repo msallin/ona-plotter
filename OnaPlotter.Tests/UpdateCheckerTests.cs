@@ -10,8 +10,9 @@ public class UpdateCheckerTests
 {
     private const string Page = "http://boat.local:3000/signalk-onaplotter/", Running = "abc1234";
 
-    private static UpdateChecker Checker(Func<HttpRequestMessage, HttpResponseMessage> host, string page = Page) =>
-        new(ApiTestHelpers.MockClient(host), new FakeNav(page, page + "settings"), new FakeTimeProvider(TestClock.FixedUtcNow), Running);
+    private static UpdateChecker Checker(Func<HttpRequestMessage, HttpResponseMessage> host, string page = Page,
+        string running = Running, FakeTimeProvider? time = null) =>
+        new(ApiTestHelpers.MockClient(host), new FakeNav(page, page + "settings"), time ?? TestClock.New(), running);
 
     private static HttpResponseMessage Answer(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body) };
@@ -87,5 +88,40 @@ public class UpdateCheckerTests
         await Assert.That(checks).IsEqualTo(2);
         await Assert.That(checker.IsUpdateAvailable).IsFalse();
         await Assert.That(checker.LatestHash).IsNull();
+    }
+
+    [Test]
+    public async Task A_Build_Made_Without_Git_Is_Never_Compared()
+    {
+        using var checker = Checker(_ => Build("other99"), running: "unknown");
+
+        await checker.CheckAsync();
+
+        await Assert.That(checker.LatestHash).IsEqualTo("other99");
+        await Assert.That(checker.IsUpdateAvailable).IsFalse();
+    }
+
+    [Test]
+    public async Task It_Checks_Soon_After_The_Start_And_Then_Now_And_Again_Until_It_Is_Stopped()
+    {
+        var time = TestClock.New();
+        int asked = 0;
+        using var checker = Checker(_ =>
+        {
+            asked++;
+            return Build(Running);
+        }, time: time);
+        await checker.StartAsync(default);
+
+        time.Advance(TimeSpan.FromSeconds(UpdateChecker.FirstCheckSeconds - 1));
+        await Assert.That(asked).IsEqualTo(0);
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(asked).IsEqualTo(1);
+        time.Advance(TimeSpan.FromMinutes(UpdateChecker.CheckIntervalMinutes));
+        await Assert.That(asked).IsEqualTo(2);
+
+        await checker.StopAsync(default);
+        time.Advance(TimeSpan.FromHours(1));
+        await Assert.That(asked).IsEqualTo(2);
     }
 }

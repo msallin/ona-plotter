@@ -283,8 +283,6 @@
         min-width: 56px;
     }
     .ctrl-btn .ctrl-ico svg { width: 20px; height: 20px; }
-    /* Big screen mode's 72px width would clip MOB. */
-    .page.page-big-type .map-container .ctrl-btn { min-width: 56px; }
     .ctrl-sep { display: none; }
     .ctrl-btn-overflow { display: none !important; }
     /* The bar's overflow moves into the More menu. */
@@ -292,7 +290,7 @@
     div.ctrl-more-overflow { display: block !important; }
     /* After the rule above, so it wins by order. */
     .ctrl-more-mobile-hide { display: none !important; }
-    .map-container .ctrl-more-item { min-height: 48px; font-size: 1rem; }
+    .ctrl-more-item { min-height: 48px; font-size: 1rem; }
 }
 
 /* ===== Medium map ===== */
@@ -325,6 +323,10 @@
     font-size: 0.95rem;
 }
 .page.page-big-type .ctrl-btn .ctrl-lbl { font-size: 1rem; }
+/* Compact: 72px a button would clip MOB. */
+@container map (max-width: 719px) or (max-height: 440px) {
+    .page.page-big-type .ctrl-btn { min-width: 56px; }
+}
 
 .page.page-big-type .ctrl-more-item {
     min-height: 52px;

@@ -113,7 +113,7 @@
     {
         DismissReason.UserDismissed => "dismissed",
         DismissReason.UserSnoozed => "snoozed",
-        _ => "cleared",
+        DismissReason.AutoCleared => "cleared",
     };
 
     public ValueTask DisposeAsync() => _viewport.DisposeAsync();

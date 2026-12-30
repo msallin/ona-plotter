@@ -5,7 +5,8 @@ name: Publish to npm
 # provenance attestation. One job: it stages the SignalK-webapp bundle,
 # pushes it to npm and only then cuts the GitHub Release from the tag, so a
 # release exists only for a version npm has. A version with a hyphen
-# (1.0.0-rc.1) is a pre-release.
+# (1.0.0-rc.1) is a pre-release. A run that failed after the publish can be
+# run again: it releases what npm has from this commit.
 #
 # npm accepts publishes from this workflow through OIDC trusted
 # publishing (npmjs.com package settings -> Trusted publishers), so no
@@ -65,6 +66,7 @@ jobs:
           (cd "$stage" && npm pkg set gitHead="$commit" && npm pkg get gitHead)
           echo "stage=$stage" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       - name: npm pack
         working-directory: ${{ steps.stage.outputs.stage }}
@@ -75,23 +77,39 @@ jobs:
       # it again with that tarball inside, doubling every download. A
       # pre-release never moves `latest`: it takes the dist-tag its suffix
       # names (-rc.1 -> rc), or `next`. `--provenance` records the CI run in
-      # npm's registry so installers can verify the build.
+      # npm's registry so installers can verify the build. npm refuses a
+      # version it has, so one it has from this commit is not published but
+      # fetched, for the release to carry the same file.
       - name: Publish to npm
         working-directory: ${{ steps.stage.outputs.stage }}
         env:
           VERSION: ${{ steps.stage.outputs.version }}
+          COMMIT: ${{ steps.stage.outputs.commit }}
         run: |
           tarballs=(signalk-onaplotter-*.tgz)
           if [[ ${#tarballs[@]} -ne 1 || ! -f "${tarballs[0]}" ]]; then
             echo "expected exactly one packed tarball, found: ${tarballs[*]}" >&2
             exit 1
           fi
-          dist_tag=latest
-          if [[ "$VERSION" == *-* ]]; then
-            dist_tag=next
-            [[ "$VERSION" =~ -([a-z]+) ]] && dist_tag="${BASH_REMATCH[1]}"
+          package="signalk-onaplotter@$VERSION"
+          errors="$(mktemp)"
+          if published="$(npm view "$package" gitHead 2>"$errors")"; then
+            if [[ "$published" != "$COMMIT" ]]; then
+              echo "npm has $package from commit ${published:-unknown}, not from $COMMIT" >&2
+              exit 1
+            fi
+            npm pack "$package"
+          elif grep -q E404 "$errors"; then
+            dist_tag=latest
+            if [[ "$VERSION" == *-* ]]; then
+              dist_tag=next
+              [[ "$VERSION" =~ -([a-z]+) ]] && dist_tag="${BASH_REMATCH[1]}"
+            fi
+            npm publish "./${tarballs[0]}" --provenance --access public --tag "$dist_tag"
+          else
+            cat "$errors" >&2
+            exit 1
           fi
-          npm publish "./${tarballs[0]}" --provenance --access public --tag "$dist_tag"
 
       # Last, so that a failed build or publish leaves no release behind.
       # The tarball is for users who don't want to depend on npm.

@@ -17,10 +17,10 @@
    Big screen mode (.page-big-type / .map-container.big-type) is on by default on
    a large touch screen (DisplayClass.IsLargeTouchScreen).
    The width-only 600 / 640 rules only reflow page content; don't copy them.
-   A tier query adds no specificity, so its rules follow the base rules they change,
-   or set a token the base rule reads; .map-container before a tier's selector
-   outranks a state or a later part (scripts/__tests__/app-css-cascade.test.mjs
-   checks it).
+   A tier query adds no specificity, so its rules are as specific as the base rules
+   they change and follow them, or set a token the base rule reads
+   (scripts/__tests__/app-css-cascade.test.mjs checks it). .map-container stands
+   before a selector only for a state of it (.editing) or for its children.
 
    One part per surface; of two rules as specific, the one in the later part wins,
    so reduced motion is last. The Release publish makes this list one file. */

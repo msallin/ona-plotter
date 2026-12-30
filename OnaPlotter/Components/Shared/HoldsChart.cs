@@ -27,7 +27,7 @@ namespace OnaPlotter.Components.Shared;
 /// }
 /// </code>
 /// </example>
-public sealed class HoldsChart : ComponentBase, IDisposable
+public sealed class HoldsChart : ComponentBase, IAsyncDisposable
 {
     /// <summary>Module path below the app base.</summary>
     public const string ModulePath = "./js/holdsChart.js";
@@ -41,11 +41,16 @@ public sealed class HoldsChart : ComponentBase, IDisposable
     [Parameter] public EventCallback OnHidden { get; set; }
 
     private ElementReference _marker;
+    private JsModule _script = null!;
     private DotNetObjectReference<HoldsChart>? _self;
     private bool _holds;
     private bool _disposed;
 
-    protected override void OnInitialized() => Hold(true);
+    protected override void OnInitialized()
+    {
+        _script = new JsModule(Js, ModulePath);
+        Hold(true);
+    }
 
     protected override void BuildRenderTree(RenderTreeBuilder builder)
     {
@@ -59,22 +64,19 @@ public sealed class HoldsChart : ComponentBase, IDisposable
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
-        IJSObjectReference? module = null;
         try
         {
-            module = await Js.ImportModuleAsync(ModulePath);
-            if (_disposed) return;
+            var module = await _script.GetAsync();
             _self = DotNetObjectReference.Create(this);
             await module.InvokeVoidAsync("watchShown", _marker, _self);
         }
         catch (JSDisconnectedException) { }
-        catch (ObjectDisposedException) { }
+        catch (ObjectDisposedException) { }   // closed while the module loaded
         catch (JSException ex)
         {
-            // Closed while the module loaded: its element is gone.
+            // Closed meanwhile: there is nothing to tell of any more.
             if (!_disposed) Logger.LogHandledError("An overlay cannot tell when it is hidden; it holds the chart until it closes", ex);
         }
-        finally { await module.DisposeQuietlyAsync(); }
     }
 
     /// <summary>CSS hid the overlay or shows it again
@@ -87,12 +89,12 @@ public sealed class HoldsChart : ComponentBase, IDisposable
         if (!shown) await OnHidden.InvokeAsync();
     });
 
-    public void Dispose()
+    public ValueTask DisposeAsync()
     {
-        if (_disposed) return;
         _disposed = true;
         Hold(false);
         _self?.Dispose();
+        return _script.DisposeAsync();
     }
 
     private void Hold(bool holds)

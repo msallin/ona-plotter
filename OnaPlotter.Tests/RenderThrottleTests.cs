@@ -189,4 +189,23 @@ public class RenderThrottleTests
         await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }, TimeProvider.System, NullLogger.Instance))
             .ThrowsExactly<ArgumentOutOfRangeException>();
     }
+
+    [Test]
+    public async Task A_Trailing_Fire_On_Its_Way_To_A_Page_That_Left_Is_Dropped()
+    {
+        var h = new Harness();
+        h.Throttle.Request();
+        var context = new QueuedContext();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(context);
+        try { h.Throttle.Request(); }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+        h.Advance(300);
+        var (work, state) = context.Posted.Dequeue();
+
+        h.Throttle.Dispose();
+        work(state);
+
+        await Assert.That(h.Fires).IsEqualTo(1);
+    }
 }

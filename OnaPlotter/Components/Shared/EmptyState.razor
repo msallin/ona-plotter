@@ -1,7 +1,6 @@
 @* Reusable empty-state block: shown when a list / table / map layer
    has nothing to display. Title is primary; Message is a secondary
-   line; optional ChildContent renders below for an action link or
-   inline help.
+   line.
 
    One component, so every page's empty state looks and reads the same. *@
 
@@ -10,10 +9,6 @@
     @if (!string.IsNullOrWhiteSpace(Message))
     {
         <div class="empty-state-message">@Message</div>
-    }
-    @if (ChildContent is not null)
-    {
-        <div class="empty-state-extra">@ChildContent</div>
     }
 </div>
 
@@ -26,6 +21,4 @@
     /// sub-sections where a full-size empty block would look
     /// oversized next to the other sections' populated content.</summary>
     [Parameter] public bool Compact { get; set; }
-
-    [Parameter] public RenderFragment? ChildContent { get; set; }
 }
