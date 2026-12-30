@@ -118,7 +118,7 @@ public sealed class AisVessel
     /// clock skew doesn't over- or under-age the fix), or receive time
     /// when the wire carried none. MinValue when nothing tells its age.
     /// Consumed by
-    /// <see cref="OnaPlotter.Utilities.AisDeadReckoning.PositionAt"/>.
+    /// <see cref="AisDeadReckoning.PositionAt"/>.
     /// </summary>
     public DateTime? PositionUpdatedUtc { get; set; }
 
@@ -180,15 +180,15 @@ public sealed class AisVessel
     /// </summary>
     private static readonly HashSet<string> AisEvidencePaths = new(StringComparer.Ordinal)
     {
-        OnaPlotter.Utilities.SkPaths.Navigation.Position, "position",
-        OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue,
-        OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue, "course",
-        OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround, "speed",
-        OnaPlotter.Utilities.SkPaths.Navigation.State,
-        "name", "mmsi", "communication.callsignVhf",
-        "design.aisShipType",
-        "design.length", "design.length.overall",
-        "design.beam",
+        SkPaths.Navigation.Position, "position",
+        SkPaths.Navigation.HeadingTrue,
+        SkPaths.Navigation.CourseOverGroundTrue, "course",
+        SkPaths.Navigation.SpeedOverGround, "speed",
+        SkPaths.Navigation.State,
+        SkPaths.Name, SkPaths.Mmsi, SkPaths.Communication.CallsignVhf,
+        SkPaths.Design.AisShipType,
+        SkPaths.Design.Length, SkPaths.Design.LengthOverall,
+        SkPaths.Design.Beam,
     };
 
     private readonly TimeProvider _time;
@@ -294,7 +294,7 @@ public sealed class AisVessel
             // the short leaf names (position / course / speed) under their
             // own radars.*.targets.* subtree. Accept both for the same fields
             // so every consumer downstream sees a uniform target shape.
-            case OnaPlotter.Utilities.SkPaths.Navigation.Position:
+            case SkPaths.Navigation.Position:
             case "position":
                 if (rawValue.TryGetLatLon(out var lat, out var lon))
                 {
@@ -308,7 +308,7 @@ public sealed class AisVessel
                 }
                 return false;
 
-            case OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue:
+            case SkPaths.Navigation.HeadingTrue:
                 {
                     if (!IsNewSighting(ref _heading, seen)) return false;
                     bool had = Heading is not null;
@@ -316,7 +316,7 @@ public sealed class AisVessel
                     return had || Heading is not null;
                 }
 
-            case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue:
+            case SkPaths.Navigation.CourseOverGroundTrue:
             case "course":
                 {
                     if (!IsNewSighting(ref _course, seen)) return false;
@@ -325,7 +325,7 @@ public sealed class AisVessel
                     return had || CourseOverGround is not null;
                 }
 
-            case OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround:
+            case SkPaths.Navigation.SpeedOverGround:
             case "speed":
                 {
                     if (!IsNewSighting(ref _speed, seen)) return false;
@@ -334,7 +334,7 @@ public sealed class AisVessel
                     return had || SpeedOverGround is not null;
                 }
 
-            case OnaPlotter.Utilities.SkPaths.Navigation.State:
+            case SkPaths.Navigation.State:
                 {
                     // Lowercase and trim for stable matching downstream
                     // (MooredVesselTracker compares against fixed lower-
@@ -345,7 +345,7 @@ public sealed class AisVessel
                     return true;
                 }
 
-            case OnaPlotter.Utilities.SkPaths.Navigation.ClosestApproach:
+            case SkPaths.Navigation.ClosestApproach:
                 // Collision Alerts plugin. Not AIS evidence: the plugin
                 // keeps judging a target for a while after its transponder
                 // goes quiet, which must not keep a dead target alive.
@@ -375,7 +375,7 @@ public sealed class AisVessel
                 }
                 return false;
 
-            case "name":
+            case SkPaths.Name:
                 {
                     var parsed = TryGetString(rawValue);
                     // null AND empty/whitespace must NOT overwrite a good
@@ -389,7 +389,7 @@ public sealed class AisVessel
                     return true;
                 }
 
-            case "mmsi":
+            case SkPaths.Mmsi:
                 {
                     var parsed = TryGetString(rawValue);
                     if (string.IsNullOrWhiteSpace(parsed)) return false;
@@ -397,7 +397,7 @@ public sealed class AisVessel
                     return true;
                 }
 
-            case "communication.callsignVhf":
+            case SkPaths.Communication.CallsignVhf:
                 {
                     var parsed = TryGetString(rawValue);
                     if (string.IsNullOrWhiteSpace(parsed)) return false;
@@ -405,7 +405,7 @@ public sealed class AisVessel
                     return true;
                 }
 
-            case "design.aisShipType":
+            case SkPaths.Design.AisShipType:
                 // Expected shapes:
                 //   { id: 36, name: "Sailing" }   -> ShipType = "Sailing"
                 //   { id: 60 }                    -> name absent; skip
@@ -427,7 +427,7 @@ public sealed class AisVessel
                 }
                 return false; // unrecognised shape - don't clobber with raw JSON text
 
-            case "design.length":
+            case SkPaths.Design.Length:
                 // An object with `overall` (the schema), or a bare number from
                 // some servers.
                 if (rawValue.TryGetElement(out var lenEl) && lenEl.NumberOf("overall") is { } overall)
@@ -442,7 +442,7 @@ public sealed class AisVessel
                 }
                 return false;
 
-            case "design.length.overall":
+            case SkPaths.Design.LengthOverall:
                 // Some servers publish the leaf path directly rather
                 // than the structured parent. ToDouble handles the
                 // scalar number; the FlattenAndApply path may also
@@ -454,7 +454,7 @@ public sealed class AisVessel
                     return true;
                 }
 
-            case "design.beam":
+            case SkPaths.Design.Beam:
                 // Beam is a bare scalar in the SK schema (no sub-keys).
                 // Accept both number and object-with-value shapes the
                 // SK servers in the wild emit.
@@ -464,7 +464,7 @@ public sealed class AisVessel
                     return false;
                 }
 
-            case "buddy":
+            case SkPaths.Buddy:
                 // Ignored: a vessel could forge its own flag and leave the CPA
                 // alarm. The buddy list is the source; that it may have
                 // changed is all the delta tells.

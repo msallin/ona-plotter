@@ -27,7 +27,8 @@ public class SignalkTideForecastSeederTests
         public int Changed { get; set; }
     }
 
-    private static Rig Build(Func<HttpResponseMessage> respond, NavigationData? data = null)
+    private static Rig Build(Func<HttpResponseMessage> respond, NavigationData? data = null,
+        TimeProvider? time = null)
     {
         var urls = new List<string>();
         var http = ApiTestHelpers.MockClient(req =>
@@ -38,7 +39,8 @@ public class SignalkTideForecastSeederTests
         data ??= new NavigationData();
         Rig? rig = null;
         var seeder = new SignalkTideForecastSeeder(http, ApiTestHelpers.FixedBaseUrl(), data,
-            NullLogger<SignalkTideForecastSeeder>.Instance, () => rig!.Changed++);
+            NullLogger<SignalkTideForecastSeeder>.Instance, () => rig!.Changed++,
+            time ?? TimeProvider.System);
         rig = new Rig(seeder, data, urls);
         return rig;
     }
@@ -229,6 +231,94 @@ public class SignalkTideForecastSeederTests
         await r.Seeder.SeedAsync(CancellationToken.None);
 
         await Assert.That(r.Data.TideForecast).IsNull();
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.OK, true)]
+    [Arguments(HttpStatusCode.NotFound, true)]
+    [Arguments(HttpStatusCode.Unauthorized, true)]
+    [Arguments(HttpStatusCode.Forbidden, true)]
+    [Arguments(HttpStatusCode.RequestTimeout, false)]
+    [Arguments(HttpStatusCode.TooManyRequests, false)]
+    [Arguments(HttpStatusCode.InternalServerError, false)]
+    [Arguments(HttpStatusCode.ServiceUnavailable, false)]
+    public async Task Seed_SaysWhetherTheServerAnswered(HttpStatusCode status, bool answered)
+    {
+        var r = Build(Respond(status, "{}"));
+
+        await Assert.That(await r.Seeder.SeedAsync(CancellationToken.None)).IsEqualTo(answered);
+    }
+
+    [Test]
+    public async Task Seed_NoConnection_IsNoAnswer()
+    {
+        var r = Build(() => throw new HttpRequestException("network down"));
+
+        await Assert.That(await r.Seeder.SeedAsync(CancellationToken.None)).IsFalse();
+    }
+
+    // --- RunAsync -------------------------------------------------------
+
+    /// <summary>Runs the loop for <paramref name="minutes"/> on a server with a
+    /// tide plugin and returns the minutes at which it asked.</summary>
+    private static async Task<List<int>> AskedAt(int minutes, Func<int, HttpStatusCode> answer,
+        TimerAwareFakeTimeProvider? clock = null, Action<int>? before = null)
+    {
+        clock ??= new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var data = new NavigationData();
+        data.Apply("environment.tide.heightNow", DeltaValue.FromNumber(1.0));
+        var asked = new List<int>();
+        int minute = 0;
+        var r = Build(() =>
+        {
+            asked.Add(minute);
+            return new HttpResponseMessage(answer(minute)) { Content = new StringContent("{}") };
+        }, data, clock);
+        using var cts = new CancellationTokenSource();
+
+        var loop = r.Seeder.RunAsync(cts.Token);
+        while (minute < minutes)
+        {
+            await clock.WaitForTimersCreatedAsync(minute + 1);
+            minute++;
+            before?.Invoke(minute);
+            clock.Advance(SignalkTideForecastSeeder.CheckInterval);
+        }
+        await clock.WaitForTimersCreatedAsync(minutes + 1);
+        await cts.CancelAsync();
+        await loop.WaitAsync(TimeSpan.FromSeconds(10));
+        return asked;
+    }
+
+    [Test]
+    public async Task Run_NoAnswer_AsksAgainAMinuteLater()
+    {
+        var asked = await AskedAt(3, m => m == 0 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK);
+
+        await Assert.That(asked).IsEquivalentTo(new[] { 0, 1 });
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.OK)]
+    [Arguments(HttpStatusCode.NotFound)]
+    public async Task Run_Answered_AsksAgainOnlyAfterTheRefetchInterval(HttpStatusCode status)
+    {
+        var asked = await AskedAt(31, _ => status);
+
+        await Assert.That(asked).IsEquivalentTo(new[] { 0, 30 });
+    }
+
+    [Test]
+    public async Task Run_TimeAsleepCountsForTheRefetch()
+    {
+        var clock = new SleepingTimeProvider();
+
+        var asked = await AskedAt(2, _ => HttpStatusCode.OK, clock, minute =>
+        {
+            if (minute == 2) clock.Sleeps(SignalkTideForecastSeeder.RefetchInterval);
+        });
+
+        await Assert.That(asked).IsEquivalentTo(new[] { 0, 2 });
     }
 
     // --- ShouldFetch ----------------------------------------------------

@@ -14,9 +14,11 @@ namespace OnaPlotter.Services.Signalk;
 /// <para>Started on every connect by <see cref="SignalkConnectSeeding"/>.
 /// Fetches once a tide plugin publishes <c>environment.tide.heightNow</c>,
 /// again every <see cref="RefetchInterval"/> and as soon as
-/// <c>environment.tide.stationName</c> changes. A server without the
-/// resource answers 404, which drops any forecast held; consumers then
-/// fall back to the next low on the delta paths.</para>
+/// <c>environment.tide.stationName</c> changes; a fetch the server did not
+/// answer is tried again after <see cref="CheckInterval"/>. A server without
+/// the resource answers 404, which drops any forecast held, as does an answer
+/// without extremes; consumers then fall back to the next low on the delta
+/// paths.</para>
 /// </summary>
 public sealed class SignalkTideForecastSeeder
 {
@@ -34,39 +36,43 @@ public sealed class SignalkTideForecastSeeder
     private readonly NavigationData _data;
     private readonly ILogger<SignalkTideForecastSeeder> _logger;
     private readonly Action _onDataChanged;
+    private readonly TimeProvider _time;
 
     public SignalkTideForecastSeeder(
         HttpClient http,
         ISignalKBaseUrl baseUrl,
         NavigationData data,
         ILogger<SignalkTideForecastSeeder> logger,
-        Action onDataChanged)
+        Action onDataChanged,
+        TimeProvider time)
     {
         _http = http;
         _baseUrl = baseUrl;
         _data = data;
         _logger = logger;
         _onDataChanged = onDataChanged;
+        _time = time;
     }
 
     /// <summary>Refresh loop for one connection; ends with
     /// <paramref name="ct"/>.</summary>
     public async Task RunAsync(CancellationToken ct)
     {
-        bool fetched = false;
+        // When the server last answered.
+        ClockMoment? fetchedAt = null;
         string? fetchedForStation = null;
-        TimeSpan sinceFetch = TimeSpan.Zero;
         while (!ct.IsCancellationRequested)
         {
             try
             {
-                if (ShouldFetch(_data.TideHeightNow is not null, fetched, fetchedForStation,
-                        _data.TideStationName, sinceFetch))
+                string? station = _data.TideStationName;
+                TimeSpan sinceFetch = fetchedAt is { } at ? ClockMoment.Now(_time).Since(at, _time) : TimeSpan.Zero;
+                if (ShouldFetch(_data.TideHeightNow is not null, fetchedAt is not null, fetchedForStation,
+                        station, sinceFetch)
+                    && await SeedAsync(ct))
                 {
-                    fetched = true;
-                    fetchedForStation = _data.TideStationName;
-                    sinceFetch = TimeSpan.Zero;
-                    await SeedAsync(ct);
+                    fetchedAt = ClockMoment.Now(_time);
+                    fetchedForStation = station;
                 }
             }
             catch (OperationCanceledException)
@@ -82,21 +88,20 @@ public sealed class SignalkTideForecastSeeder
 
             try
             {
-                await Task.Delay(CheckInterval, ct);
+                await Task.Delay(CheckInterval, _time, ct);
             }
             catch (OperationCanceledException)
             {
                 return;
             }
-            sinceFetch += CheckInterval;
         }
     }
 
     /// <summary>Whether the loop fetches now: only while a tide plugin
     /// publishes (no requests on servers without one), then on the first
     /// pass, when the station changed since the last fetch, or when
-    /// <see cref="RefetchInterval"/> has passed. A failed fetch counts as
-    /// a fetch, so a 404 is retried half-hourly, not every minute.</summary>
+    /// <see cref="RefetchInterval"/> has passed. Only a fetch the server
+    /// answered counts, a 404 included.</summary>
     internal static bool ShouldFetch(bool tidePublishing, bool fetched, string? fetchedForStation,
         string? currentStation, TimeSpan sinceFetch)
     {
@@ -111,16 +116,18 @@ public sealed class SignalkTideForecastSeeder
     /// with no station in range) drops the held forecast; any other
     /// failure keeps it, since its extremes stay valid predictions and
     /// <see cref="TidePrediction"/> checks them against the live next low
-    /// before use.
+    /// before use. An answer without extremes drops it too.
     /// </summary>
-    public async Task SeedAsync(CancellationToken ct)
+    /// <returns>Whether the server answered; false as well for a timeout,
+    /// too many requests and a server error, which pass.</returns>
+    public async Task<bool> SeedAsync(CancellationToken ct)
     {
         var url = _baseUrl.Combine(SignalKUrls.TidesPath);
         var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => Parse(root), ct);
         // The connection ended while the request was out: a newer
         // connection's loop owns the forecast now, and this answer (a
         // 404 from the old server, say) must not overwrite it.
-        if (ct.IsCancellationRequested) return;
+        if (ct.IsCancellationRequested) return false;
         if (!result.Success)
         {
             _logger.LogDebug("Tides resource {Url} failed: {Status} {Error}",
@@ -128,11 +135,11 @@ public sealed class SignalkTideForecastSeeder
             // Only "no such resource" means there is no forecast; a 5xx or
             // an auth error says nothing about it, and the held one is
             // still checked against the live next low before use.
-            if (result.StatusCode != 404) return;
-            if (_data.ApplyTideForecast(null)) _onDataChanged.Invoke();
-            return;
+            if (result.StatusCode == 404 && _data.ApplyTideForecast(null)) _onDataChanged.Invoke();
+            return result.StatusCode is { } status && status is not (408 or 429 or >= 500);
         }
         if (_data.ApplyTideForecast(result.Value)) _onDataChanged.Invoke();
+        return true;
     }
 
     /// <summary>

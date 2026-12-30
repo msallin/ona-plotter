@@ -17,6 +17,37 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class SkPaths
 {
+    public const string Name = "name";
+    public const string Mmsi = "mmsi";
+    /// <summary>sbender9/signalk-buddylist-plugin: a vessel was added to the
+    /// buddies or removed.</summary>
+    public const string Buddy = "buddy";
+
+    public static class Communication
+    {
+        public const string CallsignVhf = "communication.callsignVhf";
+    }
+
+    public static class Design
+    {
+        /// <summary>Draft in metres, of the voyage and at full load.</summary>
+        public const string DraftCurrent = "design.draft.current";
+        public const string DraftMaximum = "design.draft.maximum";
+        public const string AisShipType = "design.aisShipType";
+        /// <summary>By the schema an object with <c>overall</c>; some
+        /// servers send that leaf itself.</summary>
+        public const string Length = "design.length";
+        public const string LengthOverall = "design.length.overall";
+        public const string Beam = "design.beam";
+    }
+
+    /// <summary>The course provider's flags as notifications.</summary>
+    public static class Notifications
+    {
+        public const string PerpendicularPassed = "notifications.navigation.course.perpendicularPassed";
+        public const string ArrivalCircleEntered = "notifications.navigation.course.arrivalCircleEntered";
+    }
+
     public static class Steering
     {
         /// <summary>Rudder angle, negative to port.</summary>
@@ -57,6 +88,8 @@ public static class SkPaths
         public const string HeadingTrue = "navigation.headingTrue";
         public const string HeadingMagnetic = "navigation.headingMagnetic";
         public const string State = "navigation.state";
+        /// <summary>Radians, east positive.</summary>
+        public const string MagneticVariation = "navigation.magneticVariation";
 
         /// <summary>Per-target closest approach published by the Signal K
         /// Collision Alerts plugin on each target's own context:
@@ -124,6 +157,9 @@ public static class SkPaths
 
     public static class Environment
     {
+        /// <summary>"day", "dawn", "dusk" or "night".</summary>
+        public const string Sun = "environment.sun";
+
         public static class Wind
         {
             public const string AngleApparent = "environment.wind.angleApparent";
@@ -159,6 +195,12 @@ public static class SkPaths
 
         public static class Tide
         {
+            public const string HeightNow = "environment.tide.heightNow";
+            public const string HeightHigh = "environment.tide.heightHigh";
+            public const string HeightLow = "environment.tide.heightLow";
+            public const string TimeHigh = "environment.tide.timeHigh";
+            public const string TimeLow = "environment.tide.timeLow";
+            public const string StationName = "environment.tide.stationName";
             /// <summary>Metres from the vessel to the tide station the
             /// prediction comes from (signalk-tides, only when the
             /// station was chosen by position; null otherwise).</summary>

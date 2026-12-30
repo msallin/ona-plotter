@@ -355,8 +355,8 @@ public class DistressBeaconPipelineTests
                 ? new HttpResponseMessage(HttpStatusCode.NotFound)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) };
         });
-        return await new SignalkVesselNamesSeeder(http, new FakeBaseUrl(), rig.Ais,
-            NullLogger<SignalkVesselNamesSeeder>.Instance).SeedAsync(CancellationToken.None);
+        return await new SignalkVesselsSeeder(http, new FakeBaseUrl(), rig.Ais,
+            NullLogger<SignalkVesselsSeeder>.Instance).SeedAsync(CancellationToken.None);
     }
 
     [Test]

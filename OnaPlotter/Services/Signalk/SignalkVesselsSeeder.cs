@@ -16,18 +16,18 @@ namespace OnaPlotter.Services.Signalk;
 /// client subscribes: a vessel whose name they know from before would
 /// show as a bare MMSI.</para>
 /// </summary>
-public sealed class SignalkVesselNamesSeeder
+public sealed class SignalkVesselsSeeder
 {
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;
     private readonly AisStore _ais;
-    private readonly ILogger<SignalkVesselNamesSeeder> _logger;
+    private readonly ILogger<SignalkVesselsSeeder> _logger;
 
-    public SignalkVesselNamesSeeder(
+    public SignalkVesselsSeeder(
         HttpClient http,
         ISignalKBaseUrl baseUrl,
         AisStore ais,
-        ILogger<SignalkVesselNamesSeeder> logger)
+        ILogger<SignalkVesselsSeeder> logger)
     {
         _http = http;
         _baseUrl = baseUrl;
@@ -65,15 +65,26 @@ public sealed class SignalkVesselNamesSeeder
     private async Task<bool?> SeedTreeAsync(string root, CancellationToken ct)
     {
         var url = _baseUrl.Combine("/signalk/v1/api/" + root);
-        var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static json => json.Clone(), ct);
+        // Walked while the document lives: a copy of a busy harbour's tree is
+        // megabytes.
+        var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, tree => ApplyTree(root, tree, ct), ct);
         if (result.StatusCode == 404) return false;
         if (!result.Success)
         {
             _logger.LogDebug("AIS tree {Url} failed: {Status} {Error}", url, result.StatusCode, result.Error);
             return null;
         }
+        if (result.Value is not var (seeded, hasNamed)) return null;
 
-        var tree = result.Value;
+        if (seeded > 0)
+            _logger.LogInformation("Seeded static data for {Count} targets from the REST snapshot of {Root}", seeded, root);
+        return hasNamed;
+    }
+
+    /// <summary>Applies every target of one tree; null for an answer that is no
+    /// tree.</summary>
+    private (int Seeded, bool HasNamed)? ApplyTree(string root, JsonElement tree, CancellationToken ct)
+    {
         if (tree.ValueKind != JsonValueKind.Object) return null;
 
         int seeded = 0;
@@ -93,9 +104,7 @@ public sealed class SignalkVesselNamesSeeder
             seeded++;
             hasNamed |= wasUnnamed && !_ais.IsUnnamedAisVessel(context);
         }
-        if (seeded > 0)
-            _logger.LogInformation("Seeded static data for {Count} targets from the REST snapshot of {Root}", seeded, root);
-        return hasNamed;
+        return (seeded, hasNamed);
     }
 
     /// <summary>
@@ -121,12 +130,12 @@ public sealed class SignalkVesselNamesSeeder
         // SignalK wraps leaf values as { "value": ..., "timestamp": ... }
         // - so "name" might be under vessel.name.value or vessel.name
         // depending on the server. Try both shapes.
-        CollectString(leaves, "name", vessel, "name");
-        CollectString(leaves, "mmsi", vessel, "mmsi");
+        CollectString(leaves, SkPaths.Name, vessel, "name");
+        CollectString(leaves, SkPaths.Mmsi, vessel, "mmsi");
         if (vessel.TryGetProperty("communication", out var comm)
             && comm.ValueKind == JsonValueKind.Object)
         {
-            CollectString(leaves, "communication.callsignVhf", comm, "callsignVhf");
+            CollectString(leaves, SkPaths.Communication.CallsignVhf, comm, "callsignVhf");
         }
         if (vessel.TryGetProperty("design", out var design)
             && design.ValueKind == JsonValueKind.Object
@@ -134,7 +143,7 @@ public sealed class SignalkVesselNamesSeeder
         {
             var typeVal = typeWrap.UnwrapValue();
             if (typeVal.ValueKind != JsonValueKind.Undefined && typeVal.ValueKind != JsonValueKind.Null)
-                leaves.Add(("design.aisShipType", typeVal, typeWrap.LeafTimestamp()));
+                leaves.Add((SkPaths.Design.AisShipType, typeVal, typeWrap.LeafTimestamp()));
         }
         bool hasNavigation = vessel.TryGetProperty("navigation", out var nav) && nav.ValueKind == JsonValueKind.Object;
         // The server keeps the MMSI without a time, so of a beacon without
@@ -147,7 +156,7 @@ public sealed class SignalkVesselNamesSeeder
             // A position without a timestamp has no knowable age; live
             // deltas deliver it if the target is still transmitting.
             if (posVal.ValueKind == JsonValueKind.Object && posWrap.LeafTimestamp() is { } posTs)
-                leaves.Add((OnaPlotter.Utilities.SkPaths.Navigation.Position, posVal, posTs));
+                leaves.Add((SkPaths.Navigation.Position, posVal, posTs));
         }
         if (leaves.Count == 0) return false;
 

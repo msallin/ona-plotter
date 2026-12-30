@@ -13,21 +13,21 @@ namespace OnaPlotter.Tests;
 /// position). The seeder is best-effort: a 404 or malformed body
 /// must NOT throw - vessel names just trickle in via deltas instead.
 /// </summary>
-public class SignalkVesselNamesSeederTests
+public class SignalkVesselsSeederTests
 {
-    private static (SignalkVesselNamesSeeder seeder, AisStore ais) Build(HttpStatusCode status, string body)
+    private static (SignalkVesselsSeeder seeder, AisStore ais) Build(HttpStatusCode status, string body)
         => Build(status, body, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(
             new DateTimeOffset(TestClock.FixedUtcNow)));
 
-    private static (SignalkVesselNamesSeeder seeder, AisStore ais) Build(
+    private static (SignalkVesselsSeeder seeder, AisStore ais) Build(
         HttpStatusCode status, string body, TimeProvider clock)
     {
         var ais = TestAis.Store(clock, new FakeSettings { AisRemoveMinutes = 10 });
-        var seeder = new SignalkVesselNamesSeeder(
+        var seeder = new SignalkVesselsSeeder(
             ApiTestHelpers.JsonClient(_ => body, status),
             new FakeBaseUrl(),
             ais,
-            NullLogger<SignalkVesselNamesSeeder>.Instance);
+            NullLogger<SignalkVesselsSeeder>.Instance);
         return (seeder, ais);
     }
 
@@ -243,8 +243,8 @@ public class SignalkVesselNamesSeederTests
     {
         // Network failure / TLS error must not crash the receive loop.
         var ais = TestAis.Store();
-        var logger = new RecordingLogger<SignalkVesselNamesSeeder>();
-        var seeder = new SignalkVesselNamesSeeder(
+        var logger = new RecordingLogger<SignalkVesselsSeeder>();
+        var seeder = new SignalkVesselsSeeder(
             ApiTestHelpers.MockClient(_ => throw new HttpRequestException("boom")),
             new FakeBaseUrl(),
             ais,

@@ -110,23 +110,15 @@ public sealed class AisStore
             Version++;
     }
 
+    /// <summary>The server's clock as this store places its values: own
+    /// boat's are aged by the same one.</summary>
+    internal ServerTime ServerTime => _serverTime;
+
     /// <inheritdoc cref="ServerTime.Told"/>
     public TimeSpan ObserveServerTime(DateTime serverUtc) => _serverTime.Told(serverUtc);
 
     /// <inheritdoc cref="ServerTime.AgeOf"/>
     public TimeSpan AgeOf(DateTime serverUtc) => _serverTime.AgeOf(serverUtc);
-
-    /// <summary>
-    /// Places a server-clock instant on the client clock, clamped to client
-    /// now: an instant in the future would make a value look fresher than
-    /// any later one.
-    /// <code>
-    /// offset +15 min (server slow): 12:00:00 server -> 12:15:00 client
-    /// offset -5 min (server fast):  12:00:00 server -> 11:55:00 client
-    /// null                          -> now
-    /// </code>
-    /// </summary>
-    internal Observation Place(DateTime? serverUtc) => _serverTime.Place(serverUtc);
 
     /// <summary>
     /// True when the REST snapshot should feed <paramref name="context"/>:

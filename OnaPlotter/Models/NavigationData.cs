@@ -1,3 +1,4 @@
+using System.Text.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
@@ -293,30 +294,30 @@ public sealed class NavigationData
     /// readings that nothing withdraws.</summary>
     private static InstrumentChannel? ChannelOf(string path) => path switch
     {
-        OnaPlotter.Utilities.SkPaths.Navigation.Position => InstrumentChannel.Position,
-        OnaPlotter.Utilities.SkPaths.Navigation.SpeedOverGround => InstrumentChannel.SpeedOverGround,
-        OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue => InstrumentChannel.CourseOverGroundTrue,
-        OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundMagnetic => InstrumentChannel.CourseOverGroundMagnetic,
-        OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue => InstrumentChannel.HeadingTrue,
-        OnaPlotter.Utilities.SkPaths.Navigation.HeadingMagnetic => InstrumentChannel.HeadingMagnetic,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent => InstrumentChannel.WindAngleApparent,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent => InstrumentChannel.WindSpeedApparent,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleTrueWater => InstrumentChannel.WindAngleTrue,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue => InstrumentChannel.WindSpeedTrue,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue => InstrumentChannel.WindDirectionTrue,
-        OnaPlotter.Utilities.SkPaths.Environment.Current.SetTrue => InstrumentChannel.CurrentSet,
-        OnaPlotter.Utilities.SkPaths.Environment.Current.Drift => InstrumentChannel.CurrentDrift,
-        OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowKeel => InstrumentChannel.DepthBelowKeel,
-        OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer => InstrumentChannel.DepthBelowTransducer,
-        OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowSurface => InstrumentChannel.DepthBelowSurface,
-        OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius => InstrumentChannel.AnchorCurrentRadius,
-        OnaPlotter.Utilities.SkPaths.Navigation.SpeedThroughWater => InstrumentChannel.SpeedThroughWater,
-        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.State => InstrumentChannel.AutopilotState,
-        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingTrue => InstrumentChannel.AutopilotTargetHeadingTrue,
-        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetHeadingMagnetic => InstrumentChannel.AutopilotTargetHeadingMagnetic,
-        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.TargetWindAngleApparent => InstrumentChannel.AutopilotTargetWindAngle,
-        OnaPlotter.Utilities.SkPaths.Steering.RudderAngle => InstrumentChannel.RudderAngle,
-        OnaPlotter.Utilities.SkPaths.Steering.Autopilot.RudderAngle => InstrumentChannel.AutopilotRudderAngle,
+        SkPaths.Navigation.Position => InstrumentChannel.Position,
+        SkPaths.Navigation.SpeedOverGround => InstrumentChannel.SpeedOverGround,
+        SkPaths.Navigation.CourseOverGroundTrue => InstrumentChannel.CourseOverGroundTrue,
+        SkPaths.Navigation.CourseOverGroundMagnetic => InstrumentChannel.CourseOverGroundMagnetic,
+        SkPaths.Navigation.HeadingTrue => InstrumentChannel.HeadingTrue,
+        SkPaths.Navigation.HeadingMagnetic => InstrumentChannel.HeadingMagnetic,
+        SkPaths.Environment.Wind.AngleApparent => InstrumentChannel.WindAngleApparent,
+        SkPaths.Environment.Wind.SpeedApparent => InstrumentChannel.WindSpeedApparent,
+        SkPaths.Environment.Wind.AngleTrueWater => InstrumentChannel.WindAngleTrue,
+        SkPaths.Environment.Wind.SpeedTrue => InstrumentChannel.WindSpeedTrue,
+        SkPaths.Environment.Wind.DirectionTrue => InstrumentChannel.WindDirectionTrue,
+        SkPaths.Environment.Current.SetTrue => InstrumentChannel.CurrentSet,
+        SkPaths.Environment.Current.Drift => InstrumentChannel.CurrentDrift,
+        SkPaths.Environment.Depth.BelowKeel => InstrumentChannel.DepthBelowKeel,
+        SkPaths.Environment.Depth.BelowTransducer => InstrumentChannel.DepthBelowTransducer,
+        SkPaths.Environment.Depth.BelowSurface => InstrumentChannel.DepthBelowSurface,
+        SkPaths.Navigation.Anchor.CurrentRadius => InstrumentChannel.AnchorCurrentRadius,
+        SkPaths.Navigation.SpeedThroughWater => InstrumentChannel.SpeedThroughWater,
+        SkPaths.Steering.Autopilot.State => InstrumentChannel.AutopilotState,
+        SkPaths.Steering.Autopilot.TargetHeadingTrue => InstrumentChannel.AutopilotTargetHeadingTrue,
+        SkPaths.Steering.Autopilot.TargetHeadingMagnetic => InstrumentChannel.AutopilotTargetHeadingMagnetic,
+        SkPaths.Steering.Autopilot.TargetWindAngleApparent => InstrumentChannel.AutopilotTargetWindAngle,
+        SkPaths.Steering.RudderAngle => InstrumentChannel.RudderAngle,
+        SkPaths.Steering.Autopilot.RudderAngle => InstrumentChannel.AutopilotRudderAngle,
         _ => null,
     };
 
@@ -371,7 +372,7 @@ public sealed class NavigationData
             bool cogHeld = _instruments.IsHeld(InstrumentChannel.CourseOverGroundTrue)
                 || _instruments.IsHeld(InstrumentChannel.CourseOverGroundMagnetic);
             if (!cogHeld || CourseOverGroundTrueResolved is not null) return false;
-            return SpeedOverGroundLastKnown is double sog && sog >= OnaPlotter.Utilities.Cpa.StationaryMs;
+            return SpeedOverGroundLastKnown is double sog && sog >= Cpa.StationaryMs;
         }
     }
 
@@ -433,7 +434,7 @@ public sealed class NavigationData
 
     private double? OwnAnchorDistance =>
         _isFixOfPin && _anchorPin.Value is { } pin && Latitude is double lat && Longitude is double lon
-            ? OnaPlotter.Utilities.GeoMath.HaversineMeters(lat, lon, pin.Lat, pin.Lon)
+            ? GeoMath.HaversineMeters(lat, lon, pin.Lat, pin.Lon)
             : null;
 
     // Whether the held fix may be measured from the held pin. Not a fix of this
@@ -491,29 +492,38 @@ public sealed class NavigationData
     /// <summary><see cref="Heading"/> with the north it is measured from:
     /// the fallback can make a helm who prefers magnetic read a true
     /// heading, and the readout has to say so.</summary>
-    public DirectionReading? HeadingReading => PreferMagneticHeading
-        ? Reading(HeadingMagnetic, NorthReference.Magnetic) ?? Reading(HeadingTrue, NorthReference.True)
-        : Reading(HeadingTrue, NorthReference.True) ?? Reading(HeadingMagnetic, NorthReference.Magnetic);
+    public DirectionReading? HeadingReading => InHeadingReference(HeadingTrue, HeadingMagnetic);
+
+    private DirectionReading? InHeadingReference(double? trueRad, double? magneticRad) =>
+        Preferred(trueRad, magneticRad, PreferMagneticHeading);
+
+    private static DirectionReading? Preferred(double? trueRad, double? magneticRad, bool preferMagnetic) =>
+        preferMagnetic
+            ? Reading(magneticRad, NorthReference.Magnetic) ?? Reading(trueRad, NorthReference.True)
+            : Reading(trueRad, NorthReference.True) ?? Reading(magneticRad, NorthReference.Magnetic);
 
     private static DirectionReading? Reading(double? rad, NorthReference reference) =>
         rad is double r ? new DirectionReading(r, reference) : null;
 
+    private double? TrueOrCorrected(double? trueRad, double? magneticRad) =>
+        trueRad ?? (magneticRad is double m ? MagneticToTrue(m) : null);
+
     /// <summary>
     /// A magnetic direction turned to true north with
-    /// <see cref="MagneticVariation"/> (<see cref="OnaPlotter.Utilities.Directions.MagneticToTrue"/>),
+    /// <see cref="MagneticVariation"/> (<see cref="Directions.MagneticToTrue"/>),
     /// in 0..2π. Null without a variation: an uncorrected magnetic
     /// direction drawn on the true-north chart is off by the local
     /// variation, so a geometry consumer must not guess.
     /// </summary>
     public double? MagneticToTrue(double magneticRad) =>
-        MagneticVariation is double v ? OnaPlotter.Utilities.Directions.MagneticToTrue(magneticRad, v) : null;
+        MagneticVariation is double v ? Directions.MagneticToTrue(magneticRad, v) : null;
 
     /// <summary>The reference a bearing or course the app knows in true
     /// north is shown in: the helm's <see cref="PreferMagneticCourse"/>,
     /// magnetic only with a known variation
-    /// (<see cref="OnaPlotter.Utilities.Directions.ShownReference"/>).</summary>
-    public OnaPlotter.Utilities.ShownReference ShownReference =>
-        OnaPlotter.Utilities.Directions.ShownReference(PreferMagneticCourse, MagneticVariation);
+    /// (<see cref="Directions.ShownReference"/>).</summary>
+    public ShownReference ShownReference =>
+        Directions.ShownReference(PreferMagneticCourse, MagneticVariation);
 
     /// <summary>A bearing or course known in true north as the helm reads
     /// it (<see cref="ShownReference"/>).</summary>
@@ -534,8 +544,7 @@ public sealed class NavigationData
     /// radar picture by the local variation, putting echoes beside the
     /// charted objects they belong to, so a consumer without a true
     /// heading must say so rather than guess.</summary>
-    public double? HeadingTrueResolved =>
-        HeadingTrue ?? (HeadingMagnetic is double m ? MagneticToTrue(m) : null);
+    public double? HeadingTrueResolved => TrueOrCorrected(HeadingTrue, HeadingMagnetic);
 
     /// <summary>Course-over-ground in radians, picking true or magnetic
     /// per <see cref="PreferMagneticCourse"/>. Same fallback rule as
@@ -544,9 +553,8 @@ public sealed class NavigationData
 
     /// <summary><see cref="CourseOverGround"/> with the north it is
     /// measured from (the preferred path may be missing).</summary>
-    public DirectionReading? CourseOverGroundReading => PreferMagneticCourse
-        ? Reading(CourseOverGroundMagnetic, NorthReference.Magnetic) ?? Reading(CourseOverGroundTrue, NorthReference.True)
-        : Reading(CourseOverGroundTrue, NorthReference.True) ?? Reading(CourseOverGroundMagnetic, NorthReference.Magnetic);
+    public DirectionReading? CourseOverGroundReading =>
+        Preferred(CourseOverGroundTrue, CourseOverGroundMagnetic, PreferMagneticCourse);
 
     /// <summary>Raw <c>navigation.magneticVariation</c> (radians, east
     /// positive, so true = magnetic + variation). Null when the server
@@ -560,8 +568,7 @@ public sealed class NavigationData
     /// <see cref="CourseOverGroundMagnetic"/> + <see cref="MagneticVariation"/>;
     /// null otherwise, never the uncorrected magnetic value.</summary>
     public double? CourseOverGroundTrueStrict =>
-        CourseOverGroundTrue
-        ?? (CourseOverGroundMagnetic is double m ? MagneticToTrue(m) : null);
+        TrueOrCorrected(CourseOverGroundTrue, CourseOverGroundMagnetic);
 
     /// <summary>
     /// <see cref="CourseOverGroundTrueStrict"/> for the CPA family's
@@ -578,15 +585,11 @@ public sealed class NavigationData
     /// <item>Last-known COG magnetic + <see cref="MagneticVariation"/>.</item>
     /// </list>
     /// </summary>
-    public double? CourseOverGroundTrueStrictLastKnown
-    {
-        get
-        {
-            if (CourseOverGroundTrueStrict is double live) return live;
-            if (_instruments.LastKnown(InstrumentChannel.CourseOverGroundTrue) is double t) return t;
-            return _instruments.LastKnown(InstrumentChannel.CourseOverGroundMagnetic) is double m ? MagneticToTrue(m) : null;
-        }
-    }
+    public double? CourseOverGroundTrueStrictLastKnown =>
+        CourseOverGroundTrueStrict
+        ?? TrueOrCorrected(
+            _instruments.LastKnown(InstrumentChannel.CourseOverGroundTrue),
+            _instruments.LastKnown(InstrumentChannel.CourseOverGroundMagnetic));
 
     /// <summary>Course for the CPA ALARM only:
     /// <see cref="CourseOverGroundTrueStrictLastKnown"/>, else the last
@@ -884,10 +887,6 @@ public sealed class NavigationData
             Reported(InstrumentChannel.AutopilotTargetHeadingTrue),
             Reported(InstrumentChannel.AutopilotTargetHeadingMagnetic));
 
-    private DirectionReading? InHeadingReference(double? trueRad, double? magneticRad) => PreferMagneticHeading
-        ? Reading(magneticRad, NorthReference.Magnetic) ?? Reading(trueRad, NorthReference.True)
-        : Reading(trueRad, NorthReference.True) ?? Reading(magneticRad, NorthReference.Magnetic);
-
     /// <summary>Current rudder angle in radians, negative = port.
     /// Sourced from <c>steering.rudderAngle</c> (most common) with
     /// a fallback to <c>steering.autopilot.rudderAngle</c> which some
@@ -1020,8 +1019,8 @@ public sealed class NavigationData
     {
         var draft = path switch
         {
-            "design.draft.current" => _draftCurrent,
-            "design.draft.maximum" => _draftMaximum,
+            SkPaths.Design.DraftCurrent => _draftCurrent,
+            SkPaths.Design.DraftMaximum => _draftMaximum,
             _ => null,
         };
         if (draft is null) return false;
@@ -1039,25 +1038,25 @@ public sealed class NavigationData
         {
             switch (path)
             {
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
+                case SkPaths.Navigation.Course.CalcValues.Distance:
                     (held, CourseNextPointDistance) = (CourseNextPointDistance, null);
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.BearingTrue:
+                case SkPaths.Navigation.Course.CalcValues.BearingTrue:
                     (held, CourseNextPointBearing) = (CourseNextPointBearing, null);
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.TimeToGo:
+                case SkPaths.Navigation.Course.CalcValues.TimeToGo:
                     (held, CourseNextPointTimeToGo) = (CourseNextPointTimeToGo, null);
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
+                case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
                     (held, CourseNextPointVmg) = (CourseNextPointVmg, null);
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError:
+                case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
                     (held, CrossTrackError) = (CrossTrackError, null);
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.RouteDistance:
+                case SkPaths.Navigation.Course.CalcValues.RouteDistance:
                     (held, ActiveRouteDistanceRemaining) = (ActiveRouteDistanceRemaining, null);
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
+                case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
                     (held, ActiveRouteTimeToGo) = (ActiveRouteTimeToGo, null);
                     break;
                 default:
@@ -1105,14 +1104,14 @@ public sealed class NavigationData
             // ChannelOf instead.
             switch (path)
             {
-                case OnaPlotter.Utilities.SkPaths.Navigation.CollisionAlerts.Paused:
+                case SkPaths.Navigation.CollisionAlerts.Paused:
                     // 0 / 1 on the wire; anything non-zero counts as
                     // paused so a stray 1.0 or 2 can't read as "on".
                     if (!double.IsFinite(value.Value)) return false;
                     CollisionAlertsPaused = value.Value == 0 ? 0 : 1;
                     _collisionAlertsPausedRevision++;
                     break;
-                case "navigation.magneticVariation":
+                case SkPaths.Navigation.MagneticVariation:
                     // Non-finite variation would poison every true-COG
                     // consumer; keep the previous value instead. Above pi
                     // in magnitude it isn't a variation in radians at all
@@ -1133,61 +1132,61 @@ public sealed class NavigationData
                     }
                     _magneticVariation.Value = value;
                     break;
-                case "design.draft.current":
+                case SkPaths.Design.DraftCurrent:
                     _draftCurrent.Value = value;
                     break;
-                case "design.draft.maximum":
+                case SkPaths.Design.DraftMaximum:
                     _draftMaximum.Value = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.MaxRadius:
+                case SkPaths.Navigation.Anchor.MaxRadius:
                     if (AnchorMaxRadius is null) _anchorPluginDueSince = _time.GetTimestamp();
                     _anchorMaxRadius.Value = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
+                case SkPaths.Navigation.Course.CalcValues.Distance:
                     CourseNextPointDistance = value;
                     NoteDistanceForRouteStep();
                     NoteLeavingLastArrival();
                     NoteArrivalInsideNextCircle();
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.BearingTrue:
+                case SkPaths.Navigation.Course.CalcValues.BearingTrue:
                     CourseNextPointBearing = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.TimeToGo:
+                case SkPaths.Navigation.Course.CalcValues.TimeToGo:
                     CourseNextPointTimeToGo = TimeToGoOrNull(number);
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
+                case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
                     CourseNextPointVmg = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError:
+                case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
                     CrossTrackError = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.ArrivalCircle:
+                case SkPaths.Navigation.Course.ArrivalCircle:
                     // Server's per-leg arrival-circle radius in metres.
                     // Drives the chart ring + APPROACH alarm threshold
                     // so they agree with the server's own arrivalCircleEntered
                     // boundary.
                     CourseArrivalCircleMeters = value;
                     break;
-                case "environment.tide.heightNow":
+                case SkPaths.Environment.Tide.HeightNow:
                     _tideHeightNow.Value = value;
                     break;
-                case "environment.tide.heightHigh":
+                case SkPaths.Environment.Tide.HeightHigh:
                     _tideHeightHigh.Value = value;
                     break;
-                case "environment.tide.heightLow":
+                case SkPaths.Environment.Tide.HeightLow:
                     _tideHeightLow.Value = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Environment.Tide.StationDistance:
+                case SkPaths.Environment.Tide.StationDistance:
                     if (!double.IsFinite(value.Value) || value.Value < 0) return false;
                     TideStationDistance = value;
                     break;
                 // "Metres left to cover for the rest of the active
                 // route". course-provider-plugin computes this on the
                 // SK server + publishes it here; we consume it straight.
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.RouteDistance:
+                case SkPaths.Navigation.Course.CalcValues.RouteDistance:
                     ActiveRouteDistanceRemaining = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
+                case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
                     ActiveRouteTimeToGo = TimeToGoOrNull(number);
                     break;
                 // pointIndex / pointTotal come as numbers too; route them
@@ -1199,14 +1198,14 @@ public sealed class NavigationData
                 // route progress mid-leg. Bare cast `(int)NaN` returns
                 // 0 with no warning, which would dim the already-passed
                 // leg history every time the server misbehaves.
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointIndex:
+                case SkPaths.Navigation.Course.ActiveRoutePointIndex:
                     int? pointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
                     if (ActiveRoutePointIndex is not null && ActiveRoutePointIndex != pointIndex) ClearRouteTotals();
                     ActiveRoutePointIndex = pointIndex;
                     NoteArrivalBehind(_routeSteps.NoteIndex(ActiveRouteHref, ActiveRouteReverse, pointIndex, UtcNow()));
                     _courseRevision++;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal:
+                case SkPaths.Navigation.Course.ActiveRoutePointTotal:
                     ActiveRoutePointTotal = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
                     _courseRevision++;
                     break;
@@ -1500,7 +1499,7 @@ public sealed class NavigationData
         CourseArrivalCircleMeters is { } circle
         && Latitude is { } lat && Longitude is { } lon
         && CourseNextPointLatitude is { } nextLat && CourseNextPointLongitude is { } nextLon
-        && HasLeft(OnaPlotter.Utilities.GeoMath.HaversineMeters(lat, lon, nextLat, nextLon), circle);
+        && HasLeft(GeoMath.HaversineMeters(lat, lon, nextLat, nextLon), circle);
 
     /// <summary>The waypoint of an arrival reported before it. After a
     /// connect the flags can come first; the waypoint then tells the replay
@@ -1674,6 +1673,31 @@ public sealed class NavigationData
         }
     }
 
+    /// <summary>Takes the course's <c>activeRoute</c> object, of the stream
+    /// or the REST answer:
+    /// <code>{"href": "...", "name": "...", "reverse": false, "pointIndex": 0, "pointTotal": 5}</code>
+    /// A missing href or name leaves the one held. No reverse means forward,
+    /// and a leg or total it does not tell is unknown: neither is ever a value
+    /// left from an earlier route or leg. Returns whether anything
+    /// changed.</summary>
+    public bool ApplyActiveRoute(JsonElement route)
+    {
+        var before = ActiveRouteState;
+        if (route.TextOf("href") is { } href)
+            ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, href);
+        if (route.TextOf("name") is { } name)
+            ApplyString(SkPaths.Navigation.Course.ActiveRouteName, name);
+        // The direction comes before the index, which counts in it.
+        ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse,
+            route.TryGetProperty("reverse", out var reverse) && reverse.ValueKind == JsonValueKind.True);
+        Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, route.NumberOf("pointIndex") ?? double.NaN);
+        Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, route.NumberOf("pointTotal") ?? double.NaN);
+        return ActiveRouteState != before;
+    }
+
+    private (string?, string?, bool?, int?, int?) ActiveRouteState =>
+        (ActiveRouteHref, ActiveRouteName, ActiveRouteReverse, ActiveRoutePointIndex, ActiveRoutePointTotal);
+
     /// <summary>
     /// Clears the active-route identity and route totals while keeping
     /// the next point: the server switched from a route to a single
@@ -1726,17 +1750,17 @@ public sealed class NavigationData
             {
                 // The course provider sends each flag as a notification and
                 // as a calculated value.
-                case "notifications.navigation.course.perpendicularPassed":
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.PerpendicularPassed:
+                case SkPaths.Notifications.PerpendicularPassed:
+                case SkPaths.Navigation.Course.CalcValues.PerpendicularPassed:
                     NoteArrivalFlag(isCircle: false, PerpendicularPassed, value, other: ArrivalCircleEntered);
                     PerpendicularPassed = value;
                     break;
-                case "notifications.navigation.course.arrivalCircleEntered":
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
+                case SkPaths.Notifications.ArrivalCircleEntered:
+                case SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
                     NoteArrivalFlag(isCircle: true, ArrivalCircleEntered, value, other: PerpendicularPassed);
                     ArrivalCircleEntered = value;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteReverse:
+                case SkPaths.Navigation.Course.ActiveRouteReverse:
                     if (ActiveRouteReverse is not null && ActiveRouteReverse != value)
                     {
                         ClearRouteTotals();
@@ -1764,7 +1788,7 @@ public sealed class NavigationData
         {
             switch (path)
             {
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref:
+                case SkPaths.Navigation.Course.ActiveRouteHref:
                     if (ActiveRouteHref is not null && ActiveRouteHref != value)
                     {
                         // All of the route before. The next one's follow, and
@@ -1779,16 +1803,16 @@ public sealed class NavigationData
                     ActiveRouteHref = value;
                     _courseRevision++;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteName:
+                case SkPaths.Navigation.Course.ActiveRouteName:
                     ActiveRouteName = value;
                     _courseRevision++;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Navigation.Course.AutoAdvance:
+                case SkPaths.Navigation.Course.AutoAdvance:
                     if (string.IsNullOrEmpty(value)) return false;
                     _serverAutoAdvance.Value = ServerAutoAdvance.Parse(value);
                     _serverAutoAdvanceRevision++;
                     break;
-                case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.State:
+                case SkPaths.Steering.Autopilot.State:
                     // An empty state names none, like a null.
                     if (string.IsNullOrEmpty(value)) return _instruments.Withdraw(InstrumentChannel.AutopilotState, source);
                     // The freshness state works on numbers, and only
@@ -1797,16 +1821,16 @@ public sealed class NavigationData
                         string.GetHashCode(value, StringComparison.Ordinal), sourceTicks, source))
                         _autopilotState = value;
                     break;
-                case "environment.tide.timeHigh":
+                case SkPaths.Environment.Tide.TimeHigh:
                     _tideTimeHigh.Value = ParseUtc(value);
                     break;
-                case "environment.tide.timeLow":
+                case SkPaths.Environment.Tide.TimeLow:
                     _tideTimeLow.Value = ParseUtc(value);
                     break;
-                case "environment.tide.stationName":
+                case SkPaths.Environment.Tide.StationName:
                     _tideStationName.Value = value;
                     break;
-                case "environment.sun":
+                case SkPaths.Environment.Sun:
                     // Published by some solar plugins as a plain string
                     // ("day" / "dawn" / "dusk" / "night"). Normalised to
                     // lower-case so downstream comparisons don't trip on

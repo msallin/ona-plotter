@@ -13,7 +13,7 @@ namespace OnaPlotter.Services.Signalk;
 /// stays on the v1 REST surface.
 ///
 /// <para>Started on every connect by
-/// <see cref="SignalkConnectSeeding"/>, alongside the vessel-names,
+/// <see cref="SignalkConnectSeeding"/>, alongside the vessels,
 /// course and self-context seeders; each owns one REST round-trip and
 /// its parsing rules.</para>
 /// </summary>
@@ -84,8 +84,8 @@ public sealed class SignalkDraftSeeder
 
             // Prefer current over maximum to match Apply's delta-path
             // precedence. Each may be a bare value or a leaf of its own.
-            bool seeded = TryApply("current", "design.draft.current")
-                || TryApply("maximum", "design.draft.maximum");
+            bool seeded = TryApply("current", SkPaths.Design.DraftCurrent)
+                || TryApply("maximum", SkPaths.Design.DraftMaximum);
 
             bool TryApply(string leaf, string path)
             {

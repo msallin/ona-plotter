@@ -4,22 +4,13 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Drives real notification deltas through SignalkClient.ProcessMessage
-/// with the exact payload shape observed on openplotter.local, and
-/// pins that PerpendicularPassed / ArrivalCircleEntered track the
-/// state transitions a course-provider plugin emits.
-///
-/// Motivation: users keep reporting "auto-advance didn't fire" even
-/// when the websocket probe confirms notifications DO arrive at the
-/// subscribed client. This test removes guesswork about whether the
-/// handler misreads the wrapped { state, method, message, id, status }
-/// envelope signalk-server 2.x produces.
+/// What a notification delta leaves in the
+/// <see cref="OnaPlotter.Services.ServerNotifications.ServerNotificationStore"/>.
+/// The course provider's flags are routed elsewhere
+/// (<see cref="SignalkSelfDeltaRoutingTests"/>).
 /// </summary>
 public class SignalkClientNotificationTests
 {
-    private static SignalkClient NewClient()
-        => NewClientWithStore().client;
-
     private static (SignalkClient client, OnaPlotter.Services.ServerNotifications.ServerNotificationStore store) NewClientWithStore()
     {
         var store = new OnaPlotter.Services.ServerNotifications.ServerNotificationStore();
@@ -41,36 +32,6 @@ public class SignalkClientNotificationTests
         return (c, store);
     }
 
-    // Helpers to build the exact shapes observed against openplotter:
-    //   - placeholder: {"state":"normal","method":[],"message":"","id":"...","status":{...}}
-    //   - armed:      {"state":"alert","method":["visual"],"message":"...","id":"...","status":{...}}
-    //   - null cleared: value=null
-    private static string Delta(string path, string? state)
-    {
-        string value;
-        if (state is null)
-        {
-            value = "null";
-        }
-        else
-        {
-            value = $@"{{
-              ""state"":""{state}"",
-              ""method"":[""visual""],
-              ""message"":""synthetic"",
-              ""id"":""00000000-0000-0000-0000-000000000000"",
-              ""status"":{{""silenced"":false,""acknowledged"":false}}
-            }}";
-        }
-        return $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""{path}"", ""value"":{value} }}]
-          }}]
-        }}";
-    }
-
     [Test]
     public async Task AnAlarmWhoseMessageIsNoText_StillArrivesWithItsState()
     {
@@ -88,209 +49,8 @@ public class SignalkClientNotificationTests
             .IsEqualTo(("alarm", null, null, (bool?)true));
     }
 
-    [Test]
-    public async Task Perpendicular_StateNormal_Keeps_Flag_False()
-    {
-        // Initial state published on subscribe is {state:"normal"};
-        // this must map to PerpendicularPassed=false so the first
-        // armed delta that follows registers as an edge.
-        var c = NewClient();
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "normal"));
-        await Assert.That(c.Data.PerpendicularPassed).IsFalse();
-    }
-
-    [Test]
-    [Arguments("alert")]
-    [Arguments("emergency")] // a severity a plugin invents must not be dropped
-    public async Task Perpendicular_AnyStateButAClearance_Arms(string state)
-    {
-        var c = NewClient();
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", state));
-        await Assert.That(c.Data.PerpendicularPassed).IsTrue();
-    }
-
-    [Test]
-    [Arguments(null)] // the plugin's value on leaving
-    [Arguments("cleared")]
-    public async Task Perpendicular_AClearance_Disarms(string? state)
-    {
-        var c = NewClient();
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "alert"));
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", state));
-        await Assert.That(c.Data.PerpendicularPassed).IsFalse();
-    }
-
-    [Test]
-    public async Task Arrival_StateAlert_Sets_Flag_True()
-    {
-        var c = NewClient();
-        c.ProcessMessage(Delta("notifications.navigation.course.arrivalCircleEntered", "alert"));
-        await Assert.That(c.Data.ArrivalCircleEntered).IsTrue();
-    }
-
-    [Test]
-    public async Task OnDataChanged_Fires_For_Notification_Delta()
-    {
-        // AutoAdvanceService runs its edge detector from an
-        // OnDataChanged subscription. If
-        // the notification handler doesn't set changed=true, the
-        // event won't fire and auto-advance never sees the edge.
-        var c = NewClient();
-        int fired = 0;
-        c.OnDataChanged += () => fired++;
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "alert"));
-        await Assert.That(fired).IsGreaterThanOrEqualTo(1);
-    }
-
-    [Test]
-    public async Task Edge_Sequence_Matches_Openplotter_Wire_Shape()
-    {
-        // Full sequence an approaching vessel goes through:
-        //   1. hello -> subscribe
-        //   2. initial placeholder state:"normal" delivered
-        //   3. boat crosses perpendicular -> state:"alert"
-        //   4. boat continues past -> value:null (cleared)
-        // Pin every step so a handler regression or a plugin-format
-        // shift (e.g. server dropping the wrapper, or adding extra
-        // fields) is caught by this test rather than by a failing
-        // auto-advance in the field.
-        var c = NewClient();
-        var path = "notifications.navigation.course.perpendicularPassed";
-
-        c.ProcessMessage(Delta(path, "normal"));
-        await Assert.That(c.Data.PerpendicularPassed).IsFalse();
-
-        c.ProcessMessage(Delta(path, "alert"));
-        await Assert.That(c.Data.PerpendicularPassed).IsTrue();
-
-        c.ProcessMessage(Delta(path, null));
-        await Assert.That(c.Data.PerpendicularPassed).IsFalse();
-    }
-
-    // --- fail-safe: unknown / missing severity states ---
-
-    [Test]
-    public async Task Perpendicular_ObjectWithoutState_FailsSafeArmed()
-    {
-        // Some older plugin builds emit the notification envelope without
-        // an explicit state property when a rule fires. Missing state
-        // must fail safe as armed (not be silently dropped as
-        // armed=false) so the alarm actually gets through.
-        var c = NewClient();
-        string payload = $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""notifications.navigation.course.perpendicularPassed"",
-              ""value"":{{ ""method"":[""visual""], ""message"":""no state field"" }} }}]
-          }}]
-        }}";
-        c.ProcessMessage(payload);
-        await Assert.That(c.Data.PerpendicularPassed).IsTrue();
-    }
-
-    /// <summary>Some plugin builds send a bare boolean instead of a notification.</summary>
-    [Test]
-    [Arguments("notifications.navigation.course.perpendicularPassed")]
-    [Arguments("navigation.course.calcValues.perpendicularPassed")]
-    public async Task Perpendicular_BareTrue_Arms(string path)
-    {
-        var c = NewClient();
-        string payload = $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""{path}"",
-              ""value"":true }}]
-          }}]
-        }}";
-        c.ProcessMessage(payload);
-        await Assert.That(c.Data.PerpendicularPassed).IsTrue();
-    }
-
-    // --- calcValues bare-boolean form ---
-    //
-    // Stock signalk-server (without the course-provider notifications
-    // plugin) and some forks publish the leg-advance flag as a plain
-    // bool under navigation.course.calcValues.{flag}. The bare-bool
-    // fall-through in SelfDeltaHandler routes it to the same flag the
-    // notifications form sets, so AutoAdvanceService sees the
-    // same edge regardless of which shape the server uses. Without
-    // this, auto-advance silently dies on a server that doesn't ship
-    // the notifications.
-
-    [Test]
-    public async Task Perpendicular_CalcValues_BareBool_False_ClearsFlag()
-    {
-        var c = NewClient();
-        string armedPayload = $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""navigation.course.calcValues.perpendicularPassed"",
-              ""value"":true }}]
-          }}]
-        }}";
-        string clearedPayload = $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:01.000Z"",
-            ""values"":[{{ ""path"":""navigation.course.calcValues.perpendicularPassed"",
-              ""value"":false }}]
-          }}]
-        }}";
-        c.ProcessMessage(armedPayload);
-        c.ProcessMessage(clearedPayload);
-        await Assert.That(c.Data.PerpendicularPassed).IsFalse();
-    }
-
-    [Test]
-    public async Task Arrival_CalcValues_BareBool_True_SetsFlag()
-    {
-        var c = NewClient();
-        string payload = $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""navigation.course.calcValues.arrivalCircleEntered"",
-              ""value"":true }}]
-          }}]
-        }}";
-        c.ProcessMessage(payload);
-        await Assert.That(c.Data.ArrivalCircleEntered).IsTrue();
-    }
-
-    [Test]
-    public async Task CalcValues_BareBool_FiresOnDataChanged()
-    {
-        // Auto-advance only fires from OnDataChanged. If the
-        // calcValues bare-bool form didn't set changed=true on the
-        // delta processor, AutoAdvanceService would never wake
-        // up and the new subscription would be cosmetic. Pin that the
-        // event fires so the trigger chain is intact end-to-end.
-        var c = NewClient();
-        int fired = 0;
-        c.OnDataChanged += () => fired++;
-        string payload = $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""navigation.course.calcValues.perpendicularPassed"",
-              ""value"":true }}]
-          }}]
-        }}";
-        c.ProcessMessage(payload);
-        await Assert.That(fired).IsGreaterThanOrEqualTo(1);
-    }
-
-    // --- Generic server-notification routing -------------------------
-    //
-    // The notifications.* wildcard subscription delivers anything a
-    // plugin armed under notifications/. The dispatcher should drop
-    // the parsed shape into ServerNotificationStore so the alarm rule
-    // can surface it on the next Evaluate tick. The course-specific
-    // paths above are handled BEFORE this generic path; this group
-    // pins the everything-else route.
+    // The notifications.* wildcard delivers whatever a plugin armed; the store
+    // takes it for the alarm rule.
 
     private static string GenericNotificationDelta(string path, string? state, string? message)
     {
@@ -420,24 +180,6 @@ public class SignalkClientNotificationTests
             "notifications.navigation.anchor.position", "alarm", "dragging"));
 
         await Assert.That(fired).IsGreaterThanOrEqualTo(1);
-    }
-
-    [Test]
-    public async Task ServerNotification_CourseFlagPathsDoNotDoubleFire()
-    {
-        // The course paths are ExactPaths entries of SelfDeltaHandler,
-        // which consume the delta before the generic notifications
-        // routing. Pin that: a perpendicularPassed delta sets
-        // the NavigationData flag but does NOT show up as a server
-        // notification in the store (otherwise we'd see "ALARM"
-        // banners every time the boat reaches a leg waypoint).
-        var (c, store) = NewClientWithStore();
-
-        c.ProcessMessage(Delta(
-            "notifications.navigation.course.perpendicularPassed", "alert"));
-
-        await Assert.That(c.Data.PerpendicularPassed).IsTrue();
-        await Assert.That(store.Count).IsEqualTo(0);
     }
 
     // --- v2 id + status parsing ----------------------------------------
