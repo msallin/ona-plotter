@@ -237,10 +237,10 @@ is advised; 3.9.0 works too. One provider of charts is enough.
 
 OnaPlotter keeps the parts of a chart you have looked at on the device. After you
 replace a chart's file with a newer edition, those parts can show the old one for
-another day, and once more after that; *Settings*, *Clear stored chart tiles*
-avoids it. Where the button is missing, as when the page is opened over plain
-`http://`, the browser keeps them itself, for up to 90 days with
-@signalk/charts-plugin: clear its cache instead.
+another day, and once more after that, and parts the new one no longer has stay;
+*Settings*, *Clear stored chart tiles* avoids it. Where the button is missing, as
+when the page is opened over plain `http://`, the browser keeps them itself, for
+up to 90 days with @signalk/charts-plugin: clear its cache instead.
 
 The tiles start at zoom 9: further out OnaPlotter says *Zoom in*. They end where
 the cells' scale ends, at zoom 16 for harbour cells; beyond that the chart is

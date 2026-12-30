@@ -123,6 +123,19 @@ public class GlEngineHostBytesTests
     }
 
     [Test]
+    public async Task An_Image_That_Did_Not_Decode_Is_Not_Called_Left_Out()
+    {
+        var rig = new Rig();
+        int images = rig.Host.Tiles.SourceOf(rig.Host.Tiles.Add("https://t.example/{z}/{x}/{y}.png", new ChartTileSource(0, 14, 0), SceneSlot.BaseCharts, 1, 1))!.Value;
+        rig.Bridge.Frame();
+        int id = rig.Bridge.Pending.Keys.First(i => rig.Pending(i).Source == images);
+        var key = rig.Pending(id);
+        rig.Bridge.Events!.OnTileFailed(id, TileReply.Unusable, rig.Bridge.Clock);
+        await Assert.That(rig.Host.Frame.StateOf(key)).IsEqualTo(TileState.Pending);
+        await Assert.That(rig.Logger.Entries).IsEmpty();
+    }
+
+    [Test]
     public async Task After_A_Lost_Context_Only_What_Had_Not_Come_Is_Asked_For_Again()
     {
         var rig = new Rig();

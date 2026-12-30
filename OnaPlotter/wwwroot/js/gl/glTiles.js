@@ -13,8 +13,8 @@
 //            aborts the fetch and replies failed with status 0; a source
 //            it does not know (C# added none, or removed it) fails with
 //            status 0 on a later task, never inside the call;
-//   decode   an image that does not decode (damaged, or empty) fails as
-//            TILE_UNUSABLE;
+//   decode   an image that does not decode (damaged, empty, or no memory for
+//            it) fails as TILE_UNUSABLE;
 //   upload   a burst of tiles (a warm cache) must not stall a gesture, so
 //            decoded tiles queue and each frame uploads a few of them;
 //   bytes    a file of data is held until C# takes it (takeBytes), which it
@@ -51,7 +51,7 @@ export const SOURCE_BYTES = 1;
 
 /** The largest file of data handed over (C#'s DecodeLimits.MaxBytes). */
 export const MAX_TILE_BYTES = 8388608;
-/** The status of a tile that is no use (C#'s TileReply.Unusable). */
+/** The status of a tile that came and is no use (C#'s TileReply.Unusable). */
 export const TILE_UNUSABLE = -1;
 
 /** Fetches under way at a time per origin, so a server that hangs does not
@@ -234,7 +234,7 @@ export function createTileLoader(deps) {
         try {
             bitmap = await deps.decode(entry.file);
         } catch {
-            // The server answered: the file is no image, or empty.
+            // Not status 0: the server answered.
             fail(entry, TILE_UNUSABLE);
         }
         entry.file = null;

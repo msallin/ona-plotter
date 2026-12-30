@@ -13,9 +13,12 @@ const TILE_CACHE_MAX_ENTRIES = 5000;
 // there the browser keeps a tile for as long as the server's Cache-Control
 // says.
 const TILE_FRESH_MS = 24 * 60 * 60 * 1000;
-// When a tile was stored, by this device's clock. The server's Date would not
-// do: a Raspberry Pi has no clock of its own when it starts without a network.
+// When a tile came from the server and was stored, by this device's clock.
+// The server's Date would not do: a Raspberry Pi has no clock of its own when
+// it starts without a network.
 const STORED_HEADER = 'X-Ona-Stored';
+// The time of a tile nobody knows the age of: it counts as old (isFresh).
+const UNKNOWN_TIME = NaN;
 // Tiles asked for again at a time. More would take the connections (six to a
 // server) that the page's own tiles need.
 const MAX_REFRESHES = 2;
@@ -385,8 +388,7 @@ async function getTileCache() {
 // cap. A trim evicts down to TILE_CACHE_MAX_ENTRIES - TILE_TRIM_BATCH so
 // the next few hundred puts don't each trigger another walk. A refreshed
 // tile takes its old copy's place and is not counted. What makes the count
-// differ a little (two requests for one tile, one the server no longer has)
-// goes with the next walk.
+// differ a little (two requests for one tile) goes with the next walk.
 const TILE_TRIM_BATCH = 250;
 let tileCount = null;
 let trimInFlight = false;
@@ -403,6 +405,9 @@ let trimInFlight = false;
 // request for a URL doesn't tell that the first was given up: two charts
 // can share tiles.
 const TILE_TIMEOUT_MS = 90_000;
+// For the browser's own copy of a tile, which comes from the disk. But WebKit
+// on Linux asks the server for one it does not have, 'only-if-cached' or not.
+const COPY_TIMEOUT_MS = 5000;
 
 /** The tile requests that may be on their way. One leaves when it failed or
  *  the cache has all of it; any other's body can hang unseen, so it stays
@@ -454,9 +459,12 @@ async function tileCacheFirstInner(request, asked) {
         response = await fetchTile(request, asked);
     } catch (_) {
         endTileRequest(asked);
-        // Offline + no cache entry. Answer a harmless 504 rather than
-        // hang.
-        return offlineResponse('Offline');
+        const copyAsked = startTileRequest(asked.clientId);
+        const copy = await browserCopy(request, copyAsked);
+        // Answer a harmless 504 rather than hang.
+        if (!copy) return offlineResponse('Offline');
+        if (cache) storeTile(cache, request, copy, copyAsked, UNKNOWN_TIME);
+        return copy;
     }
 
     // A network's sign-in page: the server was not reached. An error in HTML
@@ -469,16 +477,16 @@ async function tileCacheFirstInner(request, asked) {
     }
 
     // Not awaited: the page has its tile first.
-    if (cache && response.status === 200) storeTile(cache, request, response, asked);
+    if (cache && response.status === 200) storeTile(cache, request, response, asked, Date.now());
     return response;
 }
 
 /** Stores a copy of the answer the page gets, as far as the browser lets it
  *  (storage full, ...). One it did not store stays in tileRequests, as its
  *  body can still hang. */
-async function storeTile(cache, request, response, asked) {
+async function storeTile(cache, request, response, asked, storedAt) {
     try {
-        await putTile(cache, request, response.clone());
+        await putTile(cache, request, response.clone(), storedAt);
         endTileRequest(asked);
         await maybeTrimTileCache(cache);
     } catch (_) { /* the page has the tile all the same */ }
@@ -486,24 +494,41 @@ async function storeTile(cache, request, response, asked) {
 
 /** The server's answer for a tile, past the browser's own copy: a chart
  *  provider lets it keep one for months. */
-function fetchTile(request, asked) {
+const fetchTile = (request, asked) => fetchWithin(TILE_TIMEOUT_MS, request, asked, { cache: 'no-cache' });
+
+/** The tile as the browser's own cache has it, however old, or null. There
+ *  are the tiles of the session that installed this worker, whose page it did
+ *  not control, and those a trim took. */
+async function browserCopy(request, asked) {
+    try {
+        // The browser takes this cache mode with 'same-origin' only.
+        const copy = await fetchWithin(COPY_TIMEOUT_MS, request, asked, { cache: 'only-if-cached', mode: 'same-origin' });
+        if (copy.status === 200 && !isHtml(copy)) return copy;
+        asked.controller.abort();
+    } catch (_) { /* none there */ }
+    endTileRequest(asked);
+    return null;
+}
+
+/** The answer to a tile request, which is given up after ms. */
+function fetchWithin(ms, request, asked, options) {
     asked.timeoutId = setTimeout(() => {
         asked.controller.abort();
         endTileRequest(asked);
-    }, TILE_TIMEOUT_MS);
+    }, ms);
     // Any option resets the referrer to the worker's own URL.
-    return fetch(request, { signal: asked.controller.signal, referrer: request.referrer, cache: 'no-cache' });
+    return fetch(request, { signal: asked.controller.signal, referrer: request.referrer, ...options });
 }
 
-/** Stores a tile with the time (STORED_HEADER). */
-function putTile(cache, request, response) {
+/** Stores a tile with the time it is from (STORED_HEADER). */
+function putTile(cache, request, response, storedAt) {
     const headers = new Headers(response.headers);
-    headers.set(STORED_HEADER, String(Date.now()));
+    headers.set(STORED_HEADER, String(storedAt));
     return cache.put(request, new Response(response.body, { headers }));
 }
 
-/** False for a tile stored without a time, or in the future: the clock was
- *  set back since. */
+/** False for a tile stored without a time (UNKNOWN_TIME), or in the future:
+ *  the clock was set back since. */
 function isFresh(tile) {
     const age = Date.now() - parseInt(tile.headers.get(STORED_HEADER), 10);
     return age >= 0 && age < TILE_FRESH_MS;
@@ -526,18 +551,16 @@ async function refreshTiles() {
     }
 }
 
-/** Puts the server's tile in the place of the stored one, or removes that
- *  when the server has none any more. Any other answer keeps it: an error, a
- *  sign-in page, and a 404 in HTML, which comes from a server whose chart
- *  plugin is not running (yet). Without a link the queue goes too; the
- *  tiles are queued again when they are next asked for. */
+/** Puts the server's tile in the place of the stored one. Any other answer
+ *  keeps that, a 404 too: a charts plugin that is still starting, or whose
+ *  chart disk is missing, looks the same as a deleted chart. The helm clears
+ *  the tiles of one that is gone (clearTiles). Without a link the queue goes
+ *  too; the tiles are queued again when they are next asked for. */
 async function refreshTile(request, clientId) {
     const asked = startTileRequest(clientId);
     try {
         const response = await fetchTile(request, asked);
-        if (isHtml(response)) return;
-        if (response.status === 200) await putTile(await getTileCache(), request, response);
-        if (response.status === 404) await (await getTileCache()).delete(request);
+        if (response.status === 200 && !isHtml(response)) await putTile(await getTileCache(), request, response, Date.now());
     } catch (_) {
         refreshQueue.clear();
     } finally {

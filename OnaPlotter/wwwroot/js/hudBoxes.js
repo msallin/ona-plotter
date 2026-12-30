@@ -1,6 +1,6 @@
 /**
- * The room a HUD element takes on the page. Keeps no state: the module is
- * inlined in the chart's bundle and also loaded on its own.
+ * The room a HUD element takes on the page, for the popups (glPopup.js) and
+ * the fallback plot (relativePlot.js).
  */
 
 // Writes an element's left, top, right and bottom on the page into `out`;

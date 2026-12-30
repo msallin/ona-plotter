@@ -1,7 +1,7 @@
 // The service worker's chart tiles in a real browser's caches, the HTTP cache
-// included: a new edition of a chart reaches a tile that was stored. The rules
-// are in js/serviceWorkerRouting.test.js. On a server of the spec's own
-// (workerHost.js).
+// included: a new edition of a chart reaches a tile that was stored, and one
+// that only the browser has is there without the server. The rules are in
+// js/serviceWorkerRouting.test.js. On a server of the spec's own (workerHost.js).
 
 import { test, expect } from './fixtures.js';
 import { openUnderWorker, startWorkerHost } from './workerHost.js';
@@ -16,7 +16,7 @@ const stored = (page) => page.evaluate(async (url) => (await caches.match(url))?
 
 test.use({ storageState: undefined, serviceWorkers: 'allow' });
 
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async () => {
     edition = 'first';
     host = await startWorkerHost((request, response) => {
         if (!request.url.startsWith('/signalk/')) return false;
@@ -28,14 +28,36 @@ test.beforeEach(async ({ page }) => {
         response.end(response.statusCode === 304 ? undefined : edition);
         return true;
     });
-    await openUnderWorker(page, host.url);
-    expect(await shown(page)).toBe('first');
-    await expect.poll(() => stored(page)).toBe('first');
 });
 
 test.afterEach(() => host.close());
 
+/** Opens the page and looks at the tile once, so the worker stores it. */
+async function storeFirst(page) {
+    await openUnderWorker(page, host.url);
+    expect(await shown(page)).toBe('first');
+    await expect.poll(() => stored(page)).toBe('first');
+}
+
+test('a tile of the session that installed the worker is there without the server', async ({ playwright, browserName }, testInfo) => {
+    // A profile on the disk: WebKit has no HTTP cache without.
+    const context = await playwright[browserName].launchPersistentContext(testInfo.outputPath('profile'), { serviceWorkers: 'allow' });
+    const [page] = context.pages();
+    await page.goto(host.url);
+    expect(await shown(page)).toBe('first');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    expect(await stored(page), 'the worker has not seen it').toBeUndefined();
+
+    host.close();
+    await page.reload();
+
+    expect(await shown(page)).toBe('first');
+    await expect.poll(() => stored(page)).toBe('first');
+    await context.close();
+});
+
 test('an old tile is answered, and replaced by the new edition', async ({ page }) => {
+    await storeFirst(page);
     edition = 'second';
     expect(await shown(page), 'a young tile').toBe('first');
     await page.evaluate(async (url) => {
@@ -52,6 +74,7 @@ test('an old tile is answered, and replaced by the new edition', async ({ page }
 });
 
 test('a cleared tile comes from the server, not from the browser\'s own copy', async ({ page }) => {
+    await storeFirst(page);
     edition = 'second';
     await page.evaluate(() => navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_TILES' }));
     await expect.poll(() => stored(page)).toBeUndefined();

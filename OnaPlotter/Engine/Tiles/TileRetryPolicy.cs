@@ -29,16 +29,17 @@ namespace OnaPlotter.Engine.Tiles;
 ///   stays pending) and only stops re-requests while it remains a ring tile;
 ///   once it becomes visible it is requested again.</item>
 ///   <item>Anything else (0 for a network failure or a fetch timeout, 5xx,
-///   429, 403 ...) is transient: the tile stays pending (a coarser one is
-///   passed over after <see cref="SwapCoordinator.StallAfterFailures"/> in a
-///   row, for the next one up) and is retried after
+///   429, 403 ..., an image that did not decode) is transient: the tile
+///   stays pending (a coarser one is passed over after
+///   <see cref="SwapCoordinator.StallAfterFailures"/> in a row, for the next
+///   one up) and is retried after
 ///   <see cref="RetryBaseMs"/> doubling per failure, measured from the
 ///   failure's own time (the <c>performance.now()</c> JS reports it with),
 ///   never by a wall clock. Once the doubling reaches <see cref="RetryMaxMs"/>
 ///   it is due at the next <see cref="RetryMaxMs"/> point of the wake grid
 ///   (below).</item>
-///   <item><see cref="TileReply.Unusable"/> (the server's tile is damaged or
-///   too large) marks the tile failed too, a ring tile as well, and it is not
+///   <item><see cref="TileReply.Unusable"/> data (the server's tile is damaged
+///   or too large) marks the tile failed too, a ring tile as well, and it is not
 ///   requested again while it stays retained. It says nothing about the
 ///   pyramid, so it never downshifts.</item>
 /// </list>
@@ -89,7 +90,7 @@ internal sealed class TileRetryPolicy
         RingNotFound,
         // A visible tile's, which is Failed.
         NotFound,
-        // The server has the tile, but it is no use: Failed.
+        // The server has the tile, but its data is no use: Failed.
         Unusable,
     }
 
@@ -174,7 +175,8 @@ internal sealed class TileRetryPolicy
         _notFound.Remove(key);
     }
 
-    /// <summary>A transient failure (0, 5xx, 429, 403 ...): the tile waits
+    /// <summary>A transient failure (0, 5xx, 429, 403 ..., an image that did
+    /// not decode): the tile waits
     /// <see cref="RetryBaseMs"/> doubling per failure in a row, measured from
     /// <paramref name="nowMs"/>; once the doubling reaches
     /// <see cref="RetryMaxMs"/>, until the next point of that grid. A
@@ -207,7 +209,7 @@ internal sealed class TileRetryPolicy
         Set(key, new TileRetry(GridDue(nowMs, RefreshInterval(refreshes)), 0, refreshes, origin));
     }
 
-    /// <summary>The server has the tile, but it cannot be used
+    /// <summary>The server has the tile, but its data cannot be used
     /// (<see cref="TileReply.Unusable"/>): Failed, also in the ring, and not
     /// asked again while it is retained, as the next answer would be the
     /// same.</summary>

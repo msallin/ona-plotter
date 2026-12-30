@@ -198,6 +198,7 @@ public class MapFrameRetryTests
     [Arguments(0)]
     [Arguments(503)]
     [Arguments(429)]
+    [Arguments(TileReply.Unusable)]
     public async Task TransientFailure_StaysPending_AndRetriesWithADoublingBackoff(int status)
     {
         var r = new FrameRig();
@@ -231,6 +232,34 @@ public class MapFrameRetryTests
         r.Load(key);
         await Assert.That(r.Frame.StateOf(key)).IsEqualTo(TileState.Loaded);
         await Assert.That(r.Frame.NextWakeMs).IsNull();
+    }
+
+    [Test]
+    public async Task ImagesThatDoNotDecode_LeaveTheCoarserOnesDrawn_AndComeWhenTheNetworkIsBack()
+    {
+        // Zoomed in one step, and the device is short of memory for a moment:
+        // the server answers every tile, none decodes.
+        var r = new FrameRig();
+        r.Tick();
+        r.LoadAll();
+        r.Sink.Clear();
+        r.Cam.JumpTo(r.Cam.Center, 13, 0);
+        r.Tick();
+        var asked = r.Sink.Requests.Where(q => q.Key.Source == Osm).ToList();
+        await Assert.That(asked.Count).IsGreaterThan(OriginLinks.OfflineAfterFailures);
+
+        foreach (var (id, _) in asked) r.Frame.OnTileFailed(id, TileReply.Unusable, r.Now);
+        r.Tick();
+
+        await Assert.That(r.Frame.IsOffline(Osm)).IsFalse();
+        await Assert.That(asked.All(q => r.Frame.HasTrouble(q.Key))).IsTrue();
+        var drawn = r.Chart(Osm).Selection.Draw.ToArray().Select(t => t.Id).ToHashSet();
+        await Assert.That(asked.All(q => drawn.Contains(q.Key.Tile.Parent()))).IsTrue();
+
+        r.Sink.Clear();
+        r.Frame.OnNetworkOnline(r.Now);
+        r.Tick();
+        await Assert.That(r.Sink.Requests.Where(q => q.Key.Source == Osm).Select(q => q.Key)).IsEquivalentTo(asked.Select(q => q.Key));
     }
 
     [Test]

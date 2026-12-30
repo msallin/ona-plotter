@@ -58,8 +58,10 @@ public enum TileSourceKind
 /// that are no HTTP status.</summary>
 public static class TileReply
 {
-    /// <summary>The server's tile cannot be used: too large, or not what it
-    /// should be. Another request would bring the same.</summary>
+    /// <summary>The server answered, but its tile cannot be used. Data is too
+    /// large or not what it should be, and another request would bring the
+    /// same. An image did not decode, which may pass: the device can have been
+    /// short of memory.</summary>
     public const int Unusable = -1;
 }
 

@@ -103,12 +103,15 @@ export function newBrowser() {
  * list as it is); `build` makes a source unique, so two workers of one
  * test get two CACHE_NAMEs. fetch answers the worker's network requests:
  * a function (request, init) => Response, rejecting for "offline".
+ * browserCopy answers what it asks of the browser's own HTTP cache alone, the
+ * same way; by default that holds nothing.
  * `browser` (newBrowser()) is shared with other workers; without it the
  * worker gets its own, with `windows` open.
  */
 export function loadWorker(scope, {
     publishedAssets = null, source = SW_SOURCE, build = null,
-    fetch = () => Promise.reject(new TypeError('offline')), windows = [], browser = null,
+    fetch = () => Promise.reject(new TypeError('offline')),
+    browserCopy = () => Promise.reject(new TypeError('not cached')), windows = [], browser = null,
 } = {}) {
     // Coverage counts the run as service-worker.js, by offsets into the
     // file: a stand-in keeps the length of what it replaces and reads the
@@ -135,7 +138,11 @@ export function loadWorker(scope, {
         get windows() { return shared.windows; },
         timers,
     };
-    const fetchSpy = (request, init) => {
+    const fetchSpy = async (request, init) => {
+        if (init?.cache === 'only-if-cached') {
+            if (init.mode !== 'same-origin') throw new TypeError('only-if-cached needs the mode same-origin');
+            return browserCopy(request, init);
+        }
         worker.fetchCalls.push({ url: keyOf(request), init, cache: init?.cache ?? request.cache });
         return worker.fetchImpl(request, init);
     };
