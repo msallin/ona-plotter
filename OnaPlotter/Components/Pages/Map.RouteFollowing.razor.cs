@@ -45,7 +45,7 @@ public partial class Map
     private string? _listedRouteId;
     private int? _listedNearest;
     // The points of a saved route are put together once for each version of it.
-    private (SignalkRoute Route, RoutePoints? Points)? _listedSaved;
+    private (SignalkRoute? Route, RoutePoints? Points) _listedSaved;
 
     // Made once, not at every render of the page.
     private readonly Func<RoutePoints?> _listedPoints;
@@ -71,7 +71,7 @@ public partial class Map
     private void CloseRoutePoints()
     {
         _routePointsOpen = false;
-        _listedSaved = null;
+        _listedSaved = default;
     }
 
     private string? ListedRouteName => _listedRouteId is { } id ? _routes.Find(id)?.Name : Data.ActiveRouteName;
@@ -80,8 +80,8 @@ public partial class Map
     {
         if (_listedRouteId is not { } id) return _live?.ActiveRoute.DrawnPoints(Data);
         if (_routes.Find(id) is not { } route) return null;
-        if (!ReferenceEquals(route, _listedSaved?.Route)) _listedSaved = (route, SavedRoutePoints.PointsOf(route));
-        return _listedSaved?.Points;
+        if (!ReferenceEquals(route, _listedSaved.Route)) _listedSaved = (route, SavedRoutePoints.PointsOf(route));
+        return _listedSaved.Points;
     }
 
     /// <summary>On each data tick. The list goes with what it lists: an active
@@ -98,7 +98,7 @@ public partial class Map
             CloseRoutePoints();
             StateHasChanged();
         }
-        else _routePointsSheet?.Refresh();
+        else _routePointsSheet!.Refresh();
     }
 
     private Task StartListedRouteAsync((RoutePoints Route, int Index) at)

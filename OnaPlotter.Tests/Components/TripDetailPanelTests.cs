@@ -106,12 +106,16 @@ public sealed class TripDetailPanelTests
     }
 
     [Test]
-    public async Task A_Focus_The_Browser_Refuses_Leaves_The_Panel_Usable()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Focus_The_Browser_Refuses_Leaves_The_Panel_Usable(bool pageGone)
     {
         await using var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         ctx.JSInterop.SetupVoid(i => i.Identifier.EndsWith("focus", StringComparison.Ordinal))
-            .SetException(new Microsoft.JSInterop.JSException("no such element"));
+            .SetException<Exception>(pageGone
+                ? new Microsoft.JSInterop.JSDisconnectedException("page gone")
+                : new Microsoft.JSInterop.JSException("no such element"));
         var points = Points(47, 90);
         int closed = 0;
 

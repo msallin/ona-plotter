@@ -145,7 +145,9 @@ public sealed class StatsPageTests
             null, null, null, null, null))];
 
     [Test]
-    public async Task While_Computing_The_Former_Totals_Stay_Or_The_Page_Says_It_Loads()
+    [Arguments("no luck", "no luck")]
+    [Arguments(null, "no reason given")]
+    public async Task While_Computing_The_Former_Totals_Stay_Or_The_Page_Says_It_Loads(string? error, string told)
     {
         await using var ctx = NewContext();
         var answer = new TaskCompletionSource<ApiResult<TrackPoint[]>>();
@@ -164,11 +166,11 @@ public sealed class StatsPageTests
         await cut.InvokeAsync(() => { });
         await Assert.That(Tile(cut, "Trips")).IsEqualTo("1");
         await Assert.That(cut.FindAll(".loading-state").Count).IsEqualTo(1);
-        answer.SetResult(ApiResult<TrackPoint[]>.Fail("no luck", 500));
+        answer.SetResult(ApiResult<TrackPoint[]>.Fail(error, 500));
         await second;
 
         await Assert.That(Tile(cut, "Trips")).IsEqualTo("1");
-        await Assert.That(_toasts.Shown.Single().Message).Contains("former ones stay: no luck");
+        await Assert.That(_toasts.Shown.Single().Message).Contains($"former ones stay: {told}");
         _api.Answer = _ => Task.FromResult(ApiResult<TrackPoint[]>.Ok([]));
         await ComputeAsync(cut);
         await Assert.That(cut.Find(".empty-state-title").TextContent).IsEqualTo("No track data for this window");

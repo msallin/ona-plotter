@@ -94,11 +94,19 @@ public class ResourcesExportTests
         await Assert.That(f.Files.Invocations["shareOrCopy"]).IsEmpty();
     }
 
+    // Also one the server gave a part of, or gave off the chart.
     [Test]
-    public async Task ANoteWithoutAPosition_IsNotShared()
+    [Arguments(null, null)]
+    [Arguments(47.4, double.NaN)]
+    [Arguments(95.0, 8.5)]
+    public async Task ANoteWithoutAPositionOnTheChart_IsNotShared(double? latitude, double? longitude)
     {
         var notes = new FakeNoteApi();
-        notes.Notes.Add(new SignalkNote { Id = "n1", Title = "Fuel" });
+        notes.Notes.Add(new SignalkNote
+        {
+            Id = "n1", Title = "Fuel",
+            Position = latitude is { } lat && longitude is { } lon ? new() { Latitude = lat, Longitude = lon } : null,
+        });
         using var f = new Fixture(new FakeWaypointApi(), notes, "");
         var cut = await OpenAsync(f, "Notes");
 

@@ -81,9 +81,16 @@ public partial class Map
     private async Task<bool> EndOpenEditsAsync()
     {
         while (ShapeEditing)
-            if (!await (polygonEditMode ? CancelPolygonEdit() : CancelRouteEdit())) return false;
+            if (!await CancelOpenEditAsync()) return false;
         return true;
     }
+
+    /// <summary>Ends the open edit, of which there is at most one, asking the
+    /// helm when that loses something. False when it goes on.</summary>
+    private Task<bool> CancelOpenEditAsync() =>
+        _regionEdit is { } region ? CancelPolygonEdit(region)
+        : _routeEdit is { } route ? CancelRouteEdit(route)
+        : Task.FromResult(true);
 
     /// <summary>Has the chart open the drawing of an edit, whose panel follows
     /// it from then on. False when it could not, which ends the edit and tells
@@ -127,7 +134,8 @@ public partial class Map
     private void MirrorDrawing()
     {
         if (polygonEditMode) MirrorRegion();
-        else MirrorRoute();
+        // A look that was held back can come after the end of its edit.
+        else if (_routeEdit is { } route) MirrorRoute(route);
     }
 
     /// <summary>Changes the open drawing from its panel, which shows the
@@ -149,13 +157,13 @@ public partial class Map
     /// the helm's hand until the server has answered.</summary>
     /// <param name="what">"route" or "region".</param>
     /// <param name="saves">The guard of its Save button.</param>
+    /// <param name="edit">The edit to end.</param>
     /// <param name="opened">The edit that is open.</param>
     /// <param name="isUnsaved">Whether ending it loses something.</param>
     /// <param name="points">What is drawn, for the question.</param>
-    private async Task<bool> MayEndEditAsync(string what, SaveGuard saves, Func<object?> opened,
+    private async Task<bool> MayEndEditAsync(string what, SaveGuard saves, object edit, Func<object?> opened,
         Func<bool> isUnsaved, Func<string> points)
     {
-        if (opened() is not { } edit) return true;
         if (saves.InFlight)
         {
             Toasts.Info($"The {what} is still being saved");
@@ -181,7 +189,7 @@ public partial class Map
     private async Task ConfirmLeavingEditAsync(LocationChangingContext context)
     {
         TryMirrorDrawing();
-        if (!ShapeEditing || !IsEditAtRisk) return;
+        if (!IsEditAtRisk) return;
         string question =
             _routeEdit is { HasDraft: true }
                 ? "The route is not on the server yet. Leave? It is kept as you last saved it, and offered again with the chart"

@@ -80,7 +80,7 @@
                     var pos = AveragePosition;
                     <div>
                         <span class="trip-stat-label">Avg</span>
-                        <span><code>@CoordinateText.Position(pos?.Lat, pos?.Lon, PositionFormat)</code></span>
+                        <span><code>@CoordinateText.Position(pos.Lat, pos.Lon, PositionFormat)</code></span>
                     </div>
                 }
                 else
@@ -160,8 +160,8 @@
     private IReadOnlyList<HeadingShare>? _headings;
 
     /// <summary>Mean position over the segment's <see cref="Points"/>,
-    /// the one fix that stands for a stay. Null without points.</summary>
-    private (double Lat, double Lon)? AveragePosition => _averagePosition ??= ComputeAveragePosition();
+    /// the one fix that stands for a stay.</summary>
+    private (double Lat, double Lon) AveragePosition => _averagePosition ??= ComputeAveragePosition();
     private (double Lat, double Lon)? _averagePosition;
 
     /// <summary>The points the two cached figures come from.</summary>
@@ -176,9 +176,8 @@
         _averagePosition = null;
     }
 
-    private (double Lat, double Lon)? ComputeAveragePosition()
+    private (double Lat, double Lon) ComputeAveragePosition()
     {
-        if (Points.Count == 0) return null;
         double first = Points[0].Longitude;
         double sumLat = 0, sumOffset = 0;
         foreach (var p in Points)

@@ -153,7 +153,7 @@ internal sealed class RawDelta
 
     private static string Summarise(JsonElement v) => v.ValueKind switch
     {
-        JsonValueKind.Number => v.TryGetDouble(out double d) ? d.ToString("G6", CultureInfo.InvariantCulture) : v.GetRawText(),
+        JsonValueKind.Number => v.GetDouble().ToString("G6", CultureInfo.InvariantCulture),
         // One that is no text is shown as it is written, quotes and all.
         JsonValueKind.String => v.TextOrNull() is { } text ? $"\"{Shortened(text)}\"" : Shortened(v.GetRawText()),
         JsonValueKind.Array => $"[{v.GetArrayLength()} items]",

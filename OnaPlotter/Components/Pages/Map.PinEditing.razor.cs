@@ -50,10 +50,9 @@ public partial class Map
 
     private void CancelPinDialog() => _pinDraft = null;
 
-    private Task SavePinAsync()
-    {
-        if (_pinDraft is not { IsComplete: true } draft) return Task.CompletedTask;
-        return PinSaves.RunAsync(ct => draft.IsWaypoint
+    // The dialog offers it only for a draft that is complete.
+    private Task SavePinAsync(PinDraft draft) =>
+        PinSaves.RunAsync(ct => draft.IsWaypoint
             ? SavePinAsync(draft, entered => draft.IsEdit
                 ? ResourceStore.UpdateWaypointAsync(draft.Id, entered.Name, entered.Description, draft.MoveTo(entered), ct)
                 : ResourceStore.CreateWaypointAsync(
@@ -62,7 +61,6 @@ public partial class Map
                 ? ResourceStore.UpdateNoteAsync(draft.Id, entered.Name, entered.Description, ct)
                 : ResourceStore.CreateNoteAsync(
                     new(draft.Id, entered.Name!, entered.Description!, entered.At!.Value.Lat, entered.At.Value.Lon), ct), ct));
-    }
 
     // Only a save that succeeded ends the dialog: after any other it is still
     // there with what the helm entered.

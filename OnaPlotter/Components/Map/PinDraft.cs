@@ -68,8 +68,10 @@ public sealed class PinDraft
         return Edit(true, wp.Id, at, new PositionEntry(at, format), wp.Name, wp.Description);
     }
 
+    /// <summary>Of a note of the store, which keeps only those with a
+    /// position.</summary>
     public static PinDraft Of(SignalkNote note) => Edit(false, note.Id,
-        note.Position is { } at ? (at.Latitude, at.Longitude) : null, null, note.Title, note.Description);
+        (note.Position!.Latitude, note.Position.Longitude), null, note.Title, note.Description);
 
     private static PinDraft Edit(bool isWaypoint, string id, (double, double)? at, PositionEntry? position,
         string? name, string? description) => new()
@@ -111,7 +113,8 @@ public sealed class PinDraft
             : text.Length == 0 ? _from : $"{text.TrimEnd()}\n{_from}";
         _takenDescription = (Description, description);
 
-        Position?.Take(shared.Lat, shared.Lon);
+        // Only the dialog of a waypoint takes a share.
+        Position!.Take(shared.Lat, shared.Lon);
     }
 
     private static IEnumerable<string> Lines(string text) => text.Split('\n').Select(line => line.TrimEnd('\r'));

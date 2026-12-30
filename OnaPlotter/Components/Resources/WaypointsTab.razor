@@ -52,7 +52,7 @@
     private Task Rename(SignalkWaypoint w)
     {
         // The store may know of the MOB before the row does.
-        if (w.IsMob || ResourceStore.GetWaypoint(w.Id)?.IsMob == true)
+        if (ResourceStore.GetWaypoint(w.Id)?.IsMob == true)
         {
             Toasts.Warning($"MOB waypoint '{w.DisplayName}' cannot be renamed (correlation preserved)");
             return Task.CompletedTask;

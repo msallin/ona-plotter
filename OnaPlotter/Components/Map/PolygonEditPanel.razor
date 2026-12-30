@@ -42,7 +42,7 @@
 
 <div class="route-edit-bar">
     <input type="text" class="route-name-input" aria-label="Region name"
-           placeholder="Region name" value="@Name" @oninput="OnNameInput" />
+           placeholder="Region name" @bind:get="Name" @bind:set="NameChanged.InvokeAsync" @bind:event="oninput" />
     @* Hazard toggle. When set, HazardousRegionAlarmRule fires a Danger
        banner whenever own-ship enters this polygon. Living next to the
        name input keeps the safety-affecting flag in the helm's eye
@@ -51,7 +51,7 @@
        so the panel reads "[name] [Hazard] N vertices Save Cancel" left
        to right. *@
     <label class="route-edit-hazard" title="Raise an alarm whenever own-ship is inside this region">
-        <input type="checkbox" checked="@IsHazard" @onchange="OnIsHazardChanged" />
+        <input type="checkbox" @bind:get="IsHazard" @bind:set="IsHazardChanged.InvokeAsync" />
         <span>Hazard</span>
     </label>
     @* The hint leaves with the first vertex and a touch screen never
@@ -106,20 +106,4 @@
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
     [Parameter] public EventCallback<int> OnRemoveVertex { get; set; }
-
-    private async Task OnIsHazardChanged(ChangeEventArgs e)
-    {
-        // Same parent-owns-state pattern as OnNameInput: don't mutate
-        // the [Parameter] directly, just bubble the new value.
-        var on = e.Value is bool b && b;
-        await IsHazardChanged.InvokeAsync(on);
-    }
-
-    private async Task OnNameInput(ChangeEventArgs e)
-    {
-        // Don't mutate the [Parameter] - see RouteEditPanel.OnNameInput
-        // for why. Parent owns state; child just notifies.
-        var newName = e.Value?.ToString() ?? "";
-        await NameChanged.InvokeAsync(newName);
-    }
 }

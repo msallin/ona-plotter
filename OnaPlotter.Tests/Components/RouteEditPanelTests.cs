@@ -388,13 +388,19 @@ public class RouteEditPanelTests
             .IsEquivalentTo(new object?[] { 88, 132 });
     }
 
+    private static Exception JsFailure(bool isDisconnected) => isDisconnected
+        ? new Microsoft.JSInterop.JSDisconnectedException("gone")
+        : new Microsoft.JSInterop.JSException("not a function");
+
     [Test]
-    public async Task List_Starts_Expanded_When_Tier_Read_Fails()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task List_Starts_Expanded_When_Tier_Read_Fails(bool isDisconnected)
     {
         // The tier helper missing (pageHelpers.js not loaded) must not
         // reach Blazor's error UI; the list falls back to expanded.
         using var ctx = new BunitContext();
-        ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetException(new Microsoft.JSInterop.JSException("not a function"));
+        ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetException(JsFailure(isDisconnected));
         ctx.JSInterop.SetupVoid("revealInElement", _ => true);
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
 
@@ -437,7 +443,9 @@ public class RouteEditPanelTests
     }
 
     [Test]
-    public async Task Async_Runtime_Failure_Reads_As_Wide()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Async_Runtime_Failure_Reads_As_Wide(bool isDisconnected)
     {
         using var ctx = new BunitContext();
         ctx.JSInterop.SetupVoid("revealInElement", _ => true);
@@ -446,7 +454,7 @@ public class RouteEditPanelTests
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints));
 
         int rendersBefore = cut.RenderCount;
-        js.Tier.SetException(new Microsoft.JSInterop.JSException("mapLayoutTier is not a function"));
+        js.Tier.SetException(JsFailure(isDisconnected));
         cut.WaitForState(() => cut.RenderCount > rendersBefore);
         await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
     }
@@ -487,6 +495,40 @@ public class RouteEditPanelTests
         await Assert.That(cut.Find(".route-edit-list-header").GetAttribute("aria-controls"))
             .IsEqualTo("route-edit-list-items");
         await Assert.That(cut.FindAll("#route-edit-list-items").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_List_The_Browser_Cannot_Scroll_Still_Shows_The_Added_Waypoint(bool isDisconnected)
+    {
+        using var ctx = new BunitContext();
+        ctx.JSInterop.Setup<string?>("mapLayoutTier", _ => true).SetResult("");
+        ctx.JSInterop.SetupVoid("revealInElement", _ => true).SetException(JsFailure(isDisconnected));
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints[..2]));
+
+        cut.Render(p => p.Add(x => x.Coords, ThreeWaypoints));
+
+        await Assert.That(ctx.JSInterop.Invocations["revealInElement"].Count).IsGreaterThan(0);
+        await Assert.That(cut.FindAll(".route-edit-wp-row").Count).IsEqualTo(3);
+    }
+
+    // The count is recorded once the list is known to show: a route opened
+    // while that was still asked is scrolled to its end when the answer is in.
+    [Test]
+    public async Task A_Waypoint_Added_Before_The_Tier_Is_Read_Is_Revealed_Once_It_Is()
+    {
+        using var ctx = new BunitContext();
+        ctx.JSInterop.SetupVoid("revealInElement", _ => true);
+        var js = new AsyncOnlyJsRuntime(ctx.JSInterop.JSRuntime);
+        ctx.Services.AddSingleton<Microsoft.JSInterop.IJSRuntime>(js);
+        var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, ThreeWaypoints[..2]));
+
+        cut.Render(p => p.Add(x => x.Coords, ThreeWaypoints));
+        await Assert.That(ctx.JSInterop.Invocations["revealInElement"]).IsEmpty();
+        js.Tier.SetResult("");
+
+        cut.WaitForAssertion(() => ctx.JSInterop.VerifyInvoke("revealInElement"));
     }
 
     /// <summary>An IJSRuntime that is not in-process (as on a server or

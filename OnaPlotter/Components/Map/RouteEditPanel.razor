@@ -90,7 +90,7 @@
 
 <div class="route-edit-bar" @ref="_barRef">
     <input type="text" class="route-name-input" aria-label="Route name"
-           value="@Name" @oninput="OnNameInput" />
+           @bind:get="Name" @bind:set="NameChanged.InvokeAsync" @bind:event="oninput" />
     <span class="route-edit-stats">@Stats</span>
     @{
         bool canSave = HasEnoughPoints && !Saving;
@@ -248,16 +248,6 @@
     {
         int count = Coords?.Length ?? 0;
         if (_indices.Length != count) _indices = [.. Enumerable.Range(0, count)];
-    }
-
-    private async Task OnNameInput(ChangeEventArgs e)
-    {
-        // Don't mutate the [Parameter] directly - Blazor overwrites on
-        // the next parent render, which fights the user's typing if the
-        // parent state round-trip is slow. Just bubble the new value;
-        // the parent owns the state.
-        var newName = e.Value?.ToString() ?? "";
-        await NameChanged.InvokeAsync(newName);
     }
 
     private void ToggleCollapsed() => _collapsed = !IsCollapsed;

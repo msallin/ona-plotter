@@ -47,7 +47,7 @@
                         <span class="route-point-name">
                             <span class="route-point-number">@(row.Index + 1)</span>
                             <span class="route-point-label">@row.Label</span>
-                            @if (MarkOf(row.Index) is { } mark)
+                            @if (MarkOf(row.Index, points) is { } mark)
                             {
                                 <span class="route-point-mark route-point-mark-@mark">@mark</span>
                             }
@@ -62,41 +62,44 @@
                     </button>
                 </Virtualize>
             </div>
-            @if (Missing is { } missing)
+            @if (Missing(points) is { } missing)
             {
                 <p class="route-points-none" role="status">@missing</p>
             }
         }
         <div class="route-points-foot">
-            @if (_shown is not null && _chosen is { } index)
+            @if (_shown is not null)
             {
-                @* In full: its row may have cut it. *@
-                @if (_shown.Labels?[index] is { } label)
+                if (_chosen is { } index)
                 {
-                    <span class="route-points-chosen">@(index + 1) · @label</span>
-                }
-                @if (_shown.Next is null)
-                {
-                    <button class="map-btn active" @onclick="() => OnStart.InvokeAsync((_shown, index))">Start at WP @(index + 1)</button>
+                    @* In full: its row may have cut it. *@
+                    @if (_shown.Labels?[index] is { } label)
+                    {
+                        <span class="route-points-chosen">@(index + 1) · @label</span>
+                    }
+                    @if (_shown.Next is null)
+                    {
+                        <button class="map-btn active" @onclick="() => OnStart.InvokeAsync((_shown, index))">Start at WP @(index + 1)</button>
+                    }
+                    else
+                    {
+                        @if (index != _shown.Next)
+                        {
+                            <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(new(_shown, index))">
+                                Make WP @(index + 1) next
+                            </button>
+                        }
+                        @if (_shown.CanEndAt(index))
+                        {
+                            <button class="map-btn" disabled="@Stopping" title="Follow the route no further than this waypoint"
+                                    @onclick="() => OnEndAt.InvokeAsync((_shown, index))">End at WP @(index + 1)</button>
+                        }
+                    }
                 }
                 else
                 {
-                    @if (index != _shown.Next)
-                    {
-                        <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(new(_shown, index))">
-                            Make WP @(index + 1) next
-                        </button>
-                    }
-                    @if (_shown.CanEndAt(index))
-                    {
-                        <button class="map-btn" disabled="@Stopping" title="Follow the route no further than this waypoint"
-                                @onclick="() => OnEndAt.InvokeAsync((_shown, index))">End at WP @(index + 1)</button>
-                    }
+                    <span class="route-points-hint">Choose a waypoint</span>
                 }
-            }
-            else if (_shown is not null)
-            {
-                <span class="route-points-hint">Choose a waypoint</span>
             }
             <button class="map-btn route-points-close" @onclick="OnDismiss">Close</button>
         </div>
@@ -172,8 +175,8 @@
         // The foot takes room from the list for what is chosen.
         if (_reveal is not { } index || _shown is null) return;
         _reveal = null;
+        // Only a row in view can be chosen, so none above the first is revealed.
         int first = _showsPassed ? 0 : _shown.Next ?? 0;
-        if (index < first) return;
         double top = (index - first + (_shown.Next is > 0 ? 1 : 0)) * RowHeight;
         try { await JS.InvokeVoidAsync("revealInElement", _list, top, RowHeight); }
         catch (JSException) { }   // It stays where it is.
@@ -218,7 +221,7 @@
     }
 
     // The route card may still show the server's last word.
-    private string? Missing => _shown?.Next is not { } next || next >= _rows.All.Count ? null
+    private string? Missing(RoutePoints points) => points.Next is not { } next ? null
         : _rows.All[next].Progress switch
         {
             { Meters: null } => "No live position: distances and times are not known",
@@ -227,7 +230,7 @@
         };
 
     // A passage: its distances have four digits, or its hours three.
-    private bool IsLong => _rows.All is [.., { Progress: var last }]
+    private bool IsLong => _rows.All[^1].Progress is var last
         && (last.Meters is { } meters && Units.Distance.FromSi(meters) >= 999.95 || last.Seconds >= 100 * 3600);
 
     // A row as a screen reader says it, which has no heads to go by:
@@ -239,7 +242,7 @@
         if (row.Index < points.Next) Say("passed");
         else
         {
-            Say(MarkOf(row.Index));
+            Say(MarkOf(row.Index, points));
             if (row.Progress.Meters is { } meters) Say($"{Units.Distance.Text(meters)} {Units.Distance.Name}");
             if (points.Next is null) said.Append(" from the start");
             else if (row.Progress.Seconds is { } s) Say($"in {TimeTo(s)}, ETA {Format.Eta(s, _rows.AsOf)}");
@@ -252,8 +255,8 @@
         }
     }
 
-    private string? MarkOf(int index) =>
-        index == _shown?.Next ? "next" : _shown?.Next is null && index == _nearest ? "nearest" : null;
+    private string? MarkOf(int index, RoutePoints points) =>
+        index == points.Next ? "next" : points.Next is null && index == _nearest ? "nearest" : null;
 
     // "<1m", "42m", "3h05"
     private static string TimeTo(double? seconds) => seconds switch

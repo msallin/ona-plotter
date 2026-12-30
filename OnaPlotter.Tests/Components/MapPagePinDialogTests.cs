@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using AngleSharp.Dom;
 using Bunit;
 using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Services.Resources;
@@ -676,5 +677,315 @@ public class MapPagePinDialogTests
         // Its row stays, without the buttons for either.
         await page.Until(() => page.Cut.FindAll("button[title='Edit name, position and description'], button[title='Delete waypoint']").Count == 0);
         await Assert.That(page.Cut.FindAll("button[title='Center the map on this waypoint']")).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Waypoint_That_Is_A_Mob_One_By_Now_Is_Not_Edited_Although_The_Page_Still_Has_The_Old_One()
+    {
+        var page = new MapPageFixture(keepsResources: true);
+        await using var _ = page;
+        page.Kept("waypoints").Server["w1"] = JsonNode.Parse(StoredDock)!;
+        await page.RenderAsync();
+        var mob = JsonNode.Parse(StoredDock)!;
+        mob["feature"]!["properties"]!["isMob"] = true;
+
+        // The page takes the change up a moment after the store.
+        await page.Cut.InvokeAsync(() =>
+        {
+            page.Resources.HandleResourceDelta("waypoints", "w1", JsonSerializer.SerializeToElement(mob));
+            page.Cut.Instance.WaypointEdit("w1");
+        });
+
+        await Assert.That(page.Told).Contains("MOB waypoint 'Dock' cannot be edited (correlation preserved)");
+        await Assert.That(page.Cut.FindAll(Dialog)).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Waypoint_Deleted_A_Moment_Ago_Still_Opens_As_The_Page_Has_It()
+    {
+        var page = new MapPageFixture(keepsResources: true);
+        await using var _ = page;
+        page.Kept("waypoints").Server["w1"] = JsonNode.Parse(StoredDock)!;
+        await page.RenderAsync();
+        await page.ClickAsync("Layers panel");
+        await page.Cut.InvokeAsync(() => page.Cut.FindAll(".section-toggle")
+            .Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Waypoints")).ClickAsync(new()));
+        const string edit = "button[title='Edit name, position and description']";
+        await page.Until(() => page.Cut.FindAll(edit).Count == 1);
+
+        await page.Cut.InvokeAsync(() =>
+        {
+            var button = page.Cut.Find(edit);
+            page.Resources.HandleResourceDelta("waypoints", "w1", JsonDocument.Parse("null").RootElement);
+            return button.ClickAsync(new());
+        });
+
+        await Assert.That(page.Cut.FindAll(Dialog).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Save_On_A_Waypoint_Nothing_Was_Changed_On_Closes_The_Dialog_Without_A_Write()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(page.Told).Contains("Nothing was changed on the waypoint");
+        await Assert.That(page.Cut.FindAll(Dialog)).IsEmpty();
+        await Assert.That(server.Writes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Save_That_Breaks_Down_Is_Told_And_Keeps_The_Dialog()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        page.Waypoints.CreateHook = _ => throw new NotSupportedException("no such thing");
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Create Waypoint");
+        await EnterAsync(page, "Waypoint name", "Hanko");
+
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(page.Told).Contains("Save waypoint 'Hanko' failed");
+        await Assert.That(Entered(page, "Waypoint name")).IsEqualTo("Hanko");
+    }
+
+    [Test]
+    public async Task A_Save_That_Hangs_Is_Given_Up_With_A_Word_That_It_May_Have_Got_Through()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        server.Gate = new TaskCompletionSource().Task;
+        await EnterAsync(page, "Waypoint name", "Pier");
+        var save = page.ClickAsync("Save", Dialog);
+        await page.Until(() => server.Writes == 1);
+
+        page.Time.Advance(SaveGuard.Limit);
+        await save;
+
+        await page.Until(() => page.Told.Contains("No answer to the save. It may have been saved; saving again writes over it"));
+        await Assert.That(Entered(page, "Waypoint name")).IsEqualTo("Pier");
+    }
+
+    [Test]
+    public async Task An_Answer_That_Comes_As_The_Save_Is_Given_Up_Leaves_The_Dialog_To_The_Helm()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        page.Waypoints.CreateHook = wp =>
+        {
+            page.Time.Advance(SaveGuard.Limit);
+            return ResourceWriteResult<SignalkWaypoint>.Stored(new() { Id = wp.Id, Name = wp.Name, Latitude = wp.Latitude, Longitude = wp.Longitude });
+        };
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Create Waypoint");
+        await EnterAsync(page, "Waypoint name", "Pier");
+
+        await page.ClickAsync("Save", Dialog);
+
+        await page.Until(() => page.Told.Contains("Saved waypoint 'Pier'"));
+        await Assert.That(page.Cut.FindAll(Dialog).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Refusal_That_Comes_After_The_Dialog_Was_Closed_Offers_Nothing_To_Do_About_It()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        var answer = new TaskCompletionSource();
+        page.Answer = async request =>
+        {
+            await answer.Task;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.NotFound);
+        };
+        await EnterAsync(page, "Waypoint name", "Pier");
+        var save = page.ClickAsync("Save", Dialog);
+        await page.ClickAsync("Cancel", Dialog);
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains("Save waypoint 'Pier' failed: it is not on the server any more");
+    }
+
+    [Test]
+    public async Task A_Waypoint_Without_A_Position_That_Is_Gone_Cannot_Be_Made_Anew()
+    {
+        var page = new MapPageFixture(keepsResources: true);
+        await using var _ = page;
+        var server = page.Kept("waypoints");
+        server.Server["w1"] = JsonNode.Parse("""{"name":"Dock"}""")!;
+        await page.RenderAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.WaypointEdit("w1"));
+        server.Server.Remove("w1");
+        await EnterAsync(page, "Waypoint name", "Pier");
+
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(page.Told).Contains("Save waypoint 'Pier' failed: it is not on the server any more");
+    }
+
+    [Test]
+    public async Task A_New_Waypoint_Another_Client_Changed_After_A_Lost_Answer_Is_Not_Written_Over()
+    {
+        await using var page = await new MapPageFixture(keepsResources: true).RenderAsync();
+        var server = page.Kept("waypoints");
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Create Waypoint");
+        await EnterAsync(page, "Waypoint name", "Wreck");
+        server.BeforeAnswer = () => throw new HttpRequestException("connection lost");
+        await page.ClickAsync("Save", Dialog);
+        server.BeforeAnswer = null;
+        server.Server[server.Sent.Single().Id] = JsonNode.Parse(StoredDock)!;
+
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(page.Told).Contains("Save waypoint 'Wreck' failed: it was saved before and changed since; edit that one");
+        await Assert.That(server.Writes).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("Waypoint name", "Mine")]
+    [Arguments("Waypoint description", "Deep")]
+    public async Task What_Is_Changed_During_A_Save_Keeps_The_Dialog_And_Is_Not_Taken_Back(string field, string text)
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        var answer = new TaskCompletionSource();
+        server.Gate = answer.Task;
+        // A blank name is sent as a default one, and only the description is
+        // changed in the other case.
+        await EnterAsync(page, field == "Waypoint name" ? "Waypoint name" : "Waypoint description", " ");
+        var save = page.ClickAsync("Save", Dialog);
+        await page.Until(() => server.Writes == 1);
+        await EnterAsync(page, field, text);
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains("What you changed while the waypoint was being saved is not saved yet");
+        await Assert.That(Entered(page, field)).IsEqualTo(text);
+    }
+
+    // One half of the position, or one that cannot be read.
+    [Test]
+    [Arguments("Latitude", "10 N")]
+    [Arguments("Longitude", "10 E")]
+    [Arguments("Latitude", "north")]
+    public async Task A_Position_Changed_During_A_Save_Keeps_The_Dialog_To_Save_It(string half, string text)
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        var answer = new TaskCompletionSource();
+        server.Gate = answer.Task;
+        await EnterAsync(page, "Waypoint description", "Deep");
+        var save = page.ClickAsync("Save", Dialog);
+        await page.Until(() => server.Writes == 1);
+        await TypeAsync(page, half, text);
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains("What you changed while the waypoint was being saved is not saved yet");
+        await Assert.That(page.Cut.FindAll(Dialog).Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Save_Answered_After_The_Dialog_Was_Closed_Leaves_The_One_Opened_Since()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        var answer = new TaskCompletionSource();
+        server.Gate = answer.Task;
+        await EnterAsync(page, "Waypoint description", "Deep");
+        var save = page.ClickAsync("Save", Dialog);
+        await page.Until(() => server.Writes == 1);
+        await page.ClickAsync("Cancel", Dialog);
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Note");
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains("Saved waypoint 'Dock'");
+        await Assert.That(Entered(page, "Note title")).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task A_Name_Left_Blank_Shows_The_One_It_Was_Saved_Under_When_The_Dialog_Stays()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        var answer = new TaskCompletionSource();
+        server.Gate = answer.Task;
+        await EnterAsync(page, "Waypoint name", " ");
+        var save = page.ClickAsync("Save", Dialog);
+        await page.Until(() => server.Writes == 1);
+        await EnterAsync(page, "Waypoint description", "Deep");
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(Entered(page, "Waypoint name")).IsEqualTo(server.Sent.Single().Body["name"]!.GetValue<string>());
+    }
+
+    /// <summary>The helm is told where each of the two places is, also when
+    /// one is none.</summary>
+    [Test]
+    public async Task A_Waypoint_Another_Client_Took_The_Position_Off_Is_Told_As_Moved()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        server.Server["w1"]!.AsObject().Remove("feature");
+        await TypeAsync(page, "Latitude", "10 N");
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(page.Told).Contains(m => m.Contains("another plotter moved it to ")
+            && m.Contains("Save again to move it to 10°00.000'N"));
+    }
+
+    [Test]
+    public async Task A_Move_Told_After_The_Position_Was_Cleared_Names_None()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        server.Server["w1"]!["feature"]!["geometry"]!["coordinates"] = new JsonArray(9, 47.5);
+        var read = new TaskCompletionSource();
+        page.Answer = async request =>
+        {
+            await read.Task;
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new StringContent(server.Server["w1"]!.ToJsonString()),
+            };
+        };
+        await TypeAsync(page, "Latitude", "10 N");
+        var save = page.ClickAsync("Save", Dialog);
+        await TypeAsync(page, "Latitude", "");
+
+        read.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains(m => m.Contains("Save again to move it to --, or cancel"));
+    }
+
+    [Test]
+    public async Task A_Half_Read_As_A_Latitude_Is_Told_As_That_And_Braces_Pasted_Into_A_Note_Title_Stay_Its_Title()
+    {
+        var (page, _) = await EditDockAsync();
+        await using var _1 = page;
+        await TypeAsync(page, "Latitude", "47 38");
+        await Assert.That(page.Cut.Find("#position-reading").TextContent).StartsWith("Read as latitude: ");
+        await page.ClickAsync("Cancel", Dialog);
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Note");
+
+        await page.Cut.InvokeAsync(() =>
+        {
+            _ = page.Cut.Find("[aria-label='Note title']").PasteAsync(new());
+            _ = page.Cut.Find("[aria-label='Note title']").InputAsync(new() { Value = SharedMob });
+        });
+
+        await Assert.That(Entered(page, "Note title")).IsEqualTo(SharedMob);
     }
 }

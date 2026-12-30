@@ -1,7 +1,9 @@
+using OnaPlotter.Models;
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bunit;
+using Microsoft.JSInterop;
 using OnaPlotter.Services;
 using OnaPlotter.Tests.Services.Resources;
 using OnaPlotter.Utilities;
@@ -160,6 +162,34 @@ public class MapPageEditTests
         await Assert.That(page.Confirmations.LastMessage).StartsWith($"Discard {What(name)} in progress");
         await Assert.That(OpenName(page)).IsNull();
         await Assert.That(DraftsKept(page)).IsEqualTo(0);
+        await save;
+    }
+
+    [Test]
+    public async Task A_Saved_Route_Is_Closed_And_The_Page_Left_Without_A_Question_While_Its_Start_Has_No_Answer()
+    {
+        await using var page = NewPage();
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        bool isAsked = false;
+        page.Answer = request =>
+        {
+            if (request.Method != HttpMethod.Put || !request.RequestUri!.AbsolutePath.EndsWith("/course/activeRoute")) return null;
+            isAsked = true;
+            return answer.Task;
+        };
+        await page.RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        var stored = new TaskCompletionSource();
+        var save = await HoldSaveAsync(page, page.Kept("routes"), stored.Task, "Save & Go");
+        await page.Cut.InvokeAsync(stored.SetResult);
+        await page.Until(() => isAsked);
+        await Assert.That(OpenName(page)).IsNull();
+
+        await page.Cut.InvokeAsync(() => page.GoTo("resources"));
+
+        await Assert.That(page.Confirmations.LastMessage).IsNull();
+        await page.Cut.InvokeAsync(() => answer.SetResult(new(HttpStatusCode.OK) { Content = new StringContent("{}") }));
         await save;
     }
 
@@ -832,6 +862,688 @@ public class MapPageEditTests
                 page.Bridge.Frame();
             });
             page.PassDataTick();
+        }
+    }
+
+    [Test]
+    public async Task A_New_Route_Is_Named_For_The_Day_With_A_Number_When_A_Route_Has_That_Name()
+    {
+        await using var page = NewPage();
+        string today = $"Route {page.Time.GetLocalNow():yyyyMMdd}";
+        page.Kept("routes").Server["r2"] = Route(today, "[[8.0,47.2],[8.1,47.3]]");
+        page.Kept("routes").Server["r3"] = JsonNode.Parse("""{"feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[8,47],[8,48]]}}}""")!;
+        await page.RenderAsync();
+
+        await NewRouteAsync(page);
+
+        await Assert.That(OpenName(page)).IsEqualTo($"{today} (2)");
+    }
+
+    [Test]
+    public async Task Save_On_A_Route_Nothing_Was_Changed_On_Ends_The_Edit_Without_A_Write()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains("Nothing was changed on the route");
+        await Assert.That(OpenName(page)).IsNull();
+        await Assert.That(page.Kept("routes").Writes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Save_On_A_Region_Nothing_Was_Changed_On_Ends_The_Edit_Without_A_Write()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Reef);
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains("Nothing was changed on the region");
+        await Assert.That(OpenName(page)).IsNull();
+        await Assert.That(page.Kept("regions").Writes).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(Harbour)]
+    [Arguments(Reef)]
+    public async Task A_Question_About_An_Edit_Is_Answered_To_Nobody_Once_The_Page_Is_Left(string name)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        await NameAsync(page, "Changed");
+        page.Confirmations.Holds = true;
+        var cancel = page.ClickAsync("Cancel", Bar);
+        await page.Until(() => page.Confirmations.IsPending);
+
+        await page.LeaveAsync();
+        page.Confirmations.Resolve(true);
+        await cancel;
+
+        await Assert.That(page.Told).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(Harbour, Reef)]
+    [Arguments(Reef, Harbour)]
+    [Arguments(Harbour, Harbour)]
+    [Arguments(Reef, Reef)]
+    public async Task A_Yes_To_The_Question_About_An_Edit_That_Has_Gone_Meanwhile_Ends_No_Other(string name, string other)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        await NameAsync(page, "Changed");
+        page.Confirmations.Holds = true;
+        var cancel = page.ClickAsync("Cancel", Bar);
+        await page.Until(() => page.Confirmations.IsPending);
+        page.Confirmations.Holds = false;
+        await EditAsync(page, other);
+
+        await page.Cut.InvokeAsync(() => page.Confirmations.Resolve(true));
+        await cancel;
+
+        await Assert.That(OpenName(page)).IsEqualTo(other);
+    }
+
+    /// <summary>The active route's line is drawn by the page's start otherwise,
+    /// which is not through yet.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task An_Edit_That_Ends_While_The_Resources_Are_Drawn_Has_The_Active_Route_Fetched_And_Drawn(bool isDrawingBroken)
+    {
+        await using var page = NewPage();
+        page.Kept("waypoints").Server["w1"] = JsonNode.Parse("""
+            {"name":"Dock","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8.0,47.0]},"properties":{}}}
+            """)!;
+        var engine = new TaskCompletionSource();
+        page.EngineGate = engine.Task;
+        await page.OpenAsync();
+        await page.ReceiveAsync("vessels.self", ("navigation.course.activeRoute",
+            """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":2,"reverse":false}"""));
+        if (isDrawingBroken) page.Fail("SetActiveRoute");
+        int reads = 0;
+        page.Kept("routes").BeforeRead = () => reads++;
+        int? readByTheEnd = null;
+        page.During("AddWaypointMarker", () =>
+        {
+            if (readByTheEnd is not null) return;
+            _ = page.Cut.Instance.EditRouteById("r2");
+            _ = page.Cut.Instance.OnKeyShortcut("escape");
+            readByTheEnd = reads;
+        });
+
+        await page.Cut.InvokeAsync(engine.SetResult);
+        await page.Until(() => readByTheEnd is not null);
+
+        await Assert.That(readByTheEnd).IsEqualTo(1);
+        await Assert.That(OpenName(page)).IsNull();
+        await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+    }
+
+    [Test]
+    public async Task The_Route_The_Helm_Saw_Opens_When_It_Is_Deleted_While_He_Is_Asked()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Reef);
+        await NameAsync(page, "Changed");
+        page.Confirmations.WhileAsked = () => page.Resources.HandleResourceDelta("routes", "r1",
+            JsonDocument.Parse("null").RootElement);
+
+        await EditAsync(page, Harbour);
+
+        await Assert.That(OpenName(page)).IsEqualTo(Harbour);
+    }
+
+    [Test]
+    [Arguments(Harbour, "no readable geometry")]
+    [Arguments(Reef, "cannot be edited here")]
+    public async Task What_Is_Changed_Into_Something_That_Cannot_Be_Edited_While_The_Helm_Is_Asked_Is_Not_Opened(
+        string name, string told)
+    {
+        await using var page = await NewPage().RenderAsync();
+        string open = name == Reef ? Harbour : Reef;
+        await EditAsync(page, open);
+        await NameAsync(page, "Changed");
+        page.Confirmations.WhileAsked = () => page.Resources.HandleResourceDelta(
+            name == Reef ? "regions" : "routes", name == Reef ? "g1" : "r1",
+            JsonSerializer.SerializeToElement(name == Reef
+                ? Region(Reef, $"[{Ring},{Unreadable}]")
+                : Route(Harbour, "[[8.0,47.0]]")));
+
+        await EditAsync(page, name);
+
+        await Assert.That(page.Told).Contains(m => m.Contains(told));
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    public async Task A_Region_Deleted_While_The_Helm_Is_Asked_Opens_As_He_Saw_It()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        page.Confirmations.WhileAsked = () => page.Resources.HandleResourceDelta("regions", "g1",
+            JsonDocument.Parse("null").RootElement);
+
+        await EditAsync(page, Reef);
+
+        await Assert.That(OpenName(page)).IsEqualTo(Reef);
+    }
+
+    [Test]
+    public async Task Of_A_Region_With_Several_Outlines_The_First_Is_Edited_And_The_Helm_Is_Told()
+    {
+        await using var page = NewPage();
+        const string second = "[[[9.0,47.0],[9.1,47.0],[9.1,47.1],[9.0,47.0]]]";
+        page.Kept("regions").Server["g1"] = JsonNode.Parse($$"""
+            {"feature":{"type":"Feature","properties":{},
+             "geometry":{"type":"MultiPolygon","coordinates":[{{Ring}},{{second}}] } } }
+            """)!;
+        await page.RenderAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.EditRegion("g1"));
+
+        await Assert.That(page.Told).Contains("Editing the first ring only (multi-ring not yet supported)");
+        await Assert.That(OpenName(page)).IsEqualTo("");
+
+        page.Kept("regions").Server.Remove("g1");
+        await page.ClickAsync("Remove vertex 1");
+        await page.ClickAsync("Save", Bar);
+        await Assert.That(page.Told).Contains(m => m.EndsWith(
+            "Save again to store this outline as a new region, without the other polygons and holes of the old one"));
+    }
+
+    [Test]
+    public async Task A_Region_Without_An_Outline_Is_Refused_With_That_Reason()
+    {
+        await using var page = NewPage();
+        page.Kept("regions").Server["g2"] = Region("Empty", "[]");
+        await page.RenderAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.EditRegion("g2"));
+
+        await Assert.That(page.Told).Contains("Region 'Empty' has no outline that can be edited");
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    public async Task No_Edit_Starts_Before_The_Chart_Is_There()
+    {
+        await using var page = NewPage();
+        page.EngineGate = new TaskCompletionSource().Task;
+        await page.OpenAsync();
+
+        await page.ClickAsync("Add waypoint / note / region / route at map centre");
+        await page.ClickAsync("Route", ".ctrl-more-menu");
+
+        await Assert.That(page.Told).Contains("The chart is not ready yet; try again in a moment");
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    public async Task An_Unknown_Route_To_Edit_Is_Told_Of()
+    {
+        await using var page = await NewPage().RenderAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.EditRouteById("gone"));
+
+        await Assert.That(page.Told).Contains("Route not found");
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    public async Task The_Names_Of_The_Points_Follow_Them_Through_The_Edit()
+    {
+        await using var page = NewPage();
+        var route = Route(Harbour, "[[8.0,47.0],[8.1,47.1]]");
+        route["feature"]!["properties"]!["coordinatesMeta"] = JsonNode.Parse("""[{"name":"Buoy A"},{"name":"WP2"}]""");
+        page.Kept("routes").Server["r1"] = route;
+        await page.RenderAsync();
+        await EditAsync(page, Harbour);
+
+        await page.ClickAsync("Reverse waypoint order", Bar);
+
+        var rows = page.Cut.FindAll(".route-edit-wp-row");
+        await Assert.That(rows.Select(r => r.QuerySelector(".route-edit-wp-label")?.TextContent))
+            .IsEquivalentTo([null, "Buoy A"]);
+    }
+
+    [Test]
+    public async Task A_Look_At_The_Drawing_That_Comes_After_The_Edit_Ended_Does_Nothing()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await page.Cut.InvokeAsync(() => page.Layers.Edit.ReverseEditRoute());
+        await page.Cut.InvokeAsync(async () => { page.Bridge.Frame(); await Task.Yield(); });
+        await page.Cut.InvokeAsync(() => page.Layers.Edit.ReverseEditRoute());
+        await page.Cut.InvokeAsync(() => page.Bridge.Frame());
+        page.Confirmations.AutoConfirm = true;
+        await page.ClickAsync("Cancel", Bar);
+
+        page.PassDataTick();
+        await page.Cut.InvokeAsync(Task.Yield().GetAwaiter().GetResult);
+
+        await Assert.That(OpenName(page)).IsNull();
+        await Assert.That(page.Told).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(Harbour, "Add at least 2 waypoints before saving")]
+    [Arguments(Reef, "Add at least 3 vertices before saving")]
+    public async Task A_Drawing_That_Lost_Points_The_Panel_Has_Not_Seen_Yet_Is_Not_Saved_Short(string name, string told)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        await NameAsync(page, "Changed");
+        // No frame since: the panel still shows what was there.
+        await page.Cut.InvokeAsync(() =>
+        {
+            if (name == Reef)
+            {
+                page.Layers.Edit.RemovePolygonEditVertex(0);
+                page.Layers.Edit.RemovePolygonEditVertex(0);
+            }
+            else page.Layers.Edit.RemoveRouteEditWaypoint(0);
+        });
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains(told);
+        await Assert.That(ServerOf(page, name).Writes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Save_Given_Up_While_The_Draft_Is_Written_Writes_Nothing_To_The_Server()
+    {
+        var storage = new HeldStorage();
+        await using var page = await NewPage(storage).RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        storage.IsHeld = true;
+        var save = page.ClickAsync("Save", Bar);
+        page.Time.Advance(SaveGuard.SlowAfter);
+
+        await page.ClickAsync("Stop waiting", Bar);
+        await save;
+
+        await Assert.That(page.Told).Contains(m => m.Contains("It may have been saved"));
+        await Assert.That(page.Kept("routes").Writes).IsEqualTo(0);
+        await Assert.That(OpenName(page)).IsEqualTo("Changed");
+    }
+
+    [Test]
+    public async Task A_Draft_That_Cannot_Be_Kept_Does_Not_Stop_The_Save()
+    {
+        var storage = new HeldStorage { IsFull = true };
+        await using var page = await NewPage(storage).RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains("Saved route 'Changed' (2 waypoints)");
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    public async Task A_Save_The_Server_Refuses_After_The_Chart_Was_Left_Says_That_The_Work_Is_Kept()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        var answer = new TaskCompletionSource();
+        var others = page.Answer!;
+        bool isAsked = false;
+        page.Answer = request => request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.EndsWith("/r1")
+            ? RefuseLaterAsync()
+            : others(request);
+        var save = page.ClickAsync("Save", Bar);
+        await page.Until(() => isAsked);
+        await page.LeaveAsync();
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Failed to save route:")
+            && m.EndsWith(". It is kept, and offered again the next time the chart opens"));
+
+        async Task<HttpResponseMessage> RefuseLaterAsync()
+        {
+            isAsked = true;
+            await answer.Task;
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        }
+    }
+
+    [Test]
+    public async Task A_New_Route_Saved_After_The_Chart_Was_Left_Says_Where_To_Switch_It_On()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Night run");
+        var answer = new TaskCompletionSource();
+        var save = await HoldSaveAsync(page, page.Kept("routes"), answer.Task, "Save copy");
+        await page.LeaveAsync();
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains("Saved route 'Night run' (2 waypoints); switch it on in Layers");
+    }
+
+    [Test]
+    public async Task Save_And_Go_Does_Not_Start_A_Route_Whose_Waypoints_Another_Client_Changed()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        page.Kept("routes").Server["r1"] = Route(Harbour, "[[8.0,47.0],[8.05,47.0],[8.1,47.1]]");
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await Assert.That(page.Told).Contains(m => m.Contains("its waypoints were changed on another plotter"));
+        await Assert.That(_courses).IsEmpty();
+    }
+
+    [Test]
+    public async Task Save_And_Go_Starts_Nothing_When_The_Drawing_Changed_During_The_Save()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        var answer = new TaskCompletionSource();
+        var save = await HoldSaveAsync(page, page.Kept("routes"), answer.Task, "Save & Go");
+        await NameAsync(page, "Changed twice");
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains(
+            "What you changed while the route was being saved is not saved yet, and navigation was not started");
+        await Assert.That(_courses).IsEmpty();
+        await Assert.That(OpenName(page)).IsEqualTo("Changed twice");
+    }
+
+    [Test]
+    public async Task A_New_Route_Another_Client_Changed_Since_Its_Save_Is_Stored_Beside_It()
+    {
+        await using var page = await NewPage().RenderAsync();
+        var routes = page.Kept("routes");
+        await NewRouteAsync(page);
+        await page.TapChartAsync(200, 200);
+        await page.TapChartAsync(400, 400);
+        routes.BeforeAnswer = () => throw new HttpRequestException("connection lost");
+        await page.ClickAsync("Save", Bar);
+        routes.BeforeAnswer = null;
+        var (id, sent) = routes.Sent.Single();
+        routes.Server[id] = Route("Theirs", "[[9.0,47.0],[9.1,47.1]]");
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains(m => m.EndsWith("Save again to store this drawing beside it"));
+        await Assert.That(OpenName(page)).IsNotNull();
+    }
+
+    [Test]
+    public async Task Save_And_Go_Says_When_The_Server_Refuses_The_Start_Without_A_Reason()
+    {
+        await using var page = NewPage();
+        page.Answer = request => request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.EndsWith("/course/activeRoute")
+            ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("""{"message":""}""") })
+            : null;
+        await page.RenderAsync();
+        await EditAsync(page, Harbour);
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await Assert.That(page.Told).Contains("Route saved but couldn't start navigation: tap the route in Layers to activate");
+    }
+
+    [Test]
+    public async Task A_Start_That_Hangs_Is_Given_Up_With_A_Word_On_What_To_Look_At()
+    {
+        await using var page = NewPage();
+        bool isAsked = false;
+        page.Answer = request =>
+        {
+            if (request.Method != HttpMethod.Put || !request.RequestUri!.AbsolutePath.EndsWith("/course/activeRoute")) return null;
+            isAsked = true;
+            return new TaskCompletionSource<HttpResponseMessage>().Task;
+        };
+        await page.RenderAsync();
+        await EditAsync(page, Harbour);
+        var save = page.ClickAsync("Save & Go", Bar);
+        await page.Until(() => isAsked);
+        page.Time.Advance(SaveGuard.Limit);
+        await save;
+
+        await page.Until(() => page.Told.Any(m => m.StartsWith("The route is saved, but what follows the save got no answer")));
+        await Assert.That(page.Told).DoesNotContain(m => m.StartsWith("Route saved, but start navigation"));
+    }
+
+    [Test]
+    public async Task A_Waypoint_Removed_In_The_Panel_Leaves_The_Drawing()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        await page.Until(() => page.Cut.FindAll(".route-edit-wp-remove").Count == 2);
+
+        await page.ClickElementAsync("button[title='Remove waypoint 1']");
+
+        await Assert.That(page.Layers.Edit.GetEditRouteState()!.Coords.Length).IsEqualTo(1);
+        await Assert.That(page.Cut.Find(Bar).TextContent).Contains("1 WP");
+    }
+
+    [Test]
+    public async Task A_Route_Without_A_Name_Opens_With_The_Name_Left_Empty()
+    {
+        await using var page = NewPage();
+        page.Kept("routes").Server["r3"] = JsonNode.Parse("""
+            {"feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[8.0,47.0],[8.1,47.1]]}}}
+            """)!;
+        await page.RenderAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.EditRouteById("r3"));
+
+        await Assert.That(OpenName(page)).IsEqualTo("");
+    }
+
+    // The panel keeps what it last read: a chart that lost the drawing is no
+    // change to ask about.
+    [Test]
+    [Arguments(Harbour)]
+    [Arguments(Reef)]
+    public async Task An_Edit_Whose_Drawing_Is_Lost_Is_Cancelled_By_What_The_Panel_Shows(string name)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        page.LoseDrawing();
+
+        await page.ClickAsync("Cancel", Bar);
+
+        await Assert.That(page.Confirmations.LastMessage).IsNull();
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    [Arguments(Harbour, "/r1", "Save route")]
+    [Arguments(Reef, "/g1", "Save region 'Changed'")]
+    public async Task A_Save_That_Breaks_Down_Is_Told_And_Keeps_The_Edit(string name, string path, string told)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        await NameAsync(page, "Changed");
+        page.Answer = request => request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.EndsWith(path)
+            ? throw new NotSupportedException("boom")
+            : null;
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith(told));
+        await Assert.That(OpenName(page)).IsEqualTo("Changed");
+    }
+
+    [Test]
+    public async Task A_Start_That_Breaks_Down_Is_Told_With_The_Route_Saved()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        page.Answer = request => request.Method == HttpMethod.Put && request.RequestUri!.AbsolutePath.EndsWith("/course/activeRoute")
+            ? throw new NotSupportedException("boom")
+            : null;
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Route saved, but start navigation"));
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    public async Task Save_And_Go_On_An_Unchanged_Route_Answered_Too_Late_Starts_Nothing()
+    {
+        await using var page = new MapPageFixture();
+        page.Routes.Routes.Add(new SignalkRoute
+        {
+            Id = "r1",
+            Name = Harbour,
+            Feature = Route(Harbour, "[[8.0,47.0],[8.1,47.1]]")["feature"].Deserialize<GeoJsonFeature>(JsonSerializerOptions.Web),
+        });
+        page.Routes.UpdateHook = _ =>
+        {
+            page.Time.Advance(SaveGuard.Limit);
+            return Task.CompletedTask;
+        };
+        await page.RenderAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.EditRouteById("r1"));
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await page.Until(() => page.Told.Any(m => m.StartsWith("The save that got no answer went through after all")));
+        await Assert.That(OpenName(page)).IsEqualTo(Harbour);
+    }
+
+    [Test]
+    public async Task A_Save_Given_Up_While_Its_Draft_Is_Cleared_Leaves_The_Edit_Open()
+    {
+        var storage = new HeldStorage();
+        await using var page = await NewPage(storage).RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        var answer = new TaskCompletionSource();
+        var save = await HoldSaveAsync(page, page.Kept("routes"), answer.Task);
+        var cleared = new TaskCompletionSource();
+        storage.Gate = cleared.Task;
+        answer.SetResult();
+        await page.Until(() => storage.IsWaiting);
+
+        page.Time.Advance(SaveGuard.Limit);
+        await page.Cut.InvokeAsync(cleared.SetResult);
+        await save;
+
+        await page.Until(() => page.Told.Any(m => m.StartsWith("Saved route 'Changed'")));
+        await Assert.That(OpenName(page)).IsEqualTo("Changed");
+    }
+
+    // Save & Go on a route nothing was changed on has no draft to speak of.
+    [Test]
+    public async Task Leaving_While_An_Unchanged_Route_Is_Being_Saved_Is_Asked_About_The_Route()
+    {
+        await using var page = new MapPageFixture();
+        page.Routes.Routes.Add(new SignalkRoute
+        {
+            Id = "r1",
+            Name = Harbour,
+            Feature = Route(Harbour, "[[8.0,47.0],[8.1,47.1]]")["feature"].Deserialize<GeoJsonFeature>(JsonSerializerOptions.Web),
+        });
+        var answer = new TaskCompletionSource();
+        bool isAsked = false;
+        page.Routes.UpdateHook = _ =>
+        {
+            isAsked = true;
+            return answer.Task;
+        };
+        await page.RenderAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.EditRouteById("r1"));
+        var save = page.ClickAsync("Save & Go", Bar);
+        await page.Until(() => isAsked);
+
+        await page.Cut.InvokeAsync(() => page.GoTo("resources"));
+
+        await Assert.That(page.Confirmations.LastMessage).StartsWith("The route is still being saved. Leave?");
+        await page.Cut.InvokeAsync(answer.SetResult);
+        await save;
+    }
+
+    [Test]
+    public async Task A_Discarded_Route_Is_Off_The_Screen_While_Its_Draft_Is_Being_Cleared()
+    {
+        var storage = new HeldStorage();
+        await using var page = await NewPage(storage).RenderAsync();
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        page.Kept("routes").BeforeAnswer = () => throw new HttpRequestException("connection lost");
+        await page.ClickAsync("Save", Bar);
+        var cleared = new TaskCompletionSource();
+        storage.Gate = cleared.Task;
+        page.Confirmations.Holds = true;
+        var cancel = page.ClickAsync("Cancel", Bar);
+        await page.Until(() => page.Confirmations.IsPending);
+
+        await page.Cut.InvokeAsync(() => page.Confirmations.Resolve(true));
+        await page.Until(() => storage.IsWaiting);
+
+        await Assert.That(OpenName(page)).IsNull();
+        await page.Cut.InvokeAsync(cleared.SetResult);
+        await cancel;
+    }
+
+    private static async Task NewRouteAsync(MapPageFixture page)
+    {
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Route");
+    }
+
+    /// <summary>A storage whose writes of the drafts hang, or find no
+    /// room.</summary>
+    private sealed class HeldStorage : InMemoryKv, IKeyValueStore
+    {
+        public HeldStorage()
+        {
+            Values["hints.welcome.v1.dismissed"] = "1";
+            Values["hints.mapLongPress.v1.dismissed"] = "1";
+        }
+
+        public bool IsHeld { get; set; }
+        public bool IsFull { get; set; }
+        /// <summary>Holds a write back until it is done, its caller's
+        /// patience or not.</summary>
+        public Task Gate { get; set; } = Task.CompletedTask;
+        public bool IsWaiting { get; private set; }
+
+        public override async Task SetAsync(string key, string value, CancellationToken ct = default)
+        {
+            if (key == RouteDraftStore.StorageKey)
+            {
+                if (IsFull) throw new JSException("QuotaExceededError");
+                if (IsHeld) await Task.Delay(Timeout.Infinite, ct);
+                await PassAsync();
+            }
+            await base.SetAsync(key, value, ct);
+        }
+
+        // The last draft goes with its key.
+        public override async Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            if (key == RouteDraftStore.StorageKey) await PassAsync();
+            await base.RemoveAsync(key, ct);
+        }
+
+        private Task PassAsync()
+        {
+            IsWaiting |= !Gate.IsCompleted;
+            return Gate;
         }
     }
 }

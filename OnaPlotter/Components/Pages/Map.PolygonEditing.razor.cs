@@ -78,10 +78,9 @@ public partial class Map
 
     /// <summary>Ends the open edit, which asks the helm when that loses
     /// something. False when it goes on.</summary>
-    private async Task<bool> CancelPolygonEdit()
+    private async Task<bool> CancelPolygonEdit(RegionEditSession edit)
     {
-        if (_regionEdit is not { } edit) return true;
-        if (!await MayEndEditAsync("region", RegionSaves, () => _regionEdit,
+        if (!await MayEndEditAsync("region", RegionSaves, edit, () => _regionEdit,
                 () => _regionEdit!.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords),
                 () => $"{polygonEditCoords.Length} vertices")) return false;
         if (ReferenceEquals(_regionEdit, edit)) EndPolygonEdit();
@@ -106,7 +105,7 @@ public partial class Map
     /// <summary>Reads the drawing into the panel.</summary>
     private void MirrorRegion()
     {
-        if (!polygonEditMode || Layers.Edit.GetPolygonEditCoords() is not { } coords) return;
+        if (Layers.Edit.GetPolygonEditCoords() is not { } coords) return;
         if (StoredPoints.Same(coords, polygonEditCoords)) return;
         polygonEditCoords = coords;
         polygonEditStats = RegionStats(coords);
@@ -125,7 +124,8 @@ public partial class Map
     // still there to correct or to save again, and Cancel is one tap away.
     private async Task SavePolygonRegionInner(CancellationToken ct)
     {
-        if (_regionEdit is not { } edit) return;
+        // Only the panel saves, which is there while an edit is open.
+        var edit = _regionEdit!;
         string entered = polygonEditName;
         string name = edit.NameToSave(entered, $"Region {Time.GetLocalNow():yyyyMMdd-HHmm}");
         bool isHazard = polygonEditIsHazard;

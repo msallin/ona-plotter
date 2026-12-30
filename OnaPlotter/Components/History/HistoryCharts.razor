@@ -35,9 +35,9 @@
                    class="d-flex align-items-center gap-2 history-charts-item @(renderable ? "" : "chart-item-unsupported")"
                    title="@refusal">
                 <input type="checkbox"
-                       checked="@_enabled.Contains(chart.Identifier)"
+                       @bind:get="_enabled.Contains(chart.Identifier)"
                        disabled="@(!renderable)"
-                       @onchange="e => Toggle(chart, e.Value is true)" />
+                       @bind:set="on => Toggle(chart, on)" />
                 <span>@chart.Name</span>
                 @if (badge is not null)
                 {

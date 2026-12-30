@@ -675,6 +675,117 @@ public class HistoryMapLifecycleTests
         public event Action? BuiltInsChanged { add { } remove { } }
     }
 
+    [Test]
+    public async Task The_Open_Trip_Acts_On_Itself_And_Closes()
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        var asked = new FakeConfirmationService();
+        ctx.Services.AddSingleton<IConfirmationService>(asked);
+        var files = ctx.JSInterop.SetupModule("./js/platform/fileTransfer.js");
+        files.Mode = JSRuntimeMode.Loose;
+        // The share service takes its module when it is made, so it is made after the setup.
+        ctx.Services.AddSingleton(sp => new ShareService(ctx.JSInterop.JSRuntime, sp.GetRequiredService<IToastService>()));
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Requests == 1);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(Trip(47)));
+        await cut.InvokeAsync(() => cut.Find(".history-trip-row").ClickAsync(new()));
+        var detail = cut.FindComponent<Stub<TripDetailPanel>>().Instance.Parameters;
+
+        await cut.InvokeAsync(() => detail.Get(p => p.OnSave).InvokeAsync());
+        await Assert.That(asked.LastMessage).StartsWith("Save this trip (59m00s");
+        await cut.InvokeAsync(() => detail.Get(p => p.OnExport).InvokeAsync());
+        await Assert.That(asked.LastMessage).IsEqualTo("Export this trip as which format?");
+        await cut.InvokeAsync(() => detail.Get(p => p.OnShare).InvokeAsync());
+        await Assert.That(files.Invocations["shareOrCopy"].Count).IsEqualTo(1);
+        await cut.InvokeAsync(() => detail.Get(p => p.OnClose).InvokeAsync());
+
+        await Assert.That(cut.FindComponents<Stub<TripDetailPanel>>()).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Page_Is_Used_While_Its_Map_Is_Still_On_The_Way()
+    {
+        var load = new TaskCompletionSource<IGlBridge>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var settings = new FakeSettings();
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(() => load.Task, api, new FakeChartApi(), settings);
+        var signalk = ctx.Services.GetRequiredService<SignalkClient>();
+        var cut = ctx.Render<History>();
+        await cut.InvokeAsync(() => signalk.ProcessMessage(Fix(47)));
+        var tap = LoadAsync(cut);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(Trip(47)));
+        await tap;
+
+        await cut.InvokeAsync(() => { settings.NightMode = true; settings.InvokeOnSettingsChanged(); });
+        await TapAsync(cut, "Boat");
+        await cut.InvokeAsync(() => cut.Find(".history-scrub").InputAsync(new() { Value = "5" }));
+        await TapAsync(cut, "Table");
+        await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Open").ClickAsync(new()));
+
+        var gl = new FakeGlBridge();
+        load.SetResult(gl);
+        await Eventually.Is(() => gl.Events is not null);
+        // Behind the rest of the map's start: a frame of the test's would else run into it.
+        await cut.InvokeAsync(() => { });
+        await Eventually.Is(() => Lines(gl) == 1);
+        await Assert.That(cut.Find(".history-scrub").GetAttribute("value")).IsEqualTo("5");
+    }
+
+    [Test]
+    public async Task The_Map_Opens_On_The_Boat_And_A_Tap_Of_A_Trip_That_Is_Not_There_Opens_Nothing()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new NoTrackApi(), new FakeChartApi());
+        ctx.Services.GetRequiredService<SignalkClient>().ProcessMessage(Fix(50));
+
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null);
+        await cut.InvokeAsync(() => cut.Instance.OpenTripDetailFromMap(0));
+        await cut.InvokeAsync(() => cut.Instance.OpenTripDetailFromMap(-1));
+
+        await Assert.That(ctx.Renderer.UnhandledException.IsCompleted).IsFalse();
+        await Assert.That(cut.FindComponents<Stub<TripDetailPanel>>()).IsEmpty();
+        await cut.InvokeAsync(async () =>
+        {
+            gl.Settle();
+            gl.Pointer(PointerEventType.Move, 1, gl.Width / 2, gl.Height / 2, PointerKind.Mouse, buttons: 0);
+            gl.Settle();
+            await Assert.That(gl.Tooltip).IsEqualTo(HistoryMap.BoatTooltip);
+        });
+    }
+
+    [Test]
+    public async Task Without_A_Fix_The_Boat_Button_Does_Nothing()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new NoTrackApi(), new FakeChartApi());
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null);
+
+        await TapAsync(cut, "Boat");
+
+        await Assert.That(Markers(gl)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Failure_Without_A_Reason_Says_So_Where_The_Former_Track_Stays()
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Requests == 1);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(Trip(47)));
+
+        var load = LoadAsync(cut);
+        await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Fail(null, 500));
+        await load;
+
+        await Assert.That(toasts.Shown.Single().Message).Contains("former one stays: no reason given");
+    }
+
     private static Task LoadAsync(IRenderedComponent<History> cut) => cut.InvokeAsync(() =>
         cut.FindAll("button").Single(b => b.TextContent.Trim() is "Load" or "Cancel").ClickAsync(new()));
 
@@ -795,7 +906,8 @@ public class HistoryMapLifecycleTests
         await Eventually.Is(() => gl.Events is not null);
         await Assert.That(Markers(gl)).IsEqualTo(0).Because("there is no fix yet");
 
-        Task FixAsync(double latitude) => cut.InvokeAsync(() => signalk.ProcessMessage(Fix(latitude)));
+        Task FixAsync(double latitude, double longitude = 8) =>
+            cut.InvokeAsync(() => signalk.ProcessMessage(Fix(latitude, longitude)));
         // Centred on the boat, where the pointer then is.
         string? Hovered()
         {
@@ -822,6 +934,16 @@ public class HistoryMapLifecycleTests
         await FixAsync(47.02);
         await Assert.That(Boat().Y).IsEqualTo(OnaPlotter.Engine.Projection.ToWorld(47.02, 8).Y).Within(1e-6);
 
+        // A boat that lies still is not drawn again; one that moves due east is.
+        time.Advance(TimeSpan.FromSeconds(3));
+        gl.Settle();
+        int drawn = gl.Log.Count;
+        await FixAsync(47.02);
+        gl.Settle();
+        await Assert.That(gl.Log.Count).IsEqualTo(drawn);
+        await FixAsync(47.02, 8.01);
+        await Assert.That(Boat().X).IsEqualTo(OnaPlotter.Engine.Projection.ToWorld(47.02, 8.01).X).Within(1e-6);
+
         // No delta tells of a fix that goes stale.
         await cut.InvokeAsync(async () => await Assert.That(Hovered()).IsEqualTo(HistoryMap.BoatTooltip));
         time.Advance(TimeSpan.FromMinutes(5));
@@ -833,9 +955,10 @@ public class HistoryMapLifecycleTests
         await Assert.That(gl.Log.Count).IsEqualTo(left);
     }
 
-    private static string Fix(double latitude) =>
+    private static string Fix(double latitude, double longitude = 8) =>
         """{"context":"vessels.self","updates":[{"values":[{"path":"navigation.position","value":{"latitude":"""
-        + latitude.ToString(CultureInfo.InvariantCulture) + ""","longitude":8}}]}]}""";
+        + latitude.ToString(CultureInfo.InvariantCulture) + ""","longitude":"""
+        + longitude.ToString(CultureInfo.InvariantCulture) + "}}]}]}";
 
     private static Task TapAsync(IRenderedComponent<History> cut, string button) => cut.InvokeAsync(() =>
         cut.FindAll("button").Single(b => b.TextContent.Trim() == button).ClickAsync(new()));

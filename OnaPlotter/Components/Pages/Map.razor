@@ -283,7 +283,7 @@
                         OnSave="SaveRoute"
                         OnSaveAsCopy="SaveRouteAsCopy"
                         OnSaveAndGo="SaveRouteAndGo"
-                        OnCancel="CancelRouteEdit"
+                        OnCancel="CancelOpenEditAsync"
                         OnRemoveWaypoint="RemoveRouteWaypoint" />
     }
 
@@ -301,7 +301,7 @@
                           OnStopWaiting="RegionSaves.GiveUp"
                           OnUndo="UndoLastPolygonVertex"
                           OnSave="SavePolygonRegion"
-                          OnCancel="CancelPolygonEdit"
+                          OnCancel="CancelOpenEditAsync"
                           OnRemoveVertex="RemovePolygonVertex" />
     }
 
@@ -369,7 +369,7 @@
     {
         <HoldsChart />
         <PinDialog @key="pin" Draft="pin" Saving="PinSaves.InFlight"
-                   OnSave="SavePinAsync" OnCancel="CancelPinDialog" />
+                   OnSave="() => SavePinAsync(pin)" OnCancel="CancelPinDialog" />
     }
 
     @* Closes once the polygon edit starts, with what was entered here. *@
@@ -1158,8 +1158,7 @@
         if (measureActive) ToggleMeasure();
         // Esc also cancels in-progress route / polygon edits so the
         // helm can bail without reaching for the mouse.
-        if (routeEditMode) await CancelRouteEdit();
-        if (polygonEditMode) await CancelPolygonEdit();
+        await CancelOpenEditAsync();
         fabMenuOpen = false;
         legendOpen = false;
         CloseRoutePoints();
