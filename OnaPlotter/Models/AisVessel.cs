@@ -237,16 +237,6 @@ public sealed class AisVessel
     /// </summary>
     /// <param name="path">SK path of the value being applied.</param>
     /// <param name="rawValue">Value payload.</param>
-    /// <param name="observedUtc">Client-clock instant the value was observed;
-    /// null for now.</param>
-    internal bool Apply(string path, DeltaValue rawValue, DateTime? observedUtc = null) =>
-        Apply(path, rawValue, new Observation(observedUtc ?? UtcNow()));
-
-    /// <summary>
-    /// Applies a SignalK path/value pair. Returns true if the value was recognized.
-    /// </summary>
-    /// <param name="path">SK path of the value being applied.</param>
-    /// <param name="rawValue">Value payload.</param>
     /// <param name="seen">When the value was observed. Source of truth for
     /// <see cref="LastAisSeen"/> and <see cref="PositionUpdatedUtc"/>, so a
     /// cached value replayed on reconnect or by the REST seed keeps its real

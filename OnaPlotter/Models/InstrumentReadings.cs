@@ -56,9 +56,7 @@ public enum ReadingKind
 /// <see cref="IsLastReported"/> then tells a source that kept repeating
 /// itself and stopped (dead) from one that only ever sent changes (its
 /// silence says nothing).</para>
-/// <para>Not synchronised: <see cref="NavigationData"/> calls every
-/// mutator under its lock, and readers rely on Blazor WASM running on a
-/// single thread, as the rest of <see cref="NavigationData"/> does.</para>
+/// <para>Used on the app's one thread, like <see cref="NavigationData"/>.</para>
 /// </summary>
 public sealed class InstrumentReadings
 {

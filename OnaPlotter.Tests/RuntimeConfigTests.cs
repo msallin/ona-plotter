@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Server;
 
 namespace OnaPlotter.Tests;
@@ -56,5 +57,69 @@ public class RuntimeConfigTests
     public async Task Patch_RefusesAPageWithoutAWholeBaseTag(string html)
     {
         await Assert.That(RuntimeConfig.PatchBaseHref(html, "/x/")).IsNull();
+    }
+
+    /// <summary>The published files, in a directory of the test's own.</summary>
+    private sealed class WebRoot : IDisposable
+    {
+        public const string PublishedSettings = "{ \"SignalK\": { \"ServerUrl\": \"http://localhost:3000\" } }";
+        public const string PublishedIndex = "<head><base href=\"/published/\" /></head>";
+
+        public WebRoot(string? index = PublishedIndex)
+        {
+            File.WriteAllText(Settings, PublishedSettings);
+            if (index is not null) File.WriteAllText(Index, index);
+        }
+
+        public string Path { get; } = Directory.CreateTempSubdirectory("ona-webroot-").FullName;
+        public string Settings => System.IO.Path.Combine(Path, "appsettings.json");
+        public string Index => System.IO.Path.Combine(Path, "index.html");
+        public RecordingLogger<WebRoot> Log { get; } = new();
+        public int Warnings => Log.Entries.Count(e => e.Level == LogLevel.Warning);
+
+        public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
+    [Test]
+    [Arguments(null, null, WebRoot.PublishedSettings, WebRoot.PublishedIndex)]
+    [Arguments(" ", "\n", WebRoot.PublishedSettings, WebRoot.PublishedIndex)]
+    [Arguments("http://boat:3000", " ",
+        "{ \"SignalK\": { \"ServerUrl\": \"http://boat:3000\" } }\n", WebRoot.PublishedIndex)]
+    [Arguments(" ", "ona", WebRoot.PublishedSettings, "<head><base href=\"/ona/\" /></head>")]
+    public async Task Apply_WritesWhatIsSet_AndLeavesTheRestAsPublished(
+        string? serverUrl, string? baseHref, string settings, string index)
+    {
+        using var root = new WebRoot();
+
+        RuntimeConfig.Apply(serverUrl, baseHref, root.Path, root.Log);
+
+        await Assert.That(File.ReadAllText(root.Settings)).IsEqualTo(settings);
+        await Assert.That(File.ReadAllText(root.Index)).IsEqualTo(index);
+        await Assert.That(root.Warnings).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Apply_WithoutAWebRoot_WarnsAndWritesNothing()
+    {
+        using var root = new WebRoot();
+        var missing = Path.Combine(root.Path, "wwwroot");
+
+        RuntimeConfig.Apply("http://boat:3000", "ona", missing, root.Log);
+
+        await Assert.That(Directory.Exists(missing)).IsFalse();
+        await Assert.That(root.Warnings).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments("<head></head>")]
+    public async Task Apply_ThatCannotSetTheBase_WarnsAndLeavesTheIndexAlone(string? index)
+    {
+        using var root = new WebRoot(index);
+
+        RuntimeConfig.Apply(null, "ona", root.Path, root.Log);
+
+        await Assert.That(File.Exists(root.Index) ? File.ReadAllText(root.Index) : null).IsEqualTo(index);
+        await Assert.That(root.Warnings).IsEqualTo(1);
     }
 }

@@ -3,7 +3,7 @@ namespace OnaPlotter.Services.Places;
 /// <summary>
 /// Decorator: try a primary <see cref="IPlaceSearchService"/>; if it
 /// returns no results, ask a secondary as a fallback. Wired in
-/// <c>Program.cs</c> as
+/// <c>AddOnaServices</c> as
 /// <c>FallbackPlaceSearchService(Photon, Nominatim)</c> so that a
 /// Photon outage / quota-throttle / regional gap still gets the helm
 /// a hit from OSM Nominatim.

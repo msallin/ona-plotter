@@ -11,7 +11,7 @@ namespace OnaPlotter.Tests;
 internal static partial class ShownUnits
 {
     /// <summary>Gives every component of the context the units the way
-    /// Program.cs does; the result changes them.</summary>
+    /// AddOnaServices does; the result changes them.</summary>
     public static FakeUnitPreferences ShowIn(this BunitContext ctx, UnitSystem units)
     {
         var preferences = new FakeUnitPreferences(units);

@@ -5,14 +5,8 @@ namespace OnaPlotter.Services.Startup;
 public static class StartupServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the app's startup as hosted services. Requires
-    /// <c>UpdateChecker</c>, <c>AuthSession</c>, <c>SignalkClient</c>,
-    /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>ISignalKBaseUrl</c>, <c>TimeProvider</c>,
-    /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>,
-    /// <c>WeatherForecastStore</c>, <c>RouteForecastService</c>,
-    /// <c>VectorBaseMap</c>, <c>RouteRequests</c> and
-    /// <c>UnitPreferences</c> to be
-    /// registered as singletons.
+    /// Registers the app's startup as hosted services, over the services of
+    /// <see cref="OnaServiceCollectionExtensions.AddOnaServices"/>.
     /// <para>
     /// Hosted services start sequentially in registration order, before
     /// first render; <c>StartAsync</c> must not block on network or

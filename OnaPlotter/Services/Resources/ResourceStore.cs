@@ -296,11 +296,10 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointCache, IRegionSto
 
     // --- Change events (per type) ------------------------------------
     //
-    // Subscribers must handle thread-affinity themselves (Blazor
-    // components: InvokeAsync(StateHasChanged) wrap). Removed events
-    // fire AFTER the entry is dropped from the cache, so a handler
-    // that re-checks via GetRoute(id) gets null. Each forwards to the
-    // cache's event.
+    // Mostly raised outside the renderer: a component renders with
+    // InvokeAsync(StateHasChanged). Removed events fire AFTER the entry
+    // is dropped from the cache, so a handler that re-checks via
+    // GetRoute(id) gets null. Each forwards to the cache's event.
 
     /// <summary>Fires when a route is created or updated. Argument is
     /// the resource id; the new document is in the cache when this

@@ -394,8 +394,8 @@
         RefreshIsMapRoute();
     }
 
-    /// <summary>Re-render from any thread. The store events that call
-    /// this can land while the layout is being torn down.</summary>
+    /// <summary>Re-render from outside the renderer. The store events that
+    /// call this can land while the layout is being torn down.</summary>
     private async void Rerender()
     {
         try { await InvokeAsync(StateHasChanged); }

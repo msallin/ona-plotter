@@ -755,7 +755,7 @@ public class NavigationDataTests
         await Assert.That(nav.SunState).IsNull();
     }
 
-    // --- Odd values, clears, threads ---
+    // --- Odd values, clears ---
 
     [Test]
     public async Task Depth_NaN_IsStoredAsIs_AlarmRulesMustGuard()

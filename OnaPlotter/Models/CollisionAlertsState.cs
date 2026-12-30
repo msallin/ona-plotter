@@ -4,8 +4,6 @@ namespace OnaPlotter.Models;
 /// What the Collision Alerts plugin tells of itself, behind
 /// <see cref="NavigationData"/>: that it is there, whether it is paused, and
 /// its heartbeat.
-/// <para>Does no locking: <see cref="NavigationData"/> calls every mutator
-/// under its lock.</para>
 /// </summary>
 internal sealed class CollisionAlertsState
 {

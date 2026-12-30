@@ -189,26 +189,4 @@ public class RenderThrottleTests
         await Assert.That(() => new RenderThrottle(TimeSpan.FromMilliseconds(-1), () => { }, TimeProvider.System, NullLogger.Instance))
             .ThrowsExactly<ArgumentOutOfRangeException>();
     }
-
-    [Test]
-    public async Task SystemClock_DeliversTrailingFire()
-    {
-        int fires = 0;
-        var done = new TaskCompletionSource();
-        using var t = new RenderThrottle(TimeSpan.FromMilliseconds(20), () =>
-        {
-            if (Interlocked.Increment(ref fires) == 2) done.TrySetResult();
-        }, TimeProvider.System, NullLogger.Instance);
-        var previous = SynchronizationContext.Current;
-        SynchronizationContext.SetSynchronizationContext(null);
-        try
-        {
-            t.Request();
-            t.Request();
-        }
-        finally { SynchronizationContext.SetSynchronizationContext(previous); }
-
-        await done.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        await Assert.That(fires).IsEqualTo(2);
-    }
 }

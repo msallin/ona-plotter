@@ -228,7 +228,7 @@ internal sealed class SelfDeltaHandler
         // String-valued paths (route href, autopilot state, ...).
         if (value.TryGetString(out var s) && _data.ApplyString(path, s, _sourceTicks, _source)) return true;
 
-        // Numbers, and nulls that withdraw an instrument reading.
+        // Numbers, and the nulls that withdraw them.
         return _data.Apply(path, value, _sourceTicks, _source);
     }
 

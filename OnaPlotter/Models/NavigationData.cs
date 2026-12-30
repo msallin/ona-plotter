@@ -10,13 +10,10 @@ namespace OnaPlotter.Models;
 /// <para>What has rules of its own is kept in a class of its own behind the
 /// properties here: <see cref="CourseState"/>, <see cref="AnchorWatchState"/>,
 /// <see cref="CollisionAlertsState"/>, <see cref="InstrumentReadings"/>.</para>
-/// <para>Writes take a lock; readers take none and rely on Blazor WASM
-/// running on a single thread.</para>
+/// <para>Used on the app's one thread.</para>
 /// </summary>
 public sealed class NavigationData
 {
-    private readonly Lock _lock = new();
-
     private readonly CourseState _course;
     private readonly AnchorWatchState _anchor;
     private readonly CollisionAlertsState _collisionAlerts = new();
@@ -160,8 +157,7 @@ public sealed class NavigationData
     /// <summary>Clock used for *UpdatedUtc stamps and freshness.</summary>
     private readonly TimeProvider _time;
 
-    /// <summary>Freshness of every <see cref="InstrumentChannel"/>.
-    /// Mutated under <see cref="_lock"/>.</summary>
+    /// <summary>Freshness of every <see cref="InstrumentChannel"/>.</summary>
     private readonly InstrumentReadings _instruments;
 
     private readonly OwnFix _fix;
@@ -252,42 +248,27 @@ public sealed class NavigationData
 
     /// <inheritdoc cref="RefreshFreshness()"/>
     /// <param name="at">The time it is.</param>
-    public bool RefreshFreshness(ClockMoment at)
-    {
-        lock (_lock) return _instruments.Refresh(at);
-    }
+    public bool RefreshFreshness(ClockMoment at) => _instruments.Refresh(at);
 
     /// <summary>The client sent a new subscription: the server replays its
     /// cache, so each source's next reading is provisional
     /// (<see cref="ReadingKind.Provisional"/>).</summary>
-    public void BeginSubscription()
-    {
-        lock (_lock) _instruments.BeginSubscription();
-    }
+    public void BeginSubscription() => _instruments.BeginSubscription();
 
     /// <summary>The page became visible again (iOS may have suspended it):
     /// every reading is stale until fresh data arrives, aged by the time
     /// the monotonic clock missed (<see cref="InstrumentReadings.Resume"/>).</summary>
-    public void Resume()
-    {
-        lock (_lock) _instruments.Resume();
-    }
+    public void Resume() => _instruments.Resume();
 
     /// <summary>Whether what arrives now may date from before a sleep
     /// (<see cref="InstrumentReadings.Backlog"/>).</summary>
     public bool IsBacklog => _instruments.Backlog;
 
     /// <inheritdoc cref="InstrumentReadings.BeginBacklog"/>
-    public void BeginBacklog()
-    {
-        lock (_lock) _instruments.BeginBacklog();
-    }
+    public void BeginBacklog() => _instruments.BeginBacklog();
 
     /// <inheritdoc cref="InstrumentReadings.EndBacklog"/>
-    public void EndBacklog(bool linkLives)
-    {
-        lock (_lock) _instruments.EndBacklog(linkLives);
-    }
+    public void EndBacklog(bool linkLives) => _instruments.EndBacklog(linkLives);
 
     /// <summary>The live reading of <paramref name="channel"/>, null when
     /// it is not live.</summary>
@@ -338,8 +319,7 @@ public sealed class NavigationData
     /// source than the live value's doesn't blank it.</param>
     public bool Withdraw(string path, string? source = null)
     {
-        if (ChannelOf(path) is not { } channel) return false;
-        lock (_lock) return _instruments.Withdraw(channel, source);
+        return ChannelOf(path) is { } channel && _instruments.Withdraw(channel, source);
     }
 
     /// <summary>
@@ -618,16 +598,10 @@ public sealed class NavigationData
     public TimeSpan? CollisionAlertsStatusGap => _collisionAlerts.StatusGap;
 
     /// <inheritdoc cref="CollisionAlertsState.MarkSeen"/>
-    public bool MarkCollisionAlertsSeen()
-    {
-        lock (_lock) return _collisionAlerts.MarkSeen();
-    }
+    public bool MarkCollisionAlertsSeen() => _collisionAlerts.MarkSeen();
 
     /// <inheritdoc cref="CollisionAlertsState.ForgetSeen"/>
-    public void ForgetCollisionAlertsSeen()
-    {
-        lock (_lock) _collisionAlerts.ForgetSeen();
-    }
+    public void ForgetCollisionAlertsSeen() => _collisionAlerts.ForgetSeen();
 
     // Active course / route info
     public string? ActiveRouteHref => _course.ActiveRouteHref;
@@ -813,13 +787,10 @@ public sealed class NavigationData
     /// than what comes on the next one (<see cref="ForgetVessel"/>).</summary>
     public void EndConnection()
     {
-        lock (_lock)
-        {
-            foreach (var value in VesselValues) value.CarryOver();
-            _anchor.EndConnection();
-            _course.EndConnection();
-            _collisionAlerts.EndConnection();
-        }
+        foreach (var value in VesselValues) value.CarryOver();
+        _anchor.EndConnection();
+        _course.EndConnection();
+        _collisionAlerts.EndConnection();
     }
 
     /// <summary>Another vessel is own boat from here on, or it isn't known
@@ -831,12 +802,9 @@ public sealed class NavigationData
     /// boat by another name: <see cref="ForgetLastAnchor"/>.</summary>
     public void ForgetVessel()
     {
-        lock (_lock)
-        {
-            foreach (var value in VesselValues) value.ForgetCarriedOver();
-            _course.ForgetVessel();
-            _instruments.ChangeVessel();
-        }
+        foreach (var value in VesselValues) value.ForgetCarriedOver();
+        _course.ForgetVessel();
+        _instruments.ChangeVessel();
     }
 
     /// <summary>The server is another one, or own boat certainly is: drops the
@@ -844,9 +812,7 @@ public sealed class NavigationData
     /// (<see cref="LastAnchorForgotten"/>).</summary>
     public void ForgetLastAnchor()
     {
-        bool isWatchOver;
-        lock (_lock) isWatchOver = _anchor.ForgetLastAnchor();
-        if (isWatchOver) LastAnchorForgotten?.Invoke();
+        if (_anchor.ForgetLastAnchor()) LastAnchorForgotten?.Invoke();
     }
 
     /// <summary>The anchor watch of the last server is gone without a raise.</summary>
@@ -863,7 +829,7 @@ public sealed class NavigationData
             _ => null,
         };
         if (draft is null) return false;
-        lock (_lock) draft.Value = null;
+        draft.Value = null;
         return true;
     }
 
@@ -872,35 +838,32 @@ public sealed class NavigationData
     private bool WithdrawCalculated(string path)
     {
         double? held;
-        lock (_lock)
+        switch (path)
         {
-            switch (path)
-            {
-                case SkPaths.Navigation.Course.CalcValues.Distance:
-                    held = _course.Distance;
-                    _course.ApplyDistance(null);
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.BearingTrue:
-                    (held, _course.Bearing) = (_course.Bearing, null);
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.TimeToGo:
-                    (held, _course.TimeToGo) = (_course.TimeToGo, null);
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
-                    (held, _course.Vmg) = (_course.Vmg, null);
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
-                    (held, _course.CrossTrackError) = (_course.CrossTrackError, null);
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.RouteDistance:
-                    (held, _course.ActiveRouteDistanceRemaining) = (_course.ActiveRouteDistanceRemaining, null);
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
-                    (held, _course.ActiveRouteTimeToGo) = (_course.ActiveRouteTimeToGo, null);
-                    break;
-                default:
-                    return false;
-            }
+            case SkPaths.Navigation.Course.CalcValues.Distance:
+                held = _course.Distance;
+                _course.ApplyDistance(null);
+                break;
+            case SkPaths.Navigation.Course.CalcValues.BearingTrue:
+                (held, _course.Bearing) = (_course.Bearing, null);
+                break;
+            case SkPaths.Navigation.Course.CalcValues.TimeToGo:
+                (held, _course.TimeToGo) = (_course.TimeToGo, null);
+                break;
+            case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
+                (held, _course.Vmg) = (_course.Vmg, null);
+                break;
+            case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
+                (held, _course.CrossTrackError) = (_course.CrossTrackError, null);
+                break;
+            case SkPaths.Navigation.Course.CalcValues.RouteDistance:
+                (held, _course.ActiveRouteDistanceRemaining) = (_course.ActiveRouteDistanceRemaining, null);
+                break;
+            case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
+                (held, _course.ActiveRouteTimeToGo) = (_course.ActiveRouteTimeToGo, null);
+                break;
+            default:
+                return false;
         }
         return held is not null;
     }
@@ -923,102 +886,99 @@ public sealed class NavigationData
             return rawValue.IsNull && (WithdrawDraft(path) || WithdrawCalculated(path) || Withdraw(path, source));
         double? value = number;
 
-        lock (_lock)
-        {
-            if (ChannelOf(path) is { } channel) return ApplyReading(channel, number, sourceTicks, source);
+        if (ChannelOf(path) is { } channel) return ApplyReading(channel, number, sourceTicks, source);
 
-            // A new number / bool / string path needs a property above, a case
-            // here and a subscription in SignalkSubscriptions.Tiers; see
-            // SelfDeltaHandler for the other shapes. An instrument path that
-            // goes stale is an InstrumentChannel and has its entry in
-            // ChannelOf instead.
-            switch (path)
-            {
-                case SkPaths.Navigation.CollisionAlerts.Paused:
-                    return _collisionAlerts.ApplyPaused(number);
-                case SkPaths.Navigation.MagneticVariation:
-                    // Non-finite variation would poison every true-COG
-                    // consumer; keep the previous value instead. Above pi
-                    // in magnitude it isn't a variation in radians at all
-                    // (a source publishing degrees: "12" would turn every
-                    // true direction by 688 deg), so it is refused too.
-                    if (!double.IsFinite(value.Value)) return false;
-                    if (Math.Abs(value.Value) > Math.PI)
+        // A new number / bool / string path needs a property above, a case
+        // here and a subscription in SignalkSubscriptions.Tiers; see
+        // SelfDeltaHandler for the other shapes. An instrument path that
+        // goes stale is an InstrumentChannel and has its entry in
+        // ChannelOf instead.
+        switch (path)
+        {
+            case SkPaths.Navigation.CollisionAlerts.Paused:
+                return _collisionAlerts.ApplyPaused(number);
+            case SkPaths.Navigation.MagneticVariation:
+                // Non-finite variation would poison every true-COG
+                // consumer; keep the previous value instead. Above pi
+                // in magnitude it isn't a variation in radians at all
+                // (a source publishing degrees: "12" would turn every
+                // true direction by 688 deg), so it is refused too.
+                if (!double.IsFinite(value.Value)) return false;
+                if (Math.Abs(value.Value) > Math.PI)
+                {
+                    if (!_variationRejectionLogged)
                     {
-                        if (!_variationRejectionLogged)
-                        {
-                            _variationRejectionLogged = true;
-                            Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
-                                Logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
-                                "navigation.magneticVariation {Value} is outside -pi..pi radians (degrees?); ignored, true directions keep the last valid variation",
-                                value.Value);
-                        }
-                        return false;
+                        _variationRejectionLogged = true;
+                        Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(
+                            Logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance,
+                            "navigation.magneticVariation {Value} is outside -pi..pi radians (degrees?); ignored, true directions keep the last valid variation",
+                            value.Value);
                     }
-                    _magneticVariation.Value = value;
-                    break;
-                case SkPaths.Design.DraftCurrent:
-                    _draftCurrent.Value = value;
-                    break;
-                case SkPaths.Design.DraftMaximum:
-                    _draftMaximum.Value = value;
-                    break;
-                case SkPaths.Navigation.Anchor.MaxRadius:
-                    _anchor.MaxRadius = value;
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.Distance:
-                    _course.ApplyDistance(number);
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.BearingTrue:
-                    _course.Bearing = value;
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.TimeToGo:
-                    _course.TimeToGo = value;
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
-                    _course.Vmg = value;
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
-                    _course.CrossTrackError = value;
-                    break;
-                case SkPaths.Navigation.Course.ArrivalCircle:
-                    _course.ArrivalCircleMeters = value;
-                    break;
-                case SkPaths.Environment.Tide.HeightNow:
-                    _tideHeightNow.Value = value;
-                    break;
-                case SkPaths.Environment.Tide.HeightHigh:
-                    _tideHeightHigh.Value = value;
-                    break;
-                case SkPaths.Environment.Tide.HeightLow:
-                    _tideHeightLow.Value = value;
-                    break;
-                case SkPaths.Environment.Tide.StationDistance:
-                    if (!double.IsFinite(value.Value) || value.Value < 0) return false;
-                    TideStationDistance = value;
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.RouteDistance:
-                    _course.ActiveRouteDistanceRemaining = value;
-                    break;
-                case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
-                    _course.ActiveRouteTimeToGo = value;
-                    break;
-                case SkPaths.Navigation.Course.ActiveRoutePointIndex:
-                    _course.ApplyActiveRoutePointIndex(number);
-                    break;
-                case SkPaths.Navigation.Course.ActiveRoutePointTotal:
-                    _course.ApplyActiveRoutePointTotal(number);
-                    break;
-                default:
                     return false;
-            }
+                }
+                _magneticVariation.Value = value;
+                break;
+            case SkPaths.Design.DraftCurrent:
+                _draftCurrent.Value = value;
+                break;
+            case SkPaths.Design.DraftMaximum:
+                _draftMaximum.Value = value;
+                break;
+            case SkPaths.Navigation.Anchor.MaxRadius:
+                _anchor.MaxRadius = value;
+                break;
+            case SkPaths.Navigation.Course.CalcValues.Distance:
+                _course.ApplyDistance(number);
+                break;
+            case SkPaths.Navigation.Course.CalcValues.BearingTrue:
+                _course.Bearing = value;
+                break;
+            case SkPaths.Navigation.Course.CalcValues.TimeToGo:
+                _course.TimeToGo = value;
+                break;
+            case SkPaths.Navigation.Course.CalcValues.VelocityMadeGood:
+                _course.Vmg = value;
+                break;
+            case SkPaths.Navigation.Course.CalcValues.CrossTrackError:
+                _course.CrossTrackError = value;
+                break;
+            case SkPaths.Navigation.Course.ArrivalCircle:
+                _course.ArrivalCircleMeters = value;
+                break;
+            case SkPaths.Environment.Tide.HeightNow:
+                _tideHeightNow.Value = value;
+                break;
+            case SkPaths.Environment.Tide.HeightHigh:
+                _tideHeightHigh.Value = value;
+                break;
+            case SkPaths.Environment.Tide.HeightLow:
+                _tideHeightLow.Value = value;
+                break;
+            case SkPaths.Environment.Tide.StationDistance:
+                if (!double.IsFinite(value.Value) || value.Value < 0) return false;
+                TideStationDistance = value;
+                break;
+            case SkPaths.Navigation.Course.CalcValues.RouteDistance:
+                _course.ActiveRouteDistanceRemaining = value;
+                break;
+            case SkPaths.Navigation.Course.CalcValues.RouteTimeToGo:
+                _course.ActiveRouteTimeToGo = value;
+                break;
+            case SkPaths.Navigation.Course.ActiveRoutePointIndex:
+                _course.ApplyActiveRoutePointIndex(number);
+                break;
+            case SkPaths.Navigation.Course.ActiveRoutePointTotal:
+                _course.ApplyActiveRoutePointTotal(number);
+                break;
+            default:
+                return false;
         }
 
         return true;
     }
 
-    /// <summary>A number on the path of <paramref name="channel"/> (caller
-    /// holds the lock). Returns false for one that is no number.</summary>
+    /// <summary>A number on the path of <paramref name="channel"/>. Returns
+    /// false for one that is no number.</summary>
     private bool ApplyReading(InstrumentChannel channel, double value, long sourceTicks, string? source)
     {
         switch (channel)
@@ -1049,20 +1009,17 @@ public sealed class NavigationData
     /// <param name="source">As for <see cref="Apply"/>.</param>
     public void ApplyPosition(double latitude, double longitude, long sourceTicks = 0, string? source = null)
     {
-        lock (_lock)
-        {
-            bool wasLive = _instruments.IsLive(InstrumentChannel.Position);
-            bool wasHeld = _instruments.IsHeld(InstrumentChannel.Position);
-            // One number per fix for the replay check: a change in either
-            // coordinate changes it.
-            var kind = _instruments.Record(InstrumentChannel.Position, latitude * 360.0 + longitude, sourceTicks, source);
-            if (kind == ReadingKind.Ignored) return;
-            _fix.Position = (latitude, longitude);
-            _anchor.NoteFix(isLive: kind == ReadingKind.Live, wasLive);
-            // The display time follows the clock the fix ages on: a live
-            // fix, or the arrival of the first (provisional) one.
-            if (kind == ReadingKind.Live || !wasHeld) PositionUpdatedUtc = UtcNow();
-        }
+        bool wasLive = _instruments.IsLive(InstrumentChannel.Position);
+        bool wasHeld = _instruments.IsHeld(InstrumentChannel.Position);
+        // One number per fix for the replay check: a change in either
+        // coordinate changes it.
+        var kind = _instruments.Record(InstrumentChannel.Position, latitude * 360.0 + longitude, sourceTicks, source);
+        if (kind == ReadingKind.Ignored) return;
+        _fix.Position = (latitude, longitude);
+        _anchor.NoteFix(isLive: kind == ReadingKind.Live, wasLive);
+        // The display time follows the clock the fix ages on: a live
+        // fix, or the arrival of the first (provisional) one.
+        if (kind == ReadingKind.Live || !wasHeld) PositionUpdatedUtc = UtcNow();
     }
 
     /// <summary>Marks the moment we just received any SignalK delta.
@@ -1073,66 +1030,45 @@ public sealed class NavigationData
     /// connection health, not the wire-format timestamp.</summary>
     public void MarkDataReceived()
     {
-        lock (_lock)
-        {
-            LastReceivedUtc = UtcNow();
-        }
+        LastReceivedUtc = UtcNow();
     }
 
-    public void ApplyAnchorPosition(double latitude, double longitude)
-    {
-        lock (_lock) _anchor.ApplyPin(latitude, longitude);
-    }
+    public void ApplyAnchorPosition(double latitude, double longitude) =>
+        _anchor.ApplyPin(latitude, longitude);
 
     /// <inheritdoc cref="CollisionAlertsState.ApplyStatus"/>
-    public void ApplyCollisionAlertsStatus(CollisionAlertsStatus? status)
-    {
-        lock (_lock) _collisionAlerts.ApplyStatus(status);
-    }
+    public void ApplyCollisionAlertsStatus(CollisionAlertsStatus? status) =>
+        _collisionAlerts.ApplyStatus(status);
 
     /// <inheritdoc cref="CollisionAlertsState.SeedPaused"/>
-    public bool SeedCollisionAlertsPaused(double paused, int revisionBefore)
-    {
-        lock (_lock) return _collisionAlerts.SeedPaused(paused, revisionBefore);
-    }
+    public bool SeedCollisionAlertsPaused(double paused, int revisionBefore) =>
+        _collisionAlerts.SeedPaused(paused, revisionBefore);
 
     /// <summary>Withdraws the station distance: signalk-tides publishes
     /// null when the station was configured rather than chosen by
     /// position, or when it has no station in range.</summary>
     public void ClearTideStationDistance()
     {
-        lock (_lock)
-        {
-            TideStationDistance = null;
-        }
+        TideStationDistance = null;
     }
 
     /// <summary>Stores the tides-resource forecast; null drops it (no
     /// provider, or no station in range). Returns true when it changed.</summary>
     public bool ApplyTideForecast(TideForecast? forecast)
     {
-        lock (_lock)
-        {
-            bool changed = !Equals(TideForecast, forecast);
-            // An equal one too: it is this boat's now.
-            _tideForecast.Value = forecast;
-            return changed;
-        }
+        bool changed = !Equals(TideForecast, forecast);
+        // An equal one too: it is this boat's now.
+        _tideForecast.Value = forecast;
+        return changed;
     }
 
     /// <summary>Drops the alarm radius only and keeps the pin: a null
     /// <c>navigation.anchor.maxRadius</c> means "not armed" in the
     /// plugin's two-step flow, which a fresh subscription replays right
     /// after the pin while the helm is between Drop and Set radius.</summary>
-    public void ClearAnchorRadius()
-    {
-        lock (_lock) _anchor.MaxRadius = null;
-    }
+    public void ClearAnchorRadius() => _anchor.MaxRadius = null;
 
-    public void ClearAnchor()
-    {
-        lock (_lock) _anchor.Clear();
-    }
+    public void ClearAnchor() => _anchor.Clear();
 
     /// <inheritdoc cref="CourseState.IsSameWaypoint"/>
     internal static bool IsSameWaypoint((double? Lat, double? Lon) a, (double? Lat, double? Lon) b) =>
@@ -1141,51 +1077,31 @@ public sealed class NavigationData
     /// <inheritdoc cref="CourseState.HasLeft"/>
     internal static bool HasLeft(double distance, double reach) => CourseState.HasLeft(distance, reach);
 
-    public void ApplyCourseNextPointPosition(double latitude, double longitude)
-    {
-        lock (_lock) _course.ApplyNextPoint(latitude, longitude);
-    }
+    public void ApplyCourseNextPointPosition(double latitude, double longitude) =>
+        _course.ApplyNextPoint(latitude, longitude);
 
-    public void ApplyCoursePreviousPointPosition(double latitude, double longitude)
-    {
-        lock (_lock) _course.ApplyPreviousPoint(latitude, longitude);
-    }
+    public void ApplyCoursePreviousPointPosition(double latitude, double longitude) =>
+        _course.ApplyPreviousPoint(latitude, longitude);
 
     /// <inheritdoc cref="CourseState.Clear"/>
-    public void ClearCourse()
-    {
-        lock (_lock) _course.Clear();
-    }
+    public void ClearCourse() => _course.Clear();
 
     /// <inheritdoc cref="CourseState.AcceptServerAutoAdvance"/>
-    public void AcceptServerAutoAdvance(ServerAutoAdvance accepted, int revisionBefore)
-    {
-        lock (_lock) _course.AcceptServerAutoAdvance(accepted, revisionBefore);
-    }
+    public void AcceptServerAutoAdvance(ServerAutoAdvance accepted, int revisionBefore) =>
+        _course.AcceptServerAutoAdvance(accepted, revisionBefore);
 
     /// <inheritdoc cref="CourseState.SeedServerAutoAdvance"/>
-    public bool SeedServerAutoAdvance(ServerAutoAdvance? answer, int revisionBefore)
-    {
-        lock (_lock) return _course.SeedServerAutoAdvance(answer, revisionBefore);
-    }
+    public bool SeedServerAutoAdvance(ServerAutoAdvance? answer, int revisionBefore) =>
+        _course.SeedServerAutoAdvance(answer, revisionBefore);
 
     /// <inheritdoc cref="CourseState.ApplyActiveRoute"/>
-    public bool ApplyActiveRoute(JsonElement route)
-    {
-        lock (_lock) return _course.ApplyActiveRoute(route);
-    }
+    public bool ApplyActiveRoute(JsonElement route) => _course.ApplyActiveRoute(route);
 
     /// <inheritdoc cref="CourseState.ClearActiveRoute"/>
-    public bool ClearActiveRoute()
-    {
-        lock (_lock) return _course.ClearActiveRoute();
-    }
+    public bool ClearActiveRoute() => _course.ClearActiveRoute();
 
     /// <inheritdoc cref="CourseState.ClearPreviousPoint"/>
-    public bool ClearCoursePreviousPoint()
-    {
-        lock (_lock) return _course.ClearPreviousPoint();
-    }
+    public bool ClearCoursePreviousPoint() => _course.ClearPreviousPoint();
 
     /// <summary>
     /// Applies a boolean-valued SignalK path. Returns true if recognised.
@@ -1195,26 +1111,23 @@ public sealed class NavigationData
     /// </summary>
     public bool ApplyBool(string path, bool value)
     {
-        lock (_lock)
+        switch (path)
         {
-            switch (path)
-            {
-                // The course provider sends each flag as a notification and
-                // as a calculated value.
-                case SkPaths.Notifications.PerpendicularPassed:
-                case SkPaths.Navigation.Course.CalcValues.PerpendicularPassed:
-                    _course.ApplyPerpendicularPassed(value);
-                    break;
-                case SkPaths.Notifications.ArrivalCircleEntered:
-                case SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
-                    _course.ApplyArrivalCircleEntered(value);
-                    break;
-                case SkPaths.Navigation.Course.ActiveRouteReverse:
-                    _course.ApplyActiveRouteReverse(value);
-                    break;
-                default:
-                    return false;
-            }
+            // The course provider sends each flag as a notification and
+            // as a calculated value.
+            case SkPaths.Notifications.PerpendicularPassed:
+            case SkPaths.Navigation.Course.CalcValues.PerpendicularPassed:
+                _course.ApplyPerpendicularPassed(value);
+                break;
+            case SkPaths.Notifications.ArrivalCircleEntered:
+            case SkPaths.Navigation.Course.CalcValues.ArrivalCircleEntered:
+                _course.ApplyArrivalCircleEntered(value);
+                break;
+            case SkPaths.Navigation.Course.ActiveRouteReverse:
+                _course.ApplyActiveRouteReverse(value);
+                break;
+            default:
+                return false;
         }
         return true;
     }
@@ -1227,48 +1140,45 @@ public sealed class NavigationData
     /// <param name="source">As for <see cref="Apply"/>.</param>
     public bool ApplyString(string path, string? value, long sourceTicks = 0, string? source = null)
     {
-        lock (_lock)
+        switch (path)
         {
-            switch (path)
-            {
-                case SkPaths.Navigation.Course.ActiveRouteHref:
-                    _course.ApplyActiveRouteHref(value);
-                    break;
-                case SkPaths.Navigation.Course.ActiveRouteName:
-                    _course.ApplyActiveRouteName(value);
-                    break;
-                case SkPaths.Navigation.Course.AutoAdvance:
-                    if (string.IsNullOrEmpty(value)) return false;
-                    _course.ApplyServerAutoAdvance(ServerAutoAdvance.Parse(value));
-                    break;
-                case SkPaths.Steering.Autopilot.State:
-                    // An empty state names none, like a null.
-                    if (string.IsNullOrEmpty(value)) return _instruments.Withdraw(InstrumentChannel.AutopilotState, source);
-                    // The freshness state works on numbers, and only
-                    // compares them: the hash stands for the text.
-                    if (_instruments.Report(InstrumentChannel.AutopilotState,
-                        string.GetHashCode(value, StringComparison.Ordinal), sourceTicks, source))
-                        _autopilotState = value;
-                    break;
-                case SkPaths.Environment.Tide.TimeHigh:
-                    _tideTimeHigh.Value = ParseUtc(value);
-                    break;
-                case SkPaths.Environment.Tide.TimeLow:
-                    _tideTimeLow.Value = ParseUtc(value);
-                    break;
-                case SkPaths.Environment.Tide.StationName:
-                    _tideStationName.Value = value;
-                    break;
-                case SkPaths.Environment.Sun:
-                    // Published by some solar plugins as a plain string
-                    // ("day" / "dawn" / "dusk" / "night"). Normalised to
-                    // lower-case so downstream comparisons don't trip on
-                    // case drift between plugins.
-                    _sunState.Value = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
-                    break;
-                default:
-                    return false;
-            }
+            case SkPaths.Navigation.Course.ActiveRouteHref:
+                _course.ApplyActiveRouteHref(value);
+                break;
+            case SkPaths.Navigation.Course.ActiveRouteName:
+                _course.ApplyActiveRouteName(value);
+                break;
+            case SkPaths.Navigation.Course.AutoAdvance:
+                if (string.IsNullOrEmpty(value)) return false;
+                _course.ApplyServerAutoAdvance(ServerAutoAdvance.Parse(value));
+                break;
+            case SkPaths.Steering.Autopilot.State:
+                // An empty state names none, like a null.
+                if (string.IsNullOrEmpty(value)) return _instruments.Withdraw(InstrumentChannel.AutopilotState, source);
+                // The freshness state works on numbers, and only
+                // compares them: the hash stands for the text.
+                if (_instruments.Report(InstrumentChannel.AutopilotState,
+                    string.GetHashCode(value, StringComparison.Ordinal), sourceTicks, source))
+                    _autopilotState = value;
+                break;
+            case SkPaths.Environment.Tide.TimeHigh:
+                _tideTimeHigh.Value = ParseUtc(value);
+                break;
+            case SkPaths.Environment.Tide.TimeLow:
+                _tideTimeLow.Value = ParseUtc(value);
+                break;
+            case SkPaths.Environment.Tide.StationName:
+                _tideStationName.Value = value;
+                break;
+            case SkPaths.Environment.Sun:
+                // Published by some solar plugins as a plain string
+                // ("day" / "dawn" / "dusk" / "night"). Normalised to
+                // lower-case so downstream comparisons don't trip on
+                // case drift between plugins.
+                _sunState.Value = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+                break;
+            default:
+                return false;
         }
         return true;
     }

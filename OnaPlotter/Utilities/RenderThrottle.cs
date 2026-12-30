@@ -14,9 +14,7 @@ namespace OnaPlotter.Utilities;
 /// request that parked it.
 /// </para>
 /// <para>
-/// Not thread-safe beyond the pending-flag CAS: Blazor WASM delivers
-/// requests on one thread, and the CAS keeps a re-entrant caller from
-/// parking two trailing fires.
+/// Used on the app's one thread.
 /// </para>
 /// </summary>
 public sealed class RenderThrottle : IDisposable
@@ -31,7 +29,7 @@ public sealed class RenderThrottle : IDisposable
     private SynchronizationContext? _context;
     private long _lastFire;
     private bool _hasFired;
-    private int _pending;
+    private bool _pending;
     private bool _disposed;
 
     /// <param name="interval">Minimum spacing between fires.</param>
@@ -61,7 +59,8 @@ public sealed class RenderThrottle : IDisposable
             Fire(now);
             return;
         }
-        if (Interlocked.CompareExchange(ref _pending, 1, 0) != 0) return;
+        if (_pending) return;
+        _pending = true;
         _context = SynchronizationContext.Current;
         var due = _interval - elapsed;
         if (_timer is null)
@@ -85,7 +84,7 @@ public sealed class RenderThrottle : IDisposable
 
     private void FireTrailing()
     {
-        _pending = 0;
+        _pending = false;
         if (_disposed) return;
         try
         {

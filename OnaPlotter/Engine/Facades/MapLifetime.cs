@@ -33,7 +33,7 @@ public sealed class MapLifetime
     private readonly string _tag;
     private readonly TimeProvider _budgetClock;
     private readonly double? _gridPhaseMs;
-    private readonly IPageVisibility? _visibility;
+    private readonly IPageVisibility _visibility;
     private readonly MapEngineFailure _loadFailure;
     private readonly MapEngineHealth _health = new();
     private GlEngineHost? _host;
@@ -134,7 +134,7 @@ public sealed class MapLifetime
             attach(host);
             host.RequestFrame();
             // Last: a start that fails has no watch to end.
-            _visibilityWatch = _visibility?.Watch(host.SetPageHidden);
+            _visibilityWatch = _visibility.Watch(host.SetPageHidden);
             return host;
         }
         catch (Exception ex)

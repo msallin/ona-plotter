@@ -1794,7 +1794,7 @@ public class MobServiceTests
         using var _f = f;
 
         // Initial state: no MOBs on the server. Startup-init runs
-        // here just like Program.cs would; ListReturn is empty so
+        // here just as SafetyBootstrap does; ListReturn is empty so
         // nothing lands in the store.
         await f.Service.InitializeAsync();
         await Assert.That(f.Store.Active.Any(n => n.Path.StartsWith(MobPathPrefix))).IsFalse();

@@ -91,7 +91,7 @@ public class UnitInputTests
             Settings = SettingsServiceFactory.Create(Storage);
             if (stored is double v) limit.Set(Settings, v).GetAwaiter().GetResult();
             _ctx.Services.AddSingleton<IAppSettings>(Settings);
-            // As Program.cs has it.
+            // As AddOnaServices has it.
             _ctx.Services.AddCascadingValue(_ => CascadingUnits.Of(Units));
             Cut = _ctx.Render<Page>(p => p.Add(x => x.Limit, limit));
         }

@@ -12,6 +12,7 @@ using OnaPlotter.Services.Signalk;
 namespace OnaPlotter.Tests;
 
 /// <summary>What the client subscribes to on every connect.</summary>
+[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class SignalkClientSubscriptionPathsTests
 {
     private static SignalkClient NewClient(FakeStreamSocket? socket = null)

@@ -13,6 +13,28 @@ public interface IPageVisibility
     IDisposable Watch(Action<bool> onHidden);
 }
 
+/// <summary>Outside the browser: the page is never hidden, so a watch hears
+/// nothing.</summary>
+public sealed class AlwaysVisiblePage : IPageVisibility
+{
+    public static AlwaysVisiblePage Instance { get; } = new();
+
+    private AlwaysVisiblePage()
+    {
+    }
+
+    public IDisposable Watch(Action<bool> onHidden) => Silent.Instance;
+
+    private sealed class Silent : IDisposable
+    {
+        public static Silent Instance { get; } = new();
+
+        public void Dispose()
+        {
+        }
+    }
+}
+
 public static class PageVisibilityExtensions
 {
     /// <summary>Calls <paramref name="onReturn"/> each time the page shows
