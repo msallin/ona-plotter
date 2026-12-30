@@ -35,7 +35,7 @@ public static class MobText
     public static long ShownSeconds(double seconds)
     {
         if (!(seconds > 0)) return 0;
-        long s = seconds >= long.MaxValue ? long.MaxValue : (long)seconds;
+        long s = (long)seconds;
         return s < 60 ? s - s % SecondsStep : s - s % 60;
     }
 
@@ -73,7 +73,7 @@ public static class MobText
     /// <summary>
     /// Writes the line label, <c>"123°T / 0.45 nm"</c>, into
     /// <paramref name="destination"/> without allocating: the true bearing
-    /// from the boat to the casualty in whole degrees (0 to 359) and the
+    /// from the boat to the casualty (0 to 360) in whole degrees (0 to 359) and the
     /// distance in <paramref name="unit"/> to two decimals. The caller compares the characters with
     /// the text it shows and allocates a new string only when they differ.
     /// False when <paramref name="destination"/> is too short
@@ -82,7 +82,6 @@ public static class MobText
     public static bool TryWriteBearing(Span<char> destination, double bearingDeg, double distanceMeters, Unit unit, out int written)
     {
         int degrees = (int)Math.Round(double.IsFinite(bearingDeg) ? bearingDeg : 0, MidpointRounding.AwayFromZero) % 360;
-        if (degrees < 0) degrees += 360;
         double distance = double.IsFinite(distanceMeters) ? unit.FromSi(Math.Max(0, distanceMeters)) : 0;
         // Each part on its own: an interpolated double with a format boxes
         // on the span handler's path.

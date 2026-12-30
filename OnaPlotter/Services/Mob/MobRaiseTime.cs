@@ -53,8 +53,8 @@ public sealed class MobRaiseTime : IDisposable
 
     public MobRaiseTime(TimeProvider time, ServerNotificationStore notifications)
     {
-        _time = time ?? throw new ArgumentNullException(nameof(time));
-        _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
+        _time = time;
+        _notifications = notifications;
         _notifications.OnPathChanged += HandleNotificationChanged;
     }
 
@@ -62,7 +62,6 @@ public sealed class MobRaiseTime : IDisposable
     /// <paramref name="mob"/>.</summary>
     public DateTime Resolve(SignalkWaypoint mob)
     {
-        ArgumentNullException.ThrowIfNull(mob);
         var now = _time.GetUtcNow().UtcDateTime;
         if (!_byWaypointId.TryGetValue(mob.Id, out var entry))
         {
@@ -99,7 +98,7 @@ public sealed class MobRaiseTime : IDisposable
         List<string>? moved = null;
         foreach (var (waypointId, entry) in _byWaypointId)
         {
-            if (entry.AlarmId is null || !alarmId.SequenceEqual(entry.AlarmId)) continue;
+            if (!alarmId.SequenceEqual(entry.AlarmId)) continue;
             if (plausible.Value >= entry.Shown) continue;
             entry.Shown = plausible.Value;
             (moved ??= []).Add(waypointId);

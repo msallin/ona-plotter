@@ -40,7 +40,6 @@ public readonly record struct RelativePlotOwnShip(
     /// </summary>
     public static RelativePlotOwnShip? From(NavigationData data, FrameRotation rotation)
     {
-        ArgumentNullException.ThrowIfNull(data);
         if (data.Latitude is not double lat || data.Longitude is not double lon
             || !double.IsFinite(lat) || !double.IsFinite(lon)) return null;
         return new RelativePlotOwnShip(lat, lon, rotation, data.ShownReference);
@@ -197,7 +196,7 @@ public sealed class RelativePlotModel
 
     public RelativePlotModel(ILogger<RelativePlotModel> logger)
     {
-        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _logger = logger;
     }
 
     /// <summary>Bumped by every <see cref="End"/>, so a renderer pushes
@@ -291,7 +290,6 @@ public sealed class RelativePlotModel
             OrientationMode.North => 0.0,
             OrientationMode.Course => rotation.CourseUpRad,
             OrientationMode.Head => rotation.HeadUpRad,
-            _ => throw new InvalidOperationException(Orientation.ToString()),
         };
         UpRad = upFrom ?? 0;
         // Without a position nothing is placed, and the panel says that.
@@ -305,8 +303,6 @@ public sealed class RelativePlotModel
     /// <see cref="Beacons"/>.</summary>
     public void AddTarget(AisVesselPayload payload, AisVesselStatic identity)
     {
-        ArgumentNullException.ThrowIfNull(payload);
-        ArgumentNullException.ThrowIfNull(identity);
         EnsureBuilding();
         if (identity.IsBeacon)
         {
@@ -354,10 +350,9 @@ public sealed class RelativePlotModel
         EnsureBuilding();
         _hasLeg = false;
         if (course is not { } c || !HasOwnPosition) return;
-        if (!double.IsFinite(c.WpLat) || !double.IsFinite(c.WpLon)) return;
         _legDistanceM = GeoMath.HaversineMeters(_ownLat, _ownLon, c.WpLat, c.WpLon);
         _legBearingRad = GeoMath.BearingDeg(_ownLat, _ownLon, c.WpLat, c.WpLon) * GeoMath.DegToRad;
-        _legArrivalM = double.IsFinite(c.ArrivalRadiusMeters) && c.ArrivalRadiusMeters > 0 ? c.ArrivalRadiusMeters : 0;
+        _legArrivalM = Math.Max(c.ArrivalRadiusMeters, 0);
         _hasLeg = true;
     }
 
@@ -367,7 +362,6 @@ public sealed class RelativePlotModel
         EnsureBuilding();
         _hasAnchor = false;
         if (ring is not { } a || !HasOwnPosition) return;
-        if (!double.IsFinite(a.Latitude) || !double.IsFinite(a.Longitude) || !double.IsFinite(a.RadiusMeters)) return;
         _anchorDistanceM = GeoMath.HaversineMeters(_ownLat, _ownLon, a.Latitude, a.Longitude);
         _anchorBearingRad = GeoMath.BearingDeg(_ownLat, _ownLon, a.Latitude, a.Longitude) * GeoMath.DegToRad;
         _anchorRadiusM = Math.Max(a.RadiusMeters, 0);
@@ -580,14 +574,12 @@ public sealed class RelativePlotModel
             AisTone.Buddy => RelativePlotLayout.CodeToneBuddy,
             AisTone.Danger => RelativePlotLayout.CodeToneDanger,
             AisTone.Radar => RelativePlotLayout.CodeToneRadar,
-            _ => throw new ArgumentOutOfRangeException(nameof(t), t.Tone, null),
         };
         int band = t.Band switch
         {
             Cpa.Threat.None => RelativePlotLayout.CodeBandNone,
             Cpa.Threat.Warn => RelativePlotLayout.CodeBandWarn,
             Cpa.Threat.Alarm => RelativePlotLayout.CodeBandAlarm,
-            _ => throw new ArgumentOutOfRangeException(nameof(t), t.Band, null),
         };
         return tone
             | (band << RelativePlotLayout.CodeBandShift)

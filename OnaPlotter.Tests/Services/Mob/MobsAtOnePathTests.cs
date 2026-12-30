@@ -186,6 +186,16 @@ public class MobsAtOnePathTests
     }
 
     [Test]
+    public async Task Cancelled_One_With_A_Date_Is_Not_The_Next_Without_One()
+    {
+        using var boat = Online();
+        boat.Store.Apply(MobBoat.Bare, "emergency", "MOB", createdAt: boat.Clock.GetUtcNow().UtcDateTime);
+        await boat.Service.ClearAllAsync();
+        boat.Store.Apply(MobBoat.Bare, "emergency", "MOB");
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["MOB"]);
+    }
+
+    [Test]
     public async Task End_That_Does_Not_Say_Whose_Ends_All()
     {
         using var boat = Online();

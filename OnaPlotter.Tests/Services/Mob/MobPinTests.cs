@@ -72,7 +72,7 @@ public class MobPinTests
 
     /// <summary>The pin another device gave the MOBs it raises at the
     /// plugin's path.</summary>
-    private static SignalkWaypoint PinOfTheBeacon(string name, double? lat = Lat) => new()
+    private static SignalkWaypoint PinOfTheBeacon(string? name, double? lat = Lat) => new()
     {
         Id = "beacon-pin", Name = name, Latitude = lat, Longitude = Lon,
         IsMob = true, IsMobActive = true, MobAlarmId = "beacon",
@@ -176,5 +176,87 @@ public class MobPinTests
 
         boat.Settle();
         await Assert.That(boat.ServerPins.Single().CreatedAt).IsEqualTo(raisedAt);
+    }
+
+    [Test]
+    public async Task Pin_Renamed_On_The_Server_Keeps_That_Name_When_The_Storage_Is_Read_After_It()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        boat.DeliverStream();
+        boat.ServerPins.Single().Name = "Bob";
+        boat.Disk.HoldReads = true;
+        boat.Reload();
+        boat.Disk.AnswerReads();
+        await Assert.That(boat.Chart.Waypoints.Single().Name).IsEqualTo("Bob");
+    }
+
+    [Test]
+    public async Task Pin_Is_Named_After_The_Last_Id_The_Server_Gave_The_Mob()
+    {
+        using var boat = new MobBoat { MobEndpointOnly = true };
+        boat.Connect();
+        boat.FailingVerbs.UnionWith(["REPIN", "LIST"]);
+        await boat.Service.RaiseAsync("A", Lat, Lon);
+        var first = boat.ServerMobs.Single().Tail;
+        boat.LoseStream();
+        // The page closed before the disk had the answer to the raise.
+        var raise = (await boat.Disk.GetAsync("mob.pendingRaise.v1"))!;
+        await boat.Disk.SetAsync("mob.pendingRaise.v1", raise.Replace($"\"{first}\"", "null"));
+        boat.DropStream();
+        boat.Reload();
+        await Assert.That(boat.SentCount("POST")).IsEqualTo(2);
+        int failed = boat.SentCount("REPIN");
+
+        boat.Settle();
+        await Assert.That(boat.ServerPins.Single().MobAlarmId).IsEqualTo(boat.ServerMobs.Last().Tail);
+        await Assert.That(boat.SentCount("REPIN")).IsEqualTo(failed + 1);
+    }
+
+    [Test]
+    public async Task Cancel_Takes_The_Pin_Of_The_Mob_And_No_Other_Waypoint_That_Names_It()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        // One of the search area, say, made by another plotter.
+        var other = new SignalkWaypoint { Id = "datum", Name = "datum", Latitude = Lat, Longitude = Lon, MobAlarmId = "beacon" };
+        boat.Chart.Load([other, PinOfTheBeacon("pin")]);
+        boat.RaiseFromPlugin("A");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.ServerPins.Single().Id).IsEqualTo("beacon-pin");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Pin_Without_A_Name_Is_Set_Inactive(bool isStored)
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        var pin = PinOfTheBeacon(null);
+        if (isStored) pin.Stored = System.Text.Json.JsonElement.Parse("{}");
+        boat.Chart.Load([pin]);
+        boat.RaiseFromPlugin("A");
+        boat.DeliverStream();
+        await boat.Service.ClearAllAsync();
+        await Assert.That(boat.ServerPins.Single().Name).IsEqualTo("");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Cancel_An_Earlier_Version_Had_Told_The_Server_Of_Still_Ends_The_Pin()
+    {
+        using var boat = new MobBoat();
+        await boat.Disk.SetAsync("mob.pendingClear.v1", """
+            [{"NotificationId":"00000000-0000-4000-8000-00000000000a","NotificationDeletePending":false,"WaypointId":"pin",
+              "WaypointDeactivatePending":true,"WaypointName":"MOB: 12:00:00","WaypointLat":54.5,"WaypointLon":10.2}]
+            """);
+        boat.Reload();
+        boat.Settle();
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(0);
     }
 }

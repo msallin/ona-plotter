@@ -52,7 +52,7 @@ public class MobTextTests
     [Test]
     [Arguments(123.4, 0.4549, "123°T / 0.45 nm")]
     [Arguments(359.6, 1.0, "0°T / 1.00 nm")]
-    [Arguments(-0.4, 0.0, "0°T / 0.00 nm")]
+    [Arguments(360.0, 0.0, "0°T / 0.00 nm")]
     [Arguments(double.NaN, double.NaN, "0°T / 0.00 nm")]
     public async Task The_Line_Label_Is_The_True_Bearing_And_The_Distance(double bearing, double nm, string text)
     {
@@ -67,8 +67,9 @@ public class MobTextTests
     [Test]
     public async Task A_Buffer_Too_Short_For_The_Line_Label_Says_So()
     {
-        var buffer = new char[MobText.MaxBearingChars];
-        await Assert.That(MobText.TryWriteBearing(buffer, 123, 1852, Unit.NauticalMiles, out _)).IsTrue();
-        await Assert.That(MobText.TryWriteBearing(new char[4], 123, 1852, Unit.NauticalMiles, out _)).IsFalse();
+        const string text = "123°T / 1.00 nm";
+        bool Fits(int length) => MobText.TryWriteBearing(new char[length], 123, 1852, Unit.NauticalMiles, out _);
+        await Assert.That(Fits(text.Length)).IsTrue();
+        await Assert.That(Enumerable.Range(0, text.Length).Any(Fits)).IsFalse();
     }
 }

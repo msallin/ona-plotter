@@ -126,4 +126,27 @@ public class RecordSaverTests
         saver.Save("k", "old");
         await Assert.That(storage.Stored).IsEqualTo("old");
     }
+
+    [Test]
+    public async Task Record_Newer_Than_The_One_That_Failed_Is_Written_At_Once()
+    {
+        var storage = new HeldStorage();
+        using var saver = new RecordSaver(storage, (_, _) => { });
+        saver.Save("k", "1");
+        saver.Save("k", "2");
+        storage.Writes[0].Done.SetException(new InvalidOperationException("full"));
+        await Assert.That(storage.Writes.Select(w => w.Value)).IsEquivalentTo((string?[])["1", "2"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task What_Waits_For_An_Earlier_Save_Is_Dropped_With_The_Saver()
+    {
+        var storage = new HeldStorage();
+        var saver = new RecordSaver(storage, (_, _) => { });
+        saver.Save("k", "1");
+        saver.Save("k", "2");
+        saver.Dispose();
+        storage.Writes[0].Done.SetResult();
+        await Assert.That(storage.Writes.Count).IsEqualTo(1);
+    }
 }

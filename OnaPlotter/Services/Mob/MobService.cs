@@ -111,12 +111,6 @@ public sealed class MobService : IMobService, IDisposable
     /// first. Only tests read it.</summary>
     internal Task? LastReconcileTask { get; private set; }
 
-    /// <summary>The saved state is loaded once: a second load would send a
-    /// raise from two loops. Asking for the server's list
-    /// (<see cref="ReconcileFromServerAsync"/>) is not bound to it and
-    /// repeats.</summary>
-    private bool _sessionLoaded;
-
     public MobService(
         INotificationsApi api,
         ServerNotificationStore store,
@@ -159,7 +153,6 @@ public sealed class MobService : IMobService, IDisposable
     /// must not wait for it.</summary>
     private void HandleConnectionChanged()
     {
-        if (_disposed) return;
         bool nowConnected = _signalk.IsConnected;
         if (nowConnected != _wasConnected)
         {
@@ -170,17 +163,7 @@ public sealed class MobService : IMobService, IDisposable
         _wasConnected = nowConnected;
         if (!transitionedToConnected) return;
         _retry.Now();
-        LastReconcileTask = ReconcileOnReconnectAsync();
-    }
-
-    private async Task ReconcileOnReconnectAsync()
-    {
-        try { await ReconcileFromServerAsync(CancellationToken.None); }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "[mob] reconcile-on-reconnect failed");
-            _ = RetryListAsync();
-        }
+        LastReconcileTask = ReconcileFromServerAsync(CancellationToken.None);
     }
 
     /// <inheritdoc/>
@@ -400,22 +383,15 @@ public sealed class MobService : IMobService, IDisposable
     /// <inheritdoc/>
     public async Task InitializeAsync(CancellationToken ct = default)
     {
-        // The saved state is loaded once; the server's list is asked for on
-        // every call.
         await LoadSessionStateAsync().ConfigureAwait(false);
         await ReconcileFromServerAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Goes on where the last session stopped: finishes the saved
     /// clears, resumes the raises and pins, and shows the MOBs that were up
-    /// when the page closed. Does nothing after the first call.</summary>
+    /// when the page closed.</summary>
     private async Task LoadSessionStateAsync()
     {
-        // Set before the first await, so a call during the load does not
-        // load a second time.
-        if (_sessionLoaded) return;
-        _sessionLoaded = true;
-
         // All reads go out together, ahead of any write a raise or clear
         // may cause while they are on the way.
         var json = OnaJsonContext.Default;
@@ -512,7 +488,7 @@ public sealed class MobService : IMobService, IDisposable
         {
             var path = MobPath.ServerPathOf(MobPath.Of(mob.Id));
             var name = MobPath.KeyOf(path);
-            var raiser = new MobRaiser(mob.AlarmId ?? (MobPath.NamesOneMob(name) ? name : null), mob.Source);
+            var raiser = new MobRaiser(mob.AlarmId, mob.Source);
             // The stream was faster.
             if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) continue;
             _store.Apply(path, new NotificationValue
@@ -530,7 +506,7 @@ public sealed class MobService : IMobService, IDisposable
     }
 
     /// <summary>Asks for the server's active notifications and applies every
-    /// MOB among them, on each <see cref="InitializeAsync"/> and each
+    /// MOB among them, in <see cref="InitializeAsync"/> and on each
     /// connect edge, so one raised before the page was open or while the
     /// link was down shows here. An entry the server states as normal ends
     /// that MOB; one it does not list stays up, as the server forgets its
@@ -556,13 +532,10 @@ public sealed class MobService : IMobService, IDisposable
         bool answered = active is not null && epoch == _linkEpoch;
         HashSet<string>? armed = null;
         // Several alarms may be one MOB; it is over once all are.
-        foreach (var env in (active?.Values ?? []).OrderBy(e => ServerNotificationStore.MapSeverity(e?.Value?.State) is null))
+        foreach (var env in (active?.Values ?? []).OrderBy(e => ServerNotificationStore.MapSeverity(e.Value?.State) is null))
         {
-            if (env?.Path is null
-                || !MobPath.Is(env.Path))
-                continue;
-            var dto = env.Value;
-            if (dto?.State is null) continue;
+            if (env.Path is null || !MobPath.Is(env.Path)) continue;
+            if (env.Value is not { State: not null } dto) continue;
             bool? own = _signalk.IsOwnVessel(env.Context);
             // Its own MOBs come by the stream meanwhile.
             answered &= own is not null;
@@ -723,14 +696,7 @@ public sealed class MobService : IMobService, IDisposable
         bool toasted = false;
         return _retry.RunAsync($"raise of {localId}", async attempt =>
         {
-            string? error;
-            try { error = await TryRaiseAsync(live, ct).ConfigureAwait(false); }
-            catch (Exception) when (!ct.IsCancellationRequested)
-            {
-                // The server may have taken it before that.
-                StateOf(localId).MayLandUntil ??= _time.GetUtcNow().UtcDateTime + PostLandBound;
-                throw;
-            }
+            var error = await TryRaiseAsync(live, ct).ConfigureAwait(false);
             if (error is null) return true;
             _logger.LogWarning("[mob] raise of {LocalId} failed (attempt {Attempt}): {Error}", localId, attempt, error);
             if (toasted) return false;
@@ -775,7 +741,7 @@ public sealed class MobService : IMobService, IDisposable
 
         if (serverId is null)
         {
-            if (!live.Raise.ClearRequested) return result.Error ?? "server unreachable";
+            if (!live.Raise.ClearRequested) return result.Error ?? MobRetry.NoReason;
             // Cancelled meanwhile: not raised again. Its clear deletes what
             // may have landed at its path.
             CancelAndDropPending(raise.LocalId);
@@ -838,7 +804,7 @@ public sealed class MobService : IMobService, IDisposable
         try
         {
             var result = await _api.RaiseAsync(MobPath.ApiPathOf(raise.LocalId),
-                new NotificationPayload(ServerNotification.EmergencyState, ["visual", "sound"], raise.Message ?? DefaultRaiseMessage,
+                new NotificationPayload(ServerNotification.EmergencyState, ["visual", "sound"], raise.Message,
                     raise is { Latitude: { } lat, Longitude: { } lon } ? new(lat, lon) : null), ct)
                 .ConfigureAwait(false);
             if (result.Success) return (result, raise.LocalId);

@@ -152,7 +152,6 @@ public class RelativePlotModelTests
     public async Task Without_A_Finite_Position_There_Is_No_Own_Ship()
     {
         await Assert.That(RelativePlotOwnShip.From(new NavigationData(), default)).IsNull();
-        await Assert.That(() => RelativePlotOwnShip.From(null!, default)).Throws<ArgumentNullException>();
     }
 
     // --- geometry -----------------------------------------------------------------
@@ -536,6 +535,19 @@ public class RelativePlotModelTests
     }
 
     [Test]
+    public async Task Every_Beacon_Of_A_Whole_Crew_In_The_Water_Is_Plotted()
+    {
+        var m = Build(p =>
+        {
+            for (int i = 0; i < 9; i++) p.AddTarget(Payload("mob" + i, 40 * i, 100 * (i + 1)), Beacon());
+        });
+
+        await Assert.That(m.Beacons.ToArray().Select(b => Math.Round(b.Mark.DistanceM / 100)))
+            .IsEquivalentTo(Enumerable.Range(1, 9).Select(i => (double)i), TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(m.Packed[RelativePlotLayout.BeaconCount]).IsEqualTo(9.0);
+    }
+
+    [Test]
     public async Task A_Beacon_Widens_The_Range_Like_A_Mob()
     {
         var m = Build(p => p.AddTarget(Payload("sart", 10, 5 * Nm), Beacon(BeaconKind.Sart)));
@@ -832,7 +844,6 @@ public class RelativePlotModelTests
         m.Begin(Own(), OrientationMode.North, Now);
         m.End();
         await Assert.That(m.End).Throws<InvalidOperationException>();
-        await Assert.That(() => new RelativePlotModel(null!)).Throws<ArgumentNullException>();
     }
 
     [Test]

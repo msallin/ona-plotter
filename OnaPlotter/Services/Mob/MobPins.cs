@@ -138,7 +138,7 @@ internal sealed class MobPins(IWaypointApi api, IWaypointCache cache, MobRetry r
                 SavePins();
                 return true;
             }
-            if (!told) warn($"MOB chart pin queued (offline): {result.Error ?? "server unreachable"} - alarm still active, will retry");
+            if (!told) warn($"MOB chart pin queued (offline): {result.Error ?? MobRetry.NoReason} - alarm still active, will retry");
             told = true;
             return false;
         }, live.Ended.Token).ConfigureAwait(false);
@@ -160,8 +160,7 @@ internal sealed class MobPins(IWaypointApi api, IWaypointCache cache, MobRetry r
             if (pin.IsMobActive)
             {
                 // Without a token, as above.
-                var result = await SendAsync(pin.Id, () => api.UpdateMobAsync(
-                    pin, pin.Name ?? "", pin.Description, isActive: true, mobAlarmId: serverId)).ConfigureAwait(false);
+                var result = await SendAsync(pin.Id, () => UpdateAsync(pin, isActive: true, serverId)).ConfigureAwait(false);
                 if (!result.Success)
                 {
                     if (!told) warn("MOB cross-plotter correlation failed - other plotters may not find this MOB by its server id");
@@ -239,11 +238,7 @@ internal sealed class MobPins(IWaypointApi api, IWaypointCache cache, MobRetry r
     {
         if (_deactivates.TryGetValue(deactivate.WaypointId, out var live))
         {
-            live.Record = deactivate with
-            {
-                // Only another plotter's clear leaves the pin to that one.
-                CheckServerFirst = deactivate.CheckServerFirst && live.Record.CheckServerFirst,
-            };
+            live.Record = deactivate;
             live.Pin = ended ?? live.Pin;
             SaveDeactivates();
             retry.Now();
@@ -298,15 +293,13 @@ internal sealed class MobPins(IWaypointApi api, IWaypointCache cache, MobRetry r
             if (isInactive) return ApiResult.Ok;
             if (copy is { Latitude: not null, Longitude: not null })
             {
-                return await api.UpdateMobAsync(copy, copy.Name ?? "", copy.Description,
-                    isActive: false, mobAlarmId: copy.MobAlarmId, ct: ct).ConfigureAwait(false);
+                return await UpdateAsync(copy, isActive: false, copy.MobAlarmId, ct).ConfigureAwait(false);
             }
         }
         if (cache.GetWaypoint(record.WaypointId) is
             { Stored: not null, Latitude: not null, Longitude: not null } cached)
         {
-            return await api.UpdateMobAsync(cached, cached.Name ?? record.Name ?? "", cached.Description,
-                isActive: false, mobAlarmId: alarmId, ct: ct).ConfigureAwait(false);
+            return await UpdateAsync(cached, isActive: false, alarmId, ct).ConfigureAwait(false);
         }
         // Never seen from the server: the record holds all it can carry.
         return await api.PutWithIdAsync(
@@ -335,6 +328,10 @@ internal sealed class MobPins(IWaypointApi api, IWaypointCache cache, MobRetry r
 
     // ---- Both -------------------------------------------------------
 
+    /// <summary>Writes a pin over the server's copy of it.</summary>
+    private Task<ApiResult> UpdateAsync(SignalkWaypoint pin, bool isActive, string? mobAlarmId, CancellationToken ct = default) =>
+        api.UpdateMobAsync(pin, pin.Name ?? "", pin.Description, isActive, mobAlarmId, ct);
+
     /// <summary>Sends a write of a pin. One that throws has failed. The log
     /// has every failure.</summary>
     private async Task<ApiResult> SendAsync(string waypointId, Func<Task<ApiResult>> send)
@@ -342,7 +339,7 @@ internal sealed class MobPins(IWaypointApi api, IWaypointCache cache, MobRetry r
         try
         {
             var result = await send().ConfigureAwait(false);
-            if (!result.Success) logger.LogWarning("[mob] writing the pin {WpId} failed: {Error}", waypointId, result.Error ?? "(no body)");
+            if (!result.Success) logger.LogWarning("[mob] writing the pin {WpId} failed: {Error}", waypointId, result.Error);
             return result;
         }
         catch (Exception ex)

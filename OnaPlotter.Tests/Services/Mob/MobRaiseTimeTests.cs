@@ -156,6 +156,35 @@ public class MobRaiseTimeTests
     }
 
     [Test]
+    public async Task NotificationWithoutABelievableStamp_ArrivingAfterTheDraw_MovesNothing()
+    {
+        var (raise, clock, store) = NewResolver();
+        var mob = Mob("wp", null, "srv-1");
+        raise.Resolve(mob);
+        var changed = new List<string>();
+        raise.RaiseTimeChanged += changed.Add;
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        RaiseNotification(store, "srv-1", null);
+        RaiseNotification(store, "srv-1", Now.AddHours(1));
+
+        await Assert.That(changed).IsEmpty();
+        await Assert.That(raise.Resolve(mob)).IsEqualTo(Now);
+    }
+
+    [Test]
+    public async Task NotificationStamp_ArrivingWhileNoChartListens_IsThereForTheNext()
+    {
+        var (raise, _, store) = NewResolver();
+        raise.Resolve(Mob("wp", null, "srv-1"));
+
+        RaiseNotification(store, "srv-1", Now.AddMinutes(-30));
+        store.Clear("notifications.mob.srv-1");
+
+        await Assert.That(raise.Resolve(Mob("wp", null, "srv-1"))).IsEqualTo(Now.AddMinutes(-30));
+    }
+
+    [Test]
     public async Task NotificationCleared_KeepsTheRaiseTime()
     {
         // Clearing the MOB removes the notification before the pin is
