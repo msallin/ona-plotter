@@ -133,6 +133,7 @@ public class PopupPlacementTests
         // stays where it was, 4 px (8 px of difference) off it changes.
         const PopupSide above = PopupSide.Above | PopupSide.TipHidden, below = PopupSide.Below | PopupSide.TipHidden;
 
+        await Assert.That(Popup(500, H / 2, h: 700).Side).IsEqualTo(above);
         await Assert.That(Popup(500, H / 2 - 2, h: 700, previous: above).Side).IsEqualTo(above);
         await Assert.That(Popup(500, H / 2 + 2, h: 700, previous: below).Side).IsEqualTo(below);
         await Assert.That(Popup(500, H / 2 - 4, h: 700, previous: above).Side).IsEqualTo(below);
@@ -157,6 +158,7 @@ public class PopupPlacementTests
         var box = Popup(500, 500, h: 300, hud: hud);
 
         // 200 px between the bands: the whole padded viewport is used.
+        await Assert.That(Popup(500, H + 400, h: 300, hud: hud).Y).IsEqualTo(H - Pad - 300);
         await Assert.That(box.Y).IsEqualTo(500 - 1 - Tip - 300);
         await Assert.That(box.Side).IsEqualTo(PopupSide.Above);
     }
@@ -236,6 +238,9 @@ public class PopupPlacementTests
         var left = PopupPlacement.Tooltip(new ScreenPoint(950, 400), 16, 120, 40, W, H, None);
         await Assert.That(left).IsEqualTo(new PopupBox(950 - 16 - 120, 380, 0, PopupSide.Left));
 
+        var bottom = PopupPlacement.Tooltip(new ScreenPoint(300, H - 5), 16, 120, 40, W, H, None);
+        await Assert.That(bottom.Y).IsEqualTo(H - Pad - 40);
+
         var top = PopupPlacement.Tooltip(new ScreenPoint(300, 10), 16, 120, 40, W, H, Full(50, 0));
         await Assert.That(top.Y).IsEqualTo(50 + Pad);
     }
@@ -276,6 +281,98 @@ public class PopupPlacementTests
         await Assert.That(hud.Set(numbers)).IsTrue();
         await Assert.That(hud.Over(0, 50)).IsEqualTo(default(ViewInsets));
         await Assert.That(() => hud.Set(new double[3])).Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task Half_A_Pixel_Short_Of_Room_Still_Counts_As_Fitting()
+    {
+        await Assert.That(Popup(500, Pad + 100 + Tip + 1 - 0.5).Side).IsEqualTo(PopupSide.Above);
+
+        // Below, against a box that had left its anchor above: 96 px there,
+        // and the whole height, or half a pixel less, below.
+        const PopupSide above = PopupSide.Above | PopupSide.TipHidden;
+        const double anchor = Pad + 96 + Tip + 1;
+        foreach (double room in (double[])[100, 99.5])
+        {
+            var box = PopupPlacement.Popup(new ScreenPoint(500, anchor), 1, 200, 100, W, anchor + 1 + Tip + room + Pad, None, above);
+            await Assert.That(box.Side).IsEqualTo(PopupSide.Below).Because($"{room} px below");
+        }
+    }
+
+    [Test]
+    public async Task A_Tip_Half_A_Pixel_Off_Its_Anchor_Is_Still_Shown()
+    {
+        var box = Popup(Pad + PopupPlacement.TipInsetPx - 0.5, 400);
+
+        await Assert.That(box.Side).IsEqualTo(PopupSide.Above);
+    }
+
+    [Test]
+    public async Task Auto_Pan_Brings_A_Box_Just_Past_The_Padding_Inside_It()
+    {
+        await Assert.That(Pan(W - 104, 400)).IsEqualTo(new ScreenPoint(4, 0));
+    }
+
+    [Test]
+    public async Task Auto_Pan_Shows_The_Left_Of_A_Box_Wider_Than_The_Chart()
+    {
+        var pan = PopupPlacement.AutoPan(new ScreenPoint(500, 400), 1, 1200, 100, W, H, None);
+
+        await Assert.That(pan.X).IsEqualTo(-100 - Pad);
+    }
+
+    // The box the tests below pan and place: 200 by 100, its tip 1 px off the anchor.
+    private static ScreenPoint Pan(double x, double y, HudBands? hud = null) =>
+        PopupPlacement.AutoPan(new ScreenPoint(x, y), 1, 200, 100, W, H, hud ?? None);
+
+    [Test]
+    public async Task Auto_Pan_Looks_At_The_Bands_Where_The_Pan_Sideways_Leaves_The_Box()
+    {
+        // A card in the top-left corner: a box left of the view comes back
+        // under it, so the view moves for its height too.
+        var pan = Pan(0, 150, Bands((0, 0, 100, 200)));
+
+        await Assert.That(pan).IsEqualTo(new ScreenPoint(-100 - Pad, 150 - 1 - Tip - 100 - (200 + Pad)));
+    }
+
+    [Test]
+    public async Task A_Tooltip_Changes_Sides_Only_When_The_Right_Runs_Out_And_The_Left_Has_Room()
+    {
+        static PopupBox Tooltip(double x) => PopupPlacement.Tooltip(new ScreenPoint(x, 400), 16, 120, 40, W, H, None);
+
+        // Up to the padding it stays right of its anchor.
+        await Assert.That(Tooltip(W - Pad - 120 - 16).Side).IsEqualTo(PopupSide.Above);
+        await Assert.That(Tooltip(W - Pad - 120 - 15).Side).IsEqualTo(PopupSide.Left);
+
+        // A chart too narrow for either side: right of it, pushed back in.
+        static PopupBox Narrow(double x) => PopupPlacement.Tooltip(new ScreenPoint(x, 400), 16, 120, 40, 200, H, None);
+        await Assert.That(Narrow(Pad + 120 + 16)).IsEqualTo(new PopupBox(Pad, 380, 0, PopupSide.Left));
+        await Assert.That(Narrow(Pad + 120 + 15)).IsEqualTo(new PopupBox(200 - Pad - 120, 380, 0, PopupSide.Above));
+    }
+
+    [Test]
+    public async Task The_Tip_Of_A_Narrow_Box_Stays_In_Its_Middle()
+    {
+        var box = Popup(2, 400, w: 30);
+
+        await Assert.That(box.TipX).IsEqualTo(15);
+        await Assert.That(box.Side.HasFlag(PopupSide.TipHidden)).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Tip_Stops_Short_Of_The_Box_Corners()
+    {
+        var box = Popup(W - 9, 400);
+
+        await Assert.That(box.TipX).IsEqualTo(200 - PopupPlacement.TipInsetPx);
+    }
+
+    [Test]
+    public async Task A_Box_Exactly_As_Tall_As_The_Room_Between_The_Bands_Keeps_Out_Of_Them()
+    {
+        var box = Popup(500, H + 400, h: H - 2 * Pad - 200, hud: Full(top: 100, bottom: 100));
+
+        await Assert.That(box.Y).IsEqualTo(100 + Pad);
     }
 
     /// <summary>Whatever its height against the room (just under it, equal,

@@ -363,6 +363,18 @@ public class MeasureSessionTests
     }
 
     [Test]
+    public async Task Tap_AppendsAPoint_OrSplitsTheLegItIsOn()
+    {
+        var s = Active();
+        await Assert.That(s.Tap(60.0, 24.0, onLine: false)).IsTrue();
+        await Assert.That(s.Tap(60.0, 25.0, onLine: false)).IsTrue();
+        await Assert.That(s.Tap(60.0, 24.5, onLine: true)).IsTrue();
+        await Assert.That(s.Points[1]).IsEqualTo(new MeasurePoint(60.0, 24.5, IsVessel: false));
+        s.SetActive(false);
+        await Assert.That(s.Tap(60.0, 26.0, onLine: false)).IsFalse();
+    }
+
+    [Test]
     public async Task Clear_EmptiesTheRulerAndKeepsTheToolOn()
     {
         // Long-press while measuring.

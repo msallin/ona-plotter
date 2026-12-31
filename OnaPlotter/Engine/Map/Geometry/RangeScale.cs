@@ -98,10 +98,9 @@ public sealed class RangeScale
 
     private static (double Meters, string Label) Step(double step, Unit unit) => (unit.ToSi(step), Label(step, unit));
 
-    // Steps of 1 and above are integers; below 1
-    // trailing zeros and an orphaned dot go ("0.50" reads as false
-    // precision, a chartplotter shows "0.5 nm").
+    // The step's own digits, no trailing zeros: "0.50" reads as false
+    // precision, a chartplotter shows "0.5 nm".
     // Input: 0.5 -> "0.5 nm"; 0.05 -> "0.05 nm"; 5 -> "5 nm"
     internal static string Label(double step, Unit unit) =>
-        step.ToString("0.##", CultureInfo.InvariantCulture) + " " + unit.Symbol;
+        step.ToString(CultureInfo.InvariantCulture) + " " + unit.Symbol;
 }

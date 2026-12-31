@@ -17,8 +17,6 @@
 //   THIS SOFTWARE.
 //
 // Where it differs from upstream, on purpose:
-//   - The signed area is taken about the ring's first point, not the origin: a small
-//     ring far from the origin keeps its winding.
 //   - The z-order curve's box holds every point of the outer ring; upstream leaves the
 //     first one out.
 //   - The nodes are in one reused array and linked by index.
@@ -140,14 +138,13 @@ public sealed class Earcut
         return last;
     }
 
-    // Twice the area, relative to the first point so a small ring far from
-    // the origin keeps its digits.
+    // Twice the signed area.
     private static double SignedArea(ReadOnlySpan<WorldPoint> ring)
     {
         double sum = 0;
         for (int i = 0, j = ring.Length - 1; i < ring.Length; j = i++)
         {
-            sum += (ring[j].X - ring[i].X) * ((ring[i].Y - ring[0].Y) + (ring[j].Y - ring[0].Y));
+            sum += (ring[j].X - ring[i].X) * (ring[i].Y + ring[j].Y);
         }
         return sum;
     }
@@ -352,7 +349,7 @@ public sealed class Earcut
         {
             _work--;
             ref readonly var node = ref _nodes[p];
-            if (hx >= node.X && node.X >= mx && hx != node.X
+            if (hx > node.X && node.X >= mx
                 && InTriangle(hy < my ? hx : qx, hy, mx, my, hy < my ? qx : hx, hy, node.X, node.Y))
             {
                 double tan = Math.Abs(hy - node.Y) / (hx - node.X);

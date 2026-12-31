@@ -97,6 +97,16 @@ public class PolygonEditSessionTests
     }
 
     [Test]
+    public async Task Tap_AppendsAVertex_AlsoOnAnEdge()
+    {
+        var s = new PolygonEditSession();
+        await Assert.That(s.Tap(60.0, 23.4, onLine: false)).IsFalse();
+        s.Start();
+        await Assert.That(s.Tap(60.0, 23.4, onLine: true)).IsTrue();
+        await Assert.That(Coords(s)).IsEquivalentTo([60.0, 23.4], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task Load_CopiesTheOpenRing()
     {
         double[][] ring = Along(4);

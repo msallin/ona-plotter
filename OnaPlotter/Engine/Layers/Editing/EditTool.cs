@@ -235,7 +235,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
     }
 
     protected void AddLabel(WorldPoint at, float x, float y, LabelAlign align, LabelLook look, string text) =>
-        _labels.Add(new LabelCandidate(_labels.Count, at, x, y, align, LabelPriority.OwnShip, look, text, 0) { AnchorIsPlaced = true });
+        _labels.Add(new LabelCandidate(_labels.Count, at, x, y, align, LabelPriority.OwnShip, look, text, 0));
 
     private int MarkOrder => 2 * _order + 1;
 

@@ -349,13 +349,12 @@ internal sealed class DangerLabels : ILabelObstacles
             double endY = Math.Clamp(w.Screen.Y, rawTop, rawTop + height);
             _leaders.Add(LabelBox.Segment(w.Screen.X, w.Screen.Y, endX, endY, w.Ordinal));
         }
-        float offsetX = moved ? (float)(rawLeft - w.Screen.X) : dx;
-        float offsetY = moved ? (float)(rawTop - w.Screen.Y) : dy;
+        float offsetX = (float)(rawLeft - w.Screen.X), offsetY = (float)(rawTop - w.Screen.Y);
         if (moved && !overflow) _nextOffsets[key] = (offsetX, offsetY);
         if (_placedCount == _placed.Length) Array.Resize(ref _placed, Math.Max(16, _placed.Length * 2));
         _placed[_placedCount++] = new PlacedLabel(w.Source, c.Key, c.Priority, c.Look, c.Text, w.Anchor,
             offsetX, offsetY, width, height, moved, pending) { AnchorIsPlaced = c.AnchorIsPlaced };
-        _nextShown[key] = _placedCount - 1;
+        _nextShown[key] = _placedCount;
     }
 
     // Step 3: the offset the label had last run, if it still fits in view
@@ -377,7 +376,8 @@ internal sealed class DangerLabels : ILabelObstacles
     // may ignore it as its own (it also covers the other target).
     private static void ReserveSymbol(LabelGrid grid, in LabelBox symbol, ref LabelBox last)
     {
-        bool sameBox = grid.Count > 0 && symbol.Left == last.Left && symbol.Top == last.Top
+        // With none reserved yet, last is empty, which no symbol is.
+        bool sameBox = symbol.Left == last.Left && symbol.Top == last.Top
             && symbol.Right == last.Right && symbol.Bottom == last.Bottom;
         if (!sameBox)
         {
@@ -395,7 +395,7 @@ internal sealed class DangerLabels : ILabelObstacles
     {
         if (Intersects(label, _width, _height)) return true;
         if (w.Screen.X >= 0 && w.Screen.X <= _width && w.Screen.Y >= 0 && w.Screen.Y <= _height) return true;
-        return w.Candidate.SymbolSizePx > 0 && Intersects(Symbol(w.Screen, w.Candidate.SymbolSizePx, NoOwner), _width, _height);
+        return Intersects(Symbol(w.Screen, w.Candidate.SymbolSizePx, NoOwner), _width, _height);
     }
 
     // Steps 4 to 6 of the Danger rule, for a padded box; `overflow` when it

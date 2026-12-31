@@ -211,21 +211,14 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
             if (_frame.HasFix) FollowFix(force: true);
             else _camera.ArmFollow();
         }
-        else StopFollowing();
+        else _camera.StopFollowing();
     }
 
     public void LetGoOfBoat()
     {
         _follow = false;
         _resume.Cancel();
-        StopFollowing();
-    }
-
-    private void StopFollowing()
-    {
-        if (!_camera.IsFollowing && !_camera.IsFollowArmed) return;
         _camera.StopFollowing();
-        _host.RequestFrame();
     }
 
     public void SetFollowLookAhead(double fraction)

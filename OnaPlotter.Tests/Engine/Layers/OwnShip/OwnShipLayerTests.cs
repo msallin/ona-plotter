@@ -823,6 +823,114 @@ public class OwnShipLayerTests
             i => (SpriteShape)(int)rig.Bridge.AtlasSprites[i * SpriteSpec.Stride] == SpriteShape.Chevron
                 && Rgba.FromPacked((int)rig.Bridge.AtlasSprites[i * SpriteSpec.Stride + 3]) == night);
         await Assert.That(chevron).IsGreaterThanOrEqualTo(0);
+        // The marker's 24 px circle, its 2 px edge centred on it, upright.
+        var marker = rig.Quad(rig.Layer.Destination.Batch, 0);
+        var spec = rig.SpriteSpecOf(marker).ToArray();
+        await Assert.That((spec[1], spec[2], Rgba.FromPacked((int)spec[3]))).IsEqualTo((22.0, 2.0, night));
+        await Assert.That(marker[QuadRecord.NorthUp]).IsEqualTo(0f);
+    }
+
+    [Test]
+    [Arguments("ship lines")]
+    [Arguments("rings")]
+    [Arguments("units")]
+    [Arguments("look-ahead")]
+    [Arguments("clear course")]
+    [Arguments("overlay")]
+    [Arguments("marker")]
+    public async Task A_Setting_Is_Drawn_Without_Waiting_For_The_Next_Fix(string setting)
+    {
+        var rig = new Rig();
+        rig.Apply(Frame(course: new FrameCourseLine(Lat + 0.01, Lon, 0, false)));
+        rig.Run();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        var layer = rig.Session.Layers.OwnShip;
+        switch (setting)
+        {
+            case "ship lines": layer.SetShipLinesVisible(false); break;
+            case "rings": layer.SetDistanceRings(true, 1, 2); break;
+            case "units": layer.SetUnits(UnitSystem.Metric); break;
+            case "look-ahead": layer.SetCogVectorMinutes(5); break;
+            case "clear course": layer.ClearCourseLine(); break;
+            case "overlay": rig.Layer.SetCourseOverlayHidden(true); break;
+            default: rig.Layer.SetCourseMarkerSuppressed(true); break;
+        }
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    [Test]
+    public async Task An_Empty_Mmsi_Or_Callsign_Is_None()
+    {
+        var rig = new Rig();
+        rig.Session.Layers.OwnShip.SetOwnMmsi("211000000");
+        rig.Session.Layers.OwnShip.SetOwnCallsign("DA1234");
+        await Assert.That((rig.Layer.OwnMmsi, rig.Layer.OwnCallsign)).IsEqualTo(("211000000", "DA1234"));
+
+        rig.Session.Layers.OwnShip.SetOwnMmsi("");
+        rig.Session.Layers.OwnShip.SetOwnCallsign("");
+
+        await Assert.That(rig.Layer.OwnMmsi).IsNull();
+        await Assert.That(rig.Layer.OwnCallsign).IsNull();
+    }
+
+    [Test]
+    public async Task A_New_Heading_At_The_Same_Position_Turns_The_Chevron()
+    {
+        var rig = new Rig();
+        rig.Apply(Frame(icon: 0.5));
+        rig.Run();
+
+        rig.Apply(Frame(icon: 0.9));
+        rig.Run();
+
+        await Assert.That(rig.Quad(rig.Layer.Markers.Boat, 0)[QuadRecord.Rotation]).IsEqualTo(0.9f);
+    }
+
+    [Test]
+    public async Task A_Boat_Crossing_The_Date_Line_Takes_The_Destination_Marker_Along()
+    {
+        var rig = new Rig(lat: 0, lon: 179.999);
+        var course = new FrameCourseLine(0.001, 179.998, 50, false);
+        rig.Apply(Frame(lat: 0, lon: 179.999, course: course));
+        rig.Run();
+
+        rig.Apply(Frame(lat: 0, lon: -179.999, course: course));
+        rig.Run();
+
+        await IsAt(rig.QuadAt(rig.Layer.Destination.Batch, 0), rig.ScreenOf(0.001, 179.998));
+    }
+
+    [Test]
+    public async Task Panned_Far_The_Boat_Is_Drawn_Near_The_Camera_In_The_Copy_On_Screen()
+    {
+        // At zoom 1 the world is 512 px: the boat on the date line is in view
+        // on either side of a centre at Greenwich.
+        var rig = new Rig(lat: 0, lon: -10, zoom: 1);
+        rig.Apply(Frame(lat: 0, lon: 180));
+        rig.Run();
+        double middle = rig.Camera.ViewportCenter.X;
+        await Assert.That(rig.QuadAt(rig.Layer.Markers.Boat, 0).X).IsLessThan(middle);
+
+        rig.Pan(-30, 0);
+        rig.Run();
+        await Assert.That(rig.QuadAt(rig.Layer.Markers.Boat, 0).X).IsGreaterThan(middle);
+    }
+
+    [Test]
+    public async Task Far_From_Its_Last_Origin_The_Boat_Is_Written_Near_The_Camera_Again()
+    {
+        var rig = new Rig();
+        rig.Apply(Frame());
+        rig.Run();
+
+        rig.Host.MoveCamera(static (camera, lon) => camera.JumpTo(Projection.ToWorld(Lat, lon), 20, 0), Lon + 10);
+        rig.Run();
+
+        var origin = rig.Bridge.Batches[rig.Layer.Markers.Boat.Value].Origin;
+        await Assert.That(Math.Abs(origin.X - rig.Camera.Center.X) * rig.Camera.Scale).IsLessThan(1);
     }
 
     [Test]
@@ -839,23 +947,31 @@ public class OwnShipLayerTests
         await Assert.That(rig.Has(rig.Layer.Lines.Current)).IsFalse();
         await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("current arrow", StringComparison.Ordinal)))
             .IsEqualTo(1);
+
+        // Once it drew again, the next failure is news.
+        rig.Apply(Frame(current: new FrameCurrentArrow(Lat, Lon, 1, 0.5)));
+        rig.Apply(Frame(current: bad));
+        await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("current arrow", StringComparison.Ordinal)))
+            .IsEqualTo(2);
     }
 
     private sealed class Listener(bool throws) : IOwnFrameListener, IOwnPositionListener
     {
+        public bool Throws { get; set; } = throws;
+
         public int Frames { get; private set; }
         public List<(double? Lat, double? Lon)> Fixes { get; } = [];
 
         public void ApplyFrame(FramePayload frame)
         {
             Frames++;
-            if (throws) throw new InvalidOperationException("frame");
+            if (Throws) throw new InvalidOperationException("frame");
         }
 
         public void SetBoatPosition(double? lat, double? lon)
         {
             Fixes.Add((lat, lon));
-            if (throws) throw new InvalidOperationException("fix");
+            if (Throws) throw new InvalidOperationException("fix");
         }
     }
 
@@ -887,6 +1003,11 @@ public class OwnShipLayerTests
         await Assert.That(next.Fixes).IsEquivalentTo([(lat, lon), (lat + 0.001, lon), ((double?)null, (double?)null)], CollectionOrdering.Matching);
         // Once until it succeeds again.
         await Assert.That(log.Entries.Single().Message).Contains(nameof(Listener));
+        broken.Throws = false;
+        layer.ApplyFrame(Frame(lat, lon));
+        broken.Throws = true;
+        layer.ApplyFrame(Frame(lat, lon));
+        await Assert.That(log.Entries.Count).IsEqualTo(2);
     }
 
     /// <summary>A boat close-hauled to a waypoint with a current, every

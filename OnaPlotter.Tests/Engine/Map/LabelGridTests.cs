@@ -129,6 +129,10 @@ public class LabelGridTests
     [Arguments(2.0, 3.0, 2.0, 3.0, false)]       // a point on the left edge
     [Arguments(-10.0, 20.0, 20.0, -10.0, true)]  // diagonal through the corner region
     [Arguments(-10.0, 12.0, 12.0, -10.0, false)] // diagonal missing the rectangle
+    [Arguments(3.0, -5.0, 3.0, 20.0, true)]      // upright, from above to below
+    [Arguments(4.0, 3.0, 4.0, 3.0, false)]       // a point on the right edge
+    [Arguments(3.0, 0.0, 3.0, 0.0, false)]       // a point on the top edge
+    [Arguments(3.0, 10.0, 3.0, 10.0, false)]     // a point on the bottom edge
     public async Task SegmentCrossesRect_OpenRectangle(double x0, double y0, double x1, double y1, bool crosses)
     {
         await Assert.That(LabelGrid.SegmentCrossesRect(x0, y0, x1, y1, 2, 0, 4, 10)).IsEqualTo(crosses);
@@ -205,5 +209,82 @@ public class LabelGridTests
         var grid = Grid(LabelBox.Segment(5, 5, 20, 40, 0), LabelBox.Segment(10, 5, 10, 40, 1), LabelBox.Segment(50, 5, 50, 40, 2));
         await Assert.That(Column(grid, 25, 45, 0, 60).Length).IsEqualTo(0);
         await Assert.That(Column(grid, 15, 45, 0, 60).Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AddBlockedInColumn_Leaves_Out_What_Does_Not_Reach_Into_The_Column_Or_The_Window()
+    {
+        // Column 40..60, window -10..100, the clearance 1 either side: boxes
+        // above, below and at the window's edges; upright leaders on the
+        // widened column's edges and beside it; a slanted one that starts at
+        // its edge and one that ends short of it.
+        var grid = Grid(
+            new LabelBox(40, -30, 60, -10, 0), new LabelBox(40, 100, 60, 120, 1), new LabelBox(40, 200, 60, 220, 2),
+            LabelBox.Segment(39, 0, 39, 50, 3), LabelBox.Segment(61, 0, 61, 50, 4), LabelBox.Segment(10, 0, 10, 50, 5),
+            LabelBox.Segment(61, 0, 90, 50, 6), LabelBox.Segment(0, 0, 30, 50, 7));
+
+        await Assert.That(Column(grid, 40, 60, -10, 100).Length).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AddBlockedInColumn_A_Slanted_Leader_Blocks_Where_It_Passes_The_Column()
+    {
+        // From (20, 120) down to the right: the column 60..80 sees x 59..81.
+        var blocked = Column(Grid(LabelBox.Segment(20, 120, 120, 220, 0)), 60, 80, 0, 1024);
+
+        await Assert.That(blocked).IsEquivalentTo([new BlockedInterval(158, 182)]);
+    }
+
+    [Test]
+    public async Task Overlaps_A_Box_Just_Under_A_Leader_Is_Within_Its_Clearance()
+    {
+        var grid = Grid(LabelBox.Segment(10, 10, 100, 10, 0));
+
+        await Assert.That(grid.Overlaps(new LabelBox(20, 10.5, 30, 20, 1), -1)).IsTrue();
+        await Assert.That(grid.Overlaps(new LabelBox(20, 11.5, 30, 20, 1), -1)).IsFalse();
+    }
+
+    // Across a cell's edge from the leader, within its clearance of it.
+    [Test]
+    [Arguments(10.0, 63.5, 100.0, 63.5, 20.0, 64.2, 30.0, 74.0)]
+    [Arguments(10.0, 64.5, 100.0, 64.5, 20.0, 54.0, 30.0, 63.8)]
+    [Arguments(63.5, 10.0, 63.5, 100.0, 64.2, 20.0, 74.0, 30.0)]
+    [Arguments(64.5, 10.0, 64.5, 100.0, 54.0, 20.0, 63.8, 30.0)]
+    public async Task Overlaps_A_Box_In_The_Next_Cell_Is_Within_A_Leaders_Clearance(
+        double x0, double y0, double x1, double y1, double left, double top, double right, double bottom)
+    {
+        var grid = Grid(LabelBox.Segment(x0, y0, x1, y1, 0));
+
+        await Assert.That(grid.Overlaps(new LabelBox(left, top, right, bottom, 1), -1)).IsTrue();
+    }
+
+    [Test]
+    public async Task Two_Sets_Of_Obstacles_As_One_Hold_Both_And_Change_With_Either()
+    {
+        var first = new Obstacles(new LabelBox(0, 0, 10, 10, 0));
+        var second = new Obstacles(new LabelBox(100, 0, 110, 10, 1));
+        var both = new BothObstacles(first, second);
+        var grid = Grid();
+
+        both.AddObstaclesTo(grid);
+
+        await Assert.That(grid.Obstacles.ToArray()).IsEquivalentTo([first.Box, second.Box]);
+        long version = both.ObstacleVersion;
+        first.ObstacleVersion++;
+        await Assert.That(both.ObstacleVersion).IsNotEqualTo(version);
+        version = both.ObstacleVersion;
+        second.ObstacleVersion++;
+        await Assert.That(both.ObstacleVersion).IsNotEqualTo(version);
+        version = both.ObstacleVersion;
+        first.ObstacleVersion++;
+        second.ObstacleVersion++;
+        await Assert.That(both.ObstacleVersion).IsNotEqualTo(version);
+    }
+
+    private sealed class Obstacles(LabelBox box) : IVersionedObstacles
+    {
+        public LabelBox Box => box;
+        public long ObstacleVersion { get; set; }
+        public void AddObstaclesTo(LabelGrid grid) => grid.Add(box);
     }
 }

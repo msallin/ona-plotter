@@ -11,8 +11,7 @@ internal readonly record struct RingEdge(WorldPoint Top, WorldPoint Bottom, int 
 {
     /// <summary>The edge's X at <paramref name="y"/>, exact at its ends. Not
     /// for a horizontal edge.</summary>
-    public double XAt(double y) => y <= Top.Y ? Top.X
-        : y >= Bottom.Y ? Bottom.X
+    public double XAt(double y) => y >= Bottom.Y ? Bottom.X
         : Top.X + (Bottom.X - Top.X) * ((y - Top.Y) / (Bottom.Y - Top.Y));
 }
 

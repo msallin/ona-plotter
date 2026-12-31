@@ -107,6 +107,15 @@ public class RangeScaleLayerTests
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Reading.Zoom).IsEqualTo(rig.Host.Camera.Zoom);
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(14.0001);
+
+        // The same distance on a bar of another length is another reading.
+        string label = rig.Chip.Reading.Label;
+        rig.Host.Camera.SetZoom(13.95);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        var pick = new RangeScale(UnitSystem.NauticalMetric).ForCamera(rig.Host.Camera);
+        await Assert.That(pick.Label).IsEqualTo(label);
+        await Assert.That(rig.Chip.Reading.WidthPx).IsEqualTo(pick.WidthPx);
     }
 
     [Test]
@@ -124,9 +133,14 @@ public class RangeScaleLayerTests
     public async Task A_Pan_Does_Not_Show_It_And_Disposing_Takes_It_Off_The_Page()
     {
         var rig = new Rig();
-        rig.Host.MoveCamera(static (cam, d) => cam.PanByScreen(d, 0), 120.0);
+        // A finger's pan: frames first, then the rest.
+        rig.Host.Camera.PanByScreen(120, 0);
+        rig.Host.RequestFrame();
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls).IsEmpty();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        rig.Host.Camera.Settle();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
         rig.Layer.Dispose();
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 14, 0), 0);

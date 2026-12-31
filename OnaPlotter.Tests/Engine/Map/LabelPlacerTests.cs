@@ -1061,6 +1061,34 @@ public class LabelPlacerTests
         await Assert.That(FirstDifference(placer.Placed.ToArray(), reference.Placed.ToArray())).IsEqualTo(-1);
     }
 
+    [Test]
+    public async Task NextWork_IsNowForAMovedCamera_AndTheIntervalsEndForAPassHeldBack()
+    {
+        var camera = Camera();
+        var source = new FakeLabelSource(At(camera, 1, LabelPriority.Poi, 100, 100));
+        var placer = Placer(camera, budgetMs: Unbounded, minPassInterval: TimeSpan.FromMilliseconds(200));
+        placer.AddSource(source);
+        placer.Tick(0);
+        camera.PanByScreen(10, 0);
+        await Assert.That(placer.NextWorkMs(10)).IsEqualTo(10);
+        placer.Tick(10);
+        await Assert.That(placer.NextWorkMs(20)).IsEqualTo(200);
+    }
+
+    [Test]
+    public async Task ANewDangerMidPass_StartsThePassOver_WithoutWaitingForTheInterval()
+    {
+        var camera = Camera();
+        var lower = Grid(camera, 100, LabelPriority.Poi);
+        var source = new FakeLabelSource(lower);
+        var placer = Placer(camera, Stepping(1), minPassInterval: TimeSpan.FromMilliseconds(200));
+        placer.AddSource(source);
+        placer.Tick(0);
+        source.Set([At(camera, 500, LabelPriority.Danger, 700, 900), .. lower]);
+        placer.Tick(10);
+        await Assert.That(placer.DeferredCount).IsEqualTo(100 - 4 * LabelPass.ClockCheckInterval);
+    }
+
     // ---- Exception safety ----
 
     [Test]
@@ -1084,15 +1112,34 @@ public class LabelPlacerTests
         await Assert.That(Keys(placer)).IsEquivalentTo([1, 2, 3]);
     }
 
+    [Test]
+    public async Task AChangeThatCouldNotBeRead_IsReadAgain()
+    {
+        var camera = Camera();
+        var source = new ThrowingLabelSource(At(camera, 1, LabelPriority.Danger, 100, 100));
+        var placer = Placer(camera, budgetMs: Unbounded);
+        placer.AddSource(source);
+        placer.Tick(0);
+        source.Candidates = [At(camera, 2, LabelPriority.Danger, 100, 100)];
+        source.LabelVersion++;
+        source.Throws = true;
+        await Assert.That(() => placer.Tick(1)).Throws<InvalidOperationException>();
+        source.Throws = false;
+        placer.Tick(2);
+        await Assert.That(Keys(placer)).IsEquivalentTo([2]);
+    }
+
     private sealed class ThrowingLabelSource(params LabelCandidate[] candidates) : ILabelSource
     {
         public bool Throws { get; set; }
 
-        public long LabelVersion => 1;
+        public long LabelVersion { get; set; } = 1;
+
+        public LabelCandidate[] Candidates { get; set; } = candidates;
 
         public ReadOnlySpan<LabelCandidate> LabelCandidates =>
-            Throws ? throw new InvalidOperationException("the layer failed") : candidates;
+            Throws ? throw new InvalidOperationException("the layer failed") : Candidates;
 
-        public int DangerCount => FakeLabelSource.DangerPrefixOf(candidates);
+        public int DangerCount => FakeLabelSource.DangerPrefixOf(Candidates);
     }
 }

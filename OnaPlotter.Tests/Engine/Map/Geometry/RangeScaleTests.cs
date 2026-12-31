@@ -83,6 +83,12 @@ public class RangeScaleTests
         await Assert.That(Pick(sample, 200)).IsEqualTo(new RangeScalePick("0.1 m", RangeScale.MinPx));
     }
 
+    [Test]
+    public async Task Pick_ASampleOfExactlyTheFirstStep_SpansIt()
+    {
+        await Assert.That(Pick(0.1 / 1852, 200)).IsEqualTo(new RangeScalePick("0.1 m", 200));
+    }
+
     // --- labels ---
 
     [Test]

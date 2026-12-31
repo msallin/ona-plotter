@@ -22,19 +22,27 @@ public class ViewFollowTests
 
         r.Fix(54.33, 10.14);
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.33, 10.14)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
+        r.Bridge.Settle();
         long v = r.Cam.Version;
         // About a pixel at zoom 12 (38 m per px at this latitude): skipped.
         r.Fix(54.33 + 0.000005, 10.14);
         await Assert.That(r.Cam.Version).IsEqualTo(v);
         r.Fix(54.34, 10.14);
         await Assert.That(r.Cam.Version).IsNotEqualTo(v);
+        await Assert.That(r.Bridge.FrameRequested).IsTrue();
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.34, 10.14)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
 
         r.View.SetFollow(false);
+        await Assert.That(r.Cam.IsFollowing).IsFalse();
         r.Fix(54.35, 10.14);
         await Assert.That(r.Cam.IsFollowing).IsFalse();
         await r.Calls();
         await Assert.That(r.Page.Follows).IsEmpty();
+        // So does the page letting go of the boat.
+        r.View.SetFollow(true);
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
+        r.View.LetGoOfBoat();
+        await Assert.That(r.Cam.IsFollowing).IsFalse();
     }
 
     [Test]
@@ -93,6 +101,20 @@ public class ViewFollowTests
     [Arguments(OrientationMode.Head, 0, 192)]
     public async Task A_Followed_Boat_Under_Way_Sees_Further_Ahead(OrientationMode mode, double x, double y)
         => await Assert.That(BoatAt(UnderWay(90, mode))).IsEqualTo((x, y));
+
+    [Test]
+    public async Task ZoomToBoat_Under_Way_Keeps_Follow_And_The_View_Ahead()
+    {
+        var r = UnderWay(90);
+        r.View.ZoomToBoat();
+        r.Bridge.Settle(200);
+        await r.Calls();
+
+        await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.BoatMinZoom);
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
+        await Assert.That(BoatAt(r)).IsEqualTo((-256.0, 0.0));
+        await Assert.That(r.Page.Follows).IsEmpty();
+    }
 
     [Test]
     public async Task A_Tack_Slides_The_Boat_Across_Without_A_Jump_And_Follow_Stays()
@@ -345,6 +367,32 @@ public class ViewFollowTests
         await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
     }
 
+    [Test]
+    public async Task A_Pan_While_The_Resumed_Follow_Waits_For_A_Fix_Breaks_It_Again()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        r.View.ApplyFrame(default);
+        r.Time.Advance(Delay);
+
+        r.Drag(500, 300, 700, 250);
+        var center = r.Cam.Center;
+        r.Fix(courseDeg: 90, speedMps: 3);
+
+        await Assert.That(r.Cam.Center).IsEqualTo(center);
+        await Assert.That(r.View.IsFollowing).IsFalse();
+    }
+
+    [Test]
+    public async Task Follow_Switched_Off_Before_The_First_Fix_Leaves_The_Chart()
+    {
+        var r = new ViewRig();
+        r.View.SetFollow(true);
+        r.View.SetFollow(false);
+
+        await Assert.That(r.Cam.IsFollowArmed).IsFalse();
+    }
+
     private static void LookAt(ViewRig r, string what)
     {
         switch (what)
@@ -593,24 +641,6 @@ public class ViewFollowTests
             r.Bridge.Settle(200);
             await Assert.That(r.Cam.Zoom).IsEqualTo(14.5);
         }
-    }
-
-    [Test]
-    public async Task ZoomToBoat_While_Following_Zooms_About_The_Boat_And_Keeps_Follow()
-    {
-        var r = new ViewRig();
-        r.View.SetFollow(true);
-        r.Fix();
-        r.Bridge.Settle(200);
-
-        r.View.ZoomToBoat();
-        r.Bridge.Settle(200);
-        await r.Calls();
-
-        await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.BoatMinZoom);
-        await Assert.That(r.Cam.IsFollowing).IsTrue();
-        await Assert.That(Px(r.Cam.WorldToScreen(Boat), r.Cam.FollowAnchor)).IsLessThan(1e-6);
-        await Assert.That(r.Page.Follows).IsEmpty();
     }
 
     [Test]
