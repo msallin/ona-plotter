@@ -60,6 +60,15 @@ public class ForecastLatticeTests
             .IsBetween(8, ForecastLattice.MaxPoints);
 
     [Test]
+    public async Task A_View_That_Ends_At_The_Antimeridian_Has_That_Edge_Too()
+    {
+        var points = Points(new GeoBounds(0, 176.8, 1.6, 180));
+
+        await Assert.That(points.Count(p => p.Lon == -180)).IsEqualTo(points.Count(p => p.Lon == 176.8));
+        await Assert.That(points.Any(p => p.Lon >= 180)).IsFalse();
+    }
+
+    [Test]
     public async Task A_Pan_Moves_No_Point()
     {
         var before = Places(Around(54.3, 10.1, 0.5, 1.2));
