@@ -75,6 +75,7 @@ public sealed class TripActionsTests : IDisposable
         await Assert.That(stored).IsEqualTo(name);
         await Assert.That(_toasts.Shown).IsEquivalentTo([(ToastLevel.Success, $"Saved as route '{name}'")]);
         await Assert.That(_asked.LastMessage).Contains(" mi) as a route");
+        await Assert.That(_asked.ConfirmLabel).IsEqualTo("Save");
         await Assert.That(_routes.CreatedLatLon.Select(p => (Math.Round(p[0], 3), Math.Round(p[1], 3))))
             .IsEquivalentTo([(50, 8), (50.06, 8), (50.06, 8.06)]);
     }
@@ -178,6 +179,7 @@ public sealed class TripActionsTests : IDisposable
         await Assert.That(new[] { "speed", "course", "depth" }.Where(field => content.Contains($"<gpxtpx:{field}>")))
             .IsEquivalentTo([ticked.ToLowerInvariant()]);
         await Assert.That(_toasts.Shown).IsEquivalentTo([(ToastLevel.Success, $"Exported {name}")]);
+        await Assert.That(_asked.LastMessage).IsEqualTo("Include which per-point fields in the GPX?");
     }
 
     [Test]

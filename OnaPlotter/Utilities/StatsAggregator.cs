@@ -68,8 +68,7 @@ public static class StatsAggregator
         }
 
         // The window asked for, not the part of it that has data.
-        double totalSec = (to - from).TotalSeconds;
-        if (totalSec < 0) totalSec = 0;
+        double totalSec = Math.Max(0, (to - from).TotalSeconds);
 
         // Without time under way there is no speed, rather than one of 0.
         double? avgSogMs = movingSec > 0 ? totalDist / movingSec : (double?)null;

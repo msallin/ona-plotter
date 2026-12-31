@@ -246,10 +246,12 @@ public sealed class ServerTrackController
             // Nothing recorded, or a failed request. _visible stays true,
             // so the helm's checkbox stays checked and the next refresh
             // tries again.
-            if (!askedByHelm || kept.Length > 0) return false;
-            Clear();
-            if (answer.Success) _toasts.Info("No history points returned for the selected duration.");
-            else _toasts.Warning($"The ship track could not be read: {answer.Error ?? "no reason given"}");
+            if (askedByHelm && kept.Length == 0)
+            {
+                Clear();
+                if (answer.Success) _toasts.Info("No history points returned for the selected duration.");
+                else _toasts.Warning($"The ship track could not be read: {answer.Error ?? "no reason given"}");
+            }
             return false;
         }
 

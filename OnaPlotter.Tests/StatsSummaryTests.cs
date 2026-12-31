@@ -18,7 +18,7 @@ public sealed class StatsSummaryTests
     [Test]
     public async Task The_Text_Has_A_Line_For_Each_Known_Figure_And_None_For_Wind_Unheard()
     {
-        var t = Totals();
+        var t = Totals(total: 12 * 3600);
 
         string text = StatsSummary.Build(t, UnitSystem.NauticalMetric);
 
@@ -34,7 +34,7 @@ public sealed class StatsSummaryTests
             "- Best 24 h: 6.48 nm",
             "- Longest trip: 5.00 nm",
             "",
-            "Coverage: 50%"));
+            "Coverage: 42%"));
     }
 
     [Test]

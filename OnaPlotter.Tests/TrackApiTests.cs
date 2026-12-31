@@ -287,6 +287,8 @@ public class TrackApiTests
         await Assert.That(p.Heading).IsNull();
         await Assert.That(p.WindSpeedTrue).IsNull();
         await Assert.That(p.Depth).IsNull();
+        // No extreme was asked for.
+        await Assert.That(p.Extremes).IsNull();
     }
 
     [Test]

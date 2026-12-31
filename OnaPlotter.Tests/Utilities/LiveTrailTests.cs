@@ -59,6 +59,10 @@ public class LiveTrailTests
         var box = LiveTrail.Extent(local, TestClock.FixedUtcNow);
 
         await Assert.That(box).IsEqualTo(new OnaPlotter.Engine.GeoBounds(50, 7, 52, 9));
+        // Two points are a way, the older one at the start of the time or not.
+        await Assert.That(LiveTrail.Extent(local[1..3], TestClock.FixedUtcNow - TimeSpan.FromMinutes(1) + LiveTrail.ExtentLead))
+            .IsNull();
+        await Assert.That(LiveTrail.Extent([local[1], local[3]], TestClock.FixedUtcNow)).IsNotNull();
     }
 
     [Test]

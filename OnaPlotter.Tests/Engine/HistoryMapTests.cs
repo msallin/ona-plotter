@@ -165,6 +165,11 @@ public class HistoryMapTests
 
         await Assert.That(rig.Page.Count("viewport")).IsEqualTo(0);
 
+        // Nor for the view it opened with.
+        rig.Map.SetView(Lat, Lon, 13);
+        await rig.CallbacksRun();
+        await Assert.That(rig.Page.Count("viewport")).IsEqualTo(0);
+
         rig.Map.SetView(Lat + 0.1, Lon, 12);
         await rig.CallbacksRun();
         await Assert.That(rig.Page.Count("viewport")).IsEqualTo(1);
@@ -203,8 +208,12 @@ public class HistoryMapTests
         var layers = HistoryBaseLayer.For(null);
         bridge.Settle();
         await Assert.That(bridge.Sources.Values).Contains(layers[0].Url);
-        await Assert.That(bridge.Attribution).Contains(layers[0].Attribution);
+        // No credit for the vector map before it has an address.
+        await Assert.That(bridge.Attribution)
+            .IsEqualTo(string.Join(", ", layers.Where(l => !l.Vector).Select(l => l.Attribution)));
         await Assert.That(bridge.CanvasRaster).IsTrue();
+        // An image like any base map: only the seamarks take a 404 for "nothing here".
+        await Assert.That(map.Host!.Frame.Charts.Count(c => c.Policy == SwapPolicy.Freshness)).IsEqualTo(1);
 
         map.SetVectorTileUrl(VectorUrl);
         bridge.Frame();
@@ -217,6 +226,24 @@ public class HistoryMapTests
         await Assert.That(bridge.Attribution).DoesNotContain(layers[0].Attribution);
         await Assert.That(bridge.Attribution).Contains(layers[1].Attribution);
         await Assert.That(bridge.CanvasRaster).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Stand_In_Goes_By_The_Maps_Own_Frames()
+    {
+        var (map, bridge, _) = WithoutAddress();
+        using var held = map;
+        map.SetVectorTileUrl(VectorUrl);
+
+        // Nothing but what the map asked for itself.
+        for (int i = 0; i < 200 && (bridge.FrameRequested || bridge.WakeDueAt is not null); i++)
+        {
+            bridge.LoadAll();
+            if (bridge.FrameRequested) bridge.Frame();
+            else bridge.FireWake();
+        }
+
+        await Assert.That(bridge.Sources.Values).DoesNotContain(HistoryBaseLayer.For(null)[0].Url);
     }
 
     [Test]
@@ -402,15 +429,19 @@ public class HistoryMapTests
     }
 
     [Test]
-    public async Task A_Stalled_Address_Is_Forgotten_Once_The_Drawn_One_Is_Asked_For()
+    [Arguments(VectorUrl)]
+    [Arguments("https://vector.test/2/{z}/{x}/{y}.pbf")]
+    public async Task A_Stalled_Address_Is_Forgotten_Once_Another_Is_Asked_For(string asked)
     {
         var rig = new Rig();
         Stall(rig);
 
-        rig.Map.SetVectorTileUrl(VectorUrl);
+        rig.Map.SetVectorTileUrl(asked);
+        rig.Bridge.Clock += StalledAddress.FirstWaitMs;
         ZoomOut(rig);
 
         await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+        await Assert.That(rig.Bridge.Sources.Values).Contains(asked);
     }
 
     [Test]
@@ -544,6 +575,7 @@ public class HistoryMapTests
         await Assert.That(first.Length).IsEqualTo(2 * LineRecord.Floats);
         await Assert.That(first[LineRecord.Width]).IsEqualTo(HistoryTrackLayer.MovingWidthPx);
         await Assert.That(first[LineRecord.Dash]).IsEqualTo(0f);
+        await Assert.That(first[LineRecord.Gap]).IsEqualTo(0f);
         await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(first)[LineRecord.Color])).IsEqualTo(new Rgba(236, 72, 153, 230));
         var dwell = lines[1].Records;
         await Assert.That(dwell[LineRecord.Width]).IsEqualTo(HistoryTrackLayer.StationaryWidthPx);
@@ -576,20 +608,35 @@ public class HistoryMapTests
 
     // The new colour's sprite is built a frame after it is asked for.
     [Test]
-    public async Task A_Theme_Change_Never_Takes_A_Dot_Or_Marker_Off_The_Map()
+    public async Task A_Theme_Change_Recolours_Dots_And_Markers_Without_Taking_One_Off_The_Map()
     {
         var rig = new Rig();
         rig.Map.RenderSegments(Payload(dot: true), fitBounds: false);
         rig.Map.SetBoatMarker(Lat, Lon, "boat", current: true);
+        rig.Map.SetPlaybackMarker(Lat, Lon + 0.01, "playback");
         rig.Bridge.Settle();
         int quads = rig.Bridge.DrawOrder.Count(h => rig.Bridge.Batches[h].Kind == BatchKind.TexturedQuads);
+        var color = new Rgba(100, 20, 60, 255);
 
-        foreach (var css in new[] { HistorySegmentRender.StationaryColor, "boat" })
-            rig.Bridge.Colors[css] = new Rgba(100, 20, 60, 255).Packed;
+        foreach (var css in new[] { HistorySegmentRender.StationaryColor, "boat", "playback" })
+            rig.Bridge.Colors[css] = color.Packed;
         rig.Map.RefreshPalette();
         rig.Bridge.Frame();
 
         await Assert.That(rig.Bridge.DrawOrder.Count(h => rig.Bridge.Batches[h].Kind == BatchKind.TexturedQuads)).IsEqualTo(quads);
+        rig.Bridge.Settle();
+        // The playback marker and the boat, by their diameters.
+        await Assert.That(Circles(rig, color)).Contains(16.0).And.Contains(14.0);
+    }
+
+    // The diameters of the circle sprites filled with a colour.
+    private static double[] Circles(Rig rig, Rgba fill)
+    {
+        var spec = rig.Bridge.AtlasSprites;
+        const int k = SpriteSpec.Stride;
+        return [.. Enumerable.Range(0, spec.Length / k)
+            .Where(i => spec[i * k] == (int)SpriteShape.Circle && Rgba.FromPacked((int)spec[i * k + 3]) == fill)
+            .Select(i => spec[i * k + 1])];
     }
 
     [Test]
@@ -624,7 +671,13 @@ public class HistoryMapTests
         rig.Map.RenderSegments(Payload(dot: true), fitBounds: false);
         rig.Bridge.Frame();
 
-        await Assert.That(rig.Tracks.ElementAt(1).Records.Length).IsEqualTo(quads * QuadRecord.Floats);
+        var records = rig.Tracks.ElementAt(1).Records;
+        await Assert.That(records.Length).IsEqualTo(quads * QuadRecord.Floats);
+        // The edge under the dot.
+        // The sprites, a margin around the circles.
+        float[] sizes = quads == 2 ? [15f, 13f] : [13f];
+        await Assert.That(records.Chunk(QuadRecord.Floats).Select(q => q[QuadRecord.OffsetW]))
+            .IsEquivalentTo(sizes, CollectionOrdering.Matching);
         // The ring just outside the dot's own stroke.
         var spec = rig.Bridge.AtlasSprites;
         const int k = SpriteSpec.Stride;
@@ -641,9 +694,11 @@ public class HistoryMapTests
         await Assert.That(rig.Bridge.CanvasRaster).IsFalse();
 
         rig.Map.AddChartLayer("c", "https://c/{z}/{x}/{y}", 1, 12, 1, null);
+        rig.Bridge.Frame();
         await Assert.That(rig.Bridge.CanvasRaster).IsTrue();
 
         rig.Map.RemoveChartLayer("c");
+        rig.Bridge.Frame();
         await Assert.That(rig.Bridge.CanvasRaster).IsFalse();
     }
 
@@ -668,6 +723,33 @@ public class HistoryMapTests
     }
 
     [Test]
+    public async Task A_New_Result_Takes_The_Old_Tooltip_Off_And_Asks_To_Be_Drawn()
+    {
+        var rig = new Rig();
+        rig.Map.RenderSegments(Payload(), fitBounds: true);
+        rig.Bridge.Settle();
+        await Assert.That(Hover(rig, Lon + 0.01)).IsNotNull();
+        rig.Bridge.Settle();
+
+        rig.Map.RenderSegments(Payload(), fitBounds: false);
+
+        await Assert.That(rig.Bridge.Tooltip).IsNull();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Result_Without_Segments_Leaves_The_View_Where_It_Was()
+    {
+        var rig = new Rig();
+        var (center, zoom) = (rig.Host.Camera.Center, rig.Host.Camera.Zoom);
+
+        rig.Map.RenderSegments([], fitBounds: true);
+
+        await Assert.That((rig.Host.Camera.Center, rig.Host.Camera.Zoom)).IsEqualTo((center, zoom));
+        await Assert.That(rig.Log.Entries).IsEmpty();
+    }
+
+    [Test]
     public async Task FitSegment_Frames_One_Segment_And_Unknown_Ones_Do_Nothing()
     {
         var rig = new Rig();
@@ -682,6 +764,11 @@ public class HistoryMapTests
         var b = rig.Screen(Lat, Lon + 0.03);
         await Assert.That((a.X + b.X) / 2).IsEqualTo(rig.Host.Camera.ViewportWidth / 2).Within(1e-6);
         await Assert.That(rig.Host.Camera.Zoom).IsGreaterThan(before);
+
+        // The map may have been resized while the table hid it.
+        rig.Bridge.Width = 600;
+        rig.Map.FitSegment(3);
+        await Assert.That((rig.Screen(Lat + 0.005, Lon + 0.0202).X + rig.Screen(Lat, Lon + 0.03).X) / 2).IsEqualTo(300).Within(1e-6);
     }
 
     // --- Hover, tooltips, taps --------------------------------------------------------------
@@ -735,6 +822,13 @@ public class HistoryMapTests
         rig.Bridge.Pointer(PointerEventType.Move, 1, p.X + 3, p.Y - 3, PointerKind.Mouse, buttons: 0);
         rig.Bridge.Frame();
 
+        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.BoatTooltip);
+        // The mouse reaches the drawn edge plus 1 px: 16 px across, 9 from its centre.
+        rig.Bridge.Pointer(PointerEventType.Move, 1, p.X + 10, p.Y, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.Tooltip).IsNull();
+        rig.Bridge.Pointer(PointerEventType.Move, 1, p.X + 8.5, p.Y, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
         await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.BoatTooltip);
     }
 
@@ -885,6 +979,24 @@ public class HistoryMapTests
     }
 
     [Test]
+    public async Task A_Drag_That_Starts_On_A_Segment_Opens_No_Trip()
+    {
+        var rig = new Rig();
+        rig.Map.RenderSegments(Payload(), fitBounds: true);
+        rig.Bridge.Frame();
+        var onTrip2 = rig.Screen(Lat + 0.0025, Lon + 0.0251);
+
+        rig.Bridge.Pointer(PointerEventType.Down, 4, onTrip2.X, onTrip2.Y);
+        rig.Bridge.Pointer(PointerEventType.Move, 4, onTrip2.X + 80, onTrip2.Y, atMs: 40);
+        rig.Bridge.Pointer(PointerEventType.Up, 4, onTrip2.X + 80, onTrip2.Y, buttons: 0, atMs: 80);
+        rig.Bridge.Frame(400);
+        await rig.CallbacksRun();
+
+        await Assert.That(rig.Page.Count("trip")).IsEqualTo(0);
+        await Assert.That(rig.Bridge.Tooltip).IsNull();
+    }
+
+    [Test]
     public async Task A_Mouse_Click_Must_Hit_The_Stroke()
     {
         var rig = new Rig();
@@ -921,10 +1033,29 @@ public class HistoryMapTests
         await Assert.That(order).IsEquivalentTo(
             [BatchKind.Lines, BatchKind.Lines, BatchKind.Lines, BatchKind.TexturedQuads, BatchKind.TexturedQuads], CollectionOrdering.Matching);
         int boat = rig.Bridge.DrawOrder[^2], playback = rig.Bridge.DrawOrder[^1];
+        // By their diameters.
+        await Assert.That(new[] { boat, playback }.Select(h => rig.Bridge.Batches[h].Records[QuadRecord.OffsetW]))
+            .IsEquivalentTo([18f, 20f], CollectionOrdering.Matching);
 
         rig.Map.SetBoatMarker(Lat, Lon, HistorySegmentRender.BoatColor, current: true);
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.DrawOrder[^2..]).IsEquivalentTo([playback, boat], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Markers_Follow_An_Atlas_Built_Anew()
+    {
+        var rig = new Rig();
+        rig.Map.SetBoatMarker(Lat, Lon, HistorySegmentRender.BoatColor, current: true);
+        rig.Bridge.Settle();
+        var before = rig.Tracks.Single().Records.ToArray();
+
+        // Another screen density, noticed as the map is shown again.
+        rig.Bridge.Dpr = 2;
+        rig.Host.Measure();
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+
+        await Assert.That(rig.Tracks.Single().Records).IsNotEquivalentTo(before);
     }
 
     [Test]
@@ -993,6 +1124,22 @@ public class HistoryMapTests
     }
 
     [Test]
+    public async Task A_Chart_Added_Later_Draws_Above_The_Earlier_Ones()
+    {
+        var rig = new Rig();
+
+        rig.Map.AddChartLayer("first", "https://first/{z}/{x}/{y}", 1, 16, 1, null);
+        rig.Map.AddChartLayer("second", "https://second/{z}/{x}/{y}", 1, 16, 0.2, null);
+        rig.Bridge.Settle();
+
+        // Their images, told apart by their opacity, in draw order.
+        var alphas = rig.Bridge.DrawOrder.Select(h => rig.Bridge.Batches[h])
+            .Where(b => b.Slot == SceneSlot.BaseCharts && b.Kind == BatchKind.TexturedQuads && b.Group != SceneBatch.NoCoverage)
+            .Select(b => (int)Rgba.FromPacked(MemoryMarshal.Cast<float, int>(b.Records)[QuadRecord.Color]).A).Distinct();
+        await Assert.That(alphas).IsEquivalentTo([255, 51], CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task Viewport_Bounds_Read_The_Camera()
     {
         var rig = new Rig();
@@ -1037,6 +1184,8 @@ public class HistoryMapTests
         double home = Projection.ToWorld(Lat, Lon).X;
         rig.Host.Camera.JumpTo(new WorldPoint(rig.Host.Camera.Center.X + 3, rig.Host.Camera.Center.Y));
         rig.Map.RenderSegments(Payload(), fitBounds: false);
+        rig.Map.SetBoatMarker(Lat, Lon, "boat", current: true);
+        rig.Map.SetPlaybackMarker(Lat, Lon, "playback");
         rig.Bridge.Frame();
         await Assert.That(rig.Tracks.First().Origin.X).IsEqualTo(home + 3).Within(1e-12);
 
@@ -1045,7 +1194,15 @@ public class HistoryMapTests
         rig.Bridge.Frame();
 
         await Assert.That(rig.Host.Camera.Center.X).IsLessThan(1.0);
+        // All three segments and both markers, still in view.
+        await Assert.That(rig.Tracks.Count()).IsEqualTo(5);
         await Assert.That(rig.Tracks.First().Origin.X).IsEqualTo(home).Within(1e-12);
+        foreach (var marker in rig.Tracks.TakeLast(2))
+            await Assert.That(marker.Origin.X).IsEqualTo(home).Within(1e-12);
+        rig.Map.FitSegment(3);
+        // In the world itself: a screen position is the same in every copy.
+        await Assert.That(rig.Host.Camera.Center.X).IsEqualTo(Projection.ToWorld(Lat, Lon + 0.0251).X).Within(1e-9);
+        await Assert.That(rig.Host.Camera.Zoom).IsGreaterThan(13.0);
     }
 
     // --- Dispose -------------------------------------------------------------------------------

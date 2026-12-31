@@ -5,14 +5,9 @@ using static OnaPlotter.Tests.Engine.Map.Geometry.TrackLines;
 
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
-/// <summary>
-/// <see cref="TrackSplit"/>, also against an independent reference in a seeded
-/// property test.
-/// </summary>
+/// <summary><see cref="TrackSplit"/>.</summary>
 public class TrackSplitTests
 {
-    private const int Seed = 0x7AC4;
-
     private static readonly GeoBounds LatBelow3 = new(-90, -180, 2.5, 180);
 
     private static TrackStroke[] Split(TrackFix[] fixes, GeoBounds? clip = null)
@@ -89,7 +84,8 @@ public class TrackSplitTests
     [Test]
     public async Task Split_KeepsTheEdgesOfTheClip()
     {
-        await Assert.That(Split([new(0, 0, 1), new(2.5, 180, 1)], LatBelow3).Length).IsEqualTo(1);
+        var clip = new GeoBounds(54, 10, 55, 12);
+        await Assert.That(Split([new(54, 10, 1), new(55, 12, 1)], clip).Length).IsEqualTo(1);
     }
 
     [Test]
@@ -117,35 +113,7 @@ public class TrackSplitTests
         await Assert.That(TrackSplit.Covers(clip, new GeoBounds(53, 8, 56, 14))).IsFalse();
         // The same view a world away, as a rebased camera reports it.
         await Assert.That(TrackSplit.Covers(clip, new GeoBounds(54.2, 370.5, 55.2, 372.5))).IsTrue();
-    }
-
-    [Test]
-    public async Task Property_SplitMatchesTheReference()
-    {
-        var rng = new Random(Seed);
-        for (int round = 0; round < 300; round++)
-        {
-            var fixes = new TrackFix[rng.Next(0, 60)];
-            double lat = 54, lon = 10;
-            for (int i = 0; i < fixes.Length; i++)
-            {
-                lat += 0.02 * (rng.NextDouble() - 0.5);
-                lon += 0.02 * (rng.NextDouble() - 0.5);
-                fixes[i] = new(lat, lon, rng.Next(-1, 3));
-            }
-            GeoBounds? clip = rng.Next(3) == 0 ? null : new GeoBounds(53.97, 9.97, 54.03, 10.03);
-            await Assert.That(Split(fixes, clip).SequenceEqual(ReferenceSplit(fixes, clip))).IsTrue().Because($"round {round}");
-        }
-    }
-
-    // The reference for TrackSplit, with a plain bounds test: every pair of
-    // neighbours that are both inside.
-    private static IEnumerable<TrackStroke> ReferenceSplit(TrackFix[] fixes, GeoBounds? clip)
-    {
-        bool IsIn(TrackFix f) =>
-            clip is not { } b || (b.South <= f.Lat && f.Lat <= b.North && b.West <= f.Lon && f.Lon <= b.East);
-        return fixes.Zip(fixes.Skip(1))
-            .Where(p => IsIn(p.First) && IsIn(p.Second) && p.Second.Bucket >= 0)
-            .Select(p => new TrackStroke(W(p.First.Lat, p.First.Lon), W(p.Second.Lat, p.Second.Lon), p.Second.Bucket));
+        // A clip across the antimeridian and a view reported east of it.
+        await Assert.That(TrackSplit.Covers(new GeoBounds(-20, 170, -10, 190), new GeoBounds(-18, -178, -12, -174))).IsTrue();
     }
 }

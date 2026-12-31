@@ -58,12 +58,12 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     private readonly Rgba[] _palette = new Rgba[SpeedBuckets.Buckets.Length];
 
     // The trail encoded in _trailRing: segments up to _encodedEnd, relative
-    // to _encodedOrigin. A segment never changes once stored, so only the
-    // ones from _encodedEnd on are new (all after a seed, a new origin or a
-    // palette).
+    // to _encodedOrigin. A segment never changes once stored and its number
+    // is never used again, so only the ones from _encodedEnd on are new (all
+    // after a new origin or a palette).
     private long _encodedEnd;
     private WorldPoint _encodedOrigin;
-    private bool _trailReencode = true;
+    private bool _trailReencode;
     private bool _trailDirty;
 
     private TrackFix[]? _serverFixes;
@@ -133,7 +133,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         {
             if (_seedFailed.ShouldLog()) _logger.LogWarning(ex, "[map] own track seed refused: {Reason}", ex.Message);
         }
-        _trailReencode = true;
         TrailChanged();
     }
 
@@ -172,7 +171,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     public void ClearServerTrack()
     {
         _serverFixes = null;
-        _clipToBounds = false;
         ServerChanged();
     }
 
@@ -207,7 +205,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     // The camera came to rest: the frame this asks for checks the clip.
     private void OnBoundsChanged(GeoBounds bounds)
     {
-        if (!_clipToBounds || _serverFixes is null) return;
+        if (_clip is null) return;
         _settled = true;
         _host.RequestFrame();
     }
@@ -232,13 +230,11 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         if (_runs.Count == 0)
         {
             _trail.Remove();
-            _encodedEnd = _runs.End;
-            _trailReencode = false;
             return;
         }
         long first = _runs.First, end = _runs.End;
         var origin = _origin.Value;
-        long from = _trailReencode || origin != _encodedOrigin || _encodedEnd < first ? first : _encodedEnd;
+        long from = _trailReencode || origin != _encodedOrigin ? first : Math.Max(first, _encodedEnd);
         for (long k = from; k < end; k++) Encode(_runs[k], _trailRing.AsSpan(Slot(k) * LineRecord.Floats), origin);
         _encodedEnd = end;
         _encodedOrigin = origin;
@@ -269,7 +265,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             _serverRecords = [];
             return;
         }
-        if (_serverStrokes.Length < fixes.Length - 1) _serverStrokes = new TrackStroke[fixes.Length - 1];
+        Buffers.EnsureCapacityDiscarding(ref _serverStrokes, fixes.Length - 1);
         if (_clipToBounds) _clip = TrackSplit.ClipFor(camera.VisibleBounds());
         _serverCount = TrackSplit.Split(fixes, _clip, _serverStrokes);
     }
@@ -283,7 +279,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             return;
         }
         int floats = _serverCount * LineRecord.Floats;
-        if (_serverRecords.Length < floats) _serverRecords = new float[floats];
+        Buffers.EnsureCapacityDiscarding(ref _serverRecords, floats);
         var origin = _origin.Value;
         for (int i = 0; i < _serverCount; i++) Encode(_serverStrokes[i], _serverRecords.AsSpan(i * LineRecord.Floats), origin);
         _server.Set(origin, _serverRecords.AsSpan(0, floats), order: ServerOrder);

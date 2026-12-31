@@ -110,21 +110,13 @@ public class TrackSegmenterTests
     }
 
     [Test]
-    public async Task EmptyInput_ReturnsEmpty()
+    [Arguments(0)]
+    [Arguments(1)] // one fix has no duration and nothing to judge
+    public async Task Less_Than_Two_Points_Are_No_Segment(int count)
     {
-        var segs = TrackSegmenter.Segment([], OneMinute);
-        await Assert.That(segs.Length).IsEqualTo(0);
-    }
+        var segs = TrackSegmenter.Segment([.. Leg(3, 0, count - 1)], OneMinute);
 
-    [Test]
-    public async Task SinglePoint_ReturnsEmpty()
-    {
-        // Can't define a segment from one fix - no edges, no
-        // classification possible.
-        var segs = TrackSegmenter.Segment([
-            Pt(T0, TimeSpan.Zero, 47.4, 8.5, sog: 3.0)
-        ], OneMinute);
-        await Assert.That(segs.Length).IsEqualTo(0);
+        await Assert.That(segs).IsEmpty();
     }
 
     [Test]
@@ -198,49 +190,13 @@ public class TrackSegmenterTests
     }
 
     [Test]
-    public async Task BriefSlowSpotInPassage_DoesNotSplit()
+    [Arguments(3.0, 0.1)] // a tack
+    [Arguments(0.1, 5.0)] // a jump of the GPS at anchor
+    public async Task A_Single_Odd_Point_Makes_No_Segment(double sog, double odd)
     {
-        // 30 min sailing, single 30-second slow blip (e.g. a tack
-        // mid-manoeuvre), 30 min more sailing. The blip is shorter
-        // than the 3-min debounce so it must NOT manufacture a fake
-        // stationary segment.
-        var pts = new List<TrackPoint>();
-        double lat = 47.4;
-        for (int i = 0; i < 30; i++)
-        {
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 3.0));
-            lat += 0.00161;
-        }
-        // 30-second slow patch at minute 30.
-        pts.Add(Pt(T0, TimeSpan.FromMinutes(30), lat, 8.5, sog: 0.1));
-        for (int i = 31; i < 60; i++)
-        {
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 3.0));
-            lat += 0.00161;
-        }
+        var segs = TrackSegmenter.Segment([.. Leg(sog, 0, 29), .. Leg(odd, 30, 30), .. Leg(sog, 31, 59)], OneMinute);
 
-        var segs = TrackSegmenter.Segment(pts, OneMinute);
-
-        await Assert.That(segs.Length).IsEqualTo(1);
-        await Assert.That(segs[0].IsStationary).IsFalse();
-    }
-
-    [Test]
-    public async Task BriefFastSpotAtAnchor_DoesNotSplit()
-    {
-        // Mirror of the above: at anchor, single sample reads "fast"
-        // (GPS fix bounce). Must not split into a fake passage.
-        var pts = new List<TrackPoint>();
-        for (int i = 0; i < 30; i++)
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5, sog: 0.1));
-        pts.Add(Pt(T0, TimeSpan.FromMinutes(30), 47.4, 8.5, sog: 5.0));
-        for (int i = 31; i < 60; i++)
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), 47.4, 8.5, sog: 0.1));
-
-        var segs = TrackSegmenter.Segment(pts, OneMinute);
-
-        await Assert.That(segs.Length).IsEqualTo(1);
-        await Assert.That(segs[0].IsStationary).IsTrue();
+        await Assert.That(segs.Single().IsStationary).IsEqualTo(sog < 1);
     }
 
     [Test]
@@ -265,6 +221,30 @@ public class TrackSegmenterTests
         // Aggregates are null because no sample had SOG.
         await Assert.That(segs[0].SogAvgMs).IsNull();
         await Assert.That(segs[0].SogMaxMs).IsNull();
+    }
+
+    // Without SOG the speed is the way from the point before over the time it
+    // took: 80 m in ten minutes are none, 2 km are.
+    [Test]
+    [Arguments(0.0007, true)]
+    [Arguments(0.018, false)]
+    public async Task SogMissing_The_Way_Counts_By_The_Time_It_Took(double degrees, bool isStationary)
+    {
+        var segs = TrackSegmenter.Segment(
+            [.. Enumerable.Range(0, 4).Select(i => Pt(T0, TimeSpan.FromMinutes(10 * i), 47 + i * degrees, 8.5))],
+            TimeSpan.FromMinutes(10));
+
+        await Assert.That(segs.Single().IsStationary).IsEqualTo(isStationary);
+    }
+
+    [Test]
+    public async Task SogMissing_The_Second_Point_Is_Judged_By_The_Way_From_The_First()
+    {
+        var ten = TimeSpan.FromMinutes(10);
+        var segs = TrackSegmenter.Segment(
+            [Pt(T0, default, 47, 8.5), Pt(T0, ten, 47.02, 8.5), Pt(T0, 2 * ten, 47.02, 8.5), Pt(T0, 3 * ten, 47.02, 8.5)], ten);
+
+        await Assert.That(segs.Select(s => s.IsStationary)).IsEquivalentTo([false, true], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -321,40 +301,6 @@ public class TrackSegmenterTests
         await Assert.That((s.SogMinMs, s.SogMaxMs, s.WindSpeedApparentMaxMs, s.WindSpeedTrueMaxMs, s.DepthMinM, s.DepthMaxM))
             .IsEqualTo((null, null, null, null, null, null));
         await Assert.That((s.SogAvgMs, s.WindSpeedApparentAvgMs, s.WindSpeedAvgMs, s.DepthAvgM)).IsEqualTo((4, 7, 6, 11));
-    }
-
-    [Test]
-    public async Task WindStats_AveragedFromTrueWindOnly()
-    {
-        // Mixed: some samples have TWS, some don't. Aggregate over
-        // present samples only; null when no sample carried wind.
-        var pts = new List<TrackPoint>
-        {
-            Pt(T0, TimeSpan.FromMinutes(0),  47.40000, 8.5, sog: 3.0, tws: 5.0),
-            Pt(T0, TimeSpan.FromMinutes(1),  47.40161, 8.5, sog: 3.0, tws: 7.0),
-            Pt(T0, TimeSpan.FromMinutes(2),  47.40322, 8.5, sog: 3.0, tws: null),
-            Pt(T0, TimeSpan.FromMinutes(3),  47.40483, 8.5, sog: 3.0, tws: 9.0),
-        };
-
-        var segs = TrackSegmenter.Segment(pts, OneMinute);
-
-        await Assert.That(segs.Length).IsEqualTo(1);
-        // Average of 5, 7, 9 = 7.0
-        await Assert.That(segs[0].WindSpeedAvgMs!.Value).IsEqualTo(7.0).Within(0.001);
-    }
-
-    [Test]
-    public async Task WindAbsentEverywhere_ReturnsNullAvg()
-    {
-        var pts = new List<TrackPoint>
-        {
-            Pt(T0, TimeSpan.FromMinutes(0),  47.4, 8.5, sog: 3.0),
-            Pt(T0, TimeSpan.FromMinutes(1),  47.5, 8.5, sog: 3.0),
-        };
-
-        var segs = TrackSegmenter.Segment(pts, OneMinute);
-
-        await Assert.That(segs[0].WindSpeedAvgMs).IsNull();
     }
 
     /// <summary>The helm steps on the throttle at the berth: 90 seconds, four

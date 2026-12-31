@@ -149,7 +149,6 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             // follows the limits from here.
             UpdateZoomButtons(host);
             _base = new HistoryBaseMap(host, baseLayers, _logger, _refreshVectorAddress);
-            FollowRaster(host);
             // The opening view is not a move: the first report is the first
             // settled move after it.
             host.Camera.Settle();
@@ -168,10 +167,6 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     public void SetVectorTileUrl(string url) => OnMap(nameof(SetVectorTileUrl), _ => _base!.SetUrl(url));
 
     public void SetBigType(bool enabled) => OnMap(nameof(SetBigType), _ => _base!.SetBigType(enabled));
-
-    // The lines' casing is there while images lie under them.
-    private void FollowRaster(GlEngineHost host) =>
-        host.Theme.SetRaster(_base!.HasImages || _charts.Count > 0);
 
     public void SetNightMode(bool enabled) => OnMap(nameof(SetNightMode), host => host.Theme.SetNight(enabled));
 
@@ -227,14 +222,12 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             if (_charts.ContainsKey(id)) return;
             _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, GeoBounds.FromChart(bounds), SceneSlot.BaseCharts,
                 ChartOrderBase + _chartCount++, opacity);
-            FollowRaster(host);
         });
 
     public void RemoveChartLayer(string id) => OnMap(nameof(RemoveChartLayer), host =>
     {
         if (!_charts.Remove(id, out var batch)) return;
         host.Tiles.Remove(batch);
-        FollowRaster(host);
     });
 
     public void RenderSegments(IReadOnlyList<HistorySegmentRender.SegmentPayload> segments, bool fitBounds) =>
@@ -288,7 +281,8 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
         var host = _life.Host!;
         _filters!.FollowTheme();
         _base!.Run(t);
-        FollowRaster(host);
+        // The lines' casing is there while images lie under them.
+        host.Theme.SetRaster(_base.HasImages || _charts.Count > 0);
         if (host.Theme.Version != _themeVersion)
         {
             _themeVersion = host.Theme.Version;

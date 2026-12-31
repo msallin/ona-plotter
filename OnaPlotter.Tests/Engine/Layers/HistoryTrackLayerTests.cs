@@ -81,8 +81,11 @@ public class HistoryTrackLayerTests
     public async Task The_Tooltip_Of_A_Trip_Has_The_Depth_Of_The_Fix_Nearest_The_Pointer()
     {
         var rig = new Rig();
-        rig.Render(rig.Segment(3, SegmentStyle.Moving, (200, 300, null), (400, 300, 3.14), (600, 300, 8)));
+        rig.Render(rig.Segment(3, SegmentStyle.Moving, (200, 300, null), (400, 300, 3.14), (600, 300, 8)),
+            rig.Segment(4, SegmentStyle.Moving, (700, 100, 2), (700, 500, 5)));
 
+        await Assert.That(rig.TooltipAt(700, 110)).IsEqualTo("Trip 4<br>Depth here: 2.0 m");
+        await Assert.That(rig.TooltipAt(700, 490)).IsEqualTo("Trip 4<br>Depth here: 5.0 m");
         await Assert.That(rig.TooltipAt(210, 300)).IsEqualTo("Trip 3");
         await Assert.That(rig.TooltipAt(390, 300)).IsEqualTo("Trip 3<br>Depth here: 3.1 m");
         await Assert.That(rig.TooltipAt(410, 300)).IsEqualTo("Trip 3<br>Depth here: 3.1 m");
@@ -97,6 +100,64 @@ public class HistoryTrackLayerTests
         rig.Render(rig.Segment(0, SegmentStyle.StationaryDot, (400, 300, 3.14)));
 
         await Assert.That(rig.TooltipAt(402, 301)).IsEqualTo("Trip 0");
+    }
+
+    // The drawn edge plus 1 px, as the mouse reaches.
+    [Test]
+    [Arguments(SegmentStyle.Moving, 2.75)]
+    [Arguments(SegmentStyle.StationaryLine, 2.25)]
+    [Arguments(SegmentStyle.StationaryDot, 6.5)]
+    public async Task A_Segment_Is_Hit_Within_Its_Drawn_Width(SegmentStyle style, double reach)
+    {
+        var rig = new Rig();
+        rig.Render(style == SegmentStyle.StationaryDot
+            ? rig.Segment(0, style, (400, 300, null))
+            : rig.Segment(0, style, (200, 300, null), (600, 300, null)));
+
+        await Assert.That(rig.Hit(400, 300 + reach - 0.25).IsHit).IsTrue();
+        await Assert.That(rig.Hit(400, 300 + reach + 0.25).IsHit).IsFalse();
+    }
+
+    // Panned most of the way round the world, the view has the place again in
+    // a copy the track is not drawn in.
+    [Test]
+    [Arguments(170, -145)]
+    [Arguments(-145, 170)]
+    public async Task A_Segment_Is_Hit_Only_In_The_World_Copy_It_Is_Drawn_In(double lon, double pannedTo)
+    {
+        var rig = new Rig();
+        rig.Camera.JumpTo(Projection.ToWorld(Lat, lon), 3, 0);
+        rig.Render(rig.Segment(0, SegmentStyle.StationaryDot, (400, 300, null)));
+        await Assert.That(rig.Hit(400, 300).IsHit).IsTrue();
+        var drawn = rig.Camera.ScreenToWorld(new ScreenPoint(400, 300));
+
+        rig.Camera.JumpTo(Projection.ToWorld(Lat, pannedTo), 3, 0);
+
+        var other = rig.Camera.WorldToScreen(new WorldPoint(drawn.X - Math.Sign(lon), drawn.Y));
+        await Assert.That(other.X).IsBetween(0, rig.Camera.ViewportWidth);
+        await Assert.That(rig.Hit(other.X, other.Y).IsHit).IsFalse();
+    }
+
+    // Above the top edge, by less than half the width and the smoothed edge
+    // of one px, and by more.
+    [Test]
+    [Arguments(SegmentStyle.Moving, 2.0, true)]
+    [Arguments(SegmentStyle.Moving, 3.5, false)]
+    [Arguments(SegmentStyle.StationaryDot, 6.0, true)]
+    [Arguments(SegmentStyle.StationaryDot, 7.0, false)]
+    public async Task A_Segment_Is_Drawn_While_Its_Width_Reaches_Into_The_View(SegmentStyle style, double above, bool drawn)
+    {
+        var rig = new Rig();
+        rig.Render(style == SegmentStyle.StationaryDot
+            ? rig.Segment(0, style, (400, -above, null))
+            : rig.Segment(0, style, (200, -above, null), (600, -above, null)));
+        var batch = rig.BatchAt(400, -above);
+
+        rig.Track.Cull(rig.Host.Scene, rig.Camera);
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Bridge.DrawOrder.Contains(batch.Value)).IsEqualTo(drawn);
     }
 
     [Test]

@@ -8,6 +8,15 @@ public sealed class TrackChoicesTests
     private static readonly TimeSpan Fallback = TimeSpan.FromTicks(1);
 
     [Test]
+    public async Task The_Choices_Are_Named_For_The_Helm()
+    {
+        await Assert.That(string.Join('|', TrackChoices.Durations.Select(d => d.Label)))
+            .IsEqualTo("Last 1 hour|Last 6 hours|Last 24 hours|Last 3 days|Last 7 days|All time");
+        await Assert.That(string.Join('|', TrackChoices.Resolutions.Select(r => r.Label)))
+            .IsEqualTo("1 s (tacks)|30 s|1 m|5 m|15 m|30 m|1 h|4 h (season review)");
+    }
+
+    [Test]
     public async Task A_Window_Not_On_Offer_Stands_For_Its_Time_Too() =>
         await Assert.That(TrackChoices.SpanOf("365d", Fallback)).IsEqualTo(TimeSpan.FromDays(365));
 

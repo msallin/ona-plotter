@@ -35,6 +35,10 @@ public class OwnTrackRecorderTests
                 clock.Advance(TimeSpan.FromSeconds(1));
             }
         }
+        // Two changes of one instant are one point.
+        data.ApplyPosition(47.0, 8.0);
+        rec.OnSelfDataChanged();
+        rec.OnSelfDataChanged();
         Sail(10);
         await Assert.That(track.GetSnapshot().Length).IsEqualTo(2);
 

@@ -402,6 +402,7 @@ public class ServerTrackControllerTests
 
     [Test]
     [Arguments(25, 5)]
+    [Arguments(60, 1)]
     [Arguments(600, 1)]
     public async Task A_Hole_In_The_Live_Trail_Brings_The_Refresh_Forward(int missedSeconds, int minutes)
     {
@@ -540,6 +541,25 @@ public class ServerTrackControllerTests
     }
 
     [Test]
+    public async Task A_Track_With_Its_Fine_End_Stays_Over_A_Coarse_One_A_Refresh_Brings()
+    {
+        // Drawn at 1 m, then 4 h chosen over a slow link: the drawn track is
+        // still there when a hole brings a refresh forward.
+        var (ctrl, layer, api, _) = New();
+        await ctrl.ToggleAsync(true);
+        api.Pending = new();
+        _ = ctrl.SetResolutionAsync("4h");
+        api.Pending = null;
+        api.Recent = null;
+
+        ctrl.CatchUp(ServerTrackController.CatchUpInterval);
+        _time.Advance(ServerTrackController.CatchUpInterval);
+
+        await Assert.That(await ctrl.RefreshIfDueAsync()).IsFalse();
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Hole_Noticed_While_A_Load_Runs_Is_Filled_After_It()
     {
         var (ctrl, _, api, _) = await NewCoarseAsync(fineEnd: true);
@@ -598,8 +618,8 @@ public class ServerTrackControllerTests
         await ctrl.SetDurationAsync("1h");
 
         slow.SetResult([At(TimeSpan.FromMinutes(1), 1), At(TimeSpan.Zero, 2)]);
-        await refresh;
 
+        await Assert.That(await refresh).IsFalse();
         await Assert.That(layer.ServerSets[^1].fixes[0].Lat).IsEqualTo(7);
     }
 
@@ -616,6 +636,25 @@ public class ServerTrackControllerTests
 
         await Assert.That(layer.ServerSets).IsEmpty();
         await Assert.That(ctrl.DrawnEnd).IsNull();
+    }
+
+    [Test]
+    public async Task An_Answer_Asked_For_Before_The_Layer_Went_Off_And_On_Again_Draws_Nothing()
+    {
+        var (ctrl, layer, api, _) = New();
+        var slow = api.Pending = new();
+        var first = ctrl.ToggleAsync(true);
+        await ctrl.ToggleAsync(false);
+        var later = api.Pending = new();
+        var second = ctrl.ToggleAsync(true);
+
+        slow.SetResult(api.Result);
+        await first;
+        await Assert.That(layer.ServerSets).IsEmpty();
+
+        later.SetResult(api.Result);
+        await second;
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
     }
 
     // --- Only the new end --------------------------------------------------
@@ -651,6 +690,23 @@ public class ServerTrackControllerTests
         await Assert.That(api.Calls[1].span).IsEqualTo(7.5 * Minute + TimeSpan.FromSeconds(1));
         await Assert.That(Latitudes(layer)).IsEquivalentTo([1, 2, 3, 4.5, 5], CollectionOrdering.Matching);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
+    }
+
+    // A kept end a step ahead is what a server's clock set back a little
+    // leaves; further ahead the time between belongs to both.
+    [Test]
+    [Arguments(60, 1)]
+    [Arguments(61, 1440)]
+    public async Task A_Kept_End_Up_To_A_Step_Ahead_Is_Asked_From(int aheadSeconds, int askedMinutes)
+    {
+        var (first, _, api, _) = New();
+        api.Result = [At(2 * Minute, 1), At(TimeSpan.FromSeconds(-aheadSeconds), 2)];
+        await first.ToggleAsync(true);
+        var (ctrl, _, later, _) = New();
+
+        await ctrl.StartAsync();
+
+        await Assert.That(later.Calls[0].span).IsEqualTo(askedMinutes * Minute);
     }
 
     [Test]
@@ -761,6 +817,24 @@ public class ServerTrackControllerTests
 
         await Assert.That(api.Calls.Single().span).IsEqualTo(TimeSpan.FromDays(1));
         await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(Latitudes(layer)).IsEquivalentTo([7.0, 8], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Visit_After_All_Kept_Points_Left_The_Window_Reads_It_Whole()
+    {
+        var (first, _, served, _) = New();
+        await first.SetDurationAsync("1h");
+        served.Result = [At(Minute, 1), At(TimeSpan.Zero, 2)];
+        await first.StartAsync();
+        _time.Advance(TimeSpan.FromHours(2));
+        var (ctrl, layer, api, _) = New();
+        await ctrl.SetDurationAsync("1h");
+        api.Result = api.Recent = [At(Minute, 7), At(TimeSpan.Zero, 8)];
+
+        await ctrl.StartAsync();
+
+        await Assert.That(api.Calls.Single().span).IsEqualTo(TimeSpan.FromHours(1));
         await Assert.That(Latitudes(layer)).IsEquivalentTo([7.0, 8], CollectionOrdering.Matching);
     }
 

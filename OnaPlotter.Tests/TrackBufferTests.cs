@@ -119,16 +119,32 @@ public class TrackBufferTests
         await Assert.That(mpm).IsEqualTo(expected);
     }
 
+    // Under 3 s the spread is noise.
     [Test]
-    public async Task DepthTrend_ZeroSpread_ReturnsNull()
+    [Arguments(0, null)]
+    [Arguments(2, null)]
+    [Arguments(3, -20.0)]
+    public async Task DepthTrend_Needs_Samples_3_Seconds_Apart(int seconds, double? expected)
     {
-        // Two samples at the same instant shouldn't divide-by-zero.
         var now = TestClock.FixedUtcNow;
         var buf = new TrackBuffer(TestClock.New(), 10);
-        buf.Add(DepthSample(now, 5.0));
+        buf.Add(DepthSample(now.AddSeconds(-seconds), 5.0));
         buf.Add(DepthSample(now, 4.0));
 
-        await Assert.That(buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1))).IsNull();
+        await Assert.That(buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1))).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task DepthTrend_Reads_Past_Samples_Of_The_Same_Instant()
+    {
+        var clock = TestClock.New();
+        var buf = new TrackBuffer(clock);
+        var now = TestClock.FixedUtcNow;
+        buf.Add(DepthSample(now.AddSeconds(-30), 5.0));
+        buf.Add(DepthSample(now, 4.0));
+        buf.Add(DepthSample(now, 4.0));
+
+        await Assert.That(buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(1))).IsEqualTo(-2.0);
     }
 
     [Test]
