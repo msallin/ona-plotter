@@ -16,7 +16,7 @@
 // Without RADAR=1 it skips.
 
 import { writeFile } from 'node:fs/promises';
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect, chromiumOnly, LIVE_LEG } from './fixtures.js';
 import { emulateVisibility } from './helpers.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, STRONG_ECHO, canvasShot, countRadarPixels, openChart, prepareChart, radarPixels, relaySpokes,
@@ -63,7 +63,7 @@ async function attachEvidence(page, testInfo, { shot, hiddenAt, relay, consoleLi
 }
 
 test('shown again, the last picture is back only while it is fresh, and never as live', async ({ page, browserName }, testInfo) => {
-    chromiumOnly(browserName, SHORT_RUN);
+    chromiumOnly(browserName, LIVE_LEG);
     test.setTimeout(300_000);
     const consoleLines = [];
     page.on('console', (m) => {

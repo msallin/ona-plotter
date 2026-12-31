@@ -43,7 +43,7 @@ describe('CI spec lists', () => {
     const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
     // The words of a folded block, which ends at the first line indented no
-    // deeper than its key. Input: "  SPECS: >-\n    smoke ais\n  CHROMIUM: >-"
+    // deeper than its key. Input: "  SPECS: >-\n    smoke ais\n  LIVE: >-"
     // Yields: ["smoke", "ais"]
     function wordsOf(key) {
         const block = new RegExp(`^( *)${key}: >-\n((?:\\1 +.*\n)+)`, 'm').exec(ci);
@@ -52,7 +52,7 @@ describe('CI spec lists', () => {
     }
 
     it('name every spec once', () => {
-        const listed = ['SPECS', 'CHROMIUM', 'LIVE', 'INSTALLED'].flatMap(wordsOf);
+        const listed = ['SPECS', 'LIVE', 'INSTALLED'].flatMap(wordsOf);
         const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_LISTED.includes(n));
         assert.deepEqual(listed.sort(), wanted.sort());
     });

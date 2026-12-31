@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test popups.spec.js --project chromium
 
-import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
+import { test, expect, chromiumOnly, popup, POPUP, LIVE_LEG } from './fixtures.js';
 import {
     waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing, centreOn, controllableStream,
     expectTouchTargets, mockWeatherAbsent, serveResources,
@@ -33,7 +33,7 @@ test.describe('Popups on the chart', () => {
     test.use({ server: 'live' });
 
     test.beforeEach(async ({ browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+        chromiumOnly(browserName, LIVE_LEG);
     });
 
     test('a tap on an AIS target opens its popup over it, the popup follows the camera, a tap on open chart closes it',
@@ -165,8 +165,7 @@ test.describe('Popup controls on a touch screen', () => {
         },
     };
 
-    test.beforeEach(async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test.beforeEach(async ({ page }) => {
         test.setTimeout(120_000);
         await blockBaseTiles(page);
         await serveResources(page, {
@@ -198,7 +197,7 @@ test.describe('AIS popup on a touch screen', () => {
     test.use({ server: 'live', viewport: { width: 1180, height: 820 }, hasTouch: true });
 
     test('every link takes a finger', async ({ page, request, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+        chromiumOnly(browserName, LIVE_LEG);
         test.setTimeout(180_000);
         await blockBaseTiles(page);
         await page.goto('map');

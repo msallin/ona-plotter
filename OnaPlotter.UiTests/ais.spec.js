@@ -18,7 +18,7 @@
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test ais.spec.js --project chromium
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect, chromiumOnly, LIVE_LEG } from './fixtures.js';
 import { waitForMapReady, blockBaseTiles, centreOn, withoutRadar } from './helpers.js';
 import { CANVAS_ONLY, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt } from './chartPixels.js';
 import { STREAM, relayStream, sceneOnly } from './serverModes.js';
@@ -81,7 +81,7 @@ test.describe('AIS on the chart', () => {
     test.use({ server: 'live' });
 
     test('draws a marker in its type colour at every AIS target the server reports', async ({ page, request, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+        chromiumOnly(browserName, LIVE_LEG);
         test.setTimeout(180_000);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.

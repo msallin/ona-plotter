@@ -8,9 +8,9 @@
 // All of them are back after a context loss. Chart tiles are refused, so
 // everything else is the empty chart.
 //
-//   BASE_URL=http://localhost:5282/ npx playwright test notes-regions.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test notes-regions.spec.js
 
-import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
+import { test, expect, popup, POPUP } from './fixtures.js';
 import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn, mockWeatherAbsent, serveResources } from './helpers.js';
 import {
     colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, startAt, withoutChrome,
@@ -58,8 +58,7 @@ const token = (page, variable) => page.evaluate((v) =>
 test.describe('Notes and regions on the chart', () => {
     let canvas;
 
-    test.beforeEach(async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test.beforeEach(async ({ page }) => {
         test.setTimeout(120_000);
         await page.setViewportSize({ width: 1280, height: 800 });
         await blockBaseTiles(page);
@@ -195,8 +194,7 @@ test.describe('Notes and regions on the chart', () => {
 test.describe('Layers panel on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
-    test('a long waypoint list renders only the rows in view and scrolls to its last', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('a long waypoint list renders only the rows in view and scrolls to its last', async ({ page }) => {
         const waypoints = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`wp-${i}`, {
             name: `Mark ${i}`,
             feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [BOAT.longitude, BOAT.latitude] } },

@@ -9,14 +9,11 @@
 // canned delta containing realistic numbers (~5 kn SOG, 2.0 m depth,
 // AWA 35deg / 9 kn AWS, etc). The HUDs read these and render normally.
 //
-// CI runs it on Chromium only: WebKit takes many minutes for it. Locally
-// both browsers run unless --project picks one.
-//
 // A page start is the dearest part of a case: cases that share the touch, the
 // mobile viewport and the scene take their sizes in turn on one page
 // (atEachViewport), and switch what differs in the app, as the helm would.
 //
-// Run with: BASE_URL=http://localhost:5282 npx playwright test hud-layout.spec.js --project=chromium
+// Run with: BASE_URL=http://localhost:5282 npx playwright test hud-layout.spec.js
 
 import { test, expect } from './fixtures.js';
 import { expectTouchTargets, atEachViewport, resizeTo, seedMapView, twoFrames } from './helpers.js';
