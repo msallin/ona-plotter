@@ -861,12 +861,12 @@ public sealed class AppSettingsService : IAppSettings
     private async Task SaveCpaAsync()
     {
         await Save(SettingKeys.CpaSailingArea, AreaText(CpaSailingArea));
-        // Every digit: a limit entered as 500 m must not change by being
-        // stored in miles.
+        // Every digit: a limit must not change by being stored (500 m is
+        // stored in miles).
         await Save(SettingKeys.CpaAlarmNm, CpaAlarmNm.ToString(CultureInfo.InvariantCulture));
-        await Save(SettingKeys.TcpaAlarmMin, TcpaAlarmMin.ToString("0.#", CultureInfo.InvariantCulture));
+        await Save(SettingKeys.TcpaAlarmMin, TcpaAlarmMin.ToString(CultureInfo.InvariantCulture));
         await Save(SettingKeys.CpaWarnNm, CpaWarnNm.ToString(CultureInfo.InvariantCulture));
-        await Save(SettingKeys.TcpaWarnMin, TcpaWarnMin.ToString("0.#", CultureInfo.InvariantCulture));
+        await Save(SettingKeys.TcpaWarnMin, TcpaWarnMin.ToString(CultureInfo.InvariantCulture));
     }
 
     public async Task SetCpaSailingAreaAsync(CpaSailingArea value)

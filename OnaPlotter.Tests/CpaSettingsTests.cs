@@ -148,6 +148,19 @@ public class CpaSettingsTests
     }
 
     [Test]
+    public async Task ATimeWithFractions_ComesBackAsEntered()
+    {
+        var kv = await Kv();
+        var svc = await Load(kv);
+        await svc.SetTcpaAlarmMinAsync(5.25);
+        await svc.SetTcpaWarnMinAsync(10.75);
+
+        var reloaded = await Load(kv);
+
+        await Assert.That((reloaded.TcpaAlarmMin, reloaded.TcpaWarnMin)).IsEqualTo((5.25, 10.75));
+    }
+
+    [Test]
     public async Task AlarmRaisedPastWarning_DragsWarningAlong()
     {
         var svc = await Load(await Kv());
