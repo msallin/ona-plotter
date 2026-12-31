@@ -2,6 +2,8 @@
 // listeners, classes and a box, a 2D canvas context, the document and window
 // the renderer mounts into, and C#'s exports (GlExports) as a log of calls.
 
+import { createCanvas } from './fakeCanvas.mjs';
+
 export class FakeElement {
     constructor(tag) {
         this.tagName = tag;
@@ -41,10 +43,6 @@ export class FakeElement {
     }
 }
 
-export function fake2d() {
-    return { fillStyle: '#000000', measureText: (t) => ({ width: t.length * 6 }), save() {}, restore() {}, translate() {}, beginPath() {}, arc() {}, arcTo() {}, fill() {}, stroke() {}, fillText() {}, strokeText() {}, moveTo() {}, lineTo() {}, closePath() {}, setTransform() {}, clearRect() {}, lost: false, isContextLost() { return this.lost; } };
-}
-
 const NET_EXPORTS = [
     'Frame', 'Wake', 'NetworkOnline', 'RendererFailed', 'CameraStep', 'CameraEnd', 'CameraPanBy', 'CameraJump',
     'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ReducedMotion', 'ZoomButton', 'TileLoaded', 'TileFailed', 'TileBytesReady', 'ContextLost', 'ContextRestored',
@@ -75,12 +73,13 @@ export function fakePage(gl) {
     const context = { canvas: null, attributes: null };
     const created = [];
     doc.createElement = (tag) => {
+        if (!tag) throw new DOMException('not a tag name', 'InvalidCharacterError');
         const el = new FakeElement(tag);
         created.push(el);
         if (tag === 'canvas') {
             context.canvas ??= el;
             el.getContext = (kind, attrs) => {
-                if (kind !== 'webgl2') return fake2d();
+                if (kind !== 'webgl2') return createCanvas(1, 1).getContext(kind);
                 context.attributes = attrs;
                 return gl;
             };

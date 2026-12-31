@@ -1,74 +1,23 @@
-// Tests for gl/glAnnotationSprites.js: the note pin, the hazard region's
-// glyph and the search pin, rasterised into the sprite atlas (glAtlas.js
-// rasterizeSprites) on a fake 2D canvas: their geometry, their colours, and
-// shadows that stay inside the sprite and never blur a later path.
+// Tests for gl/glAnnotationSprites.js: what the note pin, the hazard region's
+// glyph and the search pin paint in the sprite atlas (glAtlas.js
+// rasterizeSprites): their geometry, their colours, and shadows that never
+// blur a later path.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glAnnotationSprites.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rasterizeSprites } from '../gl/glAtlas.js';
+import { spriteLayers } from './fakeCanvas.mjs';
+import { cssRgba } from '../gl/glAtlas.js';
 import { circle } from '../gl/glMarkSprites.js';
 import {
     isAnnotationSprite, SHAPE_NOTE_PIN, SHAPE_REGION_HAZARD, SHAPE_SEARCH_PIN,
 } from '../gl/glAnnotationSprites.js';
 
-globalThis.Path2D = class { constructor(d) { this.d = d; } };
-
 const FILL = 0x112233ff;
 const STROKE = 0x445566ff;
+const [fill, stroke] = [FILL, STROKE].map(cssRgba);
 
-function fakeCanvasFactory() {
-    const canvases = [];
-    const create = (w, h) => {
-        const ops = [];
-        const ctx = new Proxy({ ops }, {
-            get(target, prop) {
-                if (prop in target) return target[prop];
-                if (prop === 'createRadialGradient') {
-                    return (...args) => {
-                        const gradient = { args, stops: [], addColorStop(at, color) { this.stops.push([at, color]); } };
-                        return gradient;
-                    };
-                }
-                return (...args) => ops.push([prop, ...args]);
-            },
-            set(target, prop, value) { target[prop] = value; ops.push(['set', prop, value]); return true; },
-        });
-        const canvas = { width: w, height: h, getContext: () => ctx, ctx };
-        canvases.push(canvas);
-        return canvas;
-    };
-    return { create, canvases };
-}
-
-// CSS px the atlas leaves around each shape's box for its shadow or glow.
-const MARGIN = { [SHAPE_NOTE_PIN]: 4, [SHAPE_REGION_HAZARD]: 4, [SHAPE_SEARCH_PIN]: 8 };
-
-// One sprite rasterised alone into its square: the ops that drew it.
-function draw(shape, box, dpr = 1) {
-    const f = fakeCanvasFactory();
-    const side = (box + 2 + 2 * MARGIN[shape]) * dpr;
-    const canvas = rasterizeSprites(f.create, side + 2, side + 2, dpr, Float64Array.of(shape, box, 0, FILL, STROKE, 0, 0, 0, 0, 0),
-        Float64Array.of(1, 1, side, side));
-    return { ops: canvas.ctx.ops };
-}
-
-// Each path painted, in order: what painted it, its style, the line width of
-// a stroke, its data and the shadow in force.
-function painted(ops) {
-    const state = {};
-    const out = [];
-    for (const o of ops) {
-        if (o[0] === 'set') state[o[1]] = o[2];
-        else if (o[0] === 'fill' || o[0] === 'stroke') {
-            out.push({
-                op: o[0], style: state[o[0] + 'Style'], d: o[1].d, blur: state.shadowBlur ?? 0,
-                width: o[0] === 'stroke' ? state.lineWidth : 0,
-            });
-        }
-    }
-    return out;
-}
+const draw = (shape, box, options) => spriteLayers(box + 18, [shape, box, 0, FILL, STROKE], options);
 
 test('the three annotation shapes are annotation sprites, and nothing else is', () => {
     for (const s of [SHAPE_NOTE_PIN, SHAPE_REGION_HAZARD, SHAPE_SEARCH_PIN]) assert.ok(isAnnotationSprite(s));
@@ -76,43 +25,40 @@ test('the three annotation shapes are annotation sprites, and nothing else is', 
     assert.ok(!isAnnotationSprite(SHAPE_SEARCH_PIN + 1));
 });
 
-test('the note pin is a pin with a sheet of paper, the tip at the bottom of the box', () => {
-    const { ops } = draw(SHAPE_NOTE_PIN, 28);
-    const scaled = ops.findIndex((o) => o[0] === 'scale');
-    assert.deepEqual(ops.slice(scaled).find((o) => o[0] === 'translate'), ['translate', -11, -14]);
-    const p = painted(ops);
-    const [shadowed, edge, sheet, fold, lines] = p;
-    assert.equal(p.length, 5);
-    assert.ok(shadowed.blur > 0);
-    assert.ok(p.slice(1).every((s) => s.blur === 0), 'only the pin has a shadow');
-    assert.equal(edge.d, shadowed.d);
-    assert.ok(shadowed.d.startsWith('M11,27 '), 'the tip is at the bottom middle');
-    assert.notEqual(shadowed.style, edge.style);
-    assert.deepEqual([sheet.op, sheet.style], ['fill', '#ffffff']);
-    assert.deepEqual([fold.style, lines.style], [edge.style, edge.style]);
-    assert.deepEqual([edge.width, fold.width, lines.width], [1.4, 1, 1.2]);
+test('the note pin is a pin with a sheet of paper, its tip at the bottom middle, and only the pin has a shadow', () => {
+    // 22 wide, its tip 27 down, in the 28 px box.
+    const pin = 'M11,27 C8,22 1.5,17.5 1.5,11 A9.5,9.5 0 0 1 20.5,11 C20.5,17.5 14,22 11,27 Z';
+    assert.deepEqual(draw(SHAPE_NOTE_PIN, 28), [
+        `fill ${fill} shadow rgba(0,0,0,0.35) 1.5,4 at -11,-14 x1 ${pin}`,
+        `stroke ${stroke} 1.4px round round at -11,-14 x1 ${pin}`,
+        'fill #ffffff at -11,-14 x1 M7,5.5 H12.5 L15.5,8.5 V16 H7 Z',
+        `stroke ${stroke} 1px round round at -11,-14 x1 M12.5,5.5 V8.5 H15.5`,
+        `stroke ${stroke} 1.2px round round at -11,-14 x1 M8.8,11 H13.7 M8.8,13.5 H13.7`,
+    ]);
 });
 
 test('a shadow is given in device px, which a canvas does not scale', () => {
-    const at = (dpr, prop) => draw(SHAPE_NOTE_PIN, 28, dpr).ops.find((o) => o[0] === 'set' && o[1] === prop)[2];
-    for (const prop of ['shadowOffsetY', 'shadowBlur']) assert.equal(at(3, prop), 3 * at(1, prop), prop);
+    assert.ok(draw(SHAPE_NOTE_PIN, 28, { dpr: 2 })[0].includes('shadow rgba(0,0,0,0.35) 3,8 at -11,-14 x1 '));
 });
 
 test('the hazard glyph is a red disc, whatever colours the slot carries, with a light triangle and mark', () => {
-    const { ops } = draw(SHAPE_REGION_HAZARD, 24);
-    const p = painted(ops);
-    assert.deepEqual([p[0].op, p[0].style, p[0].d], ['fill', 'rgba(220,38,38,0.92)', circle(0, 0, 12)]);
-    assert.deepEqual([p[1].op, p[1].d, p[1].width], ['stroke', circle(0, 0, 11), 2]);
-    assert.deepEqual(p.slice(2).map((s) => [s.op, s.style]), [['stroke', '#fff7ed'], ['stroke', '#fff7ed'], ['fill', '#fff7ed']]);
-    assert.ok(p.slice(1).every((s) => s.blur === 0));
+    // The glyph's 16 units are 14 px.
+    const glyph = 'at -7,-7 x0.875';
+    assert.deepEqual(draw(SHAPE_REGION_HAZARD, 24), [
+        `fill rgba(220,38,38,0.92) shadow rgba(0,0,0,0.45) 1,3 ${circle(0, 0, 12)}`,
+        `stroke rgba(255,255,255,0.85) 2px ${circle(0, 0, 11)}`,
+        `stroke #fff7ed 1.8px round butt ${glyph} M8,1.8 L14.4,13 L1.6,13 Z`,
+        `stroke #fff7ed 1.8px round round ${glyph} M8,6 V9.5`,
+        `fill #fff7ed ${glyph} ${circle(8, 11.4, 0.95)}`,
+    ]);
 });
 
 test('the search pin is a dot in a halo in a glow that has faded out within its margin', () => {
-    const p = painted(draw(SHAPE_SEARCH_PIN, 14).ops);
-    assert.deepEqual(p.map((s) => [s.op, s.d, s.width]), [
-        ['stroke', circle(0, 0, 11), 8], ['stroke', circle(0, 0, 9), 4], ['fill', circle(0, 0, 7), 0], ['stroke', circle(0, 0, 6), 2],
+    const glow = [[0, 0.25], [0.25, 0.15], [0.5, 0.08], [0.75, 0.03], [1, 0]].map(([at, a]) => `${at} rgba(56,189,248,${a})`);
+    assert.deepEqual(draw(SHAPE_SEARCH_PIN, 14), [
+        `stroke radial(0,0,7,0,0,15: ${glow.join('; ')}) 8px ${circle(0, 0, 11)}`,
+        `stroke rgba(56,189,248,0.18) 4px ${circle(0, 0, 9)}`,
+        `fill rgba(56,189,248,0.35) ${circle(0, 0, 7)}`,
+        `stroke ${stroke} 2px ${circle(0, 0, 6)}`,
     ]);
-    const glow = p[0].style;
-    assert.equal(glow.args.at(-1), 15);
-    assert.deepEqual(glow.stops.at(-1), [1, 'rgba(56,189,248,0)']);
 });

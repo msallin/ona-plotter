@@ -85,7 +85,6 @@ export const PATTERN_BORDERED_SQUARES = 5;
 const INSIDE = 0.55;
 const EDGE = 1;
 const DOTS = [2, 2];
-const SOLID = [];
 
 /** Whether `shape` is a chart symbol drawn here. */
 export function isChartSprite(shape) {
@@ -234,27 +233,25 @@ function bands(ctx, b, colors, pattern, edge) {
         fill(z, x0, y0 + h / 2, w / 2, h / 2);
         fill(a, x0 + w / 2, y0 + h / 2, w / 2, h / 2);
     };
-    // Draws with the outline shrunk about its middle.
-    const inside = (draw) => {
-        ctx.save();
-        const [mx, my] = [(x0 + x1) / 2, (y0 + y1) / 2];
-        ctx.translate(mx, my);
+    // Shrinks what is drawn after it about the outline's middle, which is
+    // straight above the position.
+    const shrink = () => {
+        const middle = (y0 + y1) / 2;
+        ctx.translate(0, middle);
         ctx.scale(INSIDE, INSIDE);
-        ctx.translate(-mx, -my);
-        draw();
-        ctx.restore();
+        ctx.translate(0, -middle);
     };
     if (solid) fill(c1, x0, y0, w, h);
     else if (pattern === PATTERN_SQUARES) squares(c1, c2);
     else if (pattern === PATTERN_BORDER) {
         fill(c1, x0, y0, w, h);
-        inside(() => paint(ctx, b.d, c2, null));
+        shrink();
+        paint(ctx, b.d, c2, null);
     } else if (pattern === PATTERN_BORDERED_SQUARES) {
         fill(c1, x0, y0, w, h);
-        inside(() => {
-            ctx.clip(path);
-            squares(c2, c3 ?? c1);
-        });
+        shrink();
+        ctx.clip(path);
+        squares(c2, c3 ?? c1);
     } else if (pattern === PATTERN_DIAGONAL) {
         paint(ctx, polygon([x0, y0], [x1, y0], [x0, y1]), c1, null);
         paint(ctx, polygon([x1, y0], [x1, y1], [x0, y1]), c2, null);
@@ -314,7 +311,7 @@ function drawHazard(ctx, shape, fill, edge) {
             paint(ctx, PLUS, null, edge, 1.75);
             return;
         case SHAPE_CHART_ROCK_DRY:
-            paint(ctx, DRY_ROCK, fill, edge, 1.5, SOLID);
+            paint(ctx, DRY_ROCK, fill, edge, 1.5);
             return;
         // A plain disc; the deep one is open, with a dot.
         case SHAPE_CHART_OBSTRUCTION_DANGER:
@@ -326,7 +323,7 @@ function drawHazard(ctx, shape, fill, edge) {
             paint(ctx, circle(0, 0, 1.25), edge, null);
             return;
         default:
-            paint(ctx, DRY_OBSTRUCTION, fill, edge, 1.5, SOLID);
+            paint(ctx, DRY_OBSTRUCTION, fill, edge, 1.5);
     }
 }
 
@@ -359,7 +356,6 @@ function drawFigure(ctx, shape, size, color) {
     }
     ctx.font = `600 ${font}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = color;
     ctx.fillText(String(shape - SHAPE_CHART_DIGIT0), 0, px(BASELINE * font));
 }

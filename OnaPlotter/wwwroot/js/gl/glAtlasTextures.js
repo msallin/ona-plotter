@@ -54,7 +54,8 @@ export function createAtlasTextures(gl, env) {
     // §5.3). A new one where the browser lost its 2D context, which would
     // upload blank.
     function slotFor() {
-        if (slotCanvas === null || slotCanvas.getContext('2d')?.isContextLost?.()) slotCanvas = env.createCanvas(1, 1);
+        const ctx = slotCanvas?.getContext('2d');
+        if (!ctx || ctx.isContextLost?.()) slotCanvas = env.createCanvas(1, 1);
         return slotCanvas;
     }
 
@@ -93,7 +94,7 @@ export function createAtlasTextures(gl, env) {
             const layout = layoutView.slice();
             const rects = layout.subarray(SPRITE_LAYOUT_HEADER);
             if (reset) {
-                if (sprites) gl.deleteTexture(sprites);
+                gl.deleteTexture(sprites);
                 sprites = createAtlasTexture(UNIT_ATLAS);
                 const canvas = rasterizeSprites(env.createCanvas, layout[2], layout[3], dpr, specs, rects);
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, layout[0], layout[1], 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -118,9 +119,9 @@ export function createAtlasTextures(gl, env) {
             const looks = looksView.slice();
             const placements = placementView.slice();
             if (reset) {
-                if (labels[id]) gl.deleteTexture(labels[id]);
+                gl.deleteTexture(labels[id]);
                 labels[id] = null;
-                if (!(width > 0 && height > 0)) return;
+                if (width === 0) return;
                 labels[id] = createAtlasTexture(LABEL_UNITS[id]);
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
                 const canvas = rasterizeLabels(env.createCanvas, dpr, family, looks, texts, placements, count);
@@ -130,7 +131,7 @@ export function createAtlasTextures(gl, env) {
                 }
                 return;
             }
-            if (!labels[id] || count === 0) return;
+            if (!labels[id]) return;
             bind(LABEL_UNITS[id], labels[id]);
             withSlot((slot) => addLabels(slot, dpr, family, looks, texts, placements, count, uploadCanvas));
         },
@@ -139,9 +140,7 @@ export function createAtlasTextures(gl, env) {
         forgetAll,
 
         destroy() {
-            if (sprites) gl.deleteTexture(sprites);
-            for (const texture of Object.values(labels)) if (texture) gl.deleteTexture(texture);
-            forgetAll();
+            for (const texture of [sprites, ...Object.values(labels)]) gl.deleteTexture(texture);
         },
     };
 }

@@ -63,7 +63,7 @@ export function windBarbPaths(fives) {
     let y = STAFF_TOP;
     let pennants = '';
     for (let n = Math.floor(fives / 10); n > 0; n--) {
-        pennants += `M0,${y} L${FEATHER_X},${y} L0,${y + PENNANT_STEP - 1} Z `;
+        pennants += ` M0,${y} L${FEATHER_X},${y} L0,${y + PENNANT_STEP - 1} Z`;
         y += PENNANT_STEP;
     }
     // A feather rises from the staff, so it needs room below a pennant.
@@ -77,14 +77,14 @@ export function windBarbPaths(fives) {
         if (fives === 1) y += FEATHER_STEP;
         lines += ` M0,${y} l${FEATHER_X / 2},${-FEATHER_Y / 2}`;
     }
-    return { pennants: pennants.trim(), lines };
+    return { pennants, lines };
 }
 
 // The barb of `fives` times 5 kn; 0 is the ring of a calm.
 function drawWindBarb(ctx, fives, ink, halo) {
     const { pennants, lines } = fives > 0 ? windBarbPaths(fives) : { pennants: '', lines: circle(0, 0, 5) };
     // One path, so that a translucent halo does not add up where they meet.
-    paint(ctx, `${lines} ${pennants}`.trim(), null, halo, HALO_PX);
+    paint(ctx, lines + pennants, null, halo, HALO_PX);
     if (pennants) paint(ctx, pennants, ink, null);
     paint(ctx, lines, null, ink, INK_PX);
 }
