@@ -746,6 +746,24 @@ public class ChartLayersTests
         await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
     }
 
+    // The same tiles under another credit are the edition drawn, with that
+    // credit.
+    [Test]
+    public async Task The_Drawn_Editions_Newest_Credit_Comes_Back_After_A_Stall()
+    {
+        var rig = new Rig();
+        rig.Add("a", "a/v1/{z}/{x}/{y}", attribution: "© 2025");
+        rig.Settle();
+        var batch = rig.Chart("a");
+        await Rebuild(rig, "a", "a/v1/{z}/{x}/{y}", "© 2026");
+        await Rebuild(rig, "a", "a/v2/{z}/{x}/{y}", "© v2");
+
+        StallTheStaged(rig, batch);
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© 2026");
+    }
+
     [Test]
     public async Task A_Stalled_Edition_Is_Staged_Again_At_The_Next_Sign_That_It_May_Load()
     {
