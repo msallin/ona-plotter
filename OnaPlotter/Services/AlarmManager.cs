@@ -297,9 +297,9 @@ public sealed class AlarmManager : IAlarmManager
             if (!isDisabled && !isOver) continue;
             LogHistory(info, now, DismissReason.AutoCleared);
             _active.Remove(key);
-            // The boat's CPA banner moved to another source: the
-            // helm's mute stays with the boat.
-            if (!CpaSiblingFiring(key)) _muted.Remove(MuteKey(key));
+            // A CPA mute is the boat's, not this banner's: it goes once no
+            // banner of the boat is left (ReleaseCpaMutesWithoutAlarm).
+            if (!key.RuleId.IsCpa()) _muted.Remove(key);
             hasDropped = true;
         }
         if (hasDropped) InvalidateActiveCache();
@@ -575,18 +575,6 @@ public sealed class AlarmManager : IAlarmManager
         foreach (var id in AlarmRuleId.Cpa.CooldownFamily())
         {
             if (_active.ContainsKey(new AlarmKey(id, targetKey))) return true;
-        }
-        return false;
-    }
-
-    /// <summary>True when another CPA source fires on the same boat this
-    /// tick.</summary>
-    private bool CpaSiblingFiring(AlarmKey key)
-    {
-        if (!key.RuleId.IsCpa()) return false;
-        foreach (var id in AlarmRuleId.Cpa.CooldownFamily())
-        {
-            if (id != key.RuleId && _thisTick.ContainsKey(new AlarmKey(id, key.TargetKey))) return true;
         }
         return false;
     }
