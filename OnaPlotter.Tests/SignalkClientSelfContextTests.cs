@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests;
@@ -11,20 +10,7 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class SignalkClientSelfContextTests
 {
-    private static SignalkClient BuildClient(AisStore store) =>
-        new(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
-            track: new TrackBuffer(TestClock.New()),
-            ais: store,
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: TestAis.Atons(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New(),
-            tokens: new FakeTokens());
+    private static SignalkClient BuildClient(AisStore store) => TestSignalkClient.New(ais: store);
 
     [Test]
     public async Task IsSelfContext_Empty_Or_SelfLiteral_Always_True()

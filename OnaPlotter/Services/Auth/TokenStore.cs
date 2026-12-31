@@ -123,10 +123,7 @@ public sealed class TokenStore : ITokenStore
     public async Task SetAsync(string server, string token, DateTime expiresAtUtc, bool persist,
         CancellationToken ct = default)
     {
-        if (expiresAtUtc.Kind != DateTimeKind.Utc)
-            expiresAtUtc = DateTime.SpecifyKind(expiresAtUtc, DateTimeKind.Utc);
-
-        var login = new Login(server, expiresAtUtc, token);
+        var login = new Login(server, DateTime.SpecifyKind(expiresAtUtc, DateTimeKind.Utc), token);
         _login = login;
         _loaded = true;
 

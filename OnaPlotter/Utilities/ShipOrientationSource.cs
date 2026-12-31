@@ -49,7 +49,7 @@ public static class ShipOrientationResolver
     /// rather than throw - a corrupt localStorage value should
     /// never crash the chart.</summary>
     public static ShipOrientationSource Parse(string? raw) =>
-        (raw ?? string.Empty).Trim().ToLowerInvariant() switch
+        raw?.Trim().ToLowerInvariant() switch
         {
             "headingmagnetic" => ShipOrientationSource.HeadingMagnetic,
             "cogtrue" => ShipOrientationSource.CogTrue,

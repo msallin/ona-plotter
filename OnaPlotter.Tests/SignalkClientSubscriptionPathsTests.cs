@@ -1,12 +1,9 @@
 using System.Net;
 using System.Net.WebSockets;
 using System.Text.Json;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Radar;
-using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests;
@@ -15,14 +12,9 @@ namespace OnaPlotter.Tests;
 [TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class SignalkClientSubscriptionPathsTests
 {
-    private static SignalkClient NewClient(FakeStreamSocket? socket = null)
-    {
-        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        return new SignalkClient(new FakeBaseUrl(), NullLoggerFactory.Instance, new NavigationData(time), new TrackBuffer(time),
-            TestAis.Store(time), ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)), new FakeSettings(),
-            new ServerNotificationStore(TestClock.New()), TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens: new FakeTokens(),
-            connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
-    }
+    private static SignalkClient NewClient(FakeStreamSocket? socket = null) => TestSignalkClient.New(
+        http: ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound)),
+        connect: (_, _) => Task.FromResult<WebSocket>(socket ?? new FakeStreamSocket()));
 
     [Test]
     public async Task A_Connect_Asks_For_Every_Tier_In_Order_With_Rows_The_Server_Understands()
@@ -116,6 +108,17 @@ public class SignalkClientSubscriptionPathsTests
     }
 
     [Test]
+    public async Task Changes_Of_Every_Resource_Shown_And_All_Of_Every_Mark_Are_Asked_For()
+    {
+        IReadOnlyList<string> PathsOf(string c) => SignalkSubscriptions.Tiers.Single(t => t.Context == c).Paths;
+
+        await Assert.That(PathsOf("*")).IsEquivalentTo(
+            ["resources.routes.*", "resources.waypoints.*", "resources.notes.*", "resources.regions.*",
+             "resources.charts.*"]);
+        await Assert.That(PathsOf("atons.*")).IsEquivalentTo(["*"]);
+    }
+
+    [Test]
     public async Task Each_Path_Lives_In_Exactly_One_Tier()
     {
         // Subscribing the same path under two tiers of the same kind of
@@ -145,7 +148,7 @@ public class SignalkClientSubscriptionPathsTests
     public async Task RadarControls_Tier_Subscribes_The_Controls_The_Overlay_Reads()
     {
         // mayara publishes many more; the plotter reads no other one live.
-        var tier = SignalkSubscriptions.Tiers.Single(t => t.Name == "RadarControls");
+        var tier = SignalkSubscriptions.Tiers.Single(t => t.Paths.Contains("radars.*.controls.range"));
 
         await Assert.That(tier.Context).IsEqualTo("vessels.self");
         await Assert.That(tier.Paths).IsEquivalentTo(new[]

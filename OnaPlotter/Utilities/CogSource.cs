@@ -57,7 +57,7 @@ public static class CogSourceResolver
     /// throw - a corrupt localStorage value should never crash the
     /// chart.</summary>
     public static CogSource Parse(string? raw) =>
-        (raw ?? string.Empty).Trim().ToLowerInvariant() switch
+        raw?.Trim().ToLowerInvariant() switch
         {
             "truerealtime" => CogSource.TrueRealtime,
             "magneticsmoothed" => CogSource.MagneticSmoothed,

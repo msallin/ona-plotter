@@ -29,12 +29,14 @@ public sealed class AuthApi : IAuthApi
 
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;
+    private readonly TimeProvider _time;
     private readonly ILogger<AuthApi> _logger;
 
-    public AuthApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<AuthApi> logger)
+    public AuthApi(HttpClient http, ISignalKBaseUrl baseUrl, TimeProvider time, ILogger<AuthApi> logger)
     {
         _http = http;
         _baseUrl = baseUrl;
+        _time = time;
         _logger = logger;
     }
 
@@ -106,8 +108,8 @@ public sealed class AuthApi : IAuthApi
     private async Task<string?> SendAsync(string what, Func<CancellationToken, Task<HttpResponseMessage>> send,
         CancellationToken ct)
     {
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(ProbeTimeout);
+        using var deadline = new CancellationTokenSource(ProbeTimeout, _time);
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
             using var response = await send(cts.Token);

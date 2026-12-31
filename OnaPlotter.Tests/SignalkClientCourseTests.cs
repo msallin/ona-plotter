@@ -1,5 +1,4 @@
 using System.Net;
-using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests;
@@ -22,19 +21,7 @@ public class SignalkClientCourseTests
 
     private static SignalkClient NewClientWithHttp(HttpClient http)
     {
-        var c = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
-            track: new TrackBuffer(TestClock.New()),
-            ais: TestAis.Store(),
-            http: http,
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: TestAis.Atons(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New(),
-            tokens: new FakeTokens());
+        var c = TestSignalkClient.New(http: http);
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return c;
     }

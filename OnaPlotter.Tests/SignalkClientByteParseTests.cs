@@ -1,6 +1,5 @@
 using System.Text;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests;
@@ -21,19 +20,7 @@ namespace OnaPlotter.Tests;
 public class SignalkClientByteParseTests
 {
     private static SignalkClient NewClient(AisStore? store = null, ILoggerFactory? log = null) =>
-        new(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: log ?? NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
-            track: new TrackBuffer(TestClock.New()),
-            ais: store ?? TestAis.Store(),
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: TestAis.Atons(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New(),
-            tokens: new FakeTokens());
+        TestSignalkClient.New(ais: store, log: log);
 
     [Test]
     public async Task ProcessMessageBytes_Hello_Resolves_SelfContext()

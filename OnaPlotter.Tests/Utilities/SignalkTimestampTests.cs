@@ -14,6 +14,7 @@ public class SignalkTimestampTests
     [Arguments("2025-01-01T12:00:00.123456789+00:00", 1_234_567L)]
     [Arguments("2025-01-01T12:00:00.123456789", 1_234_567L)]
     [Arguments("2025-01-01T14:00:00.000+02:00", 0L)]
+    [Arguments("2025-01-01T14:00:00.123456+02:00", 1_234_560L)]
     [Arguments("2025-01-01T07:00:00-05:00", 0L)]
     [Arguments("2025-01-01T12:00:00", 0L)]
     public async Task Parses_SignalK_Iso8601_ToUtc(string text, long extraTicks)

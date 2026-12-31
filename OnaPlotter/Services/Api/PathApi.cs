@@ -22,6 +22,6 @@ public sealed class PathApi : IPathApi
         var url = _baseUrl.Combine(SignalKUrls.SelfVesselPath);
         var result = await ResourceHttp.GetJsonAsync(
             _http, url, _logger, static root => root.FlattenSignalKPaths(), ct);
-        return result.Success && result.Value is not null ? result.Value : [];
+        return result.Value ?? [];
     }
 }

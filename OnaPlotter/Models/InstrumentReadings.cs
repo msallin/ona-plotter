@@ -119,7 +119,9 @@ public sealed class InstrumentReadings
     private readonly long _lostAfter;
     private readonly SourceSlot[][] _slots;
     private readonly long _sourceForgottenAfter;
-    private readonly long[] _provisionalAt;
+    // Per channel the monotonic timestamp up to which a provisional reading
+    // holds off "lost"; 0 without one.
+    private readonly long[] _graceUntil;
     private readonly long _provisionalGrace;
 
     // The held value's source, null without a value, and the server-clock
@@ -178,10 +180,7 @@ public sealed class InstrumentReadings
         for (int i = 0; i < count; i++) _slots[i] = new SourceSlot[InitialSources];
         _sourceForgottenAfter = ToTimestampSpan(SourceForgottenAfter);
         _provisionalGrace = ToTimestampSpan(ProvisionalGrace);
-        // Far enough back that no grace is running, near enough not to
-        // overflow a subtraction.
-        _provisionalAt = new long[count];
-        Array.Fill(_provisionalAt, long.MinValue / 4);
+        _graceUntil = new long[count];
         _heldSource = new string?[count];
         _heldTicks = new long[count];
         _staleTicks = new long[count];
@@ -230,7 +229,7 @@ public sealed class InstrumentReadings
     private bool IsLostAt(InstrumentChannel c, long now) =>
         IsHeld(c)
         && now - _readAt[(int)c] >= _lostAfter
-        && now - _provisionalAt[(int)c] >= _provisionalGrace;
+        && now >= _graceUntil[(int)c];
 
     /// <summary>
     /// Classifies a reading of <paramref name="c"/>, updates the freshness
@@ -341,31 +340,25 @@ public sealed class InstrumentReadings
     {
         ref var slots = ref _slots[(int)c];
         long now = _time.GetTimestamp();
-        int room = -1;
+        int? room = null;
         for (int i = 0; i < slots.Length; i++)
         {
-            if (slots[i].Source is not { } name)
-            {
-                // Slots fill in order: past a free one there is none.
-                if (room < 0) room = i;
-                break;
-            }
-            if (string.Equals(name, source, StringComparison.Ordinal))
+            if (string.Equals(slots[i].Source, source, StringComparison.Ordinal))
             {
                 slots[i].HeardAt = now;
                 known = true;
                 return ref slots[i];
             }
-            if (room < 0 && now - slots[i].HeardAt >= _sourceForgottenAfter) room = i;
+            if (slots[i].Source is null || now - slots[i].HeardAt >= _sourceForgottenAfter) room ??= i;
         }
-        if (room < 0)
+        if (room is not { } taken)
         {
-            room = slots.Length;
-            Array.Resize(ref slots, room * 2);
+            taken = slots.Length;
+            Array.Resize(ref slots, taken * 2);
         }
-        slots[room] = new SourceSlot { HeardAt = now };
+        slots[taken] = new SourceSlot { HeardAt = now };
         known = false;
-        return ref slots[room];
+        return ref slots[taken];
     }
 
     /// <summary>
@@ -491,7 +484,7 @@ public sealed class InstrumentReadings
         long now = _time.GetTimestamp();
         if ((_lostAtSubscribe & bit) == 0 || (_resumeAged & bit) != 0)
         {
-            _provisionalAt[(int)c] = now;
+            _graceUntil[(int)c] = now + _provisionalGrace;
             if (!_backlog) _resumeAged &= ~bit;
         }
         _silentSinceResume &= ~bit;
@@ -536,7 +529,7 @@ public sealed class InstrumentReadings
         _lostAtSubscribe &= keep; _resumeAged &= keep; _silentSinceResume &= keep;
         _reported &= keep; _reportRepeats &= keep;
         Array.Clear(_slots[(int)c]);
-        _provisionalAt[(int)c] = long.MinValue / 4;
+        _graceUntil[(int)c] = 0;
         _heldSource[(int)c] = null;
     }
 
@@ -645,7 +638,7 @@ public sealed class InstrumentReadings
         long now = resumed.Timestamp;
         int aged = _held & ~_lost & ~_silentSinceResume;
         for (int i = 0; i < _readAt.Length; i++)
-            if ((aged & (1 << i)) != 0) _provisionalAt[i] = now;
+            if ((aged & (1 << i)) != 0) _graceUntil[i] = now + _provisionalGrace;
         _resumeAged = aged;
         _suspended = _silentSinceResume = _held;
         Refresh(resumed);

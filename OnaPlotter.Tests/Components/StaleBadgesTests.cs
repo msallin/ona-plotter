@@ -56,6 +56,23 @@ public class StaleBadgesTests
     }
 
     [Test]
+    [Arguments("environment.wind.angleApparent")]
+    [Arguments("environment.wind.speedApparent")]
+    [Arguments("environment.wind.angleTrueWater")]
+    [Arguments("environment.wind.speedTrue")]
+    [Arguments("environment.wind.directionTrue")]
+    public async Task AnyWind_IsSaidForEachWindReading(string path)
+    {
+        var clock = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var nav = new NavigationData(clock);
+        nav.Apply(path, 1.0);
+
+        Age(nav, clock, InstrumentFreshness.WindStaleAfter);
+
+        await Assert.That(StaleBadges.AnyWind(nav)).IsNotNull();
+    }
+
+    [Test]
     public async Task Cog_AtRest_IsNotWordedAsADeadSensor()
     {
         // Moored: RMC sends an empty track below walking pace.

@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 
@@ -16,19 +15,7 @@ public class SignalkClientNotificationTests
     private static (SignalkClient client, OnaPlotter.Services.ServerNotifications.ServerNotificationStore store) NewClientWithStore(HttpClient? http = null)
     {
         var store = new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New());
-        var c = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
-            track: new TrackBuffer(TestClock.New()),
-            ais: TestAis.Store(),
-            http: http ?? new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: store,
-            atons: TestAis.Atons(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New(),
-            tokens: new FakeTokens(),
+        var c = TestSignalkClient.New(notifications: store, http: http,
             connect: (_, _) => Task.FromResult<WebSocket>(new FakeStreamSocket()));
         // Hello would normally set self-context; do it explicitly so
         // context-matching on the URN delta below is deterministic.

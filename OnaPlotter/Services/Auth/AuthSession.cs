@@ -116,7 +116,7 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin, IDispo
         if (_tokens.ExpiresAtUtc is { } expires)
         {
             var left = expires - UtcNow;
-            var lead = left < RenewalLead * 2 ? left / 2 : RenewalLead;
+            var lead = new TimeSpan(Math.Min(left.Ticks / 2, RenewalLead.Ticks));
             ReplaceRenewal(expires == NoExpiry ? null : new Renewal(expires - lead));
         }
         // The server refused a login that had time left. One that had not was
@@ -143,7 +143,7 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin, IDispo
         if (_renewal is not { IsRunning: false } renewal) return;
         var wait = renewal.DueUtc - UtcNow;
         if (wait <= TimeSpan.Zero) _ = RenewAsync(renewal);
-        else _renewalTimer.Change(wait < MaxTimerWait ? wait : MaxTimerWait, Timeout.InfiniteTimeSpan);
+        else _renewalTimer.Change(new TimeSpan(Math.Min(wait.Ticks, MaxTimerWait.Ticks)), Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>Signs in again with the stored password. A failure plans the

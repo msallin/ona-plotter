@@ -124,27 +124,62 @@ public class SignalkCourseSeederTests
         await Assert.That(data.ActiveRouteReverse).IsFalse();
     }
 
-    [Test]
-    public async Task SeedAsync_NextPointOnly_FiresOnDataChanged()
+    /// <summary>A server without the setting, as on the connection before,
+    /// so that only the course can be news.</summary>
+    private static NavigationData WithoutRouteAdvance()
     {
-        // Older / partial server responses: just the nextPoint
-        // present (no activeRoute object). Map still wants the marker.
-        const string body = """
-        {"nextPoint":{"position":{"latitude":12.0,"longitude":-34.0}}}
-        """;
         var data = new NavigationData(TestClock.New());
+        data.SeedServerAutoAdvance(ServerAutoAdvance.Absent, data.ServerAutoAdvanceRevision);
+        return data;
+    }
+
+    // Older / partial server responses carry a part of a course, which the
+    // map still wants.
+    [Test]
+    [Arguments("""{"nextPoint":{"position":{"latitude":12.0,"longitude":-34.0}}}""")]
+    [Arguments("""{"arrivalCircle":185.2}""")]
+    public async Task SeedAsync_APartOfACourse_IsNews(string body)
+    {
+        await Assert.That(await Seed(WithoutRouteAdvance(), body)).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("nextPoint")]
+    [Arguments("previousPoint")]
+    [Arguments("href")]
+    [Arguments("pointIndex")]
+    public async Task SeedAsync_WhateverIsLeftOfACourse_GoesWithIt(string held)
+    {
+        var data = WithoutRouteAdvance();
+        if (held == "nextPoint") data.ApplyCourseNextPointPosition(10.0, 20.0);
+        if (held == "previousPoint") data.ApplyCoursePreviousPointPosition(9.0, 19.0);
+        if (held == "href") data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/old");
+        if (held == "pointIndex") data.Apply("navigation.course.activeRoute.pointIndex", 3);
+
+        int calls = await Seed(data, "{}");
+
+        await Assert.That((data.HasActiveCourse, data.HasPreviousPoint, data.ActiveRouteHref, data.ActiveRoutePointIndex))
+            .IsEqualTo((false, false, null, null));
+        await Assert.That(calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task SeedAsync_ASnapshotOvertakenByTheStream_IsNoNews()
+    {
+        var data = WithoutRouteAdvance();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            ApiTestHelpers.JsonClient(_ => body),
-            new FakeBaseUrl(), data,
-            NullLogger<SignalkCourseSeeder>.Instance,
-            onDataChanged: () => calls++);
+            ApiTestHelpers.JsonClient(_ =>
+            {
+                data.ApplyCourseNextPointPosition(1.0, 2.0);
+                return """{"nextPoint":{"position":{"latitude":12.0,"longitude":-34.0}}}""";
+            }),
+            new FakeBaseUrl(), data, NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => calls++);
 
         await seeder.SeedAsync(CancellationToken.None);
 
-        await Assert.That(data.CourseNextPointLatitude).IsEqualTo(12.0);
-        await Assert.That(data.CourseNextPointLongitude).IsEqualTo(-34.0);
-        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(data.CourseNextPointLatitude).IsEqualTo(1.0);
+        await Assert.That(calls).IsEqualTo(0);
     }
 
     [Test]
@@ -170,6 +205,15 @@ public class SignalkCourseSeederTests
         await Assert.That(data.HasActiveCourse).IsFalse();
         await Assert.That(data.CourseNextPointLatitude).IsNull();
         await Assert.That(calls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task SeedAsync_OfAConnectionThatEnded_HasNoAnswer()
+    {
+        var seeder = new SignalkCourseSeeder(ApiTestHelpers.JsonClient(_ => "{}"), new FakeBaseUrl(),
+            new NavigationData(TestClock.New()), NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => { });
+
+        await Assert.That(await seeder.SeedAsync(new CancellationToken(canceled: true))).IsFalse();
     }
 
     [Test]

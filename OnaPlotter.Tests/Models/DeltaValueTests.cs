@@ -112,6 +112,11 @@ public class DeltaValueTests
 
     [Test]
     [Arguments("""{"latitude":59.91}""")]
+    [Arguments("""{"longitude":10.75}""")]
+    // A name that is no text is no latitude.
+    [Arguments("""{"\ud800atitude":1,"longitude":10.75}""")]
+    // The last of a name counts.
+    [Arguments("""{"latitude":59.91,"longitude":10.75,"latitude":null}""")]
     [Arguments("""{"latitude":59.91,"longitude":null}""")]
     [Arguments("""{"latitude":"59.91","longitude":10.75}""")]
     [Arguments("""{"latitude":59.91,"longitude":10.75,"name":"buoy"}""")]
@@ -164,6 +169,7 @@ public class DeltaValueTests
             await Assert.That(v.Kind).IsEqualTo(DeltaValueKind.Element);
             await Assert.That(v.TryGetElement(out var el)).IsTrue();
             await Assert.That(el.GetArrayLength()).IsEqualTo(3);
+            await Assert.That(v.IsObject).IsFalse();
         }
     }
 
@@ -207,7 +213,8 @@ public class DeltaValueTests
     {
         DeltaValue n = 1.5;
         await Assert.That(n.TryGetBool(out _)).IsFalse();
-        await Assert.That(n.TryGetString(out _)).IsFalse();
+        await Assert.That(n.TryGetString(out var text)).IsFalse();
+        await Assert.That(text).IsEqualTo("");
         await Assert.That(n.TryGetLatLon(out _, out _)).IsFalse();
         await Assert.That(n.TryGetElement(out _)).IsFalse();
         await Assert.That(n.IsNull).IsFalse();

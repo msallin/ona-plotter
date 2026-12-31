@@ -322,18 +322,9 @@ public static class SignalKUrls
     /// </summary>
     public static string ExtractRouteId(string href)
     {
-        if (string.IsNullOrEmpty(href)) return href;
-        const string marker = "/resources/routes/";
-        int idx = href.LastIndexOf(marker, StringComparison.Ordinal);
-        var raw = idx >= 0 ? href[(idx + marker.Length)..] : href;
-        // Strip fragment first (leftmost on the URL grammar), then query,
-        // then trailing slash. Order matters because '?' can appear inside
-        // a fragment but '#' before '?' takes precedence.
-        int hash = raw.IndexOf('#');
-        if (hash >= 0) raw = raw[..hash];
-        int q = raw.IndexOf('?');
-        if (q >= 0) raw = raw[..q];
-        if (raw.EndsWith('/')) raw = raw[..^1];
-        return raw;
+        // A query or fragment goes first, whatever it holds.
+        var path = href.Split('?', '#')[0];
+        var id = path.Split("/resources/routes/")[^1];
+        return id.EndsWith('/') ? id[..^1] : id;
     }
 }

@@ -38,6 +38,51 @@ public class FieldFreshnessTests
     }
 
     [Test]
+    public async Task PositionUpdatedUtc_MovesWithLiveFixes_AndOnlyTheFirstCachedOne()
+    {
+        var (nav, clock) = Make();
+        nav.BeginSubscription();
+        nav.ApplyPosition(47.0, 8.0, 10, "a");
+        var first = clock.Now;
+        await Assert.That(nav.PositionUpdatedUtc).IsEqualTo(first);
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        nav.ApplyPosition(47.1, 8.0, 20, "b");
+        await Assert.That(nav.PositionUpdatedUtc).IsEqualTo(first);
+
+        foreach (var ticks in new long[] { 30, 40 })
+        {
+            clock.Now += TimeSpan.FromSeconds(5);
+            nav.ApplyPosition(47.0 + ticks / 100.0, 8.0, ticks, "b");
+            await Assert.That(nav.PositionUpdatedUtc).IsEqualTo(clock.Now);
+        }
+    }
+
+    [Test]
+    public async Task Depth_IsNotDead_WhileOneSounderIsNotYetLost()
+    {
+        var (nav, clock) = Make();
+        nav.Apply("environment.depth.belowTransducer", 5.0);
+        clock.Now += TimeSpan.FromSeconds(20);
+        nav.Apply("environment.depth.belowKeel", 4.0);
+
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(16))).IsEqualTo(FieldFreshness.Stale);
+    }
+
+    [Test]
+    public async Task Depth_TurnsDead_OnlyOnARefresh()
+    {
+        var (nav, clock) = Make();
+        nav.Apply("environment.depth.belowTransducer", 5.0);
+        nav.Apply("environment.depth.belowTransducer", DeltaValue.Null);
+        clock.Now += TimeSpan.FromSeconds(31);
+
+        await Assert.That(nav.DepthFreshness).IsEqualTo(FieldFreshness.Stale);
+        nav.RefreshFreshness();
+        await Assert.That(nav.DepthFreshness).IsEqualTo(FieldFreshness.Dead);
+    }
+
+    [Test]
     public async Task Depth_Missing_WhenNeverSet()
     {
         var (nav, _) = Make();

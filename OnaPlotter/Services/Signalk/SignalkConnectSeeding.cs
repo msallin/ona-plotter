@@ -145,5 +145,5 @@ internal sealed class SignalkConnectSeeding
     }
 
     private static TimeSpan Longer(TimeSpan wait) =>
-        wait * 2 < VesselNamesLongestWait ? wait * 2 : VesselNamesLongestWait;
+        new(Math.Min(wait.Ticks * 2, VesselNamesLongestWait.Ticks));
 }

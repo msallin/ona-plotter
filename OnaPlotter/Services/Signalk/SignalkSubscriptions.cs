@@ -17,7 +17,7 @@ internal static class SignalkSubscriptions
     /// the own position back. A context more is one entry more in
     /// <see cref="Tiers"/>.
     /// </summary>
-    internal sealed record SubscriptionTier(string Name, string Context, IReadOnlyList<string> Paths);
+    internal sealed record SubscriptionTier(string Context, IReadOnlyList<string> Paths);
 
     /// <summary>vessels.self: what only own boat has (wind, depth, course,
     /// autopilot, anchor, tide, ...). The nav fields every vessel has
@@ -264,19 +264,19 @@ internal static class SignalkSubscriptions
     /// </summary>
     internal static readonly SubscriptionTier[] Tiers =
     [
-        new("Self", "vessels.self", SelfTierPaths),
-        new("Ais", "vessels.*", AisTierPaths),
-        new("Sar", "sar.*", AisTierPaths),
-        new("ServerNotifications", "vessels.self", ServerNotificationsTierPaths),
-        new("RadarControls", "vessels.self", RadarControlsTierPaths),
-        new("Atons", "atons.*", AtonsTierPaths),
-        new("BaseStations", "shore.basestations.*", AtonsTierPaths),
+        new("vessels.self", SelfTierPaths),
+        new("vessels.*", AisTierPaths),
+        new("sar.*", AisTierPaths),
+        new("vessels.self", ServerNotificationsTierPaths),
+        new("vessels.self", RadarControlsTierPaths),
+        new("atons.*", AtonsTierPaths),
+        new("shore.basestations.*", AtonsTierPaths),
         // Resources have no vessel context; the SK server emits
         // delta updates with context = "vessels.self" by default
         // when a resource is PUT/POST/DELETE'd. Subscribing under
         // "*" matches that default and any future server that
         // emits without a context.
-        new("Resources", "*", ResourcesTierPaths),
+        new("*", ResourcesTierPaths),
     ];
 
     /// <summary>Flattened view: every path subscribed for vessels.self.

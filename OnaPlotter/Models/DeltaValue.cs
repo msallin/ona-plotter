@@ -178,11 +178,11 @@ public readonly struct DeltaValue
     public override string ToString() => Kind switch
     {
         DeltaValueKind.Null => "",
-        DeltaValueKind.Number => _a.ToString("R", CultureInfo.InvariantCulture),
+        DeltaValueKind.Number => _a.ToString(CultureInfo.InvariantCulture),
         DeltaValueKind.Bool => _a != 0 ? bool.TrueString : bool.FalseString,
         DeltaValueKind.String => _string!,
         DeltaValueKind.Position => string.Create(CultureInfo.InvariantCulture,
-            $"{{\"latitude\":{_a:R},\"longitude\":{_b:R}}}"),
+            $"{{\"latitude\":{_a},\"longitude\":{_b}}}"),
         _ => _element.GetRawText(),
     };
 
@@ -223,8 +223,6 @@ public readonly struct DeltaValue
 /// </summary>
 public sealed class DeltaValueConverter : JsonConverter<DeltaValue>
 {
-    public override bool HandleNull => true;
-
     public override DeltaValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         switch (reader.TokenType)

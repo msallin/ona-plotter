@@ -21,8 +21,8 @@ public class ServerNotificationDeltaHandlerTests
     public ServerNotificationDeltaHandlerTests() =>
         _handler = new(_store, new FakeTimeProvider(TestClock.FixedUtcNow));
 
-    private void Tell(string path, string json, string source) =>
-        _handler.Route(path, JsonDocument.Parse(json).RootElement, source, TestClock.FixedUtcNow);
+    private bool Tell(string path, string json, string source, int afterSeconds = 0) =>
+        _handler.Route(path, JsonDocument.Parse(json).RootElement, source, TestClock.FixedUtcNow.AddSeconds(afterSeconds));
 
     [Test]
     [Arguments(Fire, "true")]
@@ -53,5 +53,77 @@ public class ServerNotificationDeltaHandlerTests
 
         Tell(Approach, "false", Plugin);
         await Assert.That(_store.Active.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(Plugin)]
+    [Arguments(Other)]
+    [Arguments(ClosestApproachPublishers.NotificationsApiSource)]
+    public async Task ANullOnACollisionAlarm_IsNewsOnlyWhereItEndsOne(string source)
+    {
+        await Assert.That(Tell(Approach, "null", source)).IsFalse();
+        Tell(Approach, "true", source);
+
+        await Assert.That(Tell(Approach, "null", source)).IsTrue();
+        await Assert.That(_store.Active.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ANullThroughTheNotificationsApi_EndsThePluginsAlarmToo()
+    {
+        Tell(Approach, "true", Plugin);
+
+        await Assert.That(Tell(Approach, "null", ClosestApproachPublishers.NotificationsApiSource)).IsTrue();
+        await Assert.That(_store.Active.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task TheEndOfAnNmeaAlert_IsNewsOnlyWhereItEndsOne()
+    {
+        await Assert.That(Tell(NmeaAlert, "null", "can0.35")).IsFalse();
+        Tell(NmeaAlert, "true", "can0.35");
+
+        await Assert.That(Tell(NmeaAlert, "null", "can0.35")).IsTrue();
+    }
+
+    /// <summary>An alert stated once, as in a replay, is silent by its
+    /// timestamp; what was stated before it was ended, or before the link
+    /// dropped, does not count.</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AnNmeaAlertStatedAnew_IsNotARepeatOfTheOneBefore(bool linkDropped)
+    {
+        const string ByName = "can0.c0788c00e7e04312";
+        Tell(NmeaAlert, "true", ByName);
+        if (linkDropped) _handler.Reset();
+        else Tell(NmeaAlert, "null", ByName);
+        Tell(NmeaAlert, "true", ByName);
+        Tell(NmeaAlert, "true", "can0.35");
+
+        Tell(NmeaAlert, "null", "can0.35", afterSeconds: 20);
+
+        await Assert.That(_store.Active.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task TheTimeAnAlarmWasRaised_IsRead()
+    {
+        Tell(Fire, """{"state":"alarm","createdAt":"2025-01-01T11:00:00.000Z"}""", Other);
+
+        await Assert.That(_store.Active.Single().CreatedAt)
+            .IsEqualTo(new DateTime(2025, 1, 1, 11, 0, 0, DateTimeKind.Utc));
+    }
+
+    [Test]
+    [Arguments("vessels.urn:mrn:imo:mmsi:211234567", true)]
+    [Arguments("targets.radar:r1-7", true)]
+    [Arguments("Unidentified", false)]
+    [Arguments("targets. ahead", false)]
+    public async Task TheOtherOfACollisionAlarm_IsATargetOnlyAsAPath(string other, bool isTarget)
+    {
+        Tell(Approach, $$"""{"state":"alarm","other":"{{other}}"}""", Plugin);
+
+        await Assert.That(_store.Active.Single().TargetRef).IsEqualTo(isTarget ? other : null);
     }
 }

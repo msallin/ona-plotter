@@ -180,7 +180,7 @@ internal sealed class SelfDeltaHandler
             bool hasTimestamp = SignalkTimestamp.TryParseUtc(update.Timestamp, out var ts);
             _serverUtc = hasTimestamp ? ts : null;
             _seen = _serverTime.Place(_serverUtc);
-            _sourceTicks = hasTimestamp ? ts.Ticks : 0;
+            _sourceTicks = ts.Ticks;
             _source = update.Source;
             if (hasTimestamp) _serverClock.Saw(_source, _serverTime.AgeOf(ts));
 

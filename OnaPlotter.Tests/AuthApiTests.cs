@@ -30,7 +30,7 @@ public class AuthApiTests
             }
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        return new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
+        return new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
     }
 
     [Test]
@@ -174,7 +174,7 @@ public class AuthApiTests
         // exception. Simulates the same cancellation that the request's
         // own timeout would produce, without sleeping the test.
         var http = new HttpClient(new CancelRespectingHandler());
-        var sut = new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
+        var sut = new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         var s = await sut.GetLoginStatusAsync(cts.Token);
@@ -255,12 +255,37 @@ public class AuthApiTests
     }
 
     [Test]
+    public async Task A_Request_Without_An_Answer_Is_Given_Up_After_8s()
+    {
+        var clock = TestClock.New();
+        var api = new AuthApi(new HttpClient(new Silent()), ApiTestHelpers.FixedBaseUrl(), clock,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
+        var probe = api.GetLoginStatusAsync();
+
+        clock.Advance(TimeSpan.FromSeconds(8) - TimeSpan.FromTicks(1));
+        await Assert.That(probe.IsCompleted).IsFalse();
+        clock.Advance(TimeSpan.FromTicks(1));
+
+        // Sooner than 8 s of the system's clock.
+        await Assert.That(await probe.WaitAsync(TimeSpan.FromSeconds(5))).IsNull();
+    }
+
+    private sealed class Silent : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException("unreachable");
+        }
+    }
+
+    [Test]
     public async Task Logout_Without_A_Link_Does_Not_Throw()
     {
         await Api(_ => throw new HttpRequestException("no link")).LogoutAsync();
     }
 
     private static AuthApi Api(Func<HttpRequestMessage, HttpResponseMessage> answer) => new(
-        ApiTestHelpers.MockClient(answer), ApiTestHelpers.FixedBaseUrl(),
+        ApiTestHelpers.MockClient(answer), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
         Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
 }

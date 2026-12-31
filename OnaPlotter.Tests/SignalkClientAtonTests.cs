@@ -1,5 +1,4 @@
 using System.Globalization;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Render;
@@ -25,19 +24,7 @@ public class SignalkClientAtonTests
         var time = new FakeTimeProvider(DateTimeOffset.Parse(now, CultureInfo.InvariantCulture));
         var atons = TestAis.Atons(time);
         var ais = TestAis.Store(time);
-        var c = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
-            track: new TrackBuffer(TestClock.New()),
-            ais: ais,
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: atons,
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
-            time: time,
-            tokens: new FakeTokens());
+        var c = TestSignalkClient.New(time, ais: ais, atons: atons);
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return (c, atons, ais);
     }

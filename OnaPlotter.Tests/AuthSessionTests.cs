@@ -104,12 +104,27 @@ public class AuthSessionTests
         var (session, settings, store, api) = Build();
         settings.RememberPassword = rememberPassword;
         settings.StoredUsername = username;
-        if (username.Length == 0) settings.StoredPassword = (Server, "pwd");
+        // One of the three is missing: the wish, the name or the password.
+        if (!rememberPassword || username.Length == 0) settings.StoredPassword = (Server, "pwd");
 
         var ok = await session.TryAutoLoginAsync();
 
         await Assert.That(ok).IsFalse();
         await Assert.That(api.LoginCallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task WithoutCredentialsAtStart_NothingSignsInByItselfLater()
+    {
+        var boat = new Boat();
+        boat.Settings.StoredUsername = "ona";
+        boat.Settings.RememberPassword = true;
+        await boat.Session.TryAutoLoginAsync();
+
+        boat.Settings.StoredPassword = (Server, "pwd");
+        boat.Signalk.Connect();
+
+        await Assert.That(boat.Api.LoginCallCount).IsEqualTo(0);
     }
 
     [Test]
@@ -354,6 +369,32 @@ public class AuthSessionTests
     }
 
     [Test]
+    public async Task A_Login_Refused_Just_As_Its_Renewal_Is_Due_Is_Renewed()
+    {
+        var time = new SleepyTime();
+        var boat = await Boat.SignedInAsync(TimeSpan.FromHours(1), time: time);
+        boat.Api.NextLogin = new LoginResult { Token = "jwt-2" };
+        time.Sleep(TimeSpan.FromMinutes(55));
+
+        await boat.Tokens.ClearAsync();
+
+        await Assert.That(boat.Tokens.Token).IsEqualTo("jwt-2");
+    }
+
+    [Test]
+    public async Task An_Auto_Login_That_Throws_Says_It_Failed()
+    {
+        var boat = await Boat.SignedInAsync(TimeSpan.FromHours(1));
+        boat.Session.Dispose();
+        boat.Time.Advance(TimeSpan.FromHours(2));
+        var reloaded = new Boat(boat);
+        var gate = reloaded.Api.LoginGate = new TaskCompletionSource<LoginResult?>();
+        gate.SetException(new InvalidOperationException("broken"));
+
+        await Assert.That(await reloaded.Session.TryAutoLoginAsync()).IsFalse();
+    }
+
+    [Test]
     public async Task A_Logout_During_A_Renewal_Stays_A_Logout()
     {
         var boat = await Boat.SignedInAsync(TimeSpan.FromHours(1));
@@ -408,6 +449,18 @@ public class AuthSessionTests
 
         await Assert.That(boat.Signalk.HasConnectionListeners).IsFalse();
         await Assert.That(boat.Api.LoginCallCount).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Its_End_Takes_Back_A_Renewal_Under_Way()
+    {
+        var boat = await Boat.SignedInAsync(TimeSpan.FromHours(1));
+        boat.Api.LoginGate = new TaskCompletionSource<LoginResult?>();
+        boat.Time.Advance(TimeSpan.FromMinutes(55));
+
+        boat.Session.Dispose();
+
+        await Assert.That(boat.Api.LastLoginToken.IsCancellationRequested).IsTrue();
     }
 
     /// <summary>A session on the real token store. One made from another is the

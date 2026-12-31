@@ -257,16 +257,12 @@ public class InstrumentFreshnessRegressionTests
         clock.Advance(InstrumentReadings.SourceForgottenAfter);
 
         // Known: its second reading is live. "new" takes the place of the
-        // next one, which starts over.
+        // next one, which starts over when it comes back.
         Wind(7.0, 700, "wind 0");
         await Assert.That(nav.WindSpeedTrue).IsEqualTo(7.0);
-        nav.BeginSubscription();
-        Wind(7.5, 701, "wind 0");
         Wind(8.0, 701, "new");
-        Wind(8.5, 702, "new");
-        await Assert.That(nav.WindSpeedTrue).IsEqualTo(8.5);
-        Wind(9.0, 703, "wind 1");
-        await Assert.That(nav.WindSpeedTrue).IsEqualTo(8.5);
+        Wind(9.0, 702, "wind 1");
+        await Assert.That(nav.WindSpeedTrue).IsEqualTo(7.0);
     }
 
     // --- M3: a null from another source -------------------------------------------
@@ -324,6 +320,19 @@ public class InstrumentFreshnessRegressionTests
         }
         nav.RefreshFreshness();
         await Assert.That(Math.Abs(nav.HeadingTrue!.Value - 1.19)).IsLessThan(1e-9);
+    }
+
+    [Test]
+    [Arguments(54.0001, 11.0)]
+    [Arguments(54.0, 11.0001)]
+    public async Task FrozenTimestamp_AFixThatMovedInEitherCoordinate_IsTaken(double latitude, double longitude)
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyPosition(54.0, 11.0, At(TimeSpan.Zero), "gps");
+
+        nav.ApplyPosition(latitude, longitude, At(TimeSpan.Zero), "gps");
+
+        await Assert.That((nav.Latitude, nav.Longitude)).IsEqualTo((latitude, longitude));
     }
 
     // --- L1: age unknown -----------------------------------------------------------

@@ -51,6 +51,31 @@ public class SelfDeltaHandlerTests
     }
 
     [Test]
+    public async Task ARead_Identity_IsTaken_AndReplacesWhatTheLastConnectionTold()
+    {
+        _dispatcher.SeedOwnIdentity(new("Alma", "244111111", null));
+        await Assert.That(_dispatcher.OwnIdentity).IsEqualTo(new VesselIdentity("Alma", "244111111", null));
+
+        Tell("", """{"name":"Alma","mmsi":"244111111"}""");
+        _dispatcher.ResetOnDisconnect();
+        _dispatcher.SeedOwnIdentity(new("Berta", "244222222", null));
+
+        await Assert.That(_dispatcher.OwnIdentity).IsEqualTo(new VesselIdentity("Berta", "244222222", null));
+    }
+
+    [Test]
+    public async Task APauseFlagThatIsNone_IsNewsOnlyAsTheFirstWordOfThePlugin()
+    {
+        bool Pause(string source) => _dispatcher.Dispatch(Encoding.UTF8.GetBytes($$"""
+            {"context":"vessels.self","updates":[{"$source":"{{source}}","values":[{"path":"{{SkPaths.Navigation.CollisionAlerts.Paused}}","value":"?"}]}]}
+            """));
+
+        await Assert.That(Pause("derived-data")).IsFalse();
+        await Assert.That(Pause(ClosestApproachPublishers.CollisionAlertsSource)).IsTrue();
+        await Assert.That(Pause(ClosestApproachPublishers.CollisionAlertsSource)).IsFalse();
+    }
+
+    [Test]
     public async Task AStartOfTheLegWithoutCoordinates_LeavesTheOneHeld()
     {
         Tell("navigation.course.previousPoint.position", """{"latitude":47.0,"longitude":8.0}""");

@@ -1097,7 +1097,7 @@ public sealed class NavigationData
     public bool ApplyActiveRoute(JsonElement route) => _course.ApplyActiveRoute(route);
 
     /// <inheritdoc cref="CourseState.ClearActiveRoute"/>
-    public bool ClearActiveRoute() => _course.ClearActiveRoute();
+    public void ClearActiveRoute() => _course.ClearActiveRoute();
 
     /// <inheritdoc cref="CourseState.ClearPreviousPoint"/>
     public bool ClearCoursePreviousPoint() => _course.ClearPreviousPoint();
@@ -1188,11 +1188,10 @@ public sealed class NavigationData
     // Kind=Unspecified.
     private static DateTime? ParseUtc(string? raw)
     {
-        if (!DateTime.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal,
-                out var dt))
+        if (!DateTimeOffset.TryParse(raw, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal, out var parsed))
             return null;
-        return DateTime.SpecifyKind(dt, DateTimeKind.Utc);
+        return parsed.UtcDateTime;
     }
 
 }

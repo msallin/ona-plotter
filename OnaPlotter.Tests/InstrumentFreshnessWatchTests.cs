@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -107,19 +106,7 @@ public class InstrumentFreshnessWatchTests
         // the HUD still hear of it, from the client's own event.
         var clock = TestClock.New();
         var nav = new NavigationData(clock);
-        await using var client = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: nav,
-            track: new TrackBuffer(clock),
-            ais: TestAis.Store(clock),
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: TestAis.Atons(clock),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
-            time: clock,
-            tokens: new FakeTokens());
+        await using var client = TestSignalkClient.New(clock, data: nav);
         int changes = 0;
         client.OnDataChanged += () => changes++;
         client.ProcessMessage("""{"context":"vessels.self","updates":[{"timestamp":"2025-01-01T12:00:00.000Z","values":[{"path":"environment.wind.directionTrue","value":3.1}]}]}""");
@@ -138,19 +125,7 @@ public class InstrumentFreshnessWatchTests
     {
         var clock = TestClock.New();
         var nav = new NavigationData(clock);
-        await using var client = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: nav,
-            track: new TrackBuffer(clock),
-            ais: TestAis.Store(clock),
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: TestAis.Atons(clock),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
-            time: clock,
-            tokens: new FakeTokens());
+        await using var client = TestSignalkClient.New(clock, data: nav);
         int calls = 0;
         client.OnDataChanged += () => { calls++; throw new InvalidOperationException("subscriber bug"); };
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
@@ -167,19 +142,7 @@ public class InstrumentFreshnessWatchTests
     {
         var clock = TestClock.New();
         var nav = new NavigationData(clock);
-        await using var client = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: nav,
-            track: new TrackBuffer(clock),
-            ais: TestAis.Store(clock),
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: TestAis.Atons(clock),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
-            time: clock,
-            tokens: new FakeTokens());
+        await using var client = TestSignalkClient.New(clock, data: nav);
         int changes = 0;
         client.OnDataChanged += () => changes++;
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0);

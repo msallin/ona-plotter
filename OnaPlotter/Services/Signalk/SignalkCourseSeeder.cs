@@ -85,7 +85,7 @@ public sealed class SignalkCourseSeeder
             var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => root.Clone(), ct);
             bool isAnswer = result.Success || !ApiResult.IsNoAnswer(result.StatusCode);
             bool changed = isAnswer && _data.SeedServerAutoAdvance(
-                result.Success ? ServerAutoAdvance.Read(result.Value) : null, autoAdvanceRevision);
+                ServerAutoAdvance.Read(result.Value), autoAdvanceRevision);
             if (result.Success)
             {
                 changed |= ApplyCourse(result.Value, courseRevision);
@@ -173,18 +173,20 @@ public sealed class SignalkCourseSeeder
 
     // Absent course fields clear local state (see class summary). No next
     // point means no course at all: drop everything, calcValues included.
-    // Otherwise only the parts the server no longer reports.
+    // Otherwise only the parts the server no longer reports. True when the
+    // whole course went: a part that goes beside a next point is part of the
+    // change that point already is.
     private bool ClearAbsent(bool hasActiveRoute, bool hasNext, bool hasPrevious)
     {
-        if (!hasNext)
+        if (hasNext)
         {
-            bool hadCourse = _data.HasActiveCourse || _data.HasPreviousPoint
-                || _data.ActiveRouteHref is not null || _data.ActiveRoutePointIndex is not null;
-            if (hadCourse) _data.ClearCourse();
-            return hadCourse;
+            if (!hasActiveRoute) _data.ClearActiveRoute();
+            if (!hasPrevious) _data.ClearCoursePreviousPoint();
+            return false;
         }
-        bool cleared = !hasActiveRoute && _data.ClearActiveRoute();
-        if (!hasPrevious) cleared |= _data.ClearCoursePreviousPoint();
-        return cleared;
+        bool hadCourse = _data.HasActiveCourse || _data.HasPreviousPoint
+            || _data.ActiveRouteHref is not null || _data.ActiveRoutePointIndex is not null;
+        if (hadCourse) _data.ClearCourse();
+        return hadCourse;
     }
 }

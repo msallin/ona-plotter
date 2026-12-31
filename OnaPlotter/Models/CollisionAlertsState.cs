@@ -93,7 +93,7 @@ internal sealed class CollisionAlertsState
         {
             // A replayed older heartbeat must not move the clock back.
             if (status.ReceivedUtc < prior.ReceivedUtc) return;
-            if (status.ReceivedUtc > prior.ReceivedUtc && prior.ReceivedUtc != default)
+            if (prior.ReceivedUtc != default)
                 _statusGaps.Add(status.ReceivedUtc - prior.ReceivedUtc);
         }
         Status = status;

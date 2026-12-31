@@ -103,9 +103,7 @@ internal sealed class ServerTime
         {
             kind = ObservationKind.Ageless;
         }
-        var utc = ticks >= now.Ticks ? now
-            : ticks <= DateTime.MinValue.Ticks ? DateTime.MinValue
-            : new DateTime(ticks, DateTimeKind.Utc);
+        var utc = new DateTime(Math.Clamp(ticks, DateTime.MinValue.Ticks, now.Ticks), DateTimeKind.Utc);
         return new Observation(utc, ts.Ticks, kind);
     }
 
