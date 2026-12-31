@@ -28,7 +28,7 @@ public class MapPageStartTests
         return route;
     }
 
-    private static List<SignalkChart> List(params string[] ids) => [.. BuiltInCharts.All, .. ids.Select(Chart)];
+    private static ChartAnswer List(params string[] ids) => [.. BuiltInCharts.All, .. ids.Select(Chart)];
 
     // A returning helm with charts c1 and c2 and a waypoint.
     private static MapPageFixture Page()
@@ -271,7 +271,7 @@ public class MapPageStartTests
         await using var page = Page();
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
         page.Routes.Routes.Add(Route("r1"));
-        var answer = new TaskCompletionSource<List<SignalkChart>>();
+        var answer = new TaskCompletionSource<ChartAnswer>();
         page.ChartsHook = () => answer.Task;
 
         await page.OpenAsync();
@@ -292,7 +292,7 @@ public class MapPageStartTests
         await using var page = Page();
         int asked = 0;
         page.ChartsHook = () => ++asked > 1 ? Task.FromResult(List("c1", "c2"))
-            : isThrown ? Task.FromException<List<SignalkChart>>(new InvalidOperationException("broken list"))
+            : isThrown ? Task.FromException<ChartAnswer>(new InvalidOperationException("broken list"))
             : Task.FromResult(List());
 
         await page.RenderAsync();
@@ -402,7 +402,7 @@ public class MapPageStartTests
         var engineUp = new TaskCompletionSource();
         page.EngineGate = engineUp.Task;
         int answered = 0;
-        page.ChartsHook = () => { answered++; return Task.FromResult<List<SignalkChart>>([.. page.Charts]); };
+        page.ChartsHook = () => { answered++; return Task.FromResult<ChartAnswer>([.. page.Charts]); };
         await page.OpenAsync();
         await page.Until(() => answered == 1);
 
@@ -420,7 +420,7 @@ public class MapPageStartTests
     {
         await using var page = NewDevice();
         page.Settings.EnabledChartIds = new HashSet<string> { "c2" };
-        var answer = new TaskCompletionSource<List<SignalkChart>>();
+        var answer = new TaskCompletionSource<ChartAnswer>();
         page.ChartsHook = () => answer.Task;
         await page.OpenAsync();
         await page.Until(() => page.Calls.ContainsKey("SetFollow"));

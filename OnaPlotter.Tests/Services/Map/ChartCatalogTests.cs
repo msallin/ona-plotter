@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
@@ -21,14 +22,14 @@ public class ChartCatalogTests
     private sealed class ScriptedChartApi : IChartApi
     {
         private readonly Lock _gate = new();
-        private readonly Queue<Task<List<SignalkChart>>> _answers = new();
+        private readonly Queue<Task<ChartAnswer>> _answers = new();
         private readonly List<(int Target, TaskCompletionSource Signal)> _waiters = [];
         private int _calls;
 
         public int Calls { get { lock (_gate) return _calls; } }
         public List<CancellationToken> Tokens { get; } = [];
 
-        public void Answer(List<SignalkChart> charts)
+        public void Answer(ChartAnswer charts)
         {
             lock (_gate) _answers.Enqueue(Task.FromResult(charts));
         }
@@ -37,13 +38,13 @@ public class ChartCatalogTests
         /// throws on cancellation).</summary>
         public void Throw(Exception ex)
         {
-            lock (_gate) _answers.Enqueue(Task.FromException<List<SignalkChart>>(ex));
+            lock (_gate) _answers.Enqueue(Task.FromException<ChartAnswer>(ex));
         }
 
         /// <summary>Scripts an answer the test completes later.</summary>
-        public TaskCompletionSource<List<SignalkChart>> Hold()
+        public TaskCompletionSource<ChartAnswer> Hold()
         {
-            var answer = new TaskCompletionSource<List<SignalkChart>>();
+            var answer = new TaskCompletionSource<ChartAnswer>();
             lock (_gate) _answers.Enqueue(answer.Task);
             return answer;
         }
@@ -58,15 +59,25 @@ public class ChartCatalogTests
             BuiltInsChanged?.Invoke();
         }
 
-        public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
+        /// <summary>The chart as <see cref="WithServer"/> lists it, or of another
+        /// name; null for one of an unusable kind.</summary>
+        public SignalkChart? Read(string id, JsonElement value)
         {
-            Task<List<SignalkChart>> answer;
+            if (value.ValueKind != JsonValueKind.Object) return null;
+            var chart = WithServer(id)[^1];
+            if (value.TryGetProperty("name", out var name)) chart.Name = name.GetString()!;
+            return chart;
+        }
+
+        public Task<ChartAnswer> GetAllAsync(CancellationToken ct = default)
+        {
+            Task<ChartAnswer> answer;
             List<TaskCompletionSource> ready = [];
             lock (_gate)
             {
                 _calls++;
                 Tokens.Add(ct);
-                answer = _answers.Count > 0 ? _answers.Dequeue() : Task.FromResult(BuiltIns());
+                answer = _answers.Count > 0 ? _answers.Dequeue() : Task.FromResult<ChartAnswer>([.. BuiltIns]);
                 for (int i = _waiters.Count - 1; i >= 0; i--)
                 {
                     if (_waiters[i].Target > _calls) continue;
@@ -131,9 +142,9 @@ public class ChartCatalogTests
         return new Rig(catalog, api, client, time, changes, log);
     }
 
-    private static List<SignalkChart> BuiltIns() => [.. BuiltInCharts.All];
+    private static ChartAnswer BuiltIns() => [.. BuiltInCharts.All];
 
-    private static List<SignalkChart> WithServer(params string[] ids) =>
+    private static ChartAnswer WithServer(params string[] ids) =>
         [.. BuiltInCharts.All, .. ids.Select(id => new SignalkChart
         {
             Identifier = id,
@@ -690,4 +701,255 @@ public class ChartCatalogTests
     public async Task A_Saved_Vector_Base_Map_That_Is_Switched_Off_Is_Not_Asked_For() =>
         await Assert.That(ChartCatalog.NeedsRefetch(true, BuiltIns(), new HashSet<string> { "osm-vector" }, new HashSet<string>()))
             .IsFalse();
+
+    // --- News of charts (resources.charts.*) ---
+
+    private static readonly ChartAnswer Failure = new() { Failed = true };
+
+    private static async Task<Rig> Holding(params string[] ids)
+    {
+        var rig = New(connected: true, enabled: ["osm"]);
+        rig.Api.Answer(WithServer(ids));
+        await rig.Catalog.StartAsync();
+        await rig.Catalog.Session;
+        return rig;
+    }
+
+    /// <summary>Lets the wait numbered <paramref name="timer"/> end, and the server
+    /// answer the fetch after it.</summary>
+    private static async Task FetchAfter(Rig rig, int timer, TimeSpan wait, ChartAnswer answer)
+    {
+        rig.Api.Answer(answer);
+        int calls = rig.Api.Calls;
+        await rig.Time.AdvanceWhenArmedAsync(timer, wait);
+        await rig.Api.WaitForCallsAsync(calls + 1);
+    }
+
+    private static Task Settled(Rig rig) => rig.Catalog.News.WaitAsync(TimeSpan.FromSeconds(10));
+
+    [Test]
+    public async Task News_Of_Several_Charts_Brings_Them_With_One_Fetch()
+    {
+        var rig = await Holding("sk-a");
+
+        rig.Client.RaiseResourceDelta("charts", "sk-b", "{}");
+        rig.Client.RaiseResourceDelta("charts", "sk-c", "{}");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-a", "sk-b", "sk-c"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer("sk-a", "sk-b", "sk-c")));
+        await Assert.That(rig.Api.Calls).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments("routes", "sk-a", "null")]
+    [Arguments("charts", "osm", "null")]      // a built-in's id
+    [Arguments("charts", "sk-a", "{}")]       // listed just so: only its forecast time is new
+    [Arguments("charts", "sk-b", "7")]        // no chart Ona lists
+    public async Task News_That_Changes_No_Chart_Fetches_Nothing(string type, string id, string json)
+    {
+        var rig = await Holding("sk-a");
+
+        rig.Client.RaiseResourceDelta(type, id, json);
+
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(0);
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Changed_Chart_Is_Fetched()
+    {
+        var rig = await Holding("sk-a");
+        var renamed = WithServer("sk-a");
+        renamed[^1].Name = "Harbour";
+
+        rig.Client.RaiseResourceDelta("charts", "sk-a", """{ "name": "Harbour" }""");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, renamed);
+        await Settled(rig);
+
+        await Assert.That(rig.Catalog.Charts[^1].Name).IsEqualTo("Harbour");
+    }
+
+    [Test]
+    // sk-b is of another plugin that is still starting.
+    [Arguments(new[] { "sk-a", "sk-b", "sk-c" }, new[] { "sk-c" }, new[] { "sk-c", "sk-b" })]
+    [Arguments(new[] { "sk-a" }, new string[0], new string[0])]
+    public async Task A_Chart_Told_To_Be_Gone_Goes_With_The_Second_List_That_Lacks_It(string[] held, string[] listed, string[] left)
+    {
+        var rig = await Holding(held);
+
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer(listed));
+        await rig.Time.WaitForTimersCreatedAsync(2);
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
+        await FetchAfter(rig, 2, ChartCatalog.ConfirmDelay, WithServer(listed));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer(left)),
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(0)]   // old news, or another plugin has a chart of that id
+    [Arguments(1)]   // its plugin started again
+    public async Task A_Chart_Told_To_Be_Gone_That_A_List_Has_Stays(int listsWithout)
+    {
+        var rig = await Holding("sk-a", "sk-b");
+
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        if (listsWithout == 1) await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-b"));
+        await FetchAfter(rig, 1 + listsWithout, listsWithout == 0 ? ChartCatalog.NewsDelay : ChartCatalog.ConfirmDelay, WithServer("sk-a", "sk-b"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
+        await Assert.That(rig.Api.Calls).IsEqualTo(2 + listsWithout);
+    }
+
+    [Test]
+    public async Task A_Failed_Fetch_Takes_No_Chart_And_Is_Tried_Again()
+    {
+        var rig = await Holding("sk-a");
+
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, Failure);
+        for (int retry = 0; retry < ChartCatalog.RetrySchedule.Count; retry++)
+            await FetchAfter(rig, 2 + retry, ChartCatalog.RetrySchedule[retry], Failure);
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
+        await Assert.That(rig.Api.Calls).IsEqualTo(2 + ChartCatalog.RetrySchedule.Count);
+    }
+
+    [Test]
+    public async Task A_New_Chart_Comes_With_The_Fetch_After_A_Failed_One()
+    {
+        var rig = await Holding("sk-a");
+
+        rig.Client.RaiseResourceDelta("charts", "sk-b", "{}");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, Failure);
+        await FetchAfter(rig, 2, ChartCatalog.RetrySchedule[0], WithServer("sk-a", "sk-b"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-b");
+    }
+
+    [Test]
+    public async Task A_Chart_Told_To_Be_Gone_And_Then_Back_Stays()
+    {
+        var rig = await Holding("sk-a", "sk-b");
+
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "{}");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-b"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
+    }
+
+    [Test]
+    public async Task News_While_A_Removal_Waits_Is_Fetched_At_Once()
+    {
+        var rig = await Holding("sk-a", "sk-b");
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-b"));
+        await rig.Time.WaitForTimersCreatedAsync(2);
+
+        rig.Client.RaiseResourceDelta("charts", "sk-c", "{}");
+        await FetchAfter(rig, 3, ChartCatalog.NewsDelay, WithServer("sk-b", "sk-c"));
+        await rig.Time.WaitForTimersCreatedAsync(4);
+        await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer("sk-b", "sk-c", "sk-a")));
+        await FetchAfter(rig, 4, ChartCatalog.ConfirmDelay, WithServer("sk-b", "sk-c"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer("sk-b", "sk-c")));
+    }
+
+    [Test]
+    public async Task A_List_Asked_For_Before_The_News_Does_Not_Settle_It()
+    {
+        var rig = await Holding("sk-a", "sk-b");
+        var early = rig.Api.Hold();
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        early.SetResult(WithServer("sk-a", "sk-b"));
+        await rig.Catalog.Session;
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-b"));
+        await FetchAfter(rig, 2, ChartCatalog.ConfirmDelay, WithServer("sk-b"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer("sk-b")));
+    }
+
+    [Test]
+    public async Task A_Chart_Told_To_Be_Gone_Goes_Though_A_Late_List_Of_Before_Brings_It()
+    {
+        var rig = New(connected: true, enabled: ["osm"]);
+        var late = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, BuiltIns());
+        await rig.Time.WaitForTimersCreatedAsync(2);
+
+        late.SetResult(WithServer("sk-a"));
+        await rig.Catalog.Session;
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
+        await FetchAfter(rig, 2, ChartCatalog.ConfirmDelay, BuiltIns());
+        await FetchAfter(rig, 3, ChartCatalog.ConfirmDelay, BuiltIns());
+        await Settled(rig);
+        await start;
+
+        await Assert.That(Ids(rig.Catalog.Charts)).DoesNotContain("sk-a");
+    }
+
+    [Test]
+    public async Task A_Chart_Changed_Back_While_A_List_Is_Out_Is_Fetched_Again()
+    {
+        var rig = await Holding("sk-a");
+        var renamed = WithServer("sk-a");
+        renamed[^1].Name = "Harbour";
+        var answer = rig.Api.Hold();
+        rig.Client.RaiseResourceDelta("charts", "sk-a", """{ "name": "Harbour" }""");
+        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.NewsDelay);
+        await rig.Api.WaitForCallsAsync(2);
+
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "{}");
+        answer.SetResult(renamed);
+        await FetchAfter(rig, 2, ChartCatalog.NewsDelay, WithServer("sk-a"));
+        await Settled(rig);
+
+        await Assert.That(rig.Catalog.Charts[^1].Name).IsEqualTo("sk-a");
+    }
+
+    [Test]
+    public async Task News_After_Dispose_Or_Pending_Then_Fetches_Nothing()
+    {
+        var rig = await Holding("sk-a");
+        rig.Client.RaiseResourceDelta("charts", "sk-b", "{}");
+
+        rig.Catalog.Dispose();
+        await Settled(rig);
+        rig.Client.RaiseResourceDelta("charts", "sk-c", "{}");
+        rig.Time.Advance(ChartCatalog.NewsDelay);
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task News_Whose_Fetch_Throws_Is_Logged_And_The_Next_Is_Heard()
+    {
+        var rig = await Holding("sk-a");
+        rig.Client.RaiseResourceDelta("charts", "sk-b", "{}");
+        rig.Api.Throw(new InvalidOperationException("a bug"));
+        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.NewsDelay);
+        await Settled(rig);
+        await Assert.That(rig.Levels).Contains(LogLevel.Error);
+
+        rig.Client.RaiseResourceDelta("charts", "sk-b", "{}");
+        await FetchAfter(rig, 2, ChartCatalog.NewsDelay, WithServer("sk-a", "sk-b"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-b");
+    }
 }

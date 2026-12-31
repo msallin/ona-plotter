@@ -664,13 +664,14 @@ public class HistoryMapLifecycleTests
 
     private sealed class HeldChartApi : IChartApi
     {
-        public TaskCompletionSource<List<SignalkChart>> Answer { get; } = new();
+        public TaskCompletionSource<ChartAnswer> Answer { get; } = new();
         public bool Asked { get; private set; }
-        public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
+        public Task<ChartAnswer> GetAllAsync(CancellationToken ct = default)
         {
             Asked = true;
             return Answer.Task;
         }
+        public SignalkChart? Read(string id, System.Text.Json.JsonElement value) => null;
         public IReadOnlyList<SignalkChart> BuiltIns => [];
         public event Action? BuiltInsChanged { add { } remove { } }
     }

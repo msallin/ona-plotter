@@ -48,7 +48,7 @@ public sealed class ChartApi : IChartApi
     /// address, is left out and the others stay. Every address handed out is
     /// absolute.
     /// </summary>
-    public async Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
+    public async Task<ChartAnswer> GetAllAsync(CancellationToken ct = default)
     {
         var result = await GetListAsync(SignalKUrls.ChartsPath, ct);
         // Only where the server says that it has no charts there. After a
@@ -60,7 +60,8 @@ public sealed class ChartApi : IChartApi
         // order from the lowest up, and a basemap belongs under the others.
         // Read after the answer: they may have changed during the wait.
         var builtIns = BuiltIns;
-        var charts = new List<SignalkChart>(builtIns.Count + 8);
+        // A 404 says that the server has no charts, as an empty list does.
+        var charts = new ChartAnswer { Failed = !result.Success && result.StatusCode != 404 };
         charts.AddRange(builtIns);
         if (!result.Success)
         {
@@ -82,13 +83,11 @@ public sealed class ChartApi : IChartApi
         foreach (var (key, entry) in result.Value)
         {
             if (Read(key, entry) is not { } chart) continue;
-            if (chart.GetTileUrl() is not { Length: > 0 } tileUrl) continue;
             if (!listed.Add(chart.Identifier))
             {
                 _logger.LogWarning("Chart list: ignoring server chart {Key}, its id {Id} is taken", key, chart.Identifier);
                 continue;
             }
-            chart.TilemapUrl = Absolute(tileUrl);
             charts.Add(chart);
         }
         return charts;
@@ -99,7 +98,7 @@ public sealed class ChartApi : IChartApi
             _http, _baseUrl.Combine(path), _logger, SignalkJsonContext.Default.DictionaryStringJsonElement, ct);
 
     // One chart that cannot be read must not hide the others.
-    private SignalkChart? Read(string key, JsonElement entry)
+    public SignalkChart? Read(string key, JsonElement entry)
     {
         try
         {
@@ -108,6 +107,8 @@ public sealed class ChartApi : IChartApi
                 if (string.IsNullOrEmpty(chart.Identifier)) chart.Identifier = key;
                 // The helm must be able to tell its row from the others.
                 if (string.IsNullOrEmpty(chart.Name)) chart.Name = chart.Identifier;
+                if (chart.GetTileUrl() is not { Length: > 0 } tileUrl) return null;
+                chart.TilemapUrl = Absolute(tileUrl);
                 return chart;
             }
             _logger.LogWarning("Chart list: ignoring server chart {Key}, it is empty", key);

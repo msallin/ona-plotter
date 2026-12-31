@@ -68,7 +68,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
     /// <summary>The server's answer to each read of the chart list, instead
     /// of <see cref="Charts"/>.</summary>
-    public Func<Task<List<SignalkChart>>>? ChartsHook { get; set; }
+    public Func<Task<ChartAnswer>>? ChartsHook { get; set; }
 
     /// <summary>The renderer has loaded once this completes; the browser
     /// has none when it fails.</summary>
@@ -482,8 +482,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
     private sealed class ChartList(MapPageFixture page) : IChartApi
     {
-        public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default) =>
-            page.ChartsHook?.Invoke() ?? Task.FromResult(page.Charts.ToList());
+        public Task<ChartAnswer> GetAllAsync(CancellationToken ct = default) =>
+            page.ChartsHook?.Invoke() ?? Task.FromResult<ChartAnswer>([.. page.Charts]);
+        public SignalkChart? Read(string id, System.Text.Json.JsonElement value) => null;
         public IReadOnlyList<SignalkChart> BuiltIns => OnaPlotter.Utilities.BuiltInCharts.All;
         public event Action? BuiltInsChanged { add { } remove { } }
     }
