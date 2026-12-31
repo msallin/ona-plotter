@@ -168,10 +168,11 @@ internal static class NotificationText
             else if (i > 0 && char.IsUpper(c) && !char.IsUpper(rest[i - 1]))
             {
                 // camelCase boundary: insert a space so "belowTransducer"
-                // reads as "below transducer". Don't split runs of caps
-                // (e.g. "MOB", "MMSI") so acronyms stay glued.
+                // reads as "below transducer". A run of caps ("MMSI") is an
+                // acronym: it stays glued and keeps its capitals.
                 sb.Append(' ');
-                sb.Append(char.ToLowerInvariant(c));
+                bool isAcronym = i + 1 < rest.Length && char.IsUpper(rest[i + 1]);
+                sb.Append(isAcronym ? c : char.ToLowerInvariant(c));
             }
             else
             {
