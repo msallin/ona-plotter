@@ -287,11 +287,15 @@ public class RouteStepWatchTests
     }
 
     [Test]
-    public async Task ARouteStoppedAtAWaypoint_AndStartedFromTheNext_IsNoArrival()
+    [Arguments(false)]
+    // The server turned to a single waypoint instead.
+    [Arguments(true)]
+    public async Task ARouteStoppedAtAWaypoint_AndStartedFromTheNext_IsNoArrival(bool toAWaypoint)
     {
         var b = new Boat();
         b.Distance(20);
-        b.Nav.ClearCourse();
+        if (toAWaypoint) b.Nav.ClearActiveRoute();
+        else b.Nav.ClearCourse();
         b.Nav.ApplyString(Course + "activeRoute.href", "/resources/routes/a");
         b.Nav.ApplyBool(Course + "activeRoute.reverse", false);
         b.Index(2);
@@ -334,6 +338,62 @@ public class RouteStepWatchTests
         b.Index(4);
         b.Point(47.3);
         await Assert.That(b.Nav.LastArrival?.Latitude).IsEqualTo(47.2);
+
+        // And the next one, one step after the other.
+        b.Distance(20);
+        b.Index(5);
+        b.Point(47.4);
+        await Assert.That(b.Nav.LastArrival?.Latitude).IsEqualTo(47.3);
+    }
+
+    // What the server calculated counts until it is this long ago.
+    [Test]
+    [Arguments(9.9, true)]
+    [Arguments(10, false)]
+    public async Task AStepCountsWhileTheBoatWasAtTheWaypointJustNow(double secondsAgo, bool told)
+    {
+        var b = new Boat();
+        b.Distance(20);
+        b.After(secondsAgo);
+        b.Index(2);
+        b.Point(NextLat);
+
+        await Assert.That(b.HasArrived).IsEqualTo(told);
+    }
+
+    // An own position that stopped coming says nothing of where the boat is.
+    [Test]
+    public async Task AStaleOwnPositionAtTheWaypoint_MakesNoArrival()
+    {
+        var b = new Boat();
+        b.Nav.ApplyPosition(Lat, Lon);
+        b.After(60);
+        b.Nav.RefreshFreshness();
+        b.Index(2);
+        b.Point(NextLat);
+
+        await Assert.That(b.Nav.LastArrival).IsNull();
+    }
+
+    // Stepped back to it: what is told there now is another arrival.
+    [Test]
+    [Arguments("calcValues.arrivalCircleEntered")]
+    [Arguments("calcValues.perpendicularPassed")]
+    public async Task TheWaypointTheRouteMovedOnFrom_CanBeArrivedAtAgain(string flag)
+    {
+        var b = new Boat();
+        b.Distance(20);
+        b.Index(2);
+        b.Point(NextLat);
+        var first = b.Nav.LastArrival;
+        await Assert.That(first).IsNotNull();
+
+        b.After(20);
+        b.Index(1);
+        b.Point(Lat);
+        b.Nav.ApplyBool(Course + flag, true);
+
+        await Assert.That(b.Nav.LastArrival).IsNotSameReferenceAs(first);
     }
 
     /// <summary>The index counts in the direction of travel.</summary>

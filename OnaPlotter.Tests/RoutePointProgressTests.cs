@@ -56,6 +56,24 @@ public class RoutePointProgressTests
     }
 
     [Test]
+    public async Task A_Route_Time_Of_Nothing_Is_Not_Taken_But_Nothing_To_The_Next_Waypoint_Is()
+    {
+        var end = new RoutePointProgress(Along, 1, new(3 * Nm, null, 0, SixKnots)).At(3);
+        var next = new RoutePointProgress(Along, 1, new(3 * Nm, 0, null, SixKnots)).At(1);
+
+        await Assert.That(end.Seconds!.Value).IsEqualTo(3.5 * 3600).Within(0.1);
+        await Assert.That(next.Seconds).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Next_Waypoint_The_Route_Does_Not_Have_Tells_Nothing()
+    {
+        var at = new RoutePointProgress(Along, Along.Length, new(3 * Nm, 600, 7200, SixKnots)).At(3);
+
+        await Assert.That(at).IsEqualTo(default(PointProgress));
+    }
+
+    [Test]
     public async Task Without_The_Distance_To_The_Next_Waypoint_Nothing_Is_Told()
     {
         var at = new RoutePointProgress(Along, 1, new(null, null, 7200, SixKnots)).At(3);

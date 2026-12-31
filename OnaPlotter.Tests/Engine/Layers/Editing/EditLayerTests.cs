@@ -453,6 +453,25 @@ public class EditLayerTests
     }
 
     [Test]
+    public async Task Each_Point_Of_A_Route_Has_A_Handle_As_Soon_As_It_Is_Opened()
+    {
+        var rig = new Rig();
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300))));
+        var marks = rig.Edit.RouteTool.MarkBatch;
+
+        // The disc inside its white edge, by the diameter it was asked at; a
+        // number is a quad of the glyphs, not of a sprite.
+        var discs = Enumerable.Range(0, rig.Quads(marks))
+            .Where(i => rig.Bridge.AtlasEntryAt(rig.Quad(marks, i)[QuadRecord.U0], rig.Quad(marks, i)[QuadRecord.V0]) >= 0
+                && rig.SpriteSpecOf(rig.Quad(marks, i))[1] == EditLook.HandlePx - 2)
+            .Select(i => rig.QuadAt(marks, i)).ToArray();
+
+        await Assert.That(discs.Length).IsEqualTo(2);
+        await IsAt(discs[0], 200, 300);
+        await IsAt(discs[1], 500, 300);
+    }
+
+    [Test]
     public async Task A_Long_Route_Draws_The_Handles_Near_The_View_And_No_Leg_Labels()
     {
         var rig = new Rig(lat: 60, lon: 23.4, zoom: 17);

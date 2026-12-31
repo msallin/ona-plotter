@@ -575,7 +575,7 @@ public class RouteEndFlowTests
         var shown = ona.Shown();
 
         await Assert.That(string.Join(',', Enumerable.Range(0, 7).Where(shown.CanEndAt))).IsEqualTo(ends);
-        await Assert.That((await ona.EndAtAsync(6)).Error).IsNotNull();
+        await Assert.That((await ona.EndAtAsync(6)).Error).IsEqualTo("the route cannot end there");
         await Assert.That(_server.Changes).IsEmpty();
     }
 

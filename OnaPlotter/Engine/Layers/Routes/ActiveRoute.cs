@@ -125,15 +125,13 @@ internal sealed class ActiveRoute : IDisposable
         if (!was || shape == WorldLineResult.Changed || next != Next || stopping != Stopping) change |= Change.Drawing;
         if (next != _lastNext || Shape.World[next] != _lastAt || !string.Equals(routeId, _lastRoute, StringComparison.Ordinal))
             change |= Change.Next;
-        if (!string.Equals(name, Name, StringComparison.Ordinal) || totalMeters != TotalMeters
-            || !string.Equals(routeId, RouteId, StringComparison.Ordinal)) change |= Change.Text;
+        if (!string.Equals(name, Name, StringComparison.Ordinal) || totalMeters != TotalMeters) change |= Change.Text;
         IsDrawn = true;
         Next = next;
         RouteId = routeId;
         Name = name;
         TotalMeters = totalMeters;
         Stopping = stopping;
-        if ((change & Change.Next) == 0) return change;
         (_lastRoute, _lastNext, _lastAt) = (routeId, next, Shape.World[next]);
         return change;
     }
@@ -153,8 +151,6 @@ internal sealed class ActiveRoute : IDisposable
         Shape.Clear();
         if (!IsDrawn) return false;
         IsDrawn = false;
-        RouteId = "";
-        Name = null;
         return true;
     }
 
@@ -267,7 +263,7 @@ internal sealed class ActiveRoute : IDisposable
         if (index > 0) limit = Math.Min(limit, Gap(index - 1) / 3);
         if (index < world.Length - 1) limit = Math.Min(limit, Gap(index + 1) / 3);
         for (int j = 0; j < world.Length && limit > dot; j++)
-            if (Math.Abs(j - index) > 1) limit = Math.Min(limit, Gap(j) / 2);
+            if (j != index) limit = Math.Min(limit, Gap(j) / 2);
         return Math.Max(dot, limit);
 
         double Gap(int j) => double.Hypot(Shape.World[j].X - Shape.World[index].X, Shape.World[j].Y - Shape.World[index].Y) * scale;

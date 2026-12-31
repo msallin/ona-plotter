@@ -50,6 +50,7 @@ public class PredictWindRoutePointTests
     [Arguments("20261215-1600-TWSx-TWD208-TWA65S-Pres1009")]     // no digits
     [Arguments("20261215-1600-TWS13,9-XYZ208-TWA65S-Pres1009")]  // other tag for TWD
     [Arguments("20261215-1600-TWS13,9-TWD2x8-TWA65S-Pres1009")]  // no digits
+    [Arguments("2026121-51600-TWS13,9-TWD208-TWA65S-Pres1009")]  // date and time run into each other
     [Arguments("20261215-1600-TWS13,9-TWD208-TWAS-Pres1009")]    // side only
     [Arguments("20261215-1600-TWS13,9-TWD208-XYZ65S-Pres1009")]  // other tag for TWA
     [Arguments("20261215-1600-TWS13,9-TWD208-TWAxS-Pres1009")]   // no digits

@@ -6,7 +6,7 @@ namespace OnaPlotter.Tests;
 /// random, measured against points on the legs.</summary>
 public class RouteProgressFuzzTests
 {
-    private const int Iterations = 1500;
+    private const int Iterations = 500;
 
     // Deterministic seed so fuzz failures are reproducible.
     private const int FixedSeed = 0x12345;

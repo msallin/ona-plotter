@@ -367,7 +367,8 @@ public class ResourceUpdatePreservationTests
         var geometry = feature.GetProperty("geometry");
         await Assert.That(geometry.GetProperty("coordinates").GetArrayLength()).IsEqualTo(3);
         await Assert.That(geometry.TryGetProperty("bbox", out _)).IsFalse();
-        await Assert.That(put.GetProperty("distance").GetDouble()).IsNotEqualTo(1000.0);
+        // Metres along the three points.
+        await Assert.That(put.GetProperty("distance").GetDouble()).IsBetween(130_000, 140_000);
         await Assert.That(put.TryGetProperty("timestamp", out _)).IsFalse();
     }
 
@@ -380,7 +381,7 @@ public class ResourceUpdatePreservationTests
         var (api, server, route) = await LoadRoute();
 
         await api.UpdateAsync(route, MovedTo(route, [[47.0, 8.0], [48.0, 9.0]],
-            [new RoutePointMeta("A", null), new RoutePointMeta("B", null)]));
+            [new RoutePointMeta("Mine", null), new RoutePointMeta("Mine too", null)]));
 
         var entries = server.Put.GetProperty("feature").GetProperty("properties").GetProperty("coordinatesMeta");
         await Assert.That(entries[0].GetProperty("href").GetString()).IsEqualTo("/resources/waypoints/a");
@@ -416,17 +417,23 @@ public class ResourceUpdatePreservationTests
         await Assert.That(server.Put.GetProperty("end").GetString()).IsEqualTo("/resources/waypoints/b");
     }
 
+    // start / end name the waypoints at the ends; a moved end is no longer at
+    // that waypoint, whichever way it moved.
     [Test]
-    public async Task Route_MovedEnd_DropsItsWaypointReference()
+    [Arguments(47.0, 8.0, 48.5, 9.5, true, false)]
+    [Arguments(47.0, 8.0, 48.5, 9.0, true, false)]
+    [Arguments(47.0, 8.0, 48.0, 9.5, true, false)]
+    [Arguments(47.2, 8.0, 48.0, 9.0, false, true)]
+    [Arguments(47.0, 8.2, 48.0, 9.0, false, true)]
+    public async Task Route_MovedEnd_DropsItsWaypointReference(
+        double fromLat, double fromLon, double toLat, double toLon, bool start, bool end)
     {
-        // start / end name the waypoints at the ends; a moved end is no
-        // longer at that waypoint.
         var (api, server, route) = await LoadRoute();
 
-        await api.UpdateAsync(route, MovedTo(route, [[47.0, 8.0], [48.5, 9.5]]));
+        await api.UpdateAsync(route, MovedTo(route, [[fromLat, fromLon], [toLat, toLon]]));
 
-        await Assert.That(server.Put.GetProperty("start").GetString()).IsEqualTo("/resources/waypoints/a");
-        await Assert.That(server.Put.TryGetProperty("end", out _)).IsFalse();
+        await Assert.That(server.Put.TryGetProperty("start", out _)).IsEqualTo(start);
+        await Assert.That(server.Put.TryGetProperty("end", out _)).IsEqualTo(end);
     }
 
     [Test]
@@ -467,6 +474,7 @@ public class ResourceUpdatePreservationTests
         await Assert.That(put.GetProperty("name").GetString()).IsEqualTo("North passage");
         await Assert.That(put.GetProperty("distance").GetDouble()).IsEqualTo(1000.0);
         await Assert.That(put.GetProperty("start").GetString()).IsEqualTo("/resources/waypoints/a");
+        await Assert.That(put.GetProperty("end").GetString()).IsEqualTo("/resources/waypoints/b");
         await Assert.That(put.GetProperty("feature").GetProperty("geometry").GetProperty("coordinates")[1][0].GetDouble()).IsEqualTo(9.0);
     }
 

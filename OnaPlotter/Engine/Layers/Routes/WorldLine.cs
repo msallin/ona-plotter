@@ -61,7 +61,7 @@ internal sealed class WorldLine
         int n = coords!.Length;
         Resize(n);
         for (int i = 0; i < n; i++) Project(i, coords[i][0], coords[i][1]);
-        if (n > 0) (_min, _max) = Polylines.Bounds(World);
+        (_min, _max) = Polylines.Bounds(World);
         return WorldLineResult.Changed;
     }
 
@@ -81,7 +81,7 @@ internal sealed class WorldLine
             // The point before may have crossed the date line.
             else if (i > 0 && !asGiven) _world[i] = WorldWrap.Continue(_world[i], _world[i - 1].X);
         }
-        if (n > 0) (_min, _max) = Polylines.Bounds(World);
+        (_min, _max) = Polylines.Bounds(World);
     }
 
     public void Clear() => Count = 0;

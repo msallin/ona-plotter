@@ -105,6 +105,86 @@ public class RouteLegTests
         await Assert.That(server.Calls).IsEmpty();
     }
 
+    [Test]
+    [Arguments("a", 8.0, true)]
+    [Arguments("b", 8.0, false)]
+    [Arguments("a", 9.0, false)]
+    [Arguments("a", null, false)]
+    public async Task ALegIsTheSameOne_OnlyOnTheSameRouteToTheSameWaypoint(string route, double? longitude, bool same)
+    {
+        var seen = new SeenLeg(Seen, (47, 8));
+        var other = new SeenLeg(Seen with { RouteId = route }, longitude is { } lon ? (47, lon) : null);
+
+        await Assert.That(seen.IsSameAs(other)).IsEqualTo(same);
+    }
+
+    [Test]
+    public async Task AGoToTheServerTells_IsTheOneTheStreamHolds()
+    {
+        var data = new NavigationData(TestClock.New());
+        data.ApplyCourseNextPointPosition(47, 8);
+
+        var told = SeenLeg.Of(new ServerCourse(null, ServerAutoAdvance.Absent, (47, 8)));
+
+        await Assert.That(told.IsSameAs(SeenLeg.Of(data))).IsTrue();
+    }
+
+    /// <summary>The course the stream holds changes while the server is
+    /// asked.</summary>
+    private static (FakeCourseApi Server, FakeSignalkClient Client) Overtaken(int serverIndex, Action<NavigationData> meanwhile)
+    {
+        var client = new FakeSignalkClient();
+        var answer = FakeCourseApi.Answering(new("/resources/routes/a", serverIndex, true), (47.2, 8));
+        var server = On("a", serverIndex, reverse: true);
+        server.Course = () =>
+        {
+            meanwhile(client.Data);
+            return answer();
+        };
+        return (server, client);
+    }
+
+    private static void Tell(NavigationData data, string route, int index, double latitude)
+    {
+        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/" + route);
+        data.ApplyBool("navigation.course.activeRoute.reverse", true);
+        data.Apply("navigation.course.activeRoute.pointIndex", index);
+        data.ApplyCourseNextPointPosition(latitude, 8);
+    }
+
+    [Test]
+    [Arguments("a", true)]
+    [Arguments("b", false)]
+    public async Task AlreadyThere_ButTheCourseHasLeftSinceTheQuestion_IsNoSuccess(string route, bool success)
+    {
+        var (server, client) = Overtaken(4, data => Tell(data, route, 4, 47.2));
+
+        var r = await Move(server, new(Seen, null), to: 4, client);
+
+        await Assert.That((r.Success, r.Error)).IsEqualTo((success, success ? null : RouteLegMoves.CourseChanged));
+        await Assert.That(server.Calls).IsEmpty();
+    }
+
+    /// <summary>Without a number the waypoint tells nothing of the leg.</summary>
+    [Test]
+    [Arguments(2, false)]
+    [Arguments(null, true)]
+    public async Task AnotherWaypointToldMeanwhile_StopsOnlyAMoveFromAKnownLeg(int? seenIndex, bool sent)
+    {
+        var client = new FakeSignalkClient();
+        var server = On("a", 2, reverse: true);
+        server.Course = () =>
+        {
+            Tell(client.Data, "a", 2, 47.3);
+            return FakeCourseApi.Answering(new("/resources/routes/a", 2, true), seenIndex is null ? null : (47.2, 8))();
+        };
+
+        var r = await Move(server, new(Seen with { Index = seenIndex }, (47.2, 8)), to: 4, client);
+
+        await Assert.That(server.Calls.Count).IsEqualTo(sent ? 1 : 0);
+        await Assert.That(r.Error).IsEqualTo(sent ? "rejected" : RouteLegMoves.CourseChanged);
+    }
+
     /// <summary>Also when the move is refused.</summary>
     [Test]
     public async Task TheAnswer_TellsWhetherTheServerMovesRoutesOn()

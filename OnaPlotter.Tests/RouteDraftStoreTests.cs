@@ -274,7 +274,10 @@ public class RouteDraftStoreTests
         await opened.SaveAsync(NewDraft() with { Id = "edit-2" });
 
         using (opened.Hold(id))
+        {
             await Assert.That((await LoadOneAsync(starting))!.Id).IsEqualTo("edit-2");
+            await Assert.That((await LoadOneAsync(opened))!.Id).IsEqualTo("edit-2");
+        }
 
         await Assert.That((await starting.LoadAsync()).Count).IsEqualTo(2);
     }
@@ -373,12 +376,12 @@ public class RouteDraftStoreTests
         var store = new RouteDraftStore(new TabStorage(), new FakeTabHolds());
         var ok = NewDraft() with
         {
-            Coords = [[-90.0, -181.0], [90.0, 200.0]],
+            Coords = [[-90.0, -181.0], [90.0, 200.0], [0.0, -540.0], [0.0, 540.0]],
         };
         await store.SaveAsync(ok);
         var loaded = await LoadOneAsync(store);
         await Assert.That(loaded).IsNotNull();
-        await Assert.That(loaded!.Coords.Length).IsEqualTo(2);
+        await Assert.That(loaded!.Coords.Length).IsEqualTo(4);
     }
 
     [Test]

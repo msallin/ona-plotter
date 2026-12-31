@@ -1,3 +1,4 @@
+using OnaPlotter.Services;
 using System.Text.Json;
 using OnaPlotter.Models;
 
@@ -57,6 +58,18 @@ public class ServerAutoAdvanceTests
 
         await Assert.That(data.SeedServerAutoAdvance(ServerAutoAdvance.Of(RouteAdvanceMode.Off), asked)).IsFalse();
         await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
+    }
+
+    [Test]
+    public async Task AnAnswerNewerThanWhatTheStreamTold_Counts()
+    {
+        var data = new NavigationData(TestClock.New());
+        data.ApplyString("navigation.course.autoAdvance", "either");
+        var course = new FakeCourseApi { Course = FakeCourseApi.Answering() };
+
+        await course.AskAsync(data);
+
+        await Assert.That(data.ServerAutoAdvance).IsEqualTo(ServerAutoAdvance.Absent);
     }
 
     [Test]

@@ -329,6 +329,17 @@ public class RouteEditTests
     }
 
     [Test]
+    public async Task ANewRoute_IsMadeAlsoWhileNothingCanBeRead()
+    {
+        await using var boat = await Boat.LoadedAsync();
+        boat.RefuseReads = HttpStatusCode.BadGateway;
+
+        var r = await boat.SaveNew(new RouteEdit("Run"), "Run", Moved);
+
+        await Assert.That((r.Success, boat.Server.Count)).IsEqualTo((true, 1));
+    }
+
+    [Test]
     [Arguments(404)]
     [Arguments(200)]
     public async Task ANewRouteWhoseOriginalIsGoneOrOfNoUse_IsMade_AndKnownAsSuch_AlsoAfterAReload(int status)
@@ -425,6 +436,9 @@ public class RouteEditTests
 
         // The draft of the later save is kept.
         await Assert.That((edit.RouteId, edit.HasDraft)).IsEqualTo((id, true));
+        // A copy made from here on goes to a place of its own.
+        await Assert.That(edit.NewId).IsNotEqualTo(id);
+        await Assert.That(edit.PendingCopy).IsNull();
         await Assert.That((await boat.Save(edit, "Run", Theirs)).Success).IsTrue();
         await Assert.That(boat.Server.Count).IsEqualTo(1);
     }
@@ -468,6 +482,18 @@ public class RouteEditTests
     }
 
     [Test]
+    public async Task AStoredSave_LeavesNothingOfItToWriteOrToLose()
+    {
+        var edit = new RouteEdit(new SignalkRoute { Id = Id, Name = "Run" }, Opened, leavesOut: true);
+        edit.Sending(edit.Changes("Run", Moved, null));
+
+        edit.Stored(Id, "Run", Moved);
+
+        await Assert.That(edit.IsUnsaved("Run", Moved)).IsFalse();
+        await Assert.That(edit.Changes("Dash", Moved, null).Coords).IsNull();
+    }
+
+    [Test]
     public async Task ARestoredEdit_GoesOnFromItsDraft_OverWhatItsSaveMayHaveStored()
     {
         await using var boat = await Boat.LoadedAsync(Route("Run", Opened));
@@ -478,10 +504,23 @@ public class RouteEditTests
         await Assert.That((edit.RouteId, edit.DraftId, edit.Description, edit.SourceMeta![1]!.Name))
             .IsEqualTo((Id, draft.Id, "Mind the ferry", "Mole"));
         await Assert.That(edit.IsUnsaved("Run", Moved)).IsTrue();
+        await Assert.That(edit.HasDraft).IsTrue();
         // The save the draft was kept for got through.
         boat.Server[Id] = JsonNode.Parse(Route("Run", Moved))!;
         await Assert.That((await boat.Save(edit, "Run", MovedAgain)).Success).IsTrue();
         await Assert.That(boat.Longitudes()).IsEqualTo("8.5 8.8");
+    }
+
+    [Test]
+    public async Task ARestoredEdit_WritesOnlyWhatItsSaveMayHaveChanged()
+    {
+        var renamed = NewEdit();
+        var draft = renamed.Draft(Id, "Dash", Opened, null, renamed.Changes("Dash", Opened, null), default);
+        var moved = NewEdit();
+        var moving = moved.Draft(Id, "Run", Moved, null, moved.Changes("Run", Moved, null), default);
+
+        await Assert.That(new RouteEdit(draft).Changes("Dash", Opened, null).Coords).IsNull();
+        await Assert.That(new RouteEdit(moving).Changes("Run", Moved, null).Name).IsNull();
     }
 
     [Test]
@@ -584,6 +623,9 @@ public class RouteEditTests
         await Assert.That(changes.Name).IsEqualTo("Dash");
         await Assert.That(changes.Coords).IsSameReferenceAs(Moved);
         await Assert.That(named.IsChanged("Run", Moved)).IsTrue();
+        // No name was written, so none has to be written again.
+        var unopened = new RouteEdit(new RouteDraft(Id, null, Moved, "", OpenedName: ""));
+        await Assert.That(unopened.Changes("", Moved, null).Name).IsNull();
     }
 
     [Test]
@@ -594,8 +636,12 @@ public class RouteEditTests
         edit.Sending(renamed);
         edit.Answered(renamed, WriteOutcome.Unknown);
 
-        var next = edit.Changes("Dash", Moved, null);
+        await Assert.That(edit.Changes("Dash", Opened, [null, new RoutePointMeta("Mole", null)]).PointMeta).IsNull();
+        RoutePointMeta?[] named = [null, new RoutePointMeta("Mole", null)];
+        var next = edit.Changes("Dash", Moved, named);
 
+        // Points that are written go with their names.
+        await Assert.That(next.PointMeta).IsSameReferenceAs(named);
         await Assert.That(next.KnownCoords.Count).IsEqualTo(1);
         await Assert.That(next.KnownCoords[0]).IsSameReferenceAs(Opened);
     }
@@ -638,7 +684,10 @@ public class RouteEditTests
             () => Task.CompletedTask);
 
         await Assert.That((r.Outcome, boat.Server.Count)).IsEqualTo((WriteOutcome.Refused, 0));
-        await Assert.That(r.Error!.Contains("(HTTP 500)")).IsEqualTo(error is not null);
+        string why = error is null ? "" : $" ({error})";
+        await Assert.That(r.Error).IsEqualTo(
+            $"the original route could not be read, and without it the new one would lose its altitudes and other data{why}"
+            + ". Nothing was saved and the drawing is kept: save again once the route can be read");
     }
 
     [Test]
@@ -666,6 +715,24 @@ public class RouteEditTests
         await Assert.That(Draft(edit, MovedAgain).SentCoords!.Length).IsEqualTo(1);
         // Back at the opened points, a save still has to write them.
         await Assert.That(edit.Changes("Run", Opened, null).Coords).IsNotNull();
+    }
+
+    [Test]
+    public async Task ADraft_TellsWhenItWasMade_AndEachSaveOfANewRouteOnce()
+    {
+        await using var boat = await Boat.LoadedAsync();
+        var edit = new RouteEdit("Run");
+        boat.Refuse = HttpStatusCode.BadGateway;
+        await boat.SaveNew(edit, "Run", Moved);
+        await boat.SaveNew(edit, "Run", [.. Moved]);
+        await boat.SaveNew(edit, "Run", MovedAgain);
+
+        var draft = edit.Draft(null, "Dash", MovedAgain, null, edit.NewRoute("Dash", MovedAgain, null),
+            new DateTime(2026, 4, 25, 12, 0, 0, DateTimeKind.Utc));
+
+        await Assert.That(draft.SavedAtIso).IsEqualTo("2026-04-25T12:00:00.0000000Z");
+        await Assert.That(draft.NewRoute!.Sent.Select(s => (s.Name, s.Coords[1][1])))
+            .IsEquivalentTo([("Run", 8.7), ("Run", 8.8), ("Dash", 8.8)]);
     }
 
     [Test]

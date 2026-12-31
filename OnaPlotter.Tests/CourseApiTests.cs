@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
@@ -53,7 +54,8 @@ public class CourseApiTests
 
         await Assert.That(r.Success).IsTrue();
         await Assert.That(capturedMethod).IsEqualTo(HttpMethod.Put);
-        await Assert.That(capturedBody).Contains("/resources/waypoints/wpt-42");
+        await Assert.That(JsonElement.Parse(capturedBody!).GetProperty("href").GetString())
+            .IsEqualTo("/resources/waypoints/wpt-42");
     }
 
     [Test]
@@ -227,7 +229,9 @@ public class CourseApiTests
     }
 
     [Test]
-    public async Task CourseApi_SetPointIndex_PutsAbsoluteIndex()
+    [Arguments(3)]
+    [Arguments(0)] // back to the first leg, not "no value"
+    public async Task CourseApi_SetPointIndex_PutsAbsoluteIndex(int index)
     {
         // SignalK v2 Course API: PUT /activeRoute/pointIndex with body
         // {"value": N} jumps to leg N. Used by the "tap a WP on the
@@ -247,30 +251,12 @@ public class CourseApiTests
         });
         var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
-        var r = await api.SetPointIndexAsync(3);
+        var r = await api.SetPointIndexAsync(index);
 
         await Assert.That(r.Success).IsTrue();
         await Assert.That(capturedMethod).IsEqualTo(HttpMethod.Put);
         await Assert.That(capturedUrl).EndsWith("/signalk/v2/api/vessels/self/navigation/course/activeRoute/pointIndex");
-        await Assert.That(capturedBody).Contains("\"value\":3");
-    }
-
-    [Test]
-    public async Task CourseApi_SetPointIndex_AcceptsZero()
-    {
-        // 0 is a legitimate target (jump back to the first leg) and
-        // must not be coerced or treated as "no value sent". Pin it.
-        string? capturedBody = null;
-        var http = ApiTestHelpers.MockClient(req =>
-        {
-            capturedBody = req.Content?.ReadAsStringAsync().Result;
-            return new HttpResponseMessage(HttpStatusCode.OK);
-        });
-        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
-
-        await api.SetPointIndexAsync(0);
-
-        await Assert.That(capturedBody).Contains("\"value\":0");
+        await Assert.That(capturedBody).Contains($"\"value\":{index}");
     }
 
     [Test]

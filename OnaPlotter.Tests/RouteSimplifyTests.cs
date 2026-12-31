@@ -13,24 +13,14 @@ namespace OnaPlotter.Tests;
 public class RouteSimplifyTests
 {
     [Test]
-    public async Task Rdp_Empty_ReturnsEmpty()
+    [Arguments(0)]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task Rdp_FewerThanThreePoints_AreReturned(int count)
     {
-        var result = RouteSimplify.Rdp([], 10);
-        await Assert.That(result).IsEmpty();
-    }
+        double[][] points = [.. new[] { new[] { 47.4, 8.5 }, [47.5, 8.6] }.Take(count)];
 
-    [Test]
-    public async Task Rdp_SinglePoint_ReturnsSingle()
-    {
-        var result = RouteSimplify.Rdp([[47.4, 8.5]], 10);
-        await Assert.That(result.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Rdp_TwoPoints_ReturnsBoth()
-    {
-        var result = RouteSimplify.Rdp([[47.4, 8.5], [47.5, 8.6]], 10);
-        await Assert.That(result.Count).IsEqualTo(2);
+        await Assert.That(RouteSimplify.Rdp(points, 10)).IsEquivalentTo(points);
     }
 
     [Test]
@@ -50,51 +40,6 @@ public class RouteSimplifyTests
         await Assert.That(result.Count).IsEqualTo(2);
         await Assert.That(result[0][0]).IsEqualTo(47.4);
         await Assert.That(result[^1][0]).IsEqualTo(47.41);
-    }
-
-    [Test]
-    public async Task Rdp_RightAngleTurn_PreservesCorner()
-    {
-        // Three eastbound points then three northbound. The shared
-        // corner sits ~100 m off the diagonal between the endpoints,
-        // well above a 5 m tolerance, so RDP must keep it.
-        List<double[]> input =
-        [
-            [47.4000, 8.5000],
-            [47.4000, 8.5005],
-            [47.4000, 8.5010],
-            [47.4000, 8.5015],  // corner
-            [47.4005, 8.5015],
-            [47.4010, 8.5015],
-        ];
-
-        var result = RouteSimplify.Rdp(input, 5.0);
-
-        await Assert.That(result.Count).IsGreaterThanOrEqualTo(3);
-        // First / last always survive; the corner is somewhere in the
-        // middle.
-        bool keptCorner = result.Any(p => p[0] == 47.4000 && p[1] == 8.5015);
-        await Assert.That(keptCorner).IsTrue();
-    }
-
-    [Test]
-    public async Task Rdp_HighTolerance_CollapsesZigzagToEndpoints()
-    {
-        // Tiny zigzag (~1 m amplitude) under a 100 m tolerance: every
-        // intermediate point is well within tolerance of the endpoint
-        // line, so output is just first + last.
-        List<double[]> input =
-        [
-            [47.4000, 8.5000],
-            [47.40001, 8.50001],
-            [47.40002, 8.50000],
-            [47.40003, 8.50001],
-            [47.40004, 8.50000],
-        ];
-
-        var result = RouteSimplify.Rdp(input, 100.0);
-
-        await Assert.That(result.Count).IsEqualTo(2);
     }
 
     [Test]
@@ -209,19 +154,42 @@ public class RouteSimplifyTests
         await Assert.That(result.Count).IsEqualTo(n / 10 + 1);
     }
 
+    /// <summary>At 60 degrees north a degree of longitude is half as long: the
+    /// point is 9.5 m off the line, not 19.</summary>
     [Test]
-    public async Task Rdp_PointsBetweenChordEnds_StillCollapse()
+    public async Task Rdp_MeasuresEastAndWestAtTheLatitudeOfTheTrack()
     {
-        // Clamping must not change the in-between case.
-        List<double[]> input =
-        [
-            [47.0, 8.000],
-            [47.0, 8.003],
-            [47.0, 8.006],
-            [47.0, 8.010],
-        ];
+        var result = RouteSimplify.Rdp([[60.0, 8.0], [60.005, 8.00017], [60.01, 8.0]], 10);
 
-        var result = RouteSimplify.Rdp(input, 10);
+        await Assert.That(result.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Rdp_ACornerBeforeTheFarthestPoint_IsKeptToo()
+    {
+        double[][] track = [[47.0, 8.0], [47.0, 8.005], [47.01, 8.005], [47.01, 8.02]];
+
+        var result = RouteSimplify.Rdp(track, 10);
+
+        await Assert.That(result).IsEquivalentTo(track);
+    }
+
+    [Test]
+    [Arguments(47.00005, 8.0, 2)]
+    [Arguments(47.0, 8.00005, 2)]
+    [Arguments(47.001, 8.0, 3)]
+    [Arguments(47.0, 8.001, 3)]
+    public async Task Rdp_WhatATrackEndingWhereItBeganWentAwayBy_IsMeasuredFromThatPoint(double lat, double lon, int points)
+    {
+        var result = RouteSimplify.Rdp([[47.0, 8.0], [lat, lon], [47.0, 8.0]], 10);
+
+        await Assert.That(result.Count).IsEqualTo(points);
+    }
+
+    [Test]
+    public async Task Rdp_APointRepeated_IsDroppedAlsoWithoutAnyTolerance()
+    {
+        var result = RouteSimplify.Rdp([[47.0, 8.0], [47.0, 8.0], [47.01, 8.0]], 0);
 
         await Assert.That(result.Count).IsEqualTo(2);
     }

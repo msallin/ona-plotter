@@ -282,6 +282,21 @@ public class RouteRequestsTests
     }
 
     [Test]
+    public async Task A_Route_Changed_And_Changed_Back_Meanwhile_Is_Started()
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", () =>
+        {
+            _server.Change("r1", Json(47.0, 47.5, 47.2));
+            _server.Change("r1", Json(47.0, 47.1, 47.2));
+        });
+
+        var started = await StartAsync(ona, 0);
+
+        await Assert.That(started.Course.Success).IsTrue();
+    }
+
+    [Test]
     public async Task A_Server_That_Starts_At_The_First_Waypoint_Is_A_Warning()
     {
         var server = new CourseServer { StartsAtTheFirst = true };
@@ -576,6 +591,8 @@ public class RouteRequestsTests
 
         await Assert.That((await StopAndUndoAsync(ona, () => { })).Course.Success).IsTrue();
         await Assert.That(_server.Next).IsEqualTo((48.0, 8.0));
+        // Set again elsewhere meanwhile: there is nothing to do.
+        await Assert.That((await StopAndUndoAsync(ona, () => _server.Go((48.0, 8.0)))).Course.Success).IsTrue();
 
         await Assert.That((await StopAndUndoAsync(ona, () => _server.Go((49.0, 8.0)))).Course.Error).IsEqualTo(RouteRequests.ResumedOtherPoint);
         await Assert.That(_server.Next).IsEqualTo((49.0, 8.0));
@@ -636,6 +653,7 @@ public class RouteRequestsTests
     [Test]
     [Arguments(1, 47.1, true)]
     [Arguments(1, 47.15, false)]
+    [Arguments(0, 47.0, true)]
     [Arguments(-1, 47.0, false)]
     [Arguments(3, 47.2, false)]
     public async Task Without_The_Points_Seen_A_Route_Comes_Back_Only_To_The_Same_Waypoint(int index, double lat, bool comesBack)
@@ -679,6 +697,25 @@ public class RouteRequestsTests
 
         await Assert.That((deleted.Error, deleted.IsOutcomeUnknown)).IsEqualTo((why, false));
         await Assert.That(_server.Routes.ContainsKey("r1")).IsEqualTo(why is not null);
+    }
+
+    /// <summary>A Stop does not keep a route, nor does another course set
+    /// while the server is asked.</summary>
+    [Test]
+    [Arguments("a stop", false)]
+    [Arguments("a stop", true)]
+    [Arguments("another course", false)]
+    public async Task A_Route_Nobody_Follows_Is_Deleted_Whatever_Else_Happens(string meanwhile, bool temporary)
+    {
+        if (temporary) StoreCopy();
+        string id = temporary ? "copy" : "r1";
+        using var ona = await Plotter.OnAsync(_server);
+        On("GET course", Overtaken(() =>
+            _ = meanwhile is "a stop" ? (object)ona.Stop.RequestStopAsync() : _server.Follow("other", 1)));
+
+        var deleted = temporary ? await ona.Requests.DeleteTemporaryAsync(id) : await ona.Requests.DeleteAsync(id);
+
+        await Assert.That((deleted.Error, _server.Routes.ContainsKey(id))).IsEqualTo((null, false));
     }
 
     // --- Delete a temporary route ----------------------------------------------------------------

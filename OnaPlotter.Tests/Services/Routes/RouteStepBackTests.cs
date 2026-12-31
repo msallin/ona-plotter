@@ -69,6 +69,7 @@ public class RouteStepBackTests
     [Arguments("renamed", ". Start 'Evening sail' at WP 2 instead")]
     [Arguments("without a name", ". Start the stored route at WP 2 instead")]
     [Arguments("goes on", Advice)]
+    [Arguments("ends where the copy does", Advice)]
     [Arguments("shortened twice", Advice)]
     public async Task The_Helm_Is_Sent_To_The_Stored_Route_Only_If_It_Leads_The_Same_Way(string stored, string advice)
     {
@@ -81,6 +82,7 @@ public class RouteStepBackTests
             case "renamed": Store("r1", "Evening sail", 47.0, 47.1, 47.2, 47.3, 47.4, 47.5); break;
             case "without a name": Store("r1", null, 47.0, 47.1, 47.2, 47.3, 47.4, 47.5); break;
             case "goes on": Store("r1", "Day sail", 47.0, 47.1, 47.2, 47.3, 47.4, 47.6, 47.7); break;
+            case "ends where the copy does": Store("r1", "Day sail", 47.0, 47.1, 47.2, 47.3, 47.4); break;
             case "shortened twice":
                 Shorten("copy", "again", end: 3, next: 3);
                 _stored["copy"] = _stored["again"];

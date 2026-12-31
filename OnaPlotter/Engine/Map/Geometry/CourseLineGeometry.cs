@@ -97,8 +97,6 @@ public sealed class CourseLineGeometry
     /// or the radius is NaN or infinite.</exception>
     public CourseLineChanges Update(in GeoPosition boat, in FrameCourseLine course)
     {
-        VectorGeometry.ThrowIfNotFinite(course.WpLat, nameof(course));
-        VectorGeometry.ThrowIfNotFinite(course.WpLon, nameof(course));
         VectorGeometry.ThrowIfNotFinite(course.ArrivalRadiusMeters, nameof(course));
 
         bool first = !IsDrawn;
