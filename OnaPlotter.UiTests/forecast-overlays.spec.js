@@ -4,7 +4,7 @@
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test forecast-overlays.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect, chromiumOnly } from './fixtures.js';
 import {
     controllableStream, fulfillJson, mockCurrents, mockWeather, mockWeatherAbsent, resizeTo, stubSelfDelta, waitForMapReady,
     weatherForecast,
@@ -115,8 +115,7 @@ test('the wind is off until switched on, each hour comes from the same forecast,
     await expectBarbs(page);
 });
 
-test('the current shares the time of the wind, and is asked for the hour the slider ends on', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('the current shares the time of the wind, and is asked for the hour the slider ends on', async ({ page }) => {
     // It runs only now, so arrows at a later hour would be those of another one.
     let asked;
     await openChart(page, async () => {
@@ -193,8 +192,7 @@ test.describe('while a route is edited', () => {
         }
     });
 
-    test('the hours ahead are whole beside the control bar, in Big screen mode too', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('the hours ahead are whole beside the control bar, in Big screen mode too', async ({ page }) => {
         await openChart(page, async () => {
             await mockWeather(page, { forecast: NORTHERLY });
             await stubRoute(page);
@@ -239,8 +237,7 @@ test.describe('while a route is edited', () => {
             (await bar(page).boundingBox()).x - (await page.locator('.map-container').boundingBox()).x).toBe(12);
     });
 
-    test('the time and what is wrong stay clear under an anchor drag alarm', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('the time and what is wrong stay clear under an anchor drag alarm', async ({ page }) => {
         await openChart(page, async () => {
             await mockWeatherAbsent(page);
             await mockCurrents(page, null);

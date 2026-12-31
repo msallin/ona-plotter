@@ -125,8 +125,9 @@ jobs:
           - { leg: chromium-1, browser: chromium, shard: 1/3 }
           - { leg: chromium-2, browser: chromium, shard: 2/3 }
           - { leg: chromium-3, browser: chromium, shard: 3/3 }
-          - { leg: webkit-1, browser: webkit, shard: 1/2 }
-          - { leg: webkit-2, browser: webkit, shard: 2/2 }
+          - { leg: webkit-1, browser: webkit, shard: 1/3 }
+          - { leg: webkit-2, browser: webkit, shard: 2/3 }
+          - { leg: webkit-3, browser: webkit, shard: 3/3 }
     steps:
       - uses: actions/checkout@v7
 
@@ -219,9 +220,9 @@ jobs:
       # The CHROMIUM specs run there alone: WebKit takes many minutes for the
       # layout, and hung-tiles counts on Chromium's connection limit.
       #
-      # A shard is a share of the tests in the order of the file names. The
-      # Chromium ones are weighted, in percent of the tests: those of
-      # hud-layout, in the first, are the longest.
+      # A shard is a share of the tests in the order of the file names. They are
+      # weighted, in percent of the tests, so that the legs take equally long:
+      # those of hud-layout, in Chromium's first, are the longest.
       #
       # Fuzz skips itself without FUZZ_CLICKS, which only a run started by hand
       # has. It logs its seed, so a failure reproduces on a dev machine.
@@ -261,7 +262,7 @@ jobs:
           case "$LEG" in
             chromium-live) RUN="$LIVE" ;;
             chromium-*) RUN="$SPECS $CHROMIUM"; WEIGHTS=29:34:37 ;;
-            webkit-*) RUN="$SPECS $LIVE" ;;
+            webkit-*) RUN="$SPECS $LIVE"; WEIGHTS=38:36:26 ;;
           esac
           FILES=$(printf '%s.spec.js ' $RUN)
           # Playwright passes over a name without a file.

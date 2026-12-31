@@ -9,7 +9,7 @@
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test chart-theme.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, centreOn, drawnCamera, openChartWith, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
@@ -164,44 +164,40 @@ test.describe('The chart theme', () => {
         await expect(history).toHaveAttribute('data-chart-theme', 'high-contrast', { timeout: 30_000 });
     });
 
-    test.describe('beyond what WebKit looks at', () => {
-        test.beforeEach(({ browserName }) => chromiumOnly(browserName, SHORT_RUN));
+    test('is dark on a light page, the legend with it', async ({ page }) => {
+        await open(page);
+        await expectColors(page, PALETTES.light);
+        await choose(page, 'Dark');
+        await expectColors(page, PALETTES.dark);
+        await expect(page.locator('html')).toHaveClass(/theme-effective-light/);
+        await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'dark');
+        await openLayersAt(page, 'Charts', 'NOAA ENC');
+        // Its swatches run from what dries to the unsurveyed; the fifth is the deep water.
+        await expect(page.locator('.chart-depth-legend .depth-swatch').nth(4)).toHaveCSS('background-color', 'rgb(10, 15, 19)');
+    });
 
-        test('is dark on a light page, the legend with it', async ({ page }) => {
-            await open(page);
-            await expectColors(page, PALETTES.light);
-            await choose(page, 'Dark');
-            await expectColors(page, PALETTES.dark);
-            await expect(page.locator('html')).toHaveClass(/theme-effective-light/);
-            await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'dark');
-            await openLayersAt(page, 'Charts', 'NOAA ENC');
-            // Its swatches run from what dries to the unsurveyed; the fifth is the deep water.
-            await expect(page.locator('.chart-depth-legend .depth-swatch').nth(4)).toHaveCSS('background-color', 'rgb(10, 15, 19)');
-        });
+    test('is high contrast on a dark page, with the region drawn in its ink', async ({ page }) => {
+        await open(page, { app: 'dark', chart: 'high-contrast', regions: { harbour: region } });
+        await expectColors(page, PALETTES['high-contrast'].slice(1), places.slice(1));
+        await expect(page.locator('html')).not.toHaveClass(/theme-effective-light/);
 
-        test('is high contrast on a dark page, with the region drawn in its ink', async ({ page }) => {
-            await open(page, { app: 'dark', chart: 'high-contrast', regions: { harbour: region } });
-            await expectColors(page, PALETTES['high-contrast'].slice(1), places.slice(1));
-            await expect(page.locator('html')).not.toHaveClass(/theme-effective-light/);
+        // The edge is a few px wide, so one of a row across it is in its ink.
+        const across = Array.from({ length: 11 }, (_, i) => pointIn(ZOOM, tile.x, tile.y, 1 / 12 + (i - 5) / 256));
+        await expect.poll(async () => (await colorsAt(page, map(page), across)).some(c => near(c, REGION_EDGE, 24)),
+            { timeout: 30_000, message: 'the region edge' }).toBe(true);
+    });
 
-            // The edge is a few px wide, so one of a row across it is in its ink.
-            const across = Array.from({ length: 11 }, (_, i) => pointIn(ZOOM, tile.x, tile.y, 1 / 12 + (i - 5) / 256));
-            await expect.poll(async () => (await colorsAt(page, map(page), across)).some(c => near(c, REGION_EDGE, 24)),
-                { timeout: 30_000, message: 'the region edge' }).toBe(true);
-        });
-
-        test('leaves a chart of images as it is', async ({ page }) => {
-            const at = [middle];
-            await open(page, { on: ['osm', 'harbour'], charts: { harbour: HARBOUR } });
-            // Waited for, or the bare base map would pass before the images came.
+    test('leaves a chart of images as it is', async ({ page }) => {
+        const at = [middle];
+        await open(page, { on: ['osm', 'harbour'], charts: { harbour: HARBOUR } });
+        // Waited for, or the bare base map would pass before the images came.
+        await expectColors(page, [RASTER_OVER_BASE], at);
+        for (const name of ['Dark', 'High contrast']) {
+            await openLayersAt(page, 'Charts', 'Quay');
+            await chip(page, name).click();
+            await toggleLayers(page);
+            await expect(canvas(page)).toHaveAttribute('data-chart-theme', name === 'Dark' ? 'dark' : 'high-contrast');
             await expectColors(page, [RASTER_OVER_BASE], at);
-            for (const name of ['Dark', 'High contrast']) {
-                await openLayersAt(page, 'Charts', 'Quay');
-                await chip(page, name).click();
-                await toggleLayers(page);
-                await expect(canvas(page)).toHaveAttribute('data-chart-theme', name === 'Dark' ? 'dark' : 'high-contrast');
-                await expectColors(page, [RASTER_OVER_BASE], at);
-            }
-        });
+        }
     });
 });

@@ -1,7 +1,7 @@
 // The helm's units: the preference of the server, a limit entered in it, and
 // a preference that arrives while the helm types. Stubbed server.
 
-import { chromiumOnly, expect, SHORT_RUN, test } from './fixtures.js';
+import { expect, test } from './fixtures.js';
 import { fulfillJson, mockActiveRoute, waitForMapReady } from './helpers.js';
 
 /** A preset as signalk-server 2.38 answers it, shortened. */
@@ -92,8 +92,7 @@ test('the server\'s units are read on the chart, and a limit is typed and steppe
     expect(written, 'written to the server').toEqual([]);
 });
 
-test('units that arrive while the helm types wait until the field is left', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('units that arrive while the helm types wait until the field is left', async ({ page }) => {
     let answer;
     await openServerInFeet(page, new Promise(resolve => { answer = resolve; }));
     await page.goto('settings');

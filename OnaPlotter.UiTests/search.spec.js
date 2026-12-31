@@ -4,7 +4,7 @@
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test search.spec.js
 
-import { test, expect, chromiumOnly } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { controllableStream, drawnCamera, fulfillJson, screenPointOf, waitForMapReady } from './helpers.js';
 import { installPixelReader } from './chartPixels.js';
 
@@ -51,8 +51,7 @@ async function expectCentredOn(page, place) {
 const box = (page) => page.getByRole('searchbox', { name: 'Search for a place' });
 const options = (page) => page.getByRole('option');
 
-test('a place picked with the keys is centred under a pin, which the cross takes off', async ({ page, browserName }) => {
-    chromiumOnly(browserName, 'the phone test searches on WebKit too');
+test('a place picked with the keys is centred under a pin, which the cross takes off', async ({ page }) => {
     await openChart(page);
     await box(page).fill('harbour');
     await expect(options(page)).toHaveCount(2);
@@ -67,8 +66,7 @@ test('a place picked with the keys is centred under a pin, which the cross takes
     await expect.poll(() => drawnOn(page, PLACES[1]), { message: 'the pin gone' }).toBe(false);
 });
 
-test('a failing geocoder is told as no result', async ({ page, browserName }) => {
-    chromiumOnly(browserName, 'no matter of the engine');
+test('a failing geocoder is told as no result', async ({ page }) => {
     await openChart(page);
     await page.route(GEOCODERS, route => route.abort());
     await box(page).fill('harbour');

@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test course-arrival.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { ROUTE, mockRoute, openChart } from './routeScene.js';
 
 const CIRCLE_ENTERED = 'notifications.navigation.course.arrivalCircleEntered';
@@ -63,8 +63,7 @@ test('a waypoint reached shows a banner with sound, and the route moves on', asy
     expect(pointIndexPuts).toEqual([{ value: 1 }]);
 });
 
-test('a server that moves the route on by itself is left to it, and the waypoint is told', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('a server that moves the route on by itself is left to it, and the waypoint is told', async ({ page }) => {
     await page.clock.install();
     const { pointIndexPuts, send, moveOn } = await mockRoute(page, { autoAdvance: 'either' });
     await openChart(page);

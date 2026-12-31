@@ -28,13 +28,10 @@
 //   - An alarm's place aboard is whole in the banner and in the log,
 //     however long its message; the message is not cut for it.
 //
-// WebKit, the iPad's engine, reads one phone, one tablet and the alarm's
-// place; the rest is arithmetic and texts that Chromium pins.
-//
 // Run with:
 //   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import {
     atEachViewport, blockBaseTiles, controllableStream, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather,
     waitForMapReady, weatherForecast,
@@ -72,7 +69,7 @@ const SCENES = [
     {
         name: 'phone', touch: true, mobile: true, cases: [
             { name: 'phone-320', width: 320, height: 568, sizes: 'phone', footerWraps: true },
-            { name: 'phone-384', width: 384, height: 719, sizes: 'phone', webkit: true },
+            { name: 'phone-384', width: 384, height: 719, sizes: 'phone' },
             { name: 'phone-412', width: 412, height: 915, sizes: 'phone' },
             { name: 'phone-landscape', width: 844, height: 390, sizes: 'phone' },
             // Narrow AND short maps (phones in landscape under 720 px): the
@@ -85,7 +82,7 @@ const SCENES = [
     },
     { name: 'light phone', touch: true, mobile: true, theme: 'light', cases: [{ name: 'phone-384-light', width: 384, height: 719, sizes: 'phone' }] },
     { name: 'Big HUD phone', touch: true, mobile: true, big: true, cases: [{ name: 'phone-384-big', width: 384, height: 719, sizes: 'big' }] },
-    { name: 'iPad', touch: true, mobile: false, cases: [{ name: 'ipad-landscape', width: 1194, height: 834, sizes: 'ipad', webkit: true }] },
+    { name: 'iPad', touch: true, mobile: false, cases: [{ name: 'ipad-landscape', width: 1194, height: 834, sizes: 'ipad' }] },
     { name: 'desktop', touch: false, mobile: false, cases: [{ name: 'desktop', width: 1440, height: 900, sizes: 'desktop' }] },
 ];
 const [PHONE_320, PHONE_384] = SCENES[0].cases;
@@ -448,11 +445,9 @@ for (const { name, cases, ...device } of SCENES) {
         const [{ width, height }] = cases;
         test.use({ viewport: { width, height }, hasTouch: device.touch, isMobile: device.mobile, colorScheme: themeOf(device) });
 
-        test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page, browserName }) => {
-            const read = browserName === 'webkit' ? cases.filter(c => c.webkit) : cases;
-            test.skip(read.length === 0, `Chromium only: ${SHORT_RUN}`);
+        test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page }) => {
             const reopen = await openMap(page, device);
-            await atEachViewport(page, read, c => expectMapReadsRight(page, { ...device, ...c }), reopen);
+            await atEachViewport(page, cases, c => expectMapReadsRight(page, { ...device, ...c }), reopen);
             await expectHiddenChartInQuickBar(page);
         });
     });
@@ -477,8 +472,7 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
         })),
     }));
 
-    test('headline ellipsizes; with the local CPA alarm off both lines show whole', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('headline ellipsizes; with the local CPA alarm off both lines show whole', async ({ page }) => {
         await openMap(page, PHONE_320, { extraValues: paused });
         const quiet = page.locator('.chart-quick-bar > .collision-quiet-chip');
         await expect(quiet).toBeVisible();
@@ -510,8 +504,7 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
 test.describe('rotation fallback chip [phone-384]', () => {
     test.use({ viewport: { width: PHONE_384.width, height: PHONE_384.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
-    test('label whole, compact chip size, 44 px box', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('label whole, compact chip size, 44 px box', async ({ page }) => {
         await openMap(page, PHONE_384, { orientation: 'head', omitPaths: ['navigation.headingTrue'] });
         const chip = page.locator('.chart-quick-bar > .rotation-fallback-chip');
         await expect(chip).toBeVisible();
