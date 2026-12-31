@@ -9,8 +9,8 @@ import { freshModule } from './__tests__/freshModule.mjs';
 const channels = new Set();
 const BroadcastChannel = class {
     constructor(name) { this.name = name; this.listeners = new Set(); channels.add(this); }
-    addEventListener(_, listener) { this.listeners.add(listener); }
-    removeEventListener(_, listener) { this.listeners.delete(listener); }
+    addEventListener(type, listener) { if (type === 'message') this.listeners.add(listener); }
+    removeEventListener(type, listener) { if (type === 'message') this.listeners.delete(listener); }
     postMessage(data) {
         for (const c of channels) if (c !== this && c.name === this.name) c.listeners.forEach((l) => l({ data }));
     }
@@ -36,6 +36,14 @@ describe('tabHolds', () => {
 
         a.setHeld('t', []);
         assert.deepEqual(await asked(c, 't'), ['edit-3']);
+    });
+
+    it('answers tabs that ask at the same time, each with its own', async () => {
+        const [a, b, c] = [tab(), tab(), tab()];
+        a.setHeld('both', ['a']);
+        const asking = [b.heldElsewhere('both', 500), c.heldElsewhere('both', 500)];
+        mock.timers.tick(500);
+        for (const held of await Promise.all(asking)) assert.deepEqual([...held], ['a']);
     });
 
     it('keeps names apart', async () => {

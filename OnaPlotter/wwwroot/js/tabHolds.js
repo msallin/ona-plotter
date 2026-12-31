@@ -16,7 +16,7 @@ function topic(name) {
     if (t) return t;
     t = { channel: new BroadcastChannel(name), held: [] };
     t.channel.addEventListener('message', ({ data }) => {
-        if (data?.ask && t.held.length > 0) t.channel.postMessage({ answers: data.ask, held: t.held });
+        if (data.ask) t.channel.postMessage({ answers: data.ask, held: t.held });
     });
     topics.set(name, t);
     return t;
@@ -35,7 +35,7 @@ export async function heldElsewhere(name, waitMs) {
     const ask = `${Date.now()}-${Math.random()}`;
     const held = new Set();
     const collect = ({ data }) => {
-        if (data?.answers === ask) data.held.forEach((h) => held.add(h));
+        if (data.answers === ask) data.held.forEach((h) => held.add(h));
     };
     channel.addEventListener('message', collect);
     channel.postMessage({ ask });

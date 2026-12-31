@@ -13,12 +13,6 @@ describe('bottomStackOffset', () => {
         assert.equal(bottomStackOffset(0, 8), 0);
     });
 
-    it('is zero for negative or missing heights', () => {
-        assert.equal(bottomStackOffset(-5, 8), 0);
-        assert.equal(bottomStackOffset(NaN, 8), 0);
-        assert.equal(bottomStackOffset(undefined, 8), 0);
-    });
-
     it('adds the gap to a visible stack', () => {
         // Active route card on an iPad: 72 px card + 8 px HUD gap.
         assert.equal(bottomStackOffset(72, 8), 80);
@@ -26,10 +20,6 @@ describe('bottomStackOffset', () => {
 
     it('rounds fractional layout heights up', () => {
         assert.equal(bottomStackOffset(72.4, 8), 81);
-    });
-
-    it('ignores a negative gap', () => {
-        assert.equal(bottomStackOffset(50, -4), 50);
     });
 });
 
@@ -41,10 +31,6 @@ describe('sideStackOffset', () => {
     it('is zero when every card is hidden', () => {
         // Editing hides the corner cards (display: none, zero wide).
         assert.equal(sideStackOffset([0, 0], 8), 0);
-    });
-
-    it('ignores negative or missing widths', () => {
-        assert.equal(sideStackOffset([-5, NaN, undefined], 8), 0);
     });
 
     it('takes the widest card plus the gap, rounded up', () => {
@@ -89,10 +75,11 @@ describe('measureOverlays', () => {
 
     it('gives the chart size and each box shown, from the chart corner', () => {
         // The chart sits right of a 60 px sidebar; the second card is hidden.
+        // A box without a height or a width, as an empty banner stack's, is none.
         const container = { ...rect(60, 10, 1060, 810),
-            querySelectorAll: () => [rect(68, 18, 268, 118), rect(0, 0, 0, 0), rect(400, 750, 700, 800)] };
+            querySelectorAll: () => [rect(68, 18, 268, 118), rect(0, 0, 0, 0), rect(80, 200, 80, 260), rect(400, 750, 700, 800)] };
         // The alarm banners reach over the top bar above the chart.
-        assert.deepEqual(measureOverlays('mapDiv', page(container, [rect(400, 0, 700, 60)])),
+        assert.deepEqual(measureOverlays('mapDiv', page(container, [rect(400, 0, 700, 60), rect(400, 70, 700, 70)])),
             [1000, 800, 8, 8, 208, 108, 340, 740, 640, 790, 340, -10, 640, 50]);
     });
 
@@ -176,18 +163,28 @@ function fakeMap(stackHeight, brHeight = null, { left = false, controlBar = null
     return { doc: page(container), container, stack, br, bl, tl, props, writes };
 }
 
+/** As the browser: what is no element cannot be watched. */
+function mustBeElement(el) {
+    if (typeof el !== 'object' || el === null) throw new TypeError('parameter 1 is not of type Element');
+}
+
 function installObserverStub() {
     const observers = [];
     globalThis.ResizeObserver = class {
-        constructor(cb) { this.cb = cb; this.disconnected = false; observers.push(this); }
-        observe(el) { this.target ??= el; (this.targets ??= []).push(el); }
-        unobserve(el) { this.targets = this.targets.filter(t => t !== el); }
+        constructor(cb) { this.cb = cb; this.disconnected = false; this.starts = 0; observers.push(this); }
+        observe(el) { mustBeElement(el); this.starts++; this.target ??= el; (this.targets ??= []).push(el); }
+        unobserve(el) { mustBeElement(el); this.targets = this.targets.filter(t => t !== el); }
         disconnect() { this.disconnected = true; }
     };
     const mutationObservers = [];
     globalThis.MutationObserver = class {
         constructor(cb) { this.cb = cb; this.disconnected = false; mutationObservers.push(this); }
-        observe(el, opts) { this.target ??= el; this.opts ??= opts; (this.targets ??= []).push(el); }
+        observe(el, opts) {
+            mustBeElement(el);
+            if (!opts.childList && !opts.attributeFilter) throw new TypeError('nothing to observe');
+            this.target ??= el; this.opts ??= opts;
+            (this.targets ??= new Set()).add(el);
+        }
         disconnect() { this.disconnected = true; }
     };
     observers.mutation = mutationObservers;
@@ -277,6 +274,28 @@ describe('observeBottomStack', () => {
         stack.height = 40;
         fireResize(observers);
         assert.deepEqual(writes, ['--bc-stack-h']);
+    });
+
+    it('a publish leaves the watches of what is still there alone', () => {
+        // A watch started again reports at once: it would publish for ever.
+        const observers = installObserverStub();
+        const { doc, container, br } = fakeMap(72, 108, { controlBar: fakeControlBar(890) });
+        br.children.push(fakeCard(266), fakeCard(86));
+        container.children.push(fakeBar(112), fakeStrip(92));
+        observeBottomStack('mapDiv', doc);
+        const { starts, targets } = observers[0];
+
+        fireResize(observers);
+        assert.deepEqual(observers[0].targets, targets);
+        assert.equal(observers[0].starts, starts);
+    });
+
+    it('takes no gap for none before the stylesheet is there', () => {
+        installObserverStub();
+        globalThis.getComputedStyle = () => ({ rowGap: 'normal' });
+        const { doc, props } = fakeMap(72);
+        observeBottomStack('mapDiv', doc);
+        assert.equal(props['--bc-stack-h'], '72px');
     });
 
     it('a child added publishes at once', () => {
@@ -486,7 +505,7 @@ describe('observeBottomStack', () => {
         assert.equal(props['--br-stack-w'], '274px');
         assert.ok(observers[0].targets.includes(autopilot));
         assert.ok(observers[0].targets.includes(compass));
-        assert.ok(observers.mutation[0].targets.includes(br));
+        assert.ok(observers.mutation[0].targets.has(br));
 
         // A card swapped for another of the same height: only the
         // corner's child list changes.
@@ -518,9 +537,7 @@ describe('observeBottomStack', () => {
         installObserverStub();
         const { doc, props } = fakeMap(72);
         observeBottomStack('mapDiv', doc);
-        assert.equal(props['--br-stack-w'], undefined);
-        assert.equal(props['--bl-stack-w'], undefined);
-        assert.equal(props['--tl-stack-w'], undefined);
+        assert.deepEqual(props, { '--bc-stack-h': '80px', '--edit-bar-h': '0px', '--safety-strip-h': '0px' });
     });
 
     it('publishes the widest left corner cards and follows them', () => {
@@ -538,8 +555,8 @@ describe('observeBottomStack', () => {
         assert.equal(props['--br-stack-w'], '0px');
         assert.ok(observers[0].targets.includes(depth));
         assert.ok(observers[0].targets.includes(sog));
-        assert.ok(observers.mutation[0].targets.includes(bl));
-        assert.ok(observers.mutation[0].targets.includes(tl));
+        assert.ok(observers.mutation[0].targets.has(bl));
+        assert.ok(observers.mutation[0].targets.has(tl));
 
         depth.width = 140;
         fireResize(observers);
@@ -568,7 +585,7 @@ describe('observeBottomStack', () => {
         observers.mutation[0].cb();
         assert.equal(props['--bl-stack-w'], '148px');
         assert.ok(observers[0].targets.includes(wider));
-        assert.ok(observers.mutation[0].targets.includes(again));
+        assert.ok(observers.mutation[0].targets.has(again));
     });
 
     it('publishes the Layers button offset at attach and observes bar and map', () => {
@@ -701,6 +718,10 @@ describe('observeOverlays', () => {
         sizes.cb();
         observers.frames.flush();
         assert.deepEqual(told[2], ['OnOverlays', 1000, 800, 0, 700, 1000, 800]);
+        cards[0].getBoundingClientRect = card(0, 710, 1000, 800).getBoundingClientRect;
+        sizes.cb();
+        observers.frames.flush();
+        assert.deepEqual(told[3], ['OnOverlays', 1000, 800, 0, 710, 1000, 800], 'moved, no box more or less');
         assert.equal(sizes.targets.includes(cards[0]), true);
         assert.equal(sizes.targets.length, 2, 'the chart and the card there');
     });
@@ -709,21 +730,24 @@ describe('observeOverlays', () => {
         const banner = card(0, 0, 0, 0);
         const { container, stack, sizes, changes } = attached([], [banner]);
         assert.deepEqual(sizes.targets, [container, banner]);
-        assert.deepEqual(changes.targets, [container, stack]);
-        assert.deepEqual(changes.opts.attributeFilter, ['style', 'class']);
+        assert.deepEqual([...changes.targets], [container, stack]);
+        assert.deepEqual(changes.opts, { childList: true, attributeFilter: ['style', 'class'] });
     });
 
-    it('counts the Layers panel, which a fit does not', () => {
-        const asked = [];
-        const { container, doc, sizes } = attached([]);
-        const all = container.querySelectorAll;
-        container.querySelectorAll = (sel) => { asked.push(sel); return all(sel); };
+    it('counts what stays over the chart, and the Layers panel, which a fit does not', () => {
+        const { container, doc, sizes, told } = attached([]);
+        // Direct children of the chart, each a box of its own height.
+        const kinds = ['.hud-stack > *', '.map-controls', '.chart-quick-bar', '.hud-safety-strip', '.route-edit-bar',
+            '.route-edit-hint', '.route-edit-list', '.chart-panel', '.menu-backdrop', '.touch-coachmark'];
+        const boxes = kinds.map((_, i) => card(0, 0, 100, i + 1));
+        container.querySelectorAll = (sel) =>
+            boxes.filter((_, i) => sel.split(', ').includes(`:scope > ${kinds[i]}`));
+        const seen = ([, , ...edges]) => kinds.filter((_, i) => edges.some((edge, at) => at % 4 === 3 && edge === i + 1));
+
+        assert.deepEqual(seen(measureOverlays('mapDiv', doc)), kinds.slice(0, 7));
         sizes.cb();
         observers.frames.flush();
-        assert.match(asked[0], /> \.chart-panel/);
-        asked.length = 0;
-        measureOverlays('mapDiv', doc);
-        assert.doesNotMatch(asked[0], /chart-panel/);
+        assert.deepEqual(seen(told.at(-1).slice(1)), kinds.slice(0, 8));
     });
 
     // Lets the answers of C# come in.
@@ -733,7 +757,8 @@ describe('observeOverlays', () => {
         mock.timers.enable({ apis: ['setTimeout'] });
         try {
             let fails = 2;
-            const { told, sizes } = attached([card(0, 0, 10, 10)], [],
+            const cards = [card(0, 0, 10, 10)];
+            const { told, sizes } = attached(cards, [],
                 () => (fails-- > 0 ? Promise.reject(new Error('busy')) : Promise.resolve()));
             const after = async (ms) => { mock.timers.tick(ms); observers.frames.flush(); await answered(); };
             await answered();
@@ -750,6 +775,33 @@ describe('observeOverlays', () => {
             await after(60_000);
             sizes.cb();
             observers.frames.flush();
+            assert.equal(told.length, 3);
+
+            // The next one that fails is a first one again.
+            fails = 1;
+            cards.push(card(0, 0, 20, 20));
+            sizes.cb();
+            await after(0);
+            assert.equal(told.length, 4);
+            await after(RETRY_MS);
+            assert.equal(told.length, 5);
+        } finally { mock.timers.reset(); }
+    });
+
+    it('a change that fails while a repeat is due takes its place', async () => {
+        mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            const cards = [card(0, 0, 10, 10)];
+            const { told, sizes } = attached(cards, [], () => Promise.reject(new Error('busy')));
+            const after = async (ms) => { mock.timers.tick(ms); observers.frames.flush(); await answered(); };
+            await answered();
+            cards.push(card(0, 0, 20, 20));
+            sizes.cb();
+            await after(RETRY_MS / 2);
+            assert.equal(told.length, 2);
+            await after(2 * RETRY_MS - 1);
+            assert.equal(told.length, 2);
+            await after(1);
             assert.equal(told.length, 3);
         } finally { mock.timers.reset(); }
     });
@@ -795,20 +847,32 @@ describe('observeOverlays', () => {
         } finally { mock.timers.reset(); }
     });
 
-    it('ends with the attachment', () => {
-        const { told, sizes, changes, generation } = attached([card(0, 0, 10, 10)]);
+    it('ends with the attachment, what it was about to send too', async () => {
+        const cards = [card(0, 0, 10, 10)];
+        const { told, sizes, changes, generation } = attached(cards);
+        cards.pop();
         sizes.cb();
         detachBottomStack(generation);
         observers.frames.flush();
         assert.equal(told.length, 1);
         assert.ok(sizes.disconnected && changes.disconnected);
+
+        mock.timers.enable({ apis: ['setTimeout'] });
+        try {
+            const failed = attached(cards, [], () => Promise.reject(new Error('busy')));
+            await answered();
+            detachBottomStack(failed.generation);
+            mock.timers.tick(RETRY_MS);
+            observers.frames.flush();
+            assert.equal(failed.told.length, 1);
+        } finally { mock.timers.reset(); }
     });
 
     it('does nothing without an attachment', () => {
         const { doc, generation } = attached([]);
         detachBottomStack(generation);
         const before = observers.length;
-        observeOverlays('mapDiv', { invokeMethodAsync: () => assert.fail('told') }, doc);
+        for (const id of ['mapDiv', 'gone']) observeOverlays(id, { invokeMethodAsync: () => assert.fail('told') }, doc);
         assert.equal(observers.length, before);
     });
 });

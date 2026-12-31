@@ -42,6 +42,12 @@ describe('watchShown', () => {
         assert.deepEqual(watched(0).told, [['OnShown', false]]);
     });
 
+    it('says nothing of an overlay that closed while this script loaded', () => {
+        const told = [];
+        watchShown({ offsetWidth: 0, isConnected: false }, { invokeMethodAsync: (...call) => told.push(call) });
+        assert.deepEqual(told, []);
+    });
+
     it('ends without a word when the overlay closes', () => {
         const { marker, told } = watched(1);
         marker.isConnected = false;

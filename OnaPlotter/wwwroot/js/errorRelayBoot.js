@@ -100,10 +100,7 @@
         inWrapper = true;
         try {
             var argsArr = Array.prototype.slice.call(args);
-            var err = null;
-            for (var i = 0; i < argsArr.length; i++) {
-                if (argsArr[i] instanceof Error) { err = argsArr[i]; break; }
-            }
+            var err = argsArr.find(function (arg) { return arg instanceof Error; });
             var message = err
                 ? (err.message || err.name)
                 : argsArr.map(formatErrorLike).join(' ').slice(0, MAX_MESSAGE_CHARS);
@@ -135,10 +132,7 @@
         bannerWasVisible = visible;
     }
     checkBanner();
-    new MutationObserver(checkBanner).observe(banner, {
-        attributes: true,
-        attributeFilter: ['style', 'class'],
-    });
+    new MutationObserver(checkBanner).observe(banner, { attributeFilter: ['style'] });
 
     window.__onaErrorRelay = {
         report: function (payload) {

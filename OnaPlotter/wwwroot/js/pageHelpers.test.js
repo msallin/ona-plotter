@@ -37,12 +37,12 @@ function settingsPage(...settings) {
         const field = { open: false };
         const element = (textContent) => ({
             textContent,
-            closest: () => field,
+            closest: (selector) => (selector === '.setting-field' ? field : null),
             classList: {
-                add() { marked.add(name); },
-                remove() { marked.delete(name); },
+                add(c) { if (c === 'settings-highlight') marked.add(name); },
+                remove(c) { if (c === 'settings-highlight') marked.delete(name); },
             },
-            scrollIntoView: () => scrolled.push(name),
+            scrollIntoView: (options) => scrolled.push([name, options]),
         });
         field.label = element(` ${name} `);
         field.row = element(name);
@@ -50,7 +50,7 @@ function settingsPage(...settings) {
         field.details = details && element(details);
         field.more = {
             isConnected: true,
-            getAttribute: () => String(field.open),
+            getAttribute: (name) => (name === 'aria-expanded' ? String(field.open) : null),
             click() { field.open = !field.open; clicks.push(name); },
         };
         field.querySelector = (selector) => ({ '.setting-name': field.row, '.setting-more': field.more })[selector];
@@ -64,7 +64,7 @@ function settingsPage(...settings) {
             '.setting-details': fields.map((f) => f.details).filter(Boolean),
         })[selector],
     };
-    const { onaSettingsFilter } = boot({ document: { querySelector: () => page } });
+    const { onaSettingsFilter } = boot({ document: { querySelector: (selector) => (selector === '.app-page' ? page : null) } });
     return {
         fields, scrolled, clicks,
         find(query) {
@@ -85,7 +85,8 @@ describe('onaSettingsFilter', () => {
     it('takes a name that starts with the query before one that contains it', () => {
         const p = page();
         assert.deepEqual(p.find('  DEPTH '), ['Depth alarm']);
-        assert.deepEqual(p.scrolled, ['Depth alarm']);
+        // From the page's own realm: compared as JSON.
+        assert.equal(JSON.stringify(p.scrolled), JSON.stringify([['Depth alarm', { behavior: 'smooth', block: 'center' }]]));
     });
 
     it('takes a name that contains the query when none starts with it', () => {
@@ -149,6 +150,10 @@ describe('the spinbutton keys', () => {
         return stopped;
     };
 
+    it('takes a key pressed on the page itself, which matches nothing', () => {
+        assert.doesNotThrow(() => boot().listeners.keydown({ key: 'ArrowUp', target: {} }));
+    });
+
     it('keeps Up and Down from moving the cursor of a spinbutton only', () => {
         assert.equal(prevented('ArrowUp'), true);
         assert.equal(prevented('ArrowDown'), true);
@@ -165,12 +170,18 @@ describe('revealInElement', () => {
 
     it('scrolls as little as shows the range', () => {
         const { revealInElement } = boot();
-        for (const [top, expected] of [[40, 40], [400, 240], [150, 100]]) {
+        for (const [top, expected] of [[40, 40], [400, 240], [150, 100], [960, 800]]) {
             const el = list();
             revealInElement(el, top, 40);
             assert.equal(el.scrollTop, expected, `range at ${top}`);
         }
         assert.doesNotThrow(() => revealInElement(null, 0, 40));
+    });
+
+    it('shows the start of a range taller than the list', () => {
+        const el = list();
+        boot().revealInElement(el, 150, 500);
+        assert.equal(el.scrollTop, 150);
     });
 
     it('waits frames for a list that is not tall enough yet, but not forever', () => {
@@ -179,13 +190,18 @@ describe('revealInElement', () => {
         const el = { ...list(), scrollHeight: 0 };
         revealInElement(el, 400, 40);
         assert.equal(el.scrollTop, 100);
-        el.scrollHeight = 1000;
+        el.scrollHeight = 439;
+        frames.shift()();
+        assert.equal(el.scrollTop, 100, 'its end is still missing');
+        el.scrollHeight = 440;
         frames.shift()();
         assert.equal(el.scrollTop, 240);
 
         const short = { ...list(), scrollHeight: 0 };
         revealInElement(short, 400, 40, 2);
-        while (frames.length) frames.shift()();
+        frames.shift()();
+        frames.shift()();
+        assert.equal(frames.length, 0);
         assert.equal(short.scrollTop, 240);
     });
 });
@@ -248,7 +264,7 @@ describe('onaReloadWouldFail', () => {
     });
 
     it('counts a 5xx as failing and a redirect as an answer', async () => {
-        assert.equal((await probe(answers(503))).failed, true);
+        assert.equal((await probe(answers(500))).failed, true);
         // What fetch gives for a redirect it was told not to follow.
         assert.equal((await probe(answers(0))).failed, false);
     });
