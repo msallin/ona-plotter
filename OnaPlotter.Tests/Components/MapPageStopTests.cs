@@ -54,6 +54,26 @@ public class MapPageStopTests
     }
 
     [Test]
+    public async Task A_Chart_Opened_While_A_Stop_Is_Out_Shows_The_Route_Dimmed()
+    {
+        await using var page = await UnderWayAsync();
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _course.Hold = _ => answered.Task;
+        var stop = StopAsync(page);
+        await page.LeaveAsync();
+        int dims = Dims();
+
+        await page.OpenAsync();
+        await page.ReadyAsync();
+
+        await page.Until(() => Dims() == dims + 1);
+        answered.SetResult();
+        await stop;
+
+        int Dims() => page.Log.Count(c => c.Function == "SetActiveRouteStopping" && c.Arguments[0] is true);
+    }
+
+    [Test]
     public async Task A_Second_Stop_While_One_Is_Out_Says_So_And_Sends_Nothing()
     {
         await using var page = await UnderWayAsync();

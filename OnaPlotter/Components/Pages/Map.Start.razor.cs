@@ -177,9 +177,9 @@ public partial class Map
         _mapReady.Attach(live.Map.Health, () => _ = InvokeAsync(StateHasChanged));
         MapEngines.Publish(live.Map);
         _anchor.Attach(live.Map, live.Anchor);
-        // A stop started before the chart opened (another page) dims at once.
+        // One that is out already, from another page, dims with the first
+        // data tick: the chart takes nothing before MountChart.
         StopFlow.Changed += HandleStopChanged;
-        live.StopDim.Sync();
         live.RainRadar.StatusChanged += Refresh;
         AttachForecasts(live.Forecasts);
     }

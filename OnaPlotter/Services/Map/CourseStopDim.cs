@@ -7,8 +7,9 @@ namespace OnaPlotter.Services.Map;
 /// the tap until the stop ended (<see cref="StopNavigationFlow.StopInProgress"/>),
 /// lifted after. The flow outlives the Map page, so a stop started
 /// elsewhere (the Resources page) is dimmed as soon as the chart opens.
-/// The page calls <see cref="Sync"/> once its map is up, on
-/// every <see cref="StopNavigationFlow.Changed"/> and on every data tick.
+/// The page calls <see cref="Sync"/> on every
+/// <see cref="StopNavigationFlow.Changed"/> and on every data tick, the
+/// first of which its start asks for.
 /// Pushes only a change; a new stop (<see cref="StopNavigationFlow.StopSerial"/>)
 /// is a change even when the last one it saw was still dimmed, so a stop
 /// that ended unseen cannot leave the next one undimmed.
