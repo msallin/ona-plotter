@@ -83,6 +83,8 @@ public class MapPageRadarTests
         await page.ToggleLayerAsync("Radars", "HALO", true);
 
         await page.Until(() => page.Told.Contains("Radar overlay change failed"));
+        await page.Until(() => !page.Cut.FindAll(".chart-item input[type=checkbox]")
+            .Any(box => box.HasAttribute("checked") && box.Closest(".chart-item")!.TextContent.Contains("HALO")));
     }
 
     [Test]

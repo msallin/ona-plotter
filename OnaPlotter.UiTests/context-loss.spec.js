@@ -8,9 +8,9 @@
 //     pin and the MOB pin with its label back, the watch stays armed on the
 //     page, and nothing reaches the console or the error UI;
 //   - without a server: the order of the charts, their filter, night mode, the
-//     rain radar and the active route are back, colour for colour;
-//   - a context that never comes back says so in the map area and offers
-//     Reload; the instruments go on.
+//     rain radar and the active route are back, colour for colour; and a
+//     context that never comes back says so in the map area and offers
+//     Reload, while the instruments go on.
 // The canvas has no per-feature DOM, so the spec reads the pixels
 // (chartPixels.js) where the server and the spec put things.
 //
@@ -51,9 +51,8 @@ const MOB_ID = 'f4b-mob';
 // Clear of the fake scene's marks, targets and circle (docker/fake-data
 // scene.js: offsets from its centre).
 const MOB_OFFSET = { latitude: -0.012, longitude: 0.024 };
-// An AIS target of the spec's own, held still in view and clear of the rest:
-// the scene's own targets drift off this view for as long as the stack
-// runs.
+// An AIS target of the spec's own, held still in view and clear of the rest,
+// wherever the scene's moving ones are.
 const AIS_ID = 'urn:mrn:imo:mmsi:211999990';
 const AIS_OFFSET = { latitude: 0.012, longitude: -0.024 };
 
@@ -73,8 +72,8 @@ test.describe('context loss on the chart', () => {
 
         const marks = await serverAtons(request);
         expect(marks.length).toBeGreaterThanOrEqual(4);
-        // The scene's targets are looked at too, those still in view: on a
-        // stack that has run for long none is, and the spec's own stands in.
+        // The scene's targets are looked at too, those in view and clear of
+        // the rest; the spec's own stands in where none is.
         expect(freshTargets((await serverVessels(request)).targets).length).toBeGreaterThanOrEqual(5);
         const centre = {
             latitude: marks.reduce((s, m) => s + m.latitude, 0) / marks.length,
@@ -316,43 +315,43 @@ test.describe('context loss on the chart', () => {
             await loseAndRestoreContext(page);
             await everythingDrawn('after the restore');
         });
-    });
 
-    test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, pageErrors, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
-        test.setTimeout(120_000);
-        pageErrors.allow(/the WebGL context did not come back/);
-        // The renderer asks for a restore itself: it gets none.
-        await page.addInitScript(() => {
-            const getExtension = WebGL2RenderingContext.prototype.getExtension;
-            WebGL2RenderingContext.prototype.getExtension = function (name) {
-                const extension = getExtension.call(this, name);
-                if (name === 'WEBGL_lose_context' && extension) window.__mend = () => extension.restoreContext();
-                return name === 'WEBGL_lose_context' && extension
-                    ? { loseContext: () => extension.loseContext(), restoreContext() { } }
-                    : extension;
-            };
+        test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, pageErrors, browserName }) => {
+            chromiumOnly(browserName, SHORT_RUN);
+            test.setTimeout(120_000);
+            pageErrors.allow(/the WebGL context did not come back/);
+            // The renderer asks for a restore itself: it gets none.
+            await page.addInitScript(() => {
+                const getExtension = WebGL2RenderingContext.prototype.getExtension;
+                WebGL2RenderingContext.prototype.getExtension = function (name) {
+                    const extension = getExtension.call(this, name);
+                    if (name === 'WEBGL_lose_context' && extension) window.__mend = () => extension.restoreContext();
+                    return name === 'WEBGL_lose_context' && extension
+                        ? { loseContext: () => extension.loseContext(), restoreContext() { } }
+                        : extension;
+                };
+            });
+            await page.clock.install();
+            await page.goto('map');
+            await waitForMapReady(page);
+            await page.evaluate(() => { window.__samePage = true; });
+
+            expect(await page.evaluate(() => window.__onaMap.loseContext())).toBe(true);
+            await expect(page.locator('[data-ona-relative-plot]')).toHaveAttribute('data-ona-relative-plot', 'shown');
+            // One wait for the browser, one for the restore the app asks for.
+            await page.clock.fastForward(CONTEXT_RESTORE_TIMEOUT_MS);
+            await page.clock.fastForward(CONTEXT_RESTORE_TIMEOUT_MS);
+            const notice = page.locator('[data-ona-chart-unavailable]');
+            await expect(notice).toContainText('The chart stopped.', { timeout: 40_000 });
+            await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
+            await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
+
+            // Back after all: the chart takes the place of the notice.
+            await page.evaluate(() => window.__mend());
+            await expect(notice).toHaveCount(0);
+            await expect(page.locator('.map-container.chart-engine-lost')).toHaveCount(0);
+            await expect(page.locator('#mapDiv canvas').first()).toHaveCSS('opacity', '1');
+            expect(await page.evaluate(() => window.__samePage), 'no page load by itself').toBe(true);
         });
-        await page.clock.install();
-        await page.goto('map');
-        await waitForMapReady(page);
-        await page.evaluate(() => { window.__samePage = true; });
-
-        expect(await page.evaluate(() => window.__onaMap.loseContext())).toBe(true);
-        await expect(page.locator('[data-ona-relative-plot]')).toHaveAttribute('data-ona-relative-plot', 'shown');
-        // One wait for the browser, one for the restore the app asks for.
-        await page.clock.fastForward(CONTEXT_RESTORE_TIMEOUT_MS);
-        await page.clock.fastForward(CONTEXT_RESTORE_TIMEOUT_MS);
-        const notice = page.locator('[data-ona-chart-unavailable]');
-        await expect(notice).toContainText('The chart stopped.', { timeout: 40_000 });
-        await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
-        await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
-
-        // Back after all: the chart takes the place of the notice.
-        await page.evaluate(() => window.__mend());
-        await expect(notice).toHaveCount(0);
-        await expect(page.locator('.map-container.chart-engine-lost')).toHaveCount(0);
-        await expect(page.locator('#mapDiv canvas').first()).toHaveCSS('opacity', '1');
-        expect(await page.evaluate(() => window.__samePage), 'no page load by itself').toBe(true);
     });
 });

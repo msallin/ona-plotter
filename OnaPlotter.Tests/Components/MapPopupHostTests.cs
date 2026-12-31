@@ -449,6 +449,8 @@ public class MapPopupHostTests
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active · temporary");
         await Assert.That(rig.Cut.FindAll(".route-activate-btn")).IsEmpty();
         await Assert.That(rig.Cut.FindAll(".route-delete-btn")).IsEmpty();
+        await Assert.That(rig.Cut.FindAll(".route-popup-actions button").Select(b => b.TextContent.Trim()))
+            .IsEquivalentTo(new[] { "Deactivate", "Points", "Edit" }, CollectionOrdering.Matching);
         rig.Cut.Find(".route-deactivate-btn").Click();
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, false), 8);
         rig.Cut.Find(".route-delete-btn").Click();

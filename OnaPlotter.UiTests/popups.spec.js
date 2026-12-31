@@ -1,11 +1,11 @@
 // Popups on the chart: the canvas has no element per feature, so the spec
 // finds a feature by where the chart draws it (window.__onaMap.screenPointOf,
-// README "DOM hooks") and taps there. With the dev Signal K stack's fake-data
-// scene, a tap on an AIS target and on an AtoN opens that feature's popup
-// ([data-ona-popup]) with its name and figures, placed over the feature; the
-// popup follows the camera; a tap on open chart, a second tap on the mark and
-// Escape (in the popup or on the page) close it; nothing shows
-// #blazor-error-ui.
+// README "DOM hooks") and taps there. A tap on an AIS target of the dev Signal
+// K stack's fake-data scene opens its popup ([data-ona-popup]) with its name
+// and figures, placed over the target; the popup follows the camera; a tap on
+// open chart closes it. An AtoN's popup, from a stream of the test's own,
+// closes on a second tap on the mark and on Escape (in the popup or on the
+// page). Nothing shows #blazor-error-ui.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test popups.spec.js --project chromium
@@ -16,6 +16,7 @@ import {
     expectTouchTargets, mockWeatherAbsent, serveResources,
 } from './helpers.js';
 import { startAt } from './chartPixels.js';
+import { STREAM } from './serverModes.js';
 
 const ZOOM = 15;
 // PopupPlacement.TipPx plus the marker gap: the tip's point over the anchor.
@@ -103,23 +104,33 @@ test.describe('Popups on the chart', () => {
             await page.mouse.click(empty.x, empty.y);
             await expect(page.locator(popup(POPUP.ais))).toHaveCount(0);
         });
+});
 
-    test('a tap on an AtoN opens its popup with its name; a second tap and Escape close it', async ({ page, request }) => {
-        test.setTimeout(240_000);
+// An AtoN the test sends itself.
+test.describe('AtoN popup', () => {
+    const aton = { name: 'NORTH ROCK', latitude: 43.215, longitude: -7.6 };
+
+    test('a tap on an AtoN opens its popup with its name; a second tap and Escape close it', async ({ page }) => {
+        test.setTimeout(120_000);
         await blockBaseTiles(page);
+        await page.routeWebSocket(STREAM, (ws) => {
+            ws.onMessage(() => { /* ignore subscribe messages */ });
+            ws.send(JSON.stringify({
+                context: 'atons.urn:mrn:imo:mmsi:992111001',
+                updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values: [
+                    { path: '', value: { name: aton.name, mmsi: '992111001' } },
+                    { path: 'navigation.position', value: { latitude: aton.latitude, longitude: aton.longitude } },
+                    { path: 'atonType', value: { id: 9, name: 'Cardinal Mark N' } },
+                ] }],
+            }));
+        });
+        await startAt(page, aton, ZOOM);
         await page.goto('map');
         await waitForMapReady(page);
-        await stopFollowing(page);
 
-        // The atons tier is subscribed at a 60 s period: wait for the first.
-        let aton = null;
-        await expect.poll(async () => (aton = (await scene(request)).atons[0] ?? null) !== null,
-            { timeout: 90_000, message: 'an AtoN on the server' }).toBe(true);
-
-        const open = () => tapUntilOpen(page, POPUP.aton, () => aton, { zoom: ZOOM, timeout: 90_000 });
+        const open = () => tapUntilOpen(page, POPUP.aton, () => aton, { zoom: ZOOM });
         await open();
         const box = page.locator(popup(POPUP.aton));
-        expect(aton.name, 'the AtoN has a name on the server').toBeTruthy();
         await expect(box.locator('.aton-popup strong')).toHaveText(aton.name);
         await expect(box.locator('.ona-popup-close-button')).toHaveAttribute('aria-label', 'Close popup');
 
