@@ -33,7 +33,7 @@ jobs:
       id-token: write   # OIDC trusted publishing (npm provenance)
       contents: write   # Create the GitHub Release
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
@@ -71,6 +71,12 @@ jobs:
       - name: npm pack
         working-directory: ${{ steps.stage.outputs.stage }}
         run: npm pack
+
+      # As in ci.yml: a package that does not start is not published.
+      - name: Start the package in each browser
+        uses: ./.github/actions/boot-package
+        with:
+          stage: ${{ steps.stage.outputs.stage }}
 
       # Publishes the tarball `npm pack` built above, the same file the
       # GitHub Release carries. Publishing the folder instead would pack

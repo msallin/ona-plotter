@@ -12,5 +12,5 @@ version=$(node -p "require('@playwright/test/package.json').version")
 exec docker run --rm --init --network host --ipc host \
     -v "$(cd .. && pwd):/repo" -w /repo/OnaPlotter.UiTests \
     -e CI -e BASE_URL -e SK_URL -e SK_USER -e SK_PASSWORD \
-    -e FUZZ_CLICKS -e RADAR -e INSTALLED \
+    -e FUZZ_CLICKS -e RADAR -e INSTALLED -e WEBAPP \
     "mcr.microsoft.com/playwright:v$version-noble" "$@"
