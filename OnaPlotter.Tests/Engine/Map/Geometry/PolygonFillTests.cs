@@ -1,3 +1,4 @@
+using System.Globalization;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Map.Geometry;
 
@@ -19,6 +20,14 @@ public class PolygonFillTests
 
     private static WorldPoint[] Square(double x, double y, double size) =>
         [P(x, y), P(x + size, y), P(x + size, y + size), P(x, y + size)];
+
+    // "x,y x,y | x,y ..." as rings, the outer one first.
+    private static WorldPoint[][] Rings(string polygon) =>
+    [
+        .. polygon.Split(" | ").Select(ring => ring.Split(' ')
+            .Select(p => p.Split(',').Select(v => double.Parse(v, CultureInfo.InvariantCulture)).ToArray())
+            .Select(p => P(p[0], p[1])).ToArray()),
+    ];
 
     private static double Area(ReadOnlySpan<WorldPoint> triangles)
     {
@@ -160,6 +169,33 @@ public class PolygonFillTests
         {
             await Assert.That(Area(Fill(fill, ring))).IsEqualTo(0).Within(1e-15);
         }
+        // Nor has a polygon whose rings have no edge at all.
+        await Assert.That(Fill(fill, [P(0.1, 0.1)], [P(0.2, 0.2)]).Length).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Earcut_Gives_Nothing_For_An_Outer_Ring_Of_No_Area_Whatever_Its_Holes()
+    {
+        var (points, starts) = Join([P(0, 0), P(1, 1)], Square(0.25, 0.25, 0.5));
+
+        await Assert.That(new Earcut().Triangulate(points, starts).Length).IsEqualTo(0);
+    }
+
+    // Where two bridges or diagonals would do, the one upstream takes.
+    [Test]
+    [Arguments("-5,-1 6,9 6,-2 | 0,2 1,0 -1,2 | 3,-1 1,-1 1,0 | 2,0",
+        "5,0,7,6,0,2,1,0,5,4,5,7,8,6,2,1,5,3,2,1,3,9,8,2,3,4,9,9,2,3")]
+    [Arguments("0,-3 8,-3 8,5 4,0 | 5,0 | 4,0 4,0 3,-1", "4,3,0,2,3,4,4,0,1,1,2,4")]
+    [Arguments("0,0 8,0 8,8 | 6,2 6,1 | 4,2 5,3 4,3 | 7,3 7,2 6,2 | 5,3 6,2 5,2",
+        "4,0,1,0,5,7,6,5,13,5,0,4,3,4,1,2,0,7,2,7,11,12,5,4,8,1,2,10,8,2,10,2,11,1,8,9,9,3,1")]
+    public async Task Earcut_Cuts_The_Triangles_That_Mapbox_Earcut_Does(string polygon, string corners)
+    {
+        var rings = Rings(polygon);
+        var (points, starts) = Join(rings);
+
+        var cut = new Earcut().Triangulate(points, starts).ToArray();
+
+        await Assert.That(string.Join(",", cut)).IsEqualTo(corners);
     }
 
     // The point is a corner of the triangles around it.
@@ -201,8 +237,7 @@ public class PolygonFillTests
     [Arguments("0,0 8,0 8,8 0,8 | 8,0 8,0 6,3 4,4 | 5,4 6,3 6,4 | 8,0 7,2 8,0 8,0 | 8,0 8,0 5,2 8,0")]
     public async Task Holes_That_Meet_At_Their_Corners_Are_Left_Open_By_Ears(string polygon)
     {
-        WorldPoint[][] rings = [.. polygon.Split(" | ").Select(ring => ring.Split(' ')
-            .Select(p => p.Split(',').Select(double.Parse).ToArray()).Select(p => P(p[0], p[1])).ToArray())];
+        var rings = Rings(polygon);
         var fill = new PolygonFill();
 
         var triangles = Fill(fill, rings);
@@ -222,6 +257,118 @@ public class PolygonFillTests
 
         await Assert.That(fill.UsedTrapezoids).IsFalse();
         await Assert.That(Area(triangles)).IsEqualTo(RingArea(rings[0]) - RingArea(rings[1]) - RingArea(rings[2])).Within(1e-12);
+    }
+
+    // Outlines as charts have them: holes of a point or two, holes in line
+    // with each other and with corners, repeated points, rings that run out
+    // and back. Ears take what only touches at its corners; the rest goes to
+    // trapezoids. Each is one that a near miss in finding the contacts, the
+    // bridges or the ears gets wrong.
+    [Test]
+    [Arguments("0,8 8,8 8,0 0,0 | 5,5 2,5 3,4 | 3,5",
+        false, 62.5)]
+    [Arguments("2,0 3,1 2,2 0,0 2,2",
+        false, 1)]
+    [Arguments("0,10 10,10 10,0 0,0 | 8,2 9,2 7,1 7,1 | 5,5 | 6,6 6,7",
+        false, 99.5)]
+    [Arguments("0,10 10,10 0,0 | 0,6 | 0,9",
+        false, 50)]
+    [Arguments("0,7 7,0 0,0 | 3,0 | 6,0 6,0",
+        false, 24.5)]
+    [Arguments("2,1 4,3 5,3 3,3",
+        false, 1)]
+    [Arguments("1,1 0,0 0,1 1,1 3,2 2,0",
+        true, 2)]
+    [Arguments("0,0 10,0 10,10 | 10,4",
+        false, 50)]
+    [Arguments("0,0 10,0 10,10 | 7,5 7,4 7,3 7,4",
+        false, 50)]
+    [Arguments("5,1 8,5 5,4 1,4 5,4",
+        false, 4.5)]
+    [Arguments("3,1 0,0 2,1 0,0 0,2",
+        false, 3)]
+    [Arguments("0,0 10,0 10,10 0,10 | 3,4 2,5 | 1,8 | 9,8 10,10 8,9",
+        true, 98.5)]
+    [Arguments("0,0 7,0 7,7 0,7 | 0,1 | 4,1 5,2 5,1 | 0,3",
+        true, 48.5)]
+    [Arguments("0,0 10,0 10,10 0,10 | 3,3 | 6,2 | 2,3 | 4,6 6,6",
+        true, 100)]
+    [Arguments("4,2 4,5 4,0 1,2",
+        false, 3)]
+    [Arguments("2,2 8,1 6,2 2,8 8,1",
+        false, 4)]
+    [Arguments("9,0 9,9 0,9 | 5,6 | 5,5 7,6 5,7",
+        false, 38.5)]
+    [Arguments("0,0 4,0 4,4 0,4 | 2,3 1,1 1,2 | 1,3 1,2",
+        true, 15.5)]
+    [Arguments("0,8 8,8 8,0 0,0 | 2,4 | 3,6 4,7 | 4,6 4,3 5,5",
+        true, 62.5)]
+    [Arguments("0,5 5,5 5,0 0,0 | 2,2 | 4,4 4,3 3,3 | 3,4",
+        true, 24.5)]
+    [Arguments("3,7",
+        true, 0)]
+    [Arguments("0,0 9,0 9,9 0,9 | 5,7 5,6 | 1,1 1,2 | 2,3",
+        true, 81)]
+    [Arguments("0,1 0,2 2,3 0,4 0,5 0,6 0,7 0,8 0,9 1,10 0,11 0,12 0,13 0,14 0,15 0,16 0,17 0,18 0,19 1,20 0,21 " +
+        "0,22 0,23 1,24 0,25 1,25 2,25 3,25 4,25 5,25 6,25 7,25 8,25 9,25 10,25 11,25 12,25 13,25 14,25 " +
+        "15,25 16,23 17,25 18,25 19,24 20,25 21,25 22,25 23,25 24,23 25,25 25,24 25,23 25,22 25,21 24,20 " +
+        "23,19 25,18 25,17 25,16 25,15 25,14 25,13 23,12 25,11 24,10 25,9 25,8 25,7 25,6 25,5 25,4 25,3 " +
+        "25,2 25,1 7,2 | 19,15 19,16 | 12,19 13,18 13,17 | 4,19",
+        true, 571)]
+    [Arguments("19,11 21,11 23,9 19,10 22,8 20,8 16,9 16,9 16,9 18,6 17,6 18,4 16,5 17,2 15,5 16,1 13,7 14,1 " +
+        "13,0 12,3 12,5 11,5 10,2 11,7 8,1 7,2 7,3 8,6 6,4 8,7 6,6 4,6 3,6 2,7 2,8 6,10 1,9 2,10 5,11 " +
+        "2,12 3,12 6,13 6,13 1,15 1,16 4,15 6,15 8,15 4,18 5,19 6,18 9,16 8,18 6,22 7,23 10,17 9,23 10,22 " +
+        "11,18 12,18 12,18 13,21 13,19 14,18 15,20 15,18 15,18 17,21 19,21 16,16 18,18 19,18 21,19 18,16 " +
+        "20,16 19,15 19,14 21,14 23,14 17,12 17,12",
+        true, 231.5)]
+    [Arguments("0,1 0,2 0,3 0,4 0,5 0,6 0,7 0,8 0,9 0,10 0,11 0,12 0,13 0,14 0,15 0,16 0,17 0,18 0,19 2,20 0,21 " +
+        "0,22 0,23 1,23 2,23 3,23 4,23 5,23 6,23 7,23 8,23 9,23 10,22 11,23 12,23 13,23 14,23 15,23 16,23 " +
+        "17,22 18,23 19,23 20,23 21,23 22,23 23,23 23,22 23,21 23,20 23,19 21,18 23,17 23,16 22,15 23,14 " +
+        "23,13 23,12 23,11 23,10 22,9 23,8 23,7 23,6 23,5 23,4 23,3 23,2 21,1 23,0 22,0 21,0 20,0 19,0 " +
+        "18,0 17,0 16,0 | 3,11 | 8,9 11,11 8,11 | 9,11",
+        false, 508)]
+    [Arguments("0,0 15,0 22,16 | 18,9 16,8 16,8 16,9 | 16,8 17,6 17,7",
+        false, 118.5)]
+    [Arguments("0,0 30,24 7,30 | 21,26 | 5,20 | 21,20 | 9,19 8,18 8,19",
+        true, 365.5)]
+    [Arguments("0,2 8,4 6,7 4,4 | 5,5 6,5 4,4 | 7,4",
+        false, 9.5)]
+    [Arguments("-9,2 -3,5 -9,5 0,9 0,0 | -3,2 -1,1 -1,2 | -2,2",
+        false, 44)]
+    [Arguments("0,-4 0,4 -8,1 -5,-3 | -1,-3 | -5,-2 -5,0 -4,-1",
+        true, 39.5)]
+    public async Task An_Outline_Is_Cut_By_Ears_Where_It_Only_Touches_And_By_Trapezoids_Where_It_Does_Not(
+        string polygon, bool byEars, double area)
+    {
+        var rings = Rings(polygon);
+        var fill = new PolygonFill();
+
+        var triangles = Fill(fill, rings);
+
+        await Assert.That(fill.UsedTrapezoids).IsEqualTo(!byEars);
+        await Assert.That(Area(triangles)).IsEqualTo(area).Within(1e-9);
+        // Only ears cut at the ring's own points, which a renderer can index.
+        await Assert.That(fill.Corners.Length).IsEqualTo(byEars ? triangles.Length : 0);
+    }
+
+    // The ears are looked for along a z-order curve on outlines of so many
+    // points: a hole that all but reaches a corner is in the curve's first or
+    // last cell of an ear there.
+    [Test]
+    [Arguments(88, 40, 63)]
+    [Arguments(84, 50, 16)]
+    public async Task A_Hole_That_All_But_Reaches_A_Corner_Of_A_Long_Coast_Is_Left_Open_By_Ears(int corners, int radius, int reached)
+    {
+        WorldPoint[] coast = [.. Enumerable.Range(0, corners).Select(i => Math.SinCos(Math.Tau * i / corners))
+            .Select(a => P(Math.Round(radius * a.Cos), Math.Round(radius * a.Sin)))];
+        var at = coast[reached];
+        WorldPoint[] hole = [P(at.X - 0.001 * Math.Sign(at.X), at.Y - 0.001 * Math.Sign(at.Y)), P(-10, -5), P(0, 10)];
+        var fill = new PolygonFill();
+
+        var triangles = Fill(fill, coast, hole);
+
+        await Assert.That(fill.UsedTrapezoids).IsFalse();
+        await Assert.That(Area(triangles)).IsEqualTo(RingArea(coast) - RingArea(hole)).Within(1e-9);
     }
 
     [Test]
@@ -258,6 +405,27 @@ public class PolygonFillTests
             }
             await Assert.That(earcut.Triangulate(points, starts, needed).IsEmpty).IsFalse();
         }
+    }
+
+    // Each vertex looked at counts, so the work given bounds the time: in
+    // joining holes, in trying diagonals, in asking whether one crosses the
+    // ring and whether it runs inside.
+    [Test]
+    public async Task Earcut_Counts_The_Vertices_It_Looks_At_To_Join_Holes_And_To_Cut_A_Ring_In_Two()
+    {
+        var earcut = new Earcut();
+        // A hundred square holes, each bridged across the ring so far.
+        var (holes, holeStarts) = Join([Square(0, 0, 40),
+            .. Enumerable.Range(0, 100).Select(i => Square(4 * (i % 10) + 1, 4 * (i / 10) + 1, 2))]);
+        await Assert.That(earcut.Triangulate(holes, holeStarts, 40_000).IsEmpty).IsTrue();
+        await Assert.That(earcut.Triangulate(holes, holeStarts).IsEmpty).IsFalse();
+
+        // Diamonds that touch in rows leave no ear until the ring is cut up.
+        var (diamonds, diamondStarts) = Join([Square(0, 0, 12),
+            .. Enumerable.Range(0, 36).Select(i => (X: 2 * (i % 6), Y: 2 * (i / 6))).Select(at => (WorldPoint[])
+                [P(at.X + 1, at.Y), P(at.X + 2, at.Y + 1), P(at.X + 1, at.Y + 2), P(at.X, at.Y + 1)])]);
+        await Assert.That(earcut.Triangulate(diamonds, diamondStarts, 235_000).IsEmpty).IsTrue();
+        await Assert.That(earcut.Triangulate(diamonds, diamondStarts).IsEmpty).IsFalse();
     }
 
     [Test]
@@ -297,8 +465,27 @@ public class PolygonFillTests
         WorldPoint[] eight = [P(0, 0), P(1, 1), P(1, 0), P(0, 1)];
         var triangles = Fill(fill, eight);
         await Assert.That(fill.UsedTrapezoids).IsTrue();
+        // Each trapezoid here ends in a point: one triangle.
+        await Assert.That(triangles.Length).IsEqualTo(4 * 3);
         await Assert.That(Area(triangles)).IsEqualTo(0.5).Within(1e-12);
         await Assert.That(Mismatch(new Random(Seed), [eight], triangles)).IsNull();
+    }
+
+    // 0.7 + (0.1 - 0.7) is not 0.1.
+    [Test]
+    public async Task A_Trapezoids_Corner_At_A_Point_Of_A_Ring_Is_That_Point_Exactly()
+    {
+        var triangles = Fill(new PolygonFill(), [P(0.7, 0), P(0.1, 1), P(0.9, 1), P(0.3, 0)]);
+
+        await Assert.That(triangles).Contains(P(0.1, 1));
+    }
+
+    // A point on an edge is told by the side the ray goes to.
+    [Test]
+    public async Task The_Even_Odd_Ray_Goes_Towards_Greater_X()
+    {
+        await Assert.That(EvenOdd.Crosses(1, 0, 1, 2, 0, 1)).IsTrue();
+        await Assert.That(EvenOdd.Crosses(1, 0, 1, 2, 2, 1)).IsFalse();
     }
 
     [Test]
@@ -705,10 +892,14 @@ public class PolygonFillTests
         await Assert.That(fill.UsedTrapezoids).IsFalse();
     }
 
+    // Every horizontal line crosses every tooth. Of 1600 teeth the sweep for
+    // where the rings meet is done, and the cutting uses up the rest; of 3000
+    // that sweep alone does.
     [Test]
-    public async Task A_Comb_Of_Too_Many_Teeth_Is_Given_Up_On_And_A_Smaller_One_Filled()
+    [Arguments(1600)]
+    [Arguments(3000)]
+    public async Task A_Comb_Of_Too_Many_Teeth_Is_Given_Up_On_And_A_Smaller_One_Filled(int teeth)
     {
-        // Every horizontal line crosses every tooth.
         static WorldPoint[] Comb(int teeth)
         {
             var rng = new Random(Seed);
@@ -720,8 +911,14 @@ public class PolygonFillTests
         var fill = new PolygonFill();
         var small = Comb(400);
         await Assert.That(Area(Fill(fill, small))).IsEqualTo(RingArea(small)).Within(1e-9);
-        await Assert.That(fill.Triangulate(Comb(3000), [], out bool tooTangled).Length).IsEqualTo(0);
-        await Assert.That(tooTangled).IsTrue();
+
+        var large = Comb(teeth);
+        fill.Start(large, []);
+        bool done = fill.Continue(large, [], PolygonFill.MaxWork);
+
+        await Assert.That(done).IsTrue();
+        await Assert.That(fill.TooTangled).IsTrue();
+        await Assert.That(fill.Triangles.Length).IsEqualTo(0);
     }
 
     [Test]
@@ -762,7 +959,10 @@ public class PolygonFillTests
         foreach (int step in new[] { 1, 50, 1000 })
         {
             fill.Start(points, starts);
-            while (!fill.Continue(points, starts, step)) { }
+            int parts = 1;
+            while (!fill.Continue(points, starts, step)) parts++;
+            // Holding each hole against each ring takes its turn too.
+            if (step == 1) await Assert.That(parts).IsGreaterThan(100 * 100);
             await Assert.That(fill.Triangles.SequenceEqual(whole)).IsTrue().Because($"steps of {step}");
         }
     }

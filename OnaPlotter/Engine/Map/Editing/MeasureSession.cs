@@ -257,7 +257,6 @@ public sealed class MeasureSession : IEditSession
     public bool BeginDrag(int index)
     {
         if (!IsActive || !IsDraggable(index)) return false;
-        BeginEdit();
         MeasurePoint p = _points[index];
         _drag.Begin(index, p.Lat, p.Lon);
         Version++;
@@ -296,7 +295,7 @@ public sealed class MeasureSession : IEditSession
         return true;
     }
 
-    // A structural edit or a new drag starts by ending a drag in progress.
+    // A structural edit starts by ending a drag in progress.
     private void BeginEdit() => EndDrag();
 
     private void StartFresh()

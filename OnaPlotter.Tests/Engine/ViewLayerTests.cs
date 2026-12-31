@@ -601,6 +601,22 @@ public class ViewLayerTests
     }
 
     [Test]
+    public async Task A_Closed_Page_Hears_Nothing_More()
+    {
+        var r = new ViewRig();
+        await r.Calls();
+        r.Page.Calls.Clear();
+
+        r.View.ClosePage();
+        r.View.SetFollow(true);
+        r.Fix();
+        r.Drag(500, 400, 600, 400);
+        await r.Debounced();
+
+        await Assert.That(r.Page.Calls).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Page_Callback_That_Throws_Is_Logged_Not_Thrown()
     {
         var r = new ViewRig();

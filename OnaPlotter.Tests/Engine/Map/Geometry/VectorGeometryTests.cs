@@ -167,6 +167,21 @@ public class VectorGeometryTests
     // --- CogVector ---
 
     [Test]
+    [Arguments(double.NaN, null)]
+    [Arguments(null, double.PositiveInfinity)]
+    public async Task CogVector_ANonFiniteCourseOrSpeed_Throws_EvenWithoutTheOther(double? cogRad, double? sogMs)
+    {
+        await Assert.That(() => new CogVector().Update(Kiel, Pos(Kiel, cogRad, sogMs), 10)).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    public async Task CurrentArrow_AnEndlessDrift_Throws()
+    {
+        var current = new FrameCurrentArrow(Kiel.Lat, Kiel.Lon, 1, double.PositiveInfinity);
+        await Assert.That(() => new CurrentArrow().Update(Kiel, current)).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
     public async Task CogVector_NullCog_NullSog_OrBelowTenthOfAMetrePerSecond_IsHidden()
     {
         var north = new GeoPosition(47, 8);

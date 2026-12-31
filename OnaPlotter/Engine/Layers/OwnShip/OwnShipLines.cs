@@ -76,7 +76,8 @@ internal sealed class OwnShipLines : IDisposable
     private double _ringsPerWorld;
     private double _ringsStray;
     private Rgba _ringsColor;
-    private float[] _records = new float[(CourseLineGeometry.RingSegments + 1) * LineRecord.Floats];
+    // Room for the longest figure: the bearing line and the arrival ring.
+    private readonly float[] _records = new float[(CourseLineGeometry.RingSegments + 1) * LineRecord.Floats];
 
     public OwnShipLines(SceneBuffers scene)
     {
@@ -139,7 +140,6 @@ internal sealed class OwnShipLines : IDisposable
         int n = 1;
         if (ring.Length > 1)
         {
-            Grow(n + ring.Length - 1);
             n += Polylines.WriteRecords(ring, o, ArrivalWidthPx, ArrivalDashPx, ArrivalDashPx,
                 bearing.WithOpacity(stopping ? StoppingOpacity : ArrivalOpacity), _records.AsSpan(n * LineRecord.Floats));
         }
@@ -224,16 +224,8 @@ internal sealed class OwnShipLines : IDisposable
     private void Line(int index, WorldPoint origin, WorldPoint a, WorldPoint b, float length, float widthPx, float dashPx,
         float gapPx, Rgba color)
     {
-        Grow(index + 1);
         LineRecord.Write(_records.AsSpan(index * LineRecord.Floats), (float)(a.X - origin.X), (float)(a.Y - origin.Y),
             (float)(b.X - origin.X), (float)(b.Y - origin.Y), length, widthPx, dashPx, gapPx, color);
-    }
-
-    // Grows the buffer to hold `records`, keeping what is written.
-    private void Grow(int records)
-    {
-        int floats = records * LineRecord.Floats;
-        Buffers.EnsureCapacityKeeping(ref _records, floats);
     }
 
     /// <summary>Destroys the batches.</summary>

@@ -315,12 +315,18 @@ public class NotesAndPinsTests
         rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         var pin = rig.Layer.SearchPin;
         rig.Bridge.Frame();
-        double still = Width(rig), start = rig.Bridge.Clock;
+        double still = Width(rig), tall = rig.Records(pin.Batch)[QuadRecord.OffsetH], start = rig.Bridge.Clock;
         await Assert.That(rig.Sprite(pin.Batch).Shape).IsEqualTo(SpriteShape.SearchPin);
         await Assert.That(rig.Bridge.Batches[pin.Batch.Value].Slot).IsEqualTo(SceneSlot.Icons);
 
-        rig.Bridge.WakeFrame(SearchPinLayer.PulseMs / 2 - GlEngineHost.PulseIntervalMs);
+        // It swells and fades together.
+        rig.Bridge.WakeFrame(SearchPinLayer.PulseMs / 4 - GlEngineHost.PulseIntervalMs);
+        double pulse = (Width(rig) / still - 1) / 0.15;
+        await Assert.That(pulse).IsBetween(0.1, 0.9);
+        await Assert.That((double)rig.Color(pin.Batch, QuadRecord.Color).A).IsEqualTo(255 * (1 - 0.2 * pulse)).Within(1);
+        rig.Bridge.WakeFrame(SearchPinLayer.PulseMs / 4 - GlEngineHost.PulseIntervalMs);
         await Assert.That(Width(rig) / still).IsEqualTo(1.15).Within(1e-5);
+        await Assert.That(rig.Records(pin.Batch)[QuadRecord.OffsetH] / tall).IsEqualTo(1.15).Within(1e-5);
         await Assert.That(rig.Color(pin.Batch, QuadRecord.Color)).IsEqualTo(Rgba.White.WithOpacity(0.8));
         rig.Bridge.WakeFrame(SearchPinLayer.PulseMs / 2 - GlEngineHost.PulseIntervalMs);
         await Assert.That(Width(rig)).IsEqualTo(still).Within(1e-5);
@@ -367,6 +373,39 @@ public class NotesAndPinsTests
         await Assert.That(rig.Has(rig.Layer.SearchPin.Batch)).IsTrue();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsFalse();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Resting_Search_Pin_Follows_The_Theme_There_And_Back()
+    {
+        var rig = new AnnotationRig(reducedMotion: true);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.Bridge.Settle();
+        var pin = rig.Layer.SearchPin.Batch;
+        var day = rig.Sprite(pin).Stroke;
+
+        // Back to day, whose picture the atlas still holds.
+        foreach (var stroke in new[] { new Rgba(80, 30, 10, 255), day })
+        {
+            rig.Bridge.Colors[SearchPinLayer.StrokeToken] = stroke.Packed;
+            rig.Host.Theme.Refresh();
+            rig.Bridge.Settle();
+            await Assert.That(rig.Sprite(pin).Stroke).IsEqualTo(stroke);
+        }
+    }
+
+    [Test]
+    public async Task The_Search_Pin_Stays_On_Its_Place_Across_The_Antimeridian()
+    {
+        var rig = new AnnotationRig(lon: 179.999, reducedMotion: true);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, 179.999, 14);
+        rig.Bridge.Settle();
+
+        rig.Host.MoveCamera(static (cam, to) => cam.JumpTo(to), Projection.ToWorld(AnnotationRig.Lat, -179.999));
+        rig.Bridge.Settle();
+
+        var at = rig.QuadPoints(rig.Layer.SearchPin.Batch).Single();
+        await Assert.That(at.X).IsBetween(0, 512);
     }
 
     [Test]

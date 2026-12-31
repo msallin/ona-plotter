@@ -286,7 +286,7 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
             _lineTester.Begin(_host.Camera, e.Position, e.Pointer);
             tool.Session.Tap(lat, lon, tool.IsOnLine(_lineTester));
         }
-        Refresh();
+        _host.RequestFrame();
     }
 
     // The position under a screen point, on the map at its edges.

@@ -63,6 +63,26 @@ public class EditGeometryTests
     }
 
     [Test]
+    [Arguments(1.6 + 720, 1)]
+    [Arguments(0.4 + 720, 0)]
+    [Arguments(0.4 - 720, 0)]
+    public async Task NearestLeg_FindsTheSameLegForATapGivenWorldsAway(double lon, int leg)
+    {
+        // Longitudes are not wrapped: two turns of the globe on, the same place.
+        V[] route = [new(0, 0), new(0, 1), new(0, 2)];
+        await Assert.That(EditGeometry.NearestLeg<V>(route, 0.1, lon)).IsEqualTo(leg);
+    }
+
+    [Test]
+    public async Task NearestLeg_FindsALongSlantedLegWhoseNearEndLiesInTheNextCopy()
+    {
+        // Across most of an ocean, from far north to far south; the tap is
+        // nearer its southern end going on east than any part of it going back.
+        V[] route = [new(84, 90), new(-84, -92), new(-84, -100)];
+        await Assert.That(EditGeometry.NearestLeg<V>(route, -84, 17)).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task NearestLeg_JudgesInMercatorNotDegrees()
     {
         // At 60 N a degree of longitude is half a degree of latitude on the

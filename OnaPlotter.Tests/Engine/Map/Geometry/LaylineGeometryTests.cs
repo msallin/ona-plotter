@@ -151,6 +151,29 @@ public class LaylineGeometryTests
     }
 
     [Test]
+    [Arguments(double.NaN, 10.30)]
+    [Arguments(54.45, double.NaN)]
+    public async Task A_Bad_Waypoint_Leaves_The_Lines_Where_They_Were(double wpLat, double wpLon)
+    {
+        var l = new LaylineGeometry();
+        l.Update(Boat, WithWaypoint);
+        var drawn = l.BoatStarboard;
+        var moved = new GeoPosition(54.33, 10.14);
+        await Assert.That(() => l.Update(moved, new FrameLaylines(54.33, 10.14, 0.3, 0.75, wpLat, wpLon)))
+            .Throws<ArgumentOutOfRangeException>();
+        await Assert.That(l.BoatStarboard).IsEqualTo(drawn);
+    }
+
+    [Test]
+    public async Task With_No_Tacking_Angle_Both_Laylines_Head_Into_The_Wind()
+    {
+        var l = new LaylineGeometry();
+        l.Update(Boat, new FrameLaylines(Boat.Lat, Boat.Lon, 0, 0, null, null));
+        await AssertBearingAndLength(l.BoatStarboard, 0);
+        await AssertBearingAndLength(l.BoatPort, 0);
+    }
+
+    [Test]
     public async Task Property_MatchesTheReferenceLaylines()
     {
         // Random sailing, wind shifts, waypoints coming and going and the

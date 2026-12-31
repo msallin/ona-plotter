@@ -142,6 +142,7 @@ public class HitTesterTests
     [Arguments(429.0, 300.0, true, 0.0)]    // within the 60 px width
     [Arguments(431.0, 300.0, false, 0.0)]   // wider than 44: no pad
     [Arguments(400.0, 321.0, true, 11.0)]   // 20 px tall: padded to 44
+    [Arguments(400.0, 322.0, true, 12.0)]   // the pad's own edge
     [Arguments(400.0, 323.0, false, 0.0)]
     public async Task Icon_LargeSprite_KeepsItsOwnRectOnTheLongSide(double x, double y, bool hit, double distance)
     {
@@ -162,6 +163,16 @@ public class HitTesterTests
         await Assert.That(tester.Result.DistancePx).IsEqualTo(0.0).Within(Eps);
         tester.Begin(camera, new ScreenPoint(400, 303), PointerKind.Touch);
         await Assert.That(tester.TestIcon(Vessel, W(camera, 400, 300), pin)).IsFalse();
+    }
+
+    [Test]
+    public async Task Icon_RectBesideItsAnchor()
+    {
+        // A flag flown to the right of its point: the rect is centred 100 px on.
+        var camera = Camera();
+        var tester = Query(camera, 500, 300);
+        await Assert.That(tester.TestIcon(Vessel, W(camera, 400, 300), new IconRect(100, 0, 20, 20))).IsTrue();
+        await Assert.That(tester.Result.DistancePx).IsEqualTo(0.0).Within(Eps);
     }
 
     [Test]
@@ -325,6 +336,25 @@ public class HitTesterTests
         tester.TestPlacedPolyline(Route, [W(camera, 100, 500), W(camera, 700, 500)], 0, 36, 2);
         tester.TestPlacedPolyline(later, [W(camera, 100, 520), W(camera, 700, 520)], 0, 36, 2);
         await Assert.That(tester.Result.Target).IsEqualTo(Route);
+    }
+
+    [Test]
+    public async Task PlacedLine_ReportsTheFirstOfTwoSegmentsEquallyNear()
+    {
+        // The touch is beyond the turn, nearest the point both legs share.
+        var camera = Camera();
+        var tester = Query(camera, 410, 510);
+        await Assert.That(tester.TestPlacedPolyline(Route, [W(camera, 100, 500), W(camera, 400, 500), W(camera, 400, 200)], 0, 36, 2)).IsTrue();
+        await Assert.That(tester.Result.Segment).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Line_IsNotHitInTheGapABrokenPointLeaves()
+    {
+        var camera = Camera();
+        var tester = Query(camera, 400, 300);
+        WorldPoint[] broken = [W(camera, 100, 300), W(camera, 200, 300), new(double.NaN, 0.5), W(camera, 600, 300), W(camera, 700, 300)];
+        await Assert.That(tester.TestPolyline(Route, broken, 2)).IsFalse();
     }
 
     [Test]

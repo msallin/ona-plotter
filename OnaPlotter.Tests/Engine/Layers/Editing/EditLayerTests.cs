@@ -143,6 +143,8 @@ public class EditLayerTests
         }
 
         public int Lines(EditTool tool) => Lines(tool.LineBatch);
+        public ScreenPoint[] LineStarts(BatchHandle batch) => Points(batch, LineRecord.Floats, LineRecord.X0);
+        public ScreenPoint[] LineEnds(BatchHandle batch) => Points(batch, LineRecord.Floats, LineRecord.X1);
         public static string[] Texts(EditTool tool, LabelLook look) =>
             [.. ((ILabelSource)tool).LabelCandidates.ToArray().Where(l => l.Look == look).Select(l => l.Text)];
     }
@@ -450,6 +452,11 @@ public class EditLayerTests
         await Assert.That(rig.Edit.GetEditRouteState()).IsNull();
         await Assert.That(rig.Edit.GetPolygonEditCoords()).IsNull();
         await Assert.That(rig.Host.Gestures.DoubleTapZoomEnabled).IsTrue();
+
+        // They stop an edit already open, too.
+        rig.Load(route: true, rig.Path((200, 300), (500, 300)));
+        await Assert.That(() => rig.Edit.LoadRouteForEdit([[1]])).Throws<ArgumentException>();
+        await Assert.That(rig.Route.IsActive).IsFalse();
     }
 
     [Test]
@@ -852,6 +859,145 @@ public class EditLayerTests
         }
     }
 
+    // Size and edge width of each sprite of a tool's marks.
+    private static (double Size, double Edge)[] Sprites(Rig rig, EditTool tool) =>
+        [.. Enumerable.Range(0, rig.Quads(tool.MarkBatch))
+            .Select(i => rig.Quad(tool.MarkBatch, i))
+            .Where(quad => BitConverter.SingleToInt32Bits(quad[QuadRecord.Texture]) != QuadRecord.GlyphTexture)
+            .Select(quad =>
+            {
+                var spec = rig.SpriteSpecOf(quad);
+                return (spec[1], spec[2]);
+            })];
+
+    [Test]
+    public async Task A_Handle_Is_A_Disc_On_Its_Shadow_And_A_Drag_Leaves_A_Ghost_Where_It_Was()
+    {
+        var rig = new Rig();
+        rig.Load(route: true, rig.Path((200, 300), (500, 300)));
+        var tool = rig.Edit.RouteTool;
+        (double, double) shadow = (26, 2), disc = (22, 2), ghost = (20, 0);
+        await Assert.That(Sprites(rig, tool)).IsEquivalentTo([shadow, disc, shadow, disc], CollectionOrdering.Matching);
+
+        rig.Down(500, 300);
+        rig.Move(500, 400);
+        await Assert.That(Sprites(rig, tool)).Contains(ghost);
+        rig.Up(500, 400);
+
+        await Assert.That(Sprites(rig, tool)).DoesNotContain(ghost);
+    }
+
+    [Test]
+    public async Task A_Point_Of_The_Ruler_Is_A_Dot_And_The_Boats_Is_A_Ring()
+    {
+        var rig = new Rig();
+        rig.Edit.SetBoatPosition(Lat, Lon);
+        var mark = rig.At(700, 384);
+        rig.Do(e => e.MeasureFromVesselTo(mark[0], mark[1]));
+
+        // Each over its dark edge.
+        await Assert.That(Sprites(rig, rig.Edit.RulerTool))
+            .IsEquivalentTo([(13.0, 1.0), (9.0, 3.0), (13.0, 1.0), (12.0, 0.0)], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task The_Mouse_Takes_A_Ruler_Point_By_Its_Dot_And_A_Click_On_A_Leg_Splits_It()
+    {
+        var rig = new Rig();
+        rig.Do(e => e.SetMeasureMode(true));
+        rig.Tap(200, 300);
+        rig.Tap(600, 300);
+
+        rig.Drag((605, 303), (605, 403));
+        var end = rig.Measure.Points[1];
+        await IsAt(rig.On(end.Lat, end.Lon), 600, 400);
+
+        rig.Tap(400, 351);
+        await Assert.That(rig.Measure.Count).IsEqualTo(3);
+        await IsAt(rig.On(rig.Measure.Points[1].Lat, rig.Measure.Points[1].Lon), 400, 351);
+    }
+
+    [Test]
+    public async Task With_A_Route_And_A_Region_Open_The_Routes_Point_Is_The_One_Dragged()
+    {
+        var rig = new Rig();
+        var shared = rig.Path((200, 300), (500, 300), (500, 500));
+        rig.Load(route: true, shared);
+        rig.Load(route: false, shared);
+
+        rig.Drag((200, 300), (200, 400));
+
+        var region = rig.Edit.GetPolygonEditCoords()![0];
+        await Assert.That(region[0]).IsEqualTo(shared[0][0]).Within(1e-9);
+        await Assert.That(rig.Route.Vertices[0].Lat).IsNotEqualTo(shared[0][0]);
+    }
+
+    [Test]
+    public async Task The_Mouse_Takes_A_Polygons_Corner_Anywhere_On_Its_Handle()
+    {
+        var rig = new Rig();
+        rig.Load(route: false, rig.Path((200, 300), (500, 300), (500, 500)));
+
+        var to = rig.At(200, 400);
+        rig.Drag((209, 300), (209, 400));
+
+        var corner = rig.Edit.GetPolygonEditCoords()![0];
+        await Assert.That(corner[0]).IsEqualTo(to[0]).Within(1e-9);
+        await Assert.That(corner[1]).IsEqualTo(to[1]).Within(1e-9);
+    }
+
+    [Test]
+    public async Task Handles_Show_Their_Own_Picture_After_The_Sprite_Atlas_Grew()
+    {
+        var rig = new Rig();
+        rig.Load(route: true, rig.Path((200, 300), (500, 300)));
+        var marks = rig.Edit.RouteTool.MarkBatch;
+        int Discs() => Enumerable.Range(0, rig.Quads(marks))
+            .Count(i => rig.Bridge.AtlasEntryAt(rig.Quad(marks, i)[QuadRecord.U0], rig.Quad(marks, i)[QuadRecord.V0]) >= 0
+                && rig.SpriteSpecOf(rig.Quad(marks, i))[1] == EditLook.HandlePx - 2);
+        await Assert.That(Discs()).IsEqualTo(2);
+        long version = rig.Host.Atlas.Version;
+
+        for (int i = 0; i < 100; i++)
+            rig.Host.Atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 100 + i, 0, Rgba.White, Rgba.Transparent));
+        rig.Host.RequestFrame();
+        rig.Run();
+
+        await Assert.That(rig.Host.Atlas.Version).IsNotEqualTo(version);
+        await Assert.That(Discs()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Polygon_Is_Faint_While_Open_And_Filled_Between_Its_Corners_Once_Closed()
+    {
+        var rig = new Rig();
+        var tool = (PolygonEditTool)rig.Edit.PolygonTool;
+        rig.Do(e => e.StartPolygonEdit());
+        rig.Tap(200, 300);
+        rig.Tap(500, 300);
+        float open = rig.Line(tool.LineBatch)[LineRecord.Color];
+
+        rig.Tap(500, 600);
+
+        await Assert.That(rig.Line(tool.LineBatch)[LineRecord.Color]).IsNotEqualTo(open);
+        var corners = rig.Points(tool.FillBatch, TriangleVertex.Floats, TriangleVertex.X)
+            .Select(c => (Math.Round(c.X), Math.Round(c.Y)));
+        await Assert.That(corners).IsEquivalentTo([(200.0, 300.0), (500.0, 300.0), (500.0, 600.0)]);
+    }
+
+    [Test]
+    public async Task A_Frame_That_Changes_No_Bearing_Of_The_Ruler_Asks_For_No_Drawing()
+    {
+        var rig = new Rig();
+        var frame = new FramePayload(null, null, null, null, null, new ShownReference(NorthReference.Magnetic, 0.1), default);
+        rig.Do(e => e.SetMeasureMode(true));
+        rig.Do(e => e.ApplyFrame(frame));
+
+        rig.Edit.ApplyFrame(frame);
+
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
     [Test]
     public async Task Disposed_It_Leaves_Nothing_Behind()
     {
@@ -868,6 +1014,150 @@ public class EditLayerTests
         await Assert.That(rig.Host.Gestures.DoubleTapZoomEnabled).IsTrue();
         await Assert.That(rig.Crosshairs).IsEquivalentTo([true, false], CollectionOrdering.Matching);
         await Assert.That(rig.Edit.Measure.Count).IsEqualTo(2);
+    }
+
+    // --- What a tool draws again, and where --------------------------------------------------
+
+    private static int Discs(Rig rig, EditTool tool) => Sprites(rig, tool).Count(s => s.Size == 22);
+
+    [Test]
+    public async Task The_Ghost_Ring_Is_Dashes_Round_Where_The_Drag_Started()
+    {
+        var rig = new Rig();
+        rig.Load(route: true, rig.Path((200, 300), (500, 300)));
+        rig.Down(500, 300);
+        rig.Move(500, 500);
+
+        // After the line from the ghost: 7 dashes, 2 px long, 9 px out, the first due east.
+        var tool = rig.Edit.RouteTool;
+        var from = rig.LineStarts(tool.GuideBatch)[1..];
+        var to = rig.LineEnds(tool.GuideBatch)[1..];
+        await Assert.That(from.Length).IsEqualTo(7);
+        for (int k = 0; k < from.Length; k++)
+        {
+            var middle = new ScreenPoint((from[k].X + to[k].X) / 2 - 500, (from[k].Y + to[k].Y) / 2 - 300);
+            var dash = to[k] - from[k];
+            double turn = 2 * Math.PI * k / 7;
+            await Assert.That(Math.Sqrt(dash.X * dash.X + dash.Y * dash.Y)).IsEqualTo(2).Within(0.05);
+            await Assert.That(middle.X).IsEqualTo(9 * Math.Cos(turn)).Within(0.15);
+            await Assert.That(Math.Abs(middle.Y)).IsEqualTo(Math.Abs(9 * Math.Sin(turn))).Within(0.15);
+        }
+    }
+
+    [Test]
+    public async Task A_Pan_Or_A_Zoom_Within_The_Region_Writes_Nothing_And_Leaving_It_Writes_Anew()
+    {
+        var rig = new Rig();
+        var tool = rig.Edit.RouteTool;
+        // The region is 1.5 view diagonals (1920 px) each way of the centre.
+        rig.Load(route: true, rig.Path((512, 384), (2412, 384), (2452, 384), (512, 2284), (512, 2324)));
+        await Assert.That(Discs(rig, tool)).IsEqualTo(3);
+        var marks = rig.Records(tool.MarkBatch);
+        var line = rig.Records(tool.LineBatch);
+
+        // Half a diagonal short of its edge, and up to four times zoomed in.
+        rig.Pan(600, 0);
+        rig.Run();
+        rig.Pan(-600, 0);
+        rig.Host.MoveCamera(static (camera, zoom) => camera.ZoomAround(camera.ViewportCenter, zoom), 16.0);
+        rig.Run();
+        await Assert.That(rig.Records(tool.MarkBatch)).IsSameReferenceAs(marks);
+        await Assert.That(rig.Records(tool.LineBatch)).IsSameReferenceAs(line);
+
+        rig.Host.MoveCamera(static (camera, zoom) => camera.ZoomAround(camera.ViewportCenter, zoom), 16.1);
+        rig.Run();
+        await Assert.That(Discs(rig, tool)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Panned_Out_Of_The_Region_The_Handles_Around_The_New_View_Are_Drawn()
+    {
+        var rig = new Rig();
+        var tool = rig.Edit.RouteTool;
+        rig.Load(route: true, rig.Path((512, 384), (2452, 384), (512, 2324)));
+        await Assert.That(Discs(rig, tool)).IsEqualTo(1);
+
+        rig.Pan(-700, 0);
+        rig.Run();
+        await Assert.That(Discs(rig, tool)).IsEqualTo(2);
+
+        rig.Pan(700, -700);
+        rig.Run();
+        await Assert.That(Discs(rig, tool)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Handle_Drawn_In_The_Next_World_Is_Dragged_There()
+    {
+        var rig = new Rig(lat: -17, lon: -179.99, zoom: 12);
+        rig.Do(e => e.LoadRouteForEdit([[-17, 179.95], [-17, -179.95]]));
+        var from = rig.LineStart(rig.Edit.RouteTool.LineBatch);
+
+        rig.Drag((from.X, from.Y), (from.X, from.Y + 100));
+
+        await Assert.That(rig.Route.Vertices[0].Lat).IsLessThan(-17);
+        await Assert.That(rig.Route.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Without_Its_First_Point_A_Route_Over_The_Date_Line_Stays_In_View()
+    {
+        var rig = new Rig(lat: -17, lon: -179.99, zoom: 12);
+        rig.Do(e => e.LoadRouteForEdit([[-17, 179.95], [-17, -179.97], [-17, -179.95]]));
+
+        rig.Do(e => e.RemoveRouteEditWaypoint(0));
+
+        await Assert.That(rig.LineStart(rig.Edit.RouteTool.LineBatch).X).IsBetween(0, 1024);
+    }
+
+    [Test]
+    public async Task A_Second_Tap_Before_The_Frame_Meets_The_Handle_The_First_Made()
+    {
+        var rig = new Rig();
+        rig.Do(e => e.StartRouteEdit());
+
+        for (int i = 0; i < 2; i++)
+        {
+            rig.Bridge.Clock += 1000;
+            rig.Bridge.Pointer(PointerEventType.Down, 7, 300, 300, PointerKind.Mouse);
+            rig.Bridge.Pointer(PointerEventType.Up, 7, 300, 300, PointerKind.Mouse, buttons: 0);
+        }
+        rig.Run();
+
+        await Assert.That(rig.Route.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Click_Beside_The_Rulers_Line_Or_Its_Only_Point_Appends()
+    {
+        var rig = new Rig();
+        rig.Do(e => e.SetMeasureMode(true));
+        rig.Tap(200, 300);
+        // Past the dot, within the width a line takes a click in.
+        rig.Tap(210, 300);
+        await Assert.That(rig.Measure.Count).IsEqualTo(2);
+
+        rig.Tap(600, 500);
+
+        await IsAt(rig.On(rig.Measure.Points[^1].Lat, rig.Measure.Points[^1].Lon), 600, 500);
+    }
+
+    [Test]
+    public async Task Each_Tool_Draws_Its_Marks_Over_Its_Guides_And_The_Routes_Line_Is_Over_The_Rulers()
+    {
+        var rig = new Rig();
+        rig.Load(route: true, rig.Path((200, 300), (500, 300)));
+        rig.Do(e => e.SetMeasureMode(true));
+        rig.Tap(200, 500);
+        rig.Tap(500, 500);
+        rig.Down(500, 500);
+        rig.Move(500, 600);
+
+        var (route, ruler) = (rig.Edit.RouteTool, rig.Edit.RulerTool);
+        int Drawn(BatchHandle batch) => Array.IndexOf(rig.Bridge.DrawOrder, batch.Value);
+        await Assert.That(Drawn(ruler.MarkBatch)).IsGreaterThan(Drawn(ruler.GuideBatch));
+        await Assert.That(Drawn(route.LineBatch)).IsGreaterThan(Drawn(ruler.LineBatch));
+        rig.Up(500, 600);
     }
 
     // --- On the page's chart ----------------------------------------------------------------
@@ -947,12 +1237,29 @@ public class EditLayerTests
         rig.Tap(at.X + 300, at.Y);
 
         await Assert.That(rig.Edit.Measure.Points.ToArray().Select(p => p.IsVessel)).IsEquivalentTo([true, false], CollectionOrdering.Matching);
+        await Assert.That(rig.Notices).IsEmpty();
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("83°M / ");
 
         rig.Frame(stale: true, north: new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad));
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("--° / ");
         rig.Tap(at.X, at.Y);
         await Assert.That(rig.Edit.Measure.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Tap_On_The_Boat_Without_A_Fix_Adds_Nothing_And_Says_So()
+    {
+        var rig = new PageRig();
+        rig.Frame();
+        var at = rig.Session.Host!.Camera.WorldToScreen(Projection.ToWorld(Lat, Lon));
+        rig.Edits.IsActive = true;
+        rig.Session.Layers.Edit.SetMeasureMode(true);
+        rig.Frame(stale: true);
+
+        rig.Tap(at.X, at.Y);
+
+        await Assert.That(rig.Edit.Measure.Count).IsEqualTo(0);
+        await Assert.That(rig.Notices).IsEquivalentTo([EditLayer.NoFixNotice]);
     }
 
     [Test]

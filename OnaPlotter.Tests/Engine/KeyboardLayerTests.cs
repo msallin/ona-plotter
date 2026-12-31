@@ -27,6 +27,14 @@ public class KeyboardLayerTests
         r.Bridge.Settle(200);
         await Assert.That(Px(r.Cam.WorldToScreen(below), r.Cam.ViewportCenter)).IsLessThan(1e-6);
 
+        foreach (var (key, x) in new[] { (KeyboardLayer.ArrowLeft, -W / 5), (KeyboardLayer.ArrowRight, W / 5) })
+        {
+            var side = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + x, H / 2));
+            keys.Press(key);
+            r.Bridge.Settle(200);
+            await Assert.That(Px(r.Cam.WorldToScreen(side), r.Cam.ViewportCenter)).IsLessThan(1e-6);
+        }
+
         var right = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + W, H / 2));
         keys.Press(KeyboardLayer.ArrowRight, shift: true);
         r.Bridge.Settle(200);

@@ -262,11 +262,14 @@ public class DangerLabelsTests
         var camera = Camera(width: 100, height: 40);
         var (placer, _) = Single(camera,
             At(camera, 1, LabelPriority.Danger, 50, 20, symbol: 400),
-            At(camera, 2, LabelPriority.Danger, 10, 2));
+            At(camera, 2, LabelPriority.Danger, 10, 2),
+            At(camera, 3, LabelPriority.Danger, 10, 35));
         placer.Tick(0);
         var second = Box(camera, Label(placer, 2));
         await Assert.That(second.Left).IsEqualTo(10.0).Within(1e-4);
         await Assert.That(second.Top).IsEqualTo(2.0).Within(1e-4);
+        // One that sticks out below is brought into view, and no further.
+        await Assert.That(Box(camera, Label(placer, 3)).Bottom).IsEqualTo(40.0).Within(1e-4);
     }
 
     [Test]
@@ -439,6 +442,317 @@ public class DangerLabelsTests
         placer.Tick(0);
         await Assert.That(Box(camera, Label(placer, 5)).Top).IsEqualTo(357.0).Within(1e-4);
         await Assert.That(Keys(placer)).Contains(99);
+    }
+
+    // ---- The stage on its own ----
+
+    // A label anchored at the middle of the screen, which is exact, its box
+    // (dx, dy) from there.
+    private static LabelCandidate Mid(MapCamera camera, long key, float dx = 0, float dy = 0, float w = 80,
+        LabelPriority priority = LabelPriority.Danger) =>
+        new(key, camera.Center, dx, dy + H / 2, LabelAlign.Right, priority, LabelLook.Name, FakeLabelMetrics.Text(key, w, H), 0);
+
+    private static DangerLabels Stage(MapCamera camera, params ILabelSource[] sources)
+    {
+        var stage = new DangerLabels();
+        Run(stage, camera, sources);
+        return stage;
+    }
+
+    private static void Run(DangerLabels stage, MapCamera camera, params ILabelSource[] sources) =>
+        stage.Run(camera, [.. sources], Metrics);
+
+    private static PlacedLabel Label(DangerLabels stage, long key) => stage.Placed.ToArray().Single(p => p.Key == key);
+
+    private static (double Left, double Top) Corner(MapCamera camera, DangerLabels stage, long key)
+    {
+        var box = Box(camera, Label(stage, key));
+        return (Math.Round(box.Left, 2), Math.Round(box.Top, 2));
+    }
+
+    private static LabelCandidate SymbolAt(MapCamera camera, long key, double x, double y, float size,
+        LabelPriority priority = LabelPriority.Danger) =>
+        LabelCandidate.SymbolOnly(key, camera.ScreenToWorld(new ScreenPoint(x, y)), priority, size);
+
+    private static LabelBox Probe(double x, double y) => new(x - 1, y - 1, x + 1, y + 1, LabelLayout.NoOwner);
+
+    private static async Task KeepsOff(DangerLabels stage, MapCamera camera, LabelBox probe)
+    {
+        var grid = new LabelGrid();
+        grid.Reset(camera.ViewportWidth, camera.ViewportHeight);
+        stage.AddObstaclesTo(grid);
+        await Assert.That(stage.BlocksLower(probe, LabelLayout.NoOwner)).IsTrue();
+        await Assert.That(grid.Overlaps(probe, LabelLayout.NoOwner)).IsTrue();
+    }
+
+    [Test]
+    public async Task LowerLabels_AreKeptOffSymbolsLabelsLabelsOverOthersAndLeaders()
+    {
+        var camera = Camera();
+        foreach (var priority in new[] { LabelPriority.Distress, LabelPriority.Danger })
+        {
+            await KeepsOff(Stage(camera, new FakeLabelSource(SymbolAt(camera, 1, 400, 300, 20, priority))), camera, Probe(400, 300));
+            await KeepsOff(Stage(camera, new FakeLabelSource(At(camera, 1, priority, 400, 300))), camera, Probe(440, 307));
+        }
+        // The second of two on one spot moves down, and its leader runs there.
+        var stacked = new FakeLabelSource(At(camera, 1, LabelPriority.Danger, 400, 300, dx: 12, dy: -7),
+            At(camera, 2, LabelPriority.Danger, 400, 300, dx: 12, dy: -7));
+        await KeepsOff(Stage(camera, stacked), camera, Probe(406, 305));
+        // No room beside or below: the third, wider, lies over the first.
+        var small = Camera(width: 100, height: 40);
+        var over = new FakeLabelSource(At(small, 1, LabelPriority.Danger, 10, 2), At(small, 2, LabelPriority.Danger, 10, 2),
+            At(small, 3, LabelPriority.Danger, 10, 2, w: 90));
+        await KeepsOff(Stage(small, over), small, Probe(97, 9));
+    }
+
+    [Test]
+    public async Task SymbolsInOneRowOrColumn_EachKeepLabelsOff()
+    {
+        var camera = Camera();
+        var stage = Stage(camera, new FakeLabelSource(
+            SymbolAt(camera, 1, 400, 300, 20), SymbolAt(camera, 2, 400, 400, 20), SymbolAt(camera, 3, 500, 400, 20)));
+
+        await KeepsOff(stage, camera, Probe(400, 300));
+        await KeepsOff(stage, camera, Probe(400, 400));
+        await KeepsOff(stage, camera, Probe(500, 400));
+    }
+
+    // Two sizes of symbol can share a corner: the second is one of its own.
+    [Test]
+    [Arguments(405, 305, 418, 318)]
+    [Arguments(395, 295, 382, 282)]
+    public async Task SymbolsThatShareACorner_EachKeepLabelsOff(double x, double y, double probeX, double probeY)
+    {
+        var camera = Camera();
+        var stage = Stage(camera, new FakeLabelSource(SymbolAt(camera, 1, 400, 300, 20), SymbolAt(camera, 2, x, y, 30)));
+
+        await KeepsOff(stage, camera, Probe(probeX, probeY));
+    }
+
+    [Test]
+    public async Task SymbolOwners_CountTheCandidatesOfEverySource_AndGoWithTheSymbol()
+    {
+        var camera = Camera();
+        var first = new FakeLabelSource(At(camera, 1, LabelPriority.Danger, 100, 100), At(camera, 2, LabelPriority.Danger, 200, 200));
+        var second = new FakeLabelSource(SymbolAt(camera, 7, 400, 300, 20));
+        var stage = Stage(camera, first, second);
+        await Assert.That(stage.SymbolOwnerOf(second, 7)).IsEqualTo(2);
+
+        Run(stage, camera, first);
+
+        await Assert.That(stage.SymbolOwnerOf(second, 7)).IsEqualTo(LabelLayout.NoOwner);
+    }
+
+    [Test]
+    public async Task ALabelThatWasAway_IsANewOne_WithoutItsOldSizeOrPlace()
+    {
+        var camera = Camera();
+        var a = At(camera, 1, LabelPriority.Danger, 400, 300);
+        var b = At(camera, 2, LabelPriority.Danger, 400, 300);
+        var c = At(camera, 3, LabelPriority.Danger, 400, 300);
+        var source = new FakeLabelSource(a, b, c);
+        var stage = Stage(camera, source);
+        source.Set(a);
+        Run(stage, camera, source);
+        await Assert.That(stage.SawNewKey).IsFalse();
+        Run(stage, camera, source);
+        await Assert.That(stage.HasPlaced(source, 3)).IsFalse();
+
+        source.Set(a, c with { Text = "SART" });
+        Run(stage, camera, source);
+
+        await Assert.That(stage.SawNewKey).IsTrue();
+        // At the estimate, not the 80 px it was, and on the second row,
+        // not on the third where it was before.
+        await Assert.That(Label(stage, 3).Width).IsEqualTo(4 * 9 + 8f);
+        await Assert.That(Box(camera, Label(stage, 3)).Top).IsEqualTo(300 + H + Gap).Within(1e-4);
+    }
+
+    [Test]
+    public async Task AMovedLabel_LeavesItsOldPlaceToASymbolThatComesThere()
+    {
+        var camera = Camera();
+        var a = At(camera, 1, LabelPriority.Danger, 400, 300);
+        var b = At(camera, 2, LabelPriority.Danger, 400, 300);
+        var source = new FakeLabelSource(a, b);
+        var stage = Stage(camera, source);
+
+        source.Set(a, b, SymbolAt(camera, 3, 440, 325, 10));
+        Run(stage, camera, source);
+
+        await Assert.That(Box(camera, Label(stage, 2)).Top).IsEqualTo(330 + Gap).Within(1e-4);
+    }
+
+    [Test]
+    public async Task ALabelThatNeverMoved_IsSearchedFromWhereItNowAsks()
+    {
+        var camera = Camera();
+        var source = new FakeLabelSource(At(camera, 2, LabelPriority.Danger, 400, 300));
+        var stage = Stage(camera, source);
+
+        // It now asks for a place 200 px right, where a symbol is.
+        source.Set(SymbolAt(camera, 1, 640, 307, 20), At(camera, 2, LabelPriority.Danger, 400, 300, dx: 200));
+        Run(stage, camera, source);
+
+        await Assert.That(Corner(camera, stage, 2)).IsEqualTo((600, 317 + Gap));
+    }
+
+    // As many labels as are searched for in a run, each sticking out at the
+    // left edge, where its search is over at once.
+    private static IEnumerable<LabelCandidate> Searched(MapCamera camera) =>
+        Enumerable.Range(0, DangerLabels.MaxSearchesPerRun)
+            .Select(i => At(camera, 1000 + i, LabelPriority.Danger, -10, 15 * i));
+
+    [Test]
+    public async Task PastTheSearches_ALabelStillLeavesSymbolsButNotLabels_AndKeepsNoPlaceFromThat()
+    {
+        var camera = Camera();
+        var target = At(camera, 2, LabelPriority.Danger, 600, 300);
+        var onALabel = At(camera, 3, LabelPriority.Danger, 900, 300);
+        var source = new FakeLabelSource([.. Searched(camera), SymbolAt(camera, 1, 640, 307, 20), target,
+            At(camera, 4, LabelPriority.Danger, 900, 300), onALabel]);
+        var stage = Stage(camera, source);
+        await Assert.That(Corner(camera, stage, 2)).IsEqualTo((600, 317 + Gap));
+        await Assert.That(Corner(camera, stage, 3)).IsEqualTo((900, 300));
+
+        // With searches to spare it starts afresh, below what is there now.
+        source.Set(SymbolAt(camera, 5, 640, 300, 10), target);
+        Run(stage, camera, source);
+
+        await Assert.That(Corner(camera, stage, 2)).IsEqualTo((600, 305 + Gap));
+    }
+
+    // Forty labels on a column of symbols: each sweeps the whole of it.
+    private static IEnumerable<LabelCandidate> Sweeps(MapCamera camera) =>
+        Enumerable.Range(0, 180).Select(i => SymbolAt(camera, 2000 + i, 100, 5 * i + 2, 4))
+            // Each from a place of its own, so none is known to be full.
+            .Concat(Enumerable.Range(0, 40).Select(i => At(camera, 3000 + i, LabelPriority.Danger, 60 - 0.5 * i, 500)));
+
+    [Test]
+    public async Task OnceTheSweepingIsUsedUp_ALabelLeavesOnlyDistressSymbols()
+    {
+        var camera = Camera();
+        var stage = Stage(camera, new FakeLabelSource([.. Sweeps(camera),
+            SymbolAt(camera, 1, 640, 307, 20), At(camera, 2, LabelPriority.Danger, 600, 300),
+            SymbolAt(camera, 3, 940, 307, 20, LabelPriority.Distress), At(camera, 4, LabelPriority.Danger, 900, 300)]));
+
+        await Assert.That(Corner(camera, stage, 2)).IsEqualTo((600, 300));
+        await Assert.That(Corner(camera, stage, 4)).IsEqualTo((900, 317 + Gap));
+    }
+
+    [Test]
+    public async Task TargetsOnOneSpot_AreSweptAsOneSymbol()
+    {
+        var camera = Camera();
+        var stage = Stage(camera, new FakeLabelSource([
+            .. Enumerable.Range(0, 300).Select(i => SymbolAt(camera, 2000 + i, 100, 500, 20)),
+            .. Enumerable.Range(0, 30).Select(i => At(camera, 3000 + i, LabelPriority.Danger, 60, 495)),
+            SymbolAt(camera, 1, 640, 307, 20), At(camera, 2, LabelPriority.Danger, 600, 300)]));
+
+        await Assert.That(Corner(camera, stage, 2)).IsEqualTo((600, 317 + Gap));
+    }
+
+    [Test]
+    public async Task ALabelOverAnother_IsNoObstacleForTheLabelsAfterIt()
+    {
+        // As in Columns_AreCapped: the 15th, 400 px wide, stays over the
+        // first and reaches past the last column.
+        var camera = Camera(height: 40);
+        int fit = 2 * (1 + 2 * DangerLabels.MaxSideColumns);
+        var labels = Enumerable.Range(0, fit).Select(i => At(camera, i, LabelPriority.Danger, 643, 2))
+            .Append(At(camera, 100, LabelPriority.Danger, 643, 2, w: 400))
+            .Append(At(camera, 101, LabelPriority.Danger, 990, 2));
+
+        var stage = Stage(camera, new FakeLabelSource([.. labels]));
+
+        await Assert.That(Label(stage, 101).HasLeader).IsFalse();
+    }
+
+    [Test]
+    [Arguments(0, 50, -200, 0)]
+    [Arguments(200, 50, 100, 0)]
+    [Arguments(100, 0, 0, -100)]
+    [Arguments(100, 100, 0, 100)]
+    public async Task AnAnchorOnTheEdgeOfTheScreen_CountsTheLabel(double x, double y, float dx, float dy)
+    {
+        var camera = Camera(width: 200, height: 100);
+        var anchor = camera.ScreenToWorld(new ScreenPoint(x, y));
+        await Assert.That(camera.WorldToScreen(anchor)).IsEqualTo(new ScreenPoint(x, y));
+
+        var stage = Stage(camera, new FakeLabelSource(Mid(camera, 1, dx, dy) with { Anchor = anchor }));
+
+        await Assert.That(stage.OffscreenCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AColumnBesideThatEndsAtTheScreenEdge_IsUsed()
+    {
+        // One row, in columns of 42 px: flush with the right edge, then,
+        // with that side taken, flush with the left one.
+        var camera = Camera(width: 200, height: 16);
+        var right = Stage(camera, new FakeLabelSource(Mid(camera, 1, 18, -7, 40), Mid(camera, 2, 18, -7, 40)));
+        await Assert.That(Corner(camera, right, 2)).IsEqualTo((160, 1));
+
+        var left = Stage(camera, new FakeLabelSource(
+            Mid(camera, 1, -58, -7, 40), Mid(camera, 2, -58, -7, 40), Mid(camera, 3, -58, -7, 40)));
+        await Assert.That(Corner(camera, left, 3)).IsEqualTo((0, 1));
+    }
+
+    [Test]
+    public async Task APlaceThatJustFits_IsTaken()
+    {
+        var camera = Camera();
+        var between = Stage(camera, new FakeLabelSource(
+            Mid(camera, 1), Mid(camera, 2, dy: 2 * (H + (float)Gap)), Mid(camera, 3)));
+        await Assert.That(Label(between, 3).OffsetY).IsEqualTo(H + (float)Gap);
+
+        // Sticking out at the left edge, with a label touching it below.
+        var atStart = Stage(camera, new FakeLabelSource(
+            Mid(camera, 1, dx: -683, dy: H + (float)Gap), Mid(camera, 2, dx: -700)));
+        await Assert.That(Label(atStart, 2).OffsetY).IsEqualTo(0f);
+    }
+
+    [Test]
+    public async Task ASearchDown_ReachesAsFarAsMaxShift()
+    {
+        // A symbol whose lower edge is just MaxShiftPx below the label.
+        var camera = Camera();
+        var stage = Stage(camera, new FakeLabelSource(
+            SymbolAt(camera, 1, 683, 512, 2 * ((float)DangerLabels.MaxShiftPx - (float)Gap)), Mid(camera, 2)));
+
+        await Assert.That(Label(stage, 2).OffsetY).IsEqualTo((float)DangerLabels.MaxShiftPx);
+    }
+
+    [Test]
+    public async Task AtTheBottomEdge_TheSearchUpGoesOnUntilItFindsRoom()
+    {
+        var camera = Camera();
+        var stage = Stage(camera, new FakeLabelSource(
+            SymbolAt(camera, 1, 440, ViewportHeight - 7, 100), At(camera, 2, LabelPriority.Danger, 400, ViewportHeight - H)));
+
+        await Assert.That(Corner(camera, stage, 2)).IsEqualTo((400, ViewportHeight - 57 - Gap - H));
+    }
+
+    [Test]
+    public async Task MoreFullColumnsThanAreRemembered_CostOnlyTheSearch()
+    {
+        var camera = Camera(width: 100, height: 40);
+        var stage = Stage(camera, new FakeLabelSource([SymbolAt(camera, 1, 50, 20, 400),
+            .. Enumerable.Range(0, 40).Select(i => At(camera, 2 + i, LabelPriority.Danger, i * 0.25, 2))]));
+
+        await Assert.That(stage.Placed.ToArray().Count(p => !p.HasLeader)).IsEqualTo(40);
+    }
+
+    [Test]
+    public async Task AColumnFullForAWideLabel_IsStillSearchedForANarrowOne()
+    {
+        // The symbol fills the right half: no room for 90 px, room for 40.
+        var camera = Camera(width: 100, height: 60);
+        var stage = Stage(camera, new FakeLabelSource(SymbolAt(camera, 1, 150, 30, 200),
+            At(camera, 2, LabelPriority.Danger, 2, 2, w: 40), At(camera, 3, LabelPriority.Danger, 2, 2, w: 90),
+            At(camera, 4, LabelPriority.Danger, 2, 2, w: 40)));
+
+        await Assert.That(Corner(camera, stage, 4)).IsEqualTo((2, 2 + H + Gap));
     }
 
     // ---- Unmeasured ----
