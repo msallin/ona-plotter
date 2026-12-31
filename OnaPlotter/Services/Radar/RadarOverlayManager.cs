@@ -820,7 +820,8 @@ public sealed class RadarOverlayManager
         {
             string group = RadarGroup.KeyOf(r.Id);
             if (groupsShown.Contains(group)) continue;
-            if (await EnableAsync(r.Id, userInitiated: false, ct)) groupsShown.Add(group);
+            // Unticked while it opened counts as above.
+            if (await EnableAsync(r.Id, userInitiated: false, ct) || IsUserDisabled(r.Id)) groupsShown.Add(group);
         }
     }
 
