@@ -495,8 +495,8 @@ public class ChartCatalogTests
     [Test]
     public async Task An_Older_Server_Answer_Never_Replaces_A_Newer_One()
     {
-        // The boot fetch (sent first) answers late with A; the connect
-        // edge's fetch (sent second) already listed A and B. B stays.
+        // The boot fetch (sent first) answers late with A under its former
+        // name; the connect edge's fetch (sent second) already listed A and B.
         var rig = New(connected: false, enabled: ["sk-a", "sk-b"]);
         var bootAnswer = rig.Api.Hold();
         var start = rig.Catalog.StartAsync();
@@ -505,9 +505,12 @@ public class ChartCatalogTests
         await rig.Catalog.Session;
         await start;
 
-        bootAnswer.SetResult(WithServer("sk-a"));
+        var former = WithServer("sk-a");
+        former[^1].Name = "Former";
+        bootAnswer.SetResult(former);
 
         await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-b");
+        await Assert.That(rig.Catalog.Charts.Single(c => c.Identifier == "sk-a").Name).IsEqualTo("sk-a");
         await Assert.That(rig.Changes.Count).IsEqualTo(1);
     }
 
@@ -733,8 +736,10 @@ public class ChartCatalogTests
         var rig = await Holding("sk-a");
 
         rig.Client.RaiseResourceDelta("charts", "sk-b", "{}");
+        rig.Time.Advance(ChartCatalog.NewsDelay / 2);
         rig.Client.RaiseResourceDelta("charts", "sk-c", "{}");
-        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-a", "sk-b", "sk-c"));
+        // Counted from the first news: a plugin that keeps telling would otherwise put it off for ever.
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay / 2, WithServer("sk-a", "sk-b", "sk-c"));
         await Settled(rig);
 
         await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer("sk-a", "sk-b", "sk-c")));
@@ -780,13 +785,45 @@ public class ChartCatalogTests
 
         rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
         await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer(listed));
-        await rig.Time.WaitForTimersCreatedAsync(2);
+        await rig.Time.WaitForTimerAsync(ChartCatalog.ConfirmDelay, 1);
         await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
         await FetchAfter(rig, 2, ChartCatalog.ConfirmDelay, WithServer(listed));
         await Settled(rig);
 
         await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer(left)),
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    [Arguments(0, false)]
+    [Arguments(1, true)]
+    public async Task The_Second_List_Counts_From_A_Second_Short_Of_The_Wait(int millisecondsSooner, bool stays)
+    {
+        var rig = await Holding("sk-a", "sk-b");
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-b"));
+        await rig.Time.WaitForTimersCreatedAsync(2);
+
+        rig.Time.Advance(ChartCatalog.ConfirmDelay - TimeSpan.FromSeconds(1) - TimeSpan.FromMilliseconds(millisecondsSooner));
+        rig.Api.Answer(WithServer("sk-b"));
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        await rig.Catalog.Session;
+
+        await Assert.That(Ids(rig.Catalog.Charts).Contains("sk-a")).IsEqualTo(stays);
+        rig.Catalog.Dispose();
+    }
+
+    [Test]
+    public async Task A_Chart_That_Is_Not_Listed_Told_To_Be_Gone_Takes_One_List()
+    {
+        var rig = await Holding("sk-a");
+
+        rig.Client.RaiseResourceDelta("charts", "sk-b", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-a"));
+        await Settled(rig);
+
+        await Assert.That(rig.Api.Calls).IsEqualTo(2);
     }
 
     [Test]
@@ -977,6 +1014,24 @@ public class ChartCatalogTests
         rig.Time.Advance(ChartCatalog.NewsDelay);
 
         await Assert.That(rig.Api.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Dispose_During_A_Fetch_After_News_Is_No_Error()
+    {
+        var rig = await Holding("sk-a");
+        var answer = rig.Api.Hold();
+        rig.Client.RaiseResourceDelta("charts", "sk-b", "{}");
+        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.NewsDelay);
+        await rig.Api.WaitForCallsAsync(2);
+        // As HttpClient does: the request ends while the token is being cancelled.
+        var sent = rig.Api.Tokens[^1];
+        using var _ = sent.Register(() => answer.TrySetCanceled(sent));
+
+        rig.Catalog.Dispose();
+        await Settled(rig);
+
+        await Assert.That(rig.Levels).DoesNotContain(LogLevel.Error);
     }
 
     [Test]
