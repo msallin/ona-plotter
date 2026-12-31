@@ -1445,6 +1445,23 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    public async Task An_Untick_While_A_Range_Opens_Keeps_The_Antennas_Other_Range_Out()
+    {
+        var r = NewRig();
+        var jsAnswer = new TaskCompletionSource();
+        r.Host.StartGate = jsAnswer.Task;
+
+        var autoEnable = r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1A"), Radar("nav1B")));
+        var untick = r.Mgr.OnUserToggleAsync(Radar("nav1A"), enabled: false);
+        jsAnswer.SetResult();
+        await autoEnable;
+        await untick;
+
+        await Assert.That(r.Host.Started.Select(c => c.RadarId)).IsEquivalentTo(["nav1A"]);
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+    }
+
+    [Test]
     public async Task Start_Reporting_Not_Ready_Is_Not_Recorded_And_Retried()
     {
         // The map isn't up yet: the host answers false. The overlay must not be
