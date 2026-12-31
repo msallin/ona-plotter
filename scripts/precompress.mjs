@@ -15,17 +15,16 @@
 
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { isEntryPoint } from './cliEntry.mjs';
 import { filesUnder } from './files.mjs';
 
 /** Extensions worth compressing; images and fonts are already compressed. */
 const COMPRESSIBLE = new Set(['.js', '.mjs', '.css', '.json', '.svg', '.html', '.map']);
 
+// Both at their best; brotli's is the default.
 const ENCODERS = [
-    ['.br', (buf) => brotliCompressSync(buf, {
-        params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_SIZE_HINT]: buf.length },
-    })],
+    ['.br', (buf) => brotliCompressSync(buf)],
     ['.gz', (buf) => gzipSync(buf, { level: 9 })],
 ];
 

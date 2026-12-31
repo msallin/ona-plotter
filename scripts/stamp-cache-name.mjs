@@ -64,7 +64,7 @@ const cachePattern = /(const CACHE_NAME = ')ona-plotter-[\w-]+(')/;
 // publish fills in. Matches both shapes:
 //   const PUBLISHED_ASSETS = [];
 //   const PUBLISHED_ASSETS = ["_framework/dotnet.js","js/deadman.js"];
-const assetsPattern = /^const PUBLISHED_ASSETS = \[.*\];$/m;
+const assetsPattern = /^const PUBLISHED_ASSETS = \[.*\];/m;
 
 /**
  * wwwroot directories whose every file the browser may load at runtime.
@@ -88,7 +88,7 @@ const RUNTIME_LOADER = '_framework/dotnet.js';
 //   "_framework/OnaPlotter.fs8ygj2sr2.wasm" -> "_framework/OnaPlotter.wasm"
 //   "js/glInterop.7HD2KQ1M.js"              -> "js/glInterop.js"
 //   "_framework/blazor.webassembly.js"      -> (not fingerprinted)
-const FINGERPRINTED = /^(.+)\.(?:[a-z0-9]{10}|[A-Z0-9]{8})(\.[a-z]+)$/;
+const FINGERPRINTED = /(.+)\.(?:[a-z0-9]{10}|[A-Z0-9]{8})(\.[a-z]+)$/;
 
 /**
  * Paths relative to wwwroot, '/'-separated and sorted, of every file
@@ -176,15 +176,13 @@ export function stampServiceWorker(swPath) {
  *     change to the SW logic - new fetch rule, changed cache strategy -
  *     bumps the cache even if no precached file changed).
  *   * Each precached file's RELATIVE PATH followed by its contents
- *     (so renaming an entry without changing the bytes still bumps;
- *     and the boundary between adjacent files can't be ambiguous in
+ *     (so the boundary between adjacent files can't be ambiguous in
  *     the resulting digest).
  *
  * The hash deliberately EXCLUDES:
  *   * The build timestamp / commit hash - including them would make
  *     the stamp churn on every build even when nothing loaded changed.
- *   * The CACHE_NAME value itself in the SW source. We replace
- *     it with a fixed sentinel before hashing so re-stamping an
+ *   * The CACHE_NAME assignment in the SW source, so re-stamping an
  *     already-stamped file is idempotent (otherwise the SW
  *     source bytes differ between deploys solely because of the
  *     previous stamp's output, and the hash would never stabilise).
@@ -194,22 +192,13 @@ function computeShellContentHash(swSource, wwwroot, assets) {
     const paths = new Set(['index.html', ...appShellLiterals(swSource), ...assets]);
     const h = createHash('sha256');
 
-    // Iterate in sorted order so the digest is stable across
-    // OS / filesystem listing differences.
-    for (const rel of [...paths].sort()) {
-        h.update(`PATH:${rel}\n`);
+    for (const rel of paths) {
+        h.update(`\n${rel}\n`);
         h.update(readFileSync(resolve(wwwroot, rel)));
-        h.update('\n');
     }
     // SW source: a behaviour change here should always bump
     // the cache even if all precached file bytes are identical.
-    // Normalise the CACHE_NAME literal to a fixed sentinel
-    // before hashing so the input is the same whether we're
-    // hashing pristine source or a previously-stamped output.
-    const normalised = swSource.replace(
-        cachePattern, '$1ona-plotter-NORMALISED$2');
-    h.update('PATH:service-worker.js\n');
-    h.update(normalised);
+    h.update(swSource.replace(cachePattern, ''));
     return h.digest('hex').slice(0, 12);
 }
 
@@ -224,7 +213,7 @@ function computeShellContentHash(swSource, wwwroot, assets) {
  * than silently hashing an empty shell.
  */
 function appShellLiterals(swSource) {
-    const list = /^const APP_SHELL = \[$([\s\S]*?)^\];/m.exec(swSource)?.[1] ?? '';
+    const list = /const APP_SHELL = \[([\s\S]*?)\];/.exec(swSource)?.[1] ?? '';
     const literals = [...list.matchAll(/new URL\(\s*['"]([^'"]+)['"]\s*,\s*SCOPE\s*\)/g)].map((m) => m[1]);
     if (literals.length === 0) {
         throw new Error('no APP_SHELL `new URL(\'...\', SCOPE)` entries found');
@@ -244,7 +233,7 @@ export function verifyServiceWorker(swPath) {
     const cacheName = src.match(/const CACHE_NAME = '(ona-plotter-[\w-]+)'/)?.[1];
     if (!cacheName) problems.push('no CACHE_NAME assignment');
     else if (cacheName === 'ona-plotter-dev') problems.push(`CACHE_NAME is the unstamped source placeholder ${cacheName}`);
-    else if (!/^ona-plotter-[0-9a-f]{12}$/.test(cacheName)) problems.push(`CACHE_NAME ${cacheName} is not a content stamp`);
+    else if (!/const CACHE_NAME = 'ona-plotter-[0-9a-f]{12}'/.test(src)) problems.push(`CACHE_NAME ${cacheName} is not a content stamp`);
     const listed = src.match(assetsPattern)?.[0];
     if (!listed) {
         problems.push('no PUBLISHED_ASSETS declaration');

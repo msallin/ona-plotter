@@ -165,11 +165,9 @@ export class ReplayCursor {
                 this.loopStartMs += this.loopMs;
             }
         }
-        if (due.length === this.records.length && this.loopStartMs + this.records[this.index].tMs <= elapsedMs) {
-            // Skip the loops the caller slept through instead of replaying them.
-            const behind = elapsedMs - this.loopStartMs;
-            this.loopStartMs += Math.floor(behind / this.loopMs) * this.loopMs;
-        }
+        // Skip the loops the caller slept through instead of replaying them.
+        const slept = Math.floor((elapsedMs - this.loopStartMs) / this.loopMs);
+        this.loopStartMs += Math.max(0, slept) * this.loopMs;
         return due;
     }
 }

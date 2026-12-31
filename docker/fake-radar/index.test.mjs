@@ -17,19 +17,19 @@ const require = createRequire(import.meta.url);
 const fakeRadarPlugin = require('./index.js');
 
 function fakeApp() {
-    const calls = { register: 0, unRegister: 0, cleanup: 0, errors: [], status: [] };
+    const calls = { register: 0, unRegister: 0, cleaned: [], errors: [], status: [] };
     const app = {
         getSelfPath: () => undefined,
         handleMessage: () => {},
         setPluginStatus: (m) => calls.status.push(m),
         setPluginError: (m) => calls.errors.push(m),
         radarApi: {
-            register: () => { calls.register++; },
+            register: (id, { methods }) => { calls.register++; calls.methods = methods; },
             unRegister: () => { calls.unRegister++; },
         },
         binaryStreamManager: {
             emitData: () => {},
-            cleanupStream: () => { calls.cleanup++; },
+            cleanupStream: (stream) => calls.cleaned.push(stream),
         },
     };
     return { app, calls };
@@ -62,11 +62,13 @@ test('start, stop, start: only the latest start registers and pumps', () => with
         plugin.start();
         await Promise.all([superseded, plugin.started]);
         assert.equal(calls.register, 1);
+        assert.deepEqual(await calls.methods.getRadars(), ['fake0']);
         assert.deepEqual(calls.errors, []);
     } finally {
         plugin.stop();
     }
     assert.equal(calls.unRegister, 1, 'the one registered radar is torn down');
+    assert.deepEqual(calls.cleaned, ['radars/fake0']);
 }));
 
 test('a stop before the import resolves leaves nothing registered', () => withEnv(async () => {

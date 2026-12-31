@@ -51,19 +51,25 @@ test('files the replayer cannot use are refused with a reason', () => {
     const wrongVersion = good.slice(); wrongVersion[8] = 2;
     const cases = [
         [new Uint8Array(3), /too short/],
+        [good.slice(0, 16), /past the end/],
         [wrongMagic, /not a ONASPOKE file/],
         [wrongVersion, /version 2/],
         [encodeCaptureHeader(HEADER), /no complete record/],
         [capture({ ...HEADER, radarId: '' }, [[0, [1]]]), /no radarId/],
+        [capture({ ...HEADER, radarId: 7 }, [[0, [1]]]), /no radarId/],
         [capture({ ...HEADER, capabilities: { spokesPerRevolution: 0, maxSpokeLength: 512 } }, [[0, [1]]]), /capabilities/],
+        [capture({ ...HEADER, capabilities: { spokesPerRevolution: 2048, maxSpokeLength: 0 } }, [[0, [1]]]), /capabilities/],
+        [capture({ ...HEADER, capabilities: null }, [[0, [1]]]), /capabilities/],
         [capture({ radarId: 'x' }, [[0, [1]]]), /capabilities/],
-        [capture([], [[0, [1]]]), /JSON object/],
+        ...[[], null, 'text'].map((header) => [capture(header, [[0, [1]]]), /JSON object/]),
         [capture(HEADER, [[50, [1]], [10, [2]]]), /back in time/],
     ];
     for (const [bytes, reason] of cases) assert.throws(() => parseCapture(bytes), reason);
 
     const notJson = good.slice(); notJson[16] = 0x7d; // '}' where '{' was
     assert.throws(() => parseCapture(notJson), /not JSON/);
+    const notUtf8 = good.slice(); notUtf8[good.indexOf(0x6e, 16)] = 0xff; // the first 'n'
+    assert.throws(() => parseCapture(notUtf8), /not JSON/);
     const longHeader = good.slice(); longHeader[12] = 0xff; longHeader[13] = 0xff;
     assert.throws(() => parseCapture(longHeader), /past the end/);
 });
@@ -87,8 +93,8 @@ test('replay sends each frame at its recorded time', () => {
 });
 
 test('replay loops one median gap after the last frame', () => {
-    // Gaps 40, 40, 200: median 40, so the loop is 280 + 40 = 320 ms.
-    const cursor = new ReplayCursor([rec(0, 1), rec(40, 2), rec(80, 3), rec(280, 4)]);
+    // Gaps 40, 200, 40: median 40, so the loop is 280 + 40 = 320 ms.
+    const cursor = new ReplayCursor([rec(0, 1), rec(40, 2), rec(240, 3), rec(280, 4)]);
     assert.deepEqual(ids(cursor.take(280)), [1, 2, 3, 4]);
     assert.deepEqual(ids(cursor.take(319)), []);
     assert.deepEqual(ids(cursor.take(320)), [1]);

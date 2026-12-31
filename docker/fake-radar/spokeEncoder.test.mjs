@@ -55,6 +55,7 @@ test('an empty message is zero bytes and decodes to no spokes', () => {
 test('proto3 defaults are left out; set optionals are written even when zero', () => {
     // angle 0, range 0 and empty data are implicit-presence defaults.
     assert.equal(hex(encodeRadarMessage({ spokes: [{ angle: 0, range: 0, data: [] }] })), '1200');
+    assert.equal(hex(encodeRadarMessage({ spokes: [{ angle: 0, bearing: null, range: 0, time: null, data: [], lat: null, lon: null }] })), '1200');
     // bearing 0, lat 0 and lon 0 are explicitly set and must survive.
     const bytes = encodeRadarMessage({ spokes: [{ angle: 0, bearing: 0, range: 0, data: [], lat: 0, lon: 0 }] });
     assert.deepEqual(decoded(bytes), [{ angle: 0, bearing: 0, range: 0, data: [], lat: 0, lon: 0 }]);
@@ -73,6 +74,10 @@ test('time is written as a uint64 varint the decoder skips cleanly', () => {
         const bytes = encodeRadarMessage({ spokes: [{ angle: 5, time, range: 9, data: [3, 4] }] });
         assert.deepEqual(decoded(bytes), [{ angle: 5, bearing: undefined, range: 9, data: [3, 4], lat: undefined, lon: undefined }]);
     }
+    // Field 4, a number and a bigint alike.
+    const timed = (time) => hex(encodeRadarMessage({ spokes: [{ angle: 0, range: 0, time, data: [] }] }));
+    assert.equal(timed(300), '1203' + '20ac02');
+    for (const time of [0, 127, 128, 300, now]) assert.equal(timed(BigInt(time)), timed(time), `time ${time}`);
     assert.equal(varintLength(0xFFFFFFFFFFFFFFFFn), 10);
     assert.equal(varintLength(now), 6);
 });
@@ -102,9 +107,11 @@ test('values the wire cannot carry throw instead of encoding wrongly', () => {
         { angle: 1, range: 1, data: [-1] },
         { angle: 1, range: 1, time: -1, data: [] },
         { angle: 1, range: 1, time: 2 ** 60, data: [] },
+        { angle: 1, range: 1, time: -1n, data: [] },
+        { angle: 1, range: 1, time: 2n ** 64n, data: [] },
         { angle: 1, range: 1, data: [], lat: '47' },
     ];
-    for (const s of bad) assert.throws(() => encodeRadarMessage({ spokes: [s] }), /radar encoder/, JSON.stringify(s));
+    for (const s of bad) assert.throws(() => encodeRadarMessage({ spokes: [s] }), /radar encoder/, String(Object.entries(s)));
 });
 
 // Seeded fuzz over realistic frames: decode(encode(x)) == x, and for
@@ -162,13 +169,14 @@ test('the decoder throws on a damaged frame', () => {
     for (let length = 1; length < frame.length; length++) {
         assert.throws(() => decodeRadarMessage(frame.subarray(0, length)), /ran off end/, `cut to ${length}`);
     }
-    assert.throws(() => decodeRadarMessage(new Uint8Array(11).fill(0xFF)), /varint > 10 bytes/);
+    assert.throws(() => decodeRadarMessage(Uint8Array.of(...new Array(10).fill(0xFF), 1)), /varint > 10 bytes/);
     assert.throws(() => decodeRadarMessage(Uint8Array.of((3 << 3) | 3)), /unknown wire type 3/);
 });
 
 test('relocateSpokes rewrites only lat and lon, in place', () => {
     const spokes = [
-        { angle: 1, bearing: 7, range: 300, time: 1_766_000_000_000, data: [1, 2, 3], lat: 52.1, lon: 4.3 },
+        // The pixels read like a lat field of their own.
+        { angle: 1, bearing: 7, range: 300, time: 1_766_000_000_000, data: [49, 2, 3, 4, 5, 6, 7, 8, 9], lat: 52.1, lon: 4.3 },
         { angle: 2, range: 300, data: [4] }, // no position: stays without
         { angle: 3, range: 300, data: [5], lat: -0, lon: 180 },
     ];

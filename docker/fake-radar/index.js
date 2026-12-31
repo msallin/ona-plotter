@@ -39,7 +39,7 @@ module.exports = function fakeRadarPlugin(app) {
         if (gen !== generation) return;
         // A second start without a stop replaces the running radar.
         teardown();
-        const cfg = parseRadarConfig(process.env, DEFAULT_CAPTURE, (p) => fs.existsSync(p));
+        const cfg = parseRadarConfig(process.env, DEFAULT_CAPTURE, fs.existsSync);
         radar = createFakeRadar(cfg, {
             readFile: (p) => new Uint8Array(fs.readFileSync(p)),
             getSelfPath: (p) => app.getSelfPath(p),
@@ -47,7 +47,7 @@ module.exports = function fakeRadarPlugin(app) {
                 `radars/${cfg.radarId}`, Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength)),
             publish: (values) => app.handleMessage(PLUGIN_ID, { updates: [{ values }] }),
             now: () => performance.now(),
-            wallClock: () => Date.now(),
+            wallClock: Date.now,
             setInterval: (fn, ms) => setInterval(fn, ms),
             clearInterval: (h) => clearInterval(h),
             log: (message) => console.log(`[${PLUGIN_ID}] ${message}`),
@@ -74,9 +74,7 @@ module.exports = function fakeRadarPlugin(app) {
                 app.setPluginStatus('Idle: set FAKE_RADAR=1 on the server to serve the fake radar');
                 return;
             }
-            plugin.started = start(gen).catch((e) => {
-                if (gen === generation) app.setPluginError(`Fake radar failed to start: ${e.message}`);
-            });
+            plugin.started = start(gen).catch((e) => app.setPluginError(`Fake radar failed to start: ${e.message}`));
         },
         stop() {
             generation++;

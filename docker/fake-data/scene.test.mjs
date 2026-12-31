@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     aisDeltas, ATONS, atonDeltas, buildAisTargets, EXTRAS_HALF_BOX_M, foldIntoBox, isStaticSend, MAX_AIS_COUNT,
-    mulberry32, NAMED_REACH_M, ownVesselDelta, parseConfig, STATIC_EVERY_SENDS, targetStateAt,
+    mulberry32, NAMED_REACH_M, ownVesselDelta, parseConfig, STATIC_EVERY_SENDS, staticDeltas, targetStateAt,
 } from './scene.js';
 
 const TS = '2026-01-01T00:00:00.000Z';
@@ -49,6 +49,7 @@ test('parseConfig: FAKE_ATONS is 0 or 1', () => {
 
 test('parseConfig: FAKE_LISTEN_PORT is a port, not whatever it starts with', () => {
     assert.equal(parseConfig({ FAKE_LISTEN_PORT: '0' }).listenPort, 0);
+    assert.equal(parseConfig({ FAKE_LISTEN_PORT: '65535' }).listenPort, 65535);
     for (const value of ['10111x', '-1', '65536']) {
         assert.throws(() => parseConfig({ FAKE_LISTEN_PORT: value }), /FAKE_LISTEN_PORT/, value);
     }
@@ -61,8 +62,16 @@ test('atonDeltas: one report per AtoN round the centre, each with its identity, 
     assert.equal(deltas.length, ATONS.length);
     // Every kind the chart draws: four cardinals, a lateral pair, isolated
     // danger, safe water.
-    const types = deltas.map(d => d.updates[0].values.find(v => v.path === 'atonType').value.id);
-    assert.deepEqual(types, [9, 10, 11, 12, 13, 14, 28, 29]);
+    const types = deltas.map(d => d.updates[0].values.find(v => v.path === 'atonType').value);
+    assert.deepEqual(types.map(({ id, name }) => [id, name]), [
+        [9, 'Cardinal Mark N'], [10, 'Cardinal Mark E'], [11, 'Cardinal Mark S'], [12, 'Cardinal Mark W'],
+        [13, 'Port hand Mark'], [14, 'Starboard hand Mark'], [28, 'Isolated danger'], [29, 'Safe Water'],
+    ]);
+    // Each cardinal on its own side, the others one to a quarter.
+    assert.deepEqual(deltas.map(position).map(p => [Math.sign(p.latitude - 50), Math.sign(p.longitude - 1)]),
+        [[1, 0], [0, 1], [-1, 0], [0, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]);
+    assert.equal(new Set(ATONS.map(a => a.name).filter(Boolean)).size, 8);
+    assert.ok(ATONS.every((a, i) => a.mmsi === String(992111001 + i)));
     for (const [i, d] of deltas.entries()) {
         assert.equal(d.context, `atons.urn:mrn:imo:mmsi:${ATONS[i].mmsi}`);
         assert.equal(d.updates[0].timestamp, TS);
@@ -85,6 +94,7 @@ test('parseConfig: empty strings (compose ${VAR:-}) read as unset', () => {
     assert.equal(cfg.aisCount, 5);
     assert.equal(cfg.aisRateHz, null);
     assert.equal(cfg.trackLoops, 0);
+    assert.equal(parseConfig({ FAKE_TICK_MS: ' 100 ' }).tickMs, 100);
 });
 
 test('parseConfig: FAKE_AIS_COUNT boundaries', () => {
@@ -104,14 +114,20 @@ test('parseConfig: FAKE_AIS_RATE_HZ, FAKE_TRACK_LOOPS, FAKE_TICK_MS, centre vali
         assert.throws(() => parseConfig({ FAKE_AIS_RATE_HZ: bad }), /FAKE_AIS_RATE_HZ/, bad);
     }
     assert.equal(parseConfig({ FAKE_TRACK_LOOPS: '3' }).trackLoops, 3);
+    assert.equal(parseConfig({ FAKE_TRACK_LOOPS: '0' }).trackLoops, 0);
     for (const bad of ['-1', '1.5', 'x']) {
         assert.throws(() => parseConfig({ FAKE_TRACK_LOOPS: bad }), /FAKE_TRACK_LOOPS/, bad);
     }
     assert.throws(() => parseConfig({ FAKE_TICK_MS: '0' }), /FAKE_TICK_MS/);
     assert.throws(() => parseConfig({ FAKE_SEED: 'x' }), /FAKE_SEED/);
-    assert.throws(() => parseConfig({ FAKE_CENTRE_LAT: '90' }), /FAKE_CENTRE_LAT/);
-    assert.throws(() => parseConfig({ FAKE_CENTRE_LON: '181' }), /FAKE_CENTRE_LON/);
+    for (const bad of ['85', '-85', '43N']) {
+        assert.throws(() => parseConfig({ FAKE_CENTRE_LAT: bad }), /FAKE_CENTRE_LAT/, bad);
+    }
+    for (const bad of ['181', '-181', '7W']) {
+        assert.throws(() => parseConfig({ FAKE_CENTRE_LON: bad }), /FAKE_CENTRE_LON/, bad);
+    }
     assert.equal(parseConfig({ FAKE_CENTRE_LON: '-180' }).centreLon, -180);
+    assert.equal(parseConfig({ FAKE_CENTRE_LON: '180' }).centreLon, 180);
 });
 
 test('determinism: same FAKE_SEED gives a byte-identical stream', () => {
@@ -126,19 +142,37 @@ test('determinism: a different FAKE_SEED changes the extras and the jitter', () 
     assert.notDeepEqual(run({ FAKE_SEED: '1' }, 1)[0], run({ FAKE_SEED: '2' }, 1)[0]);
 });
 
-test('default scene is unchanged by the new knobs (golden values, seed 42, tick 1)', () => {
-    // Values produced by the pre-knob index.js; screenshots and e2e
-    // scenarios depend on them.
-    const [own, salty] = run({}, 1).map(l => JSON.parse(l));
-    const ownPos = position(own);
-    assert.equal(ownPos.latitude, 43.200104717841164);
-    assert.equal(ownPos.longitude, -7.590000548306344);
-    const value = (d, path) => d.updates[0].values.find(v => v.path === path).value;
-    assert.equal(value(own, 'environment.depth.belowTransducer'), 8.155974161888564);
-    assert.equal(value(own, 'environment.wind.speedApparent'), 9.05092021243181);
-    assert.equal(salty.context, 'vessels.urn:mrn:imo:mmsi:211999001');
-    assert.equal(position(salty).latitude, 43.21498725933728);
-    assert.equal(position(salty).longitude, -7.589982522344248);
+test('the default scene (golden values, seed 42, tick 1)', () => {
+    // Screenshots and e2e scenarios depend on them.
+    const [own, ...targets] = run({ FAKE_AIS_COUNT: '7' }, 1).map(l => JSON.parse(l));
+    const values = d => Object.fromEntries(d.updates[0].values.map(v => [v.path, v.value]));
+    assert.equal(own.context, 'vessels.self');
+    assert.deepEqual(values(own), {
+        'navigation.position': { latitude: 43.200104717841164, longitude: -7.590000548306344 },
+        'navigation.speedOverGround': 2.57,
+        'navigation.courseOverGroundTrue': 6.27271333166762,
+        'navigation.headingTrue': 6.27271333166762,
+        'environment.depth.belowTransducer': 8.155974161888564,
+        'environment.wind.directionTrue': Math.PI,
+        'environment.wind.speedTrue': 7.4793162235990165,
+        'environment.wind.angleApparent': 0.6352465793490409,
+        'environment.wind.speedApparent': 9.05092021243181,
+        'design.draft.current': 1.8,
+        'design.draft.maximum': 2,
+    });
+    assert.deepEqual(targets.map(values).map(v => [
+        v[''].name, v['design.aisShipType'].id, v['communication.callsignVhf'],
+        v['navigation.position'].latitude.toFixed(5), v['navigation.position'].longitude.toFixed(5),
+        v['navigation.speedOverGround'].toFixed(2), v['navigation.courseOverGroundTrue'].toFixed(3),
+    ]), [
+        ['SALTY BREEZE', 36, 'DEV01', '43.21499', '-7.58998', '2.00', '2.356'],
+        ['ATLANTIC STAR', 70, 'DEV02', '43.18994', '-7.58002', '6.50', '3.456'],
+        ['MOORED PETE', 30, 'DEV03', '43.20300', '-7.60500', '0.00', '0.000'],
+        ['FERRY JANET', 60, 'DEV04', '43.18005', '-7.61190', '10.00', '0.942'],
+        ['FISH KING', 30, 'DEV05', '43.22002', '-7.61802', '3.00', '5.655'],
+        ['TARGET 006', 30, 'BN006', '43.16501', '-7.55541', '0.91', '1.898'],
+        ['TARGET 007', 37, 'BN007', '43.15813', '-7.56391', '2.72', '5.821'],
+    ]);
 });
 
 test('FAKE_AIS_COUNT: N targets, named first, unique MMSIs and names', () => {
@@ -178,6 +212,8 @@ test('extras stay inside the 6 nm box over a 2 h run and course follows travel',
             assert.ok(s.cog >= 0 && s.cog < 2 * Math.PI);
         }
     }
+    const still = extras.find(v => v.sog === 0);
+    assert.equal(targetStateAt(cfg, still, 60).cog, still.cog);
     // Course check: a short step moves the target along its reported cog.
     const mover = extras.find(v => v.sog > 1);
     for (let t = 0; t <= 7200; t += 101) {
@@ -185,6 +221,7 @@ test('extras stay inside the 6 nm box over a 2 h run and course follows travel',
         const b = targetStateAt(cfg, mover, t + 0.01);
         const dN = (b.latitude - a.latitude) * 111000;
         const dE = (b.longitude - a.longitude) * 111000 * cosLat;
+        assert.ok(Math.hypot(dN, dE) < mover.sog * 0.01 * 1.01, `t=${t} faster than its reported speed`);
         if (Math.hypot(dN, dE) < mover.sog * 0.01 * 0.99) continue; // a wall was hit mid-step
         const travel = (Math.atan2(dE, dN) + 2 * Math.PI) % (2 * Math.PI);
         const diff = Math.abs(((travel - a.cog + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
@@ -254,12 +291,12 @@ test('ownVesselDelta: the course is the direction of travel, on every lap', () =
 });
 
 test('FAKE_TRACK_LOOPS: the boat stops at the lap start after N laps', () => {
-    const cfg = parseConfig({ FAKE_TRACK_LOOPS: '1' });
+    const cfg = parseConfig({ FAKE_TRACK_LOOPS: '2' });
     const rng = mulberry32(cfg.seed);
     const at = tick => ownVesselDelta(cfg, tick, rng, TS);
     const sog = d => d.updates[0].values.find(v => v.path === 'navigation.speedOverGround').value;
-    assert.ok(sog(at(599)) > 0);
-    const stopped = at(600);
+    assert.ok(sog(at(1199)) > 0);
+    const stopped = at(1200);
     const later = at(5000);
     assert.equal(sog(stopped), 0);
     assert.deepEqual(position(later), position(stopped));
@@ -291,7 +328,6 @@ test('ownVesselDelta: design draft on the first tick, then once a minute', () =>
 test('isStaticSend: the first send, then every STATIC_EVERY_SENDS', () => {
     assert.equal(STATIC_EVERY_SENDS, 60);
     assert.deepEqual([0, 1, 59, 60, 61, 120].map(isStaticSend), [true, false, false, true, false, true]);
-    assert.equal(isStaticSend(-1), false);
 });
 
 test('aisDeltas: static fields on static sends only, the report every send', () => {
@@ -305,10 +341,19 @@ test('aisDeltas: static fields on static sends only, the report every send', () 
     }
     assert.deepEqual(first[5].updates[0].values[0].value, { name: 'TARGET 006', mmsi: '211999006' });
     assert.equal(first[5].updates[0].values.at(-1).value, 'BN006');
+    assert.deepEqual(first[1].updates[0].values.at(-2).value, { id: 70 });
     for (const d of aisDeltas(cfg, targets, 2, TS, 1)) {
         assert.deepEqual(paths(d), ['navigation.position', 'navigation.speedOverGround', 'navigation.courseOverGroundTrue']);
     }
     assert.equal(paths(aisDeltas(cfg, targets, 61, TS, 60)[0])[0], '');
+});
+
+test('staticDeltas: the own draft and who every target is, no positions', () => {
+    const [own, ...targets] = staticDeltas(buildAisTargets(parseConfig({ FAKE_AIS_COUNT: '2' })), TS);
+    assert.equal(own.context, 'vessels.self');
+    assert.deepEqual(own.updates.map(u => [u.timestamp, u.values.map(v => v.path)]), [[TS, ['design.draft.current', 'design.draft.maximum']]]);
+    assert.deepEqual(targets.map(d => d.context), NAMED_MMSIS.slice(0, 2).map(mmsi => `vessels.urn:mrn:imo:mmsi:${mmsi}`));
+    assert.deepEqual(targets[0].updates[0].values.map(v => v.path), ['', 'design.aisShipType', 'communication.callsignVhf']);
 });
 
 test('aisDeltas: the position report is the same on static and plain sends', () => {

@@ -67,13 +67,9 @@ const TAG_LON = (7 << 3) | 1;
  */
 export function encodeRadarMessage(message) {
     const spokes = message.spokes;
-    const bodyLengths = new Array(spokes.length);
+    const bodyLengths = spokes.map(spokeBodyLength);
     let total = 0;
-    for (let i = 0; i < spokes.length; i++) {
-        const len = spokeBodyLength(spokes[i]);
-        bodyLengths[i] = len;
-        total += 1 + varintLength(len) + len;
-    }
+    for (const length of bodyLengths) total += 1 + varintLength(length) + length;
     const out = new Uint8Array(total);
     const w = new Writer(out);
     for (let i = 0; i < spokes.length; i++) {

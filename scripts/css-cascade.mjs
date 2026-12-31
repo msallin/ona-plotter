@@ -95,7 +95,6 @@ export function parseRules(src) {
     const parseBlock = () => {
         while (i < n) {
             skipWhitespace();
-            if (i >= n) return;
             if (src[i] === '}') { i++; return; }
             const startLine = line;
             const prelude = readUntil('{;').trim();
@@ -113,18 +112,13 @@ export function parseRules(src) {
             }
             const decls = [];
             while (i < n) {
-                skipWhitespace();
                 if (src[i] === '}') { i++; break; }
                 const text = readUntil(';}').trim();
                 if (src[i] === ';') i++;
-                const m = text.match(/^([-\w]+)\s*:\s*([\s\S]*)$/);
+                const m = text.match(/^([-\w]+)\s*:([\s\S]*)/);
                 if (!m) continue;
-                const important = /!\s*important\s*$/i.test(m[2]);
-                decls.push({
-                    prop: m[1].toLowerCase(),
-                    value: m[2].replace(/!\s*important\s*$/i, '').trim(),
-                    important,
-                });
+                const value = m[2].replace(/!\s*important$/i, '');
+                decls.push({ prop: m[1].toLowerCase(), value: value.trim(), important: value !== m[2] });
             }
             for (const selector of splitSelectors(prelude)) {
                 rules.push({ line: startLine, order: rules.length, selector, context: [...context], decls });
@@ -178,7 +172,7 @@ export function specificity(selector) {
             if (selector[close] === '(') depth++;
             else if (selector[close] === ')' && --depth === 0) break;
         }
-        s += selector.slice(at, m.index) + ' ';
+        s += selector.slice(at, m.index);
         if (m[1] !== 'where') {
             const args = splitSelectors(selector.slice(open, close)).map(specificity);
             const best = [[0, 0, 0], ...args].sort(compareSpecificity).at(-1);
@@ -188,12 +182,13 @@ export function specificity(selector) {
         fn.lastIndex = at;
     }
     s += selector.slice(at);
-    s = s.replace(/\[[^\]]*\]/g, () => { b++; return ' '; });
-    s = s.replace(/#[-\w]+/g, () => { a++; return ' '; });
-    s = s.replace(/\.[-\w]+/g, () => { b++; return ' '; });
-    s = s.replace(/::[-\w]+(\([^)]*\))?/g, () => { c++; return ' '; });
-    s = s.replace(/:[-\w]+(\([^)]*\))?/g, () => { b++; return ' '; });
-    for (const token of s.split(/[\s>+~*]+/)) if (/^[a-zA-Z][-\w]*$/.test(token)) c++;
+    // Each kind is cut out, so that the next pattern does not meet its text.
+    s = s.replace(/\[[^\]]*\]/g, () => { b++; return ''; });
+    s = s.replace(/#[-\w]+/g, () => { a++; return ''; });
+    s = s.replace(/\.[-\w]+/g, () => { b++; return ''; });
+    s = s.replace(/::[-\w]+(\([^)]*\))?/g, () => { c++; return ''; });
+    s = s.replace(/:[-\w]+(\([^)]*\))?/g, () => { b++; return ''; });
+    c += [...s.matchAll(/[a-zA-Z][-\w]*/g)].length;
     return [a, b, c];
 }
 
@@ -251,19 +246,18 @@ const classesOf = compound => [...compound.matchAll(/\.([-\w]+)/g)].map(m => m[1
  * Splits a selector into its ancestor part and its last compound at the
  * last top-level combinator (outside parentheses and brackets).
  * <code>
- * ".map-container.big-type > .x.collapsed" -> [".map-container.big-type >", ".x.collapsed"]
+ * ".map-container.big-type > .x.collapsed" -> [".map-container.big-type > ", ".x.collapsed"]
  * ".x:not(.a .b)"                          -> ["", ".x:not(.a .b)"]
  * </code>
  */
-function splitLastCompound(selector) {
-    const sel = selector.trim();
+function splitLastCompound(sel) {
     let depth = 0;
     for (let i = sel.length - 1; i >= 0; i--) {
         const ch = sel[i];
         if (ch === ')' || ch === ']') depth++;
         else if (ch === '(' || ch === '[') depth--;
         else if (depth === 0 && /[\s>+~]/.test(ch)) {
-            return [sel.slice(0, i + 1).trim(), sel.slice(i + 1)];
+            return [sel.slice(0, i + 1), sel.slice(i + 1)];
         }
     }
     return ['', sel];
@@ -272,8 +266,9 @@ function splitLastCompound(selector) {
 /** The simple selectors of a selector part, combinators dropped:
  * ".a.b > div[x]:not(.c)" -> [".a", ".b", "div", "[x]", ":not(.c)"]. */
 function simpleSelectors(part) {
-    return [...part.matchAll(/::?[-\w]+(\((?:[^()]|\([^()]*\))*\))?|\.[-\w]+|#[-\w]+|\[[^\]]*\]|\*|[a-zA-Z][-\w]*/g)].map(m => m[0]);
+    return [...part.matchAll(/[.#:]*[-\w*]+(\((?:[^()]|\([^()]*\))*\))?|\[[^\]]*\]/g)].map(m => m[0]);
 }
+
 /**
  * The compound a declaration lands on: functional pseudo-classes (and
  * what they wrap) stripped, the last part after a combinator.
@@ -294,9 +289,8 @@ export function lastCompound(selector) {
 
 /**
  * Size-tier declarations beaten by a later rule outside any size tier,
- * unless another size-tier rule that applies wherever the override does
- * re-asserts the property for exactly that later rule's state and
- * outranks it.
+ * unless another size-tier rule that applies wherever both match
+ * re-asserts the property and outranks the later rule.
  * @param {ReturnType<typeof parseRules>} rules
  * @param {{ allow?: (later: ReturnType<typeof parseRules>[number],
  *                     override: ReturnType<typeof parseRules>[number],
@@ -315,45 +309,40 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
         const last = lastCompound(r.selector);
         return [r, { spec: specificity(r.selector), last, classes: classesOf(last) }];
     }));
-    const byKey = new Map();
-    const index = (key, r) => {
-        const list = byKey.get(key);
-        if (list) list.push(r); else byKey.set(key, [r]);
+    const addTo = (map, key, r) => {
+        const list = map.get(key);
+        if (list) list.push(r); else map.set(key, [r]);
     };
+    const byKey = new Map();
     for (const r of rules) {
         if (r.context.some(isSizeOverrideContext) || r.context.some(isMinSizeContext)) continue;
         const { classes, last } = info.get(r);
-        if (classes.length === 0) index(`=${last}`, r);
-        for (const c of classes) index(`.${c}`, r);
+        if (classes.length === 0) addTo(byKey, `=${last}`, r);
+        for (const c of classes) addTo(byKey, `.${c}`, r);
     }
     // Size-tier rules indexed by declared property, for the rescue check.
     const tierByProp = new Map();
     for (const t of rules) {
         if (!t.context.some(isSizeOverrideContext)) continue;
-        for (const td of t.decls) {
-            const list = tierByProp.get(td.prop);
-            if (list) list.push({ rule: t, decl: td }); else tierByProp.set(td.prop, [{ rule: t, decl: td }]);
-        }
+        for (const td of t.decls) addTo(tierByProp, td.prop, t);
     }
+    // True when rule p's declaration beats rule q's on an element both match.
+    const outranks = (p, pd, q, qd) => (pd.important - qd.important
+        || compareSpecificity(info.get(p).spec, info.get(q).spec) || p.order - q.order) > 0;
     // A later rule's win over override `o` is undone when another
-    // size-tier rule re-asserts the property for exactly that state and
-    // outranks the later rule (!important first, then specificity, then
-    // source order). "Exactly that state": the rescuer's last compound
-    // names the same classes as the later rule's, no more (a rescuer for
-    // `.x.collapsed.other` does not cover `.x.collapsed`), or for a
-    // compound without classes is the same compound. It must also apply
-    // wherever the override applies: each of its conditional contexts is
-    // one of the override's (same block, or an enclosing one), so a
-    // tablet-only rule never rescues a phone override.
+    // size-tier rule re-asserts the property and outranks the later rule.
+    // It must apply wherever the override applies: each of its conditional
+    // contexts is one of the override's (same block, or an enclosing one),
+    // so a tablet-only rule never rescues a phone override.
     // Its own conditions must hold too wherever the override and the
     // later rule both match: every simple selector of the rescuer's last
-    // compound is in one of theirs, and every one of its ancestor
+    // compound is in one of theirs (a rescuer for `.x.collapsed.other`
+    // does not cover `.x.collapsed`), and every one of its ancestor
     // requirements is one of theirs (a `.map-container.big-type` rescuer
     // does not cover `.map-container .x` outside Big HUD). An ancestor
     // part with a child or sibling combinator counts only when it is the
     // override's or the later rule's own; anything not established keeps
     // the finding.
-    const sameClasses = (a, b) => a.length === b.length && a.every(c => b.includes(c));
     const covers = (t, o, r) => {
         const [tAnc, tLast] = splitLastCompound(t.selector);
         const [oAnc, oLast] = splitLastCompound(o.selector);
@@ -365,20 +354,11 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
         return simpleSelectors(tAnc).every(x => ancAllowed.has(x));
     };
     const rescued = (o, r, rd, prop) => {
-        const rInfo = info.get(r);
         for (const [p, list] of tierByProp) {
             if (!propertiesOverlap(p, prop)) continue;
-            for (const { rule: t } of list) {
-                const tInfo = info.get(t);
-                if (!t.context.every(c => o.context.includes(c))) continue;
-                if (!sameClasses(rInfo.classes, tInfo.classes)) continue;
-                if (rInfo.classes.length === 0 && tInfo.last !== rInfo.last) continue;
-                if (!covers(t, o, r)) continue;
-                const td = winningDeclaration(t.decls, prop);
-                if (rd.important && !td.important) continue;
-                if (td.important && !rd.important) return true;
-                const cmp = compareSpecificity(tInfo.spec, rInfo.spec);
-                if (cmp > 0 || (cmp === 0 && t.order > r.order)) return true;
+            for (const t of list) {
+                if (t.context.every(c => o.context.includes(c)) && covers(t, o, r)
+                    && outranks(t, winningDeclaration(t.decls, prop), r, rd)) return true;
             }
         }
         return false;
@@ -386,20 +366,18 @@ export function findCascadeLosses(rules, { allow = () => false } = {}) {
     const findings = [];
     for (const o of rules) {
         if (!o.context.some(isSizeOverrideContext)) continue;
-        const { spec: oSpec, last: oLast, classes: oClasses } = info.get(o);
+        const { last: oLast, classes: oClasses } = info.get(o);
         const candidates = new Set(oClasses.length > 0
             ? oClasses.flatMap(c => byKey.get(`.${c}`) ?? [])
             : byKey.get(`=${oLast}`) ?? []);
-        const ordered = [...candidates].filter(r => r.order > o.order).sort((p, q) => p.order - q.order);
+        const laterRules = [...candidates].filter(r => r.order > o.order);
         for (const d of o.decls) {
             if (d.prop.startsWith('--')) continue;
-            for (const r of ordered) {
+            for (const r of laterRules) {
                 if (allow(r, o, d.prop)) continue;
                 const rd = winningDeclaration(r.decls, d.prop);
                 if (!rd || rd.value === d.value) continue;
-                const higherOrEqual = compareSpecificity(info.get(r).spec, oSpec) >= 0;
-                const wins = d.important ? rd.important && higherOrEqual : rd.important || higherOrEqual;
-                if (!wins || rescued(o, r, rd, d.prop)) continue;
+                if (!outranks(r, rd, o, d) || rescued(o, r, rd, d.prop)) continue;
                 findings.push({
                     property: d.prop,
                     override: { line: o.line, selector: o.selector, value: d.value + (d.important ? ' !important' : '') },

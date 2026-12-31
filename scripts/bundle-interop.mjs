@@ -51,7 +51,7 @@ export const HASHED_BUNDLE = /^[\w-]+\.[A-Z0-9]{8}\.js$/;
 
 /**
  * The js/ modules the app's C# (.cs, .razor under appDir) imports, from
- * their string literals, relative to js/ and sorted.
+ * their string literals, relative to js/.
  *   ModulePath = "./js/hudLayout.js";  -> "hudLayout.js"
  *   "js/gl/glInterop.js"               -> "gl/glInterop.js"
  */
@@ -62,32 +62,31 @@ export function csharpModuleImports(appDir) {
         if (!/\.(cs|razor)$/.test(file)) continue;
         for (const m of readFileSync(join(appDir, file), 'utf8').matchAll(/"(?:\.\/)?js\/([\w./-]+\.js)"/g)) found.add(m[1]);
     }
-    return [...found].sort();
+    return [...found];
 }
 
 /**
  * The js/ files an HTML page loads by path (script src, modulepreload,
- * any src or href), relative to js/ and sorted.
+ * any src or href), relative to js/.
  *   <script src="js/errorRelayBoot.js">               -> "errorRelayBoot.js"
  *   <link rel="modulepreload" href="js/keyValueStore.js" /> -> "keyValueStore.js"
  */
 export function htmlModuleRefs(html) {
     const found = new Set();
     for (const m of html.matchAll(/\b(?:src|href)\s*=\s*["'](?:\.\/|\/)?js\/([\w./-]+\.js)["']/g)) found.add(m[1]);
-    return [...found].sort();
+    return [...found];
 }
 
 /** The js/ modules loaded on their own, not through a bundle: those the
  *  app's C# imports and those its wwwroot/index.html loads. */
 export function separateModules(appDir) {
     const html = readFileSync(join(appDir, 'wwwroot', 'index.html'), 'utf8');
-    return [...new Set([...csharpModuleImports(appDir), ...htmlModuleRefs(html)])].sort();
+    return [...new Set([...csharpModuleImports(appDir), ...htmlModuleRefs(html)])];
 }
 
 /** The .js files (relative to jsDir) in the static import graph of
  *  `roots`, the roots included. */
 export async function importGraph(jsDir, roots) {
-    if (roots.length === 0) return new Set();
     const { metafile } = await build({
         entryPoints: roots.map((r) => join(jsDir, r)),
         bundle: true,

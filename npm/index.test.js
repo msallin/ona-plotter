@@ -19,6 +19,7 @@ describe('acceptableEncodings', () => {
 
     it('orders by q value', () => {
         assert.deepEqual(acceptableEncodings('gzip;q=1.0, br;q=0.5'), ['gzip', 'br']);
+        assert.deepEqual(acceptableEncodings('gzip;q=0.125, br;q=0.05'), ['gzip', 'br']);
     });
 
     it('drops encodings refused with q=0', () => {
@@ -56,6 +57,9 @@ describe('contentTypeFor', () => {
     it('maps the Blazor asset types', () => {
         assert.equal(contentTypeFor('/x/dotnet.native.wasm'), 'application/wasm');
         assert.equal(contentTypeFor('/x/dotnet.js'), 'text/javascript; charset=utf-8');
+        assert.equal(contentTypeFor('/x/module.mjs'), 'text/javascript; charset=utf-8');
+        assert.equal(contentTypeFor('/x/app.css'), 'text/css; charset=utf-8');
+        assert.equal(contentTypeFor('/x/page.html'), 'text/html; charset=utf-8');
         assert.equal(contentTypeFor('/x/blazor.boot.json'), 'application/json; charset=utf-8');
         assert.equal(contentTypeFor('/x/icudt.dat'), 'application/octet-stream');
         assert.equal(contentTypeFor('/x/NoExtension'), 'application/octet-stream');
@@ -76,7 +80,9 @@ describe('resolvePrecompressedFile', () => {
     });
 
     it('clamps dot-dot segments to the root', () => {
-        assert.equal(resolvePrecompressedFile(root, '/../../index.html'), path.join(root, 'index.html'));
+        for (const p of ['/../../index.html', '../../index.html', '../../../index.html']) {
+            assert.equal(resolvePrecompressedFile(root, p), path.join(root, 'index.html'));
+        }
     });
 
     it('rejects empty, directory, NUL and malformed paths', () => {
@@ -206,41 +212,45 @@ describe('useBeforeStatic', () => {
     it('moves the middleware directly in front of the matching static layer', () => {
         const { app, stack } = fakeApp([authLayer, staticLayer, { name: 'other', match: () => true }]);
         function mw() { }
-        assert.equal(useBeforeStatic(app, '/pkg/_framework', mw, '/pkg/_framework/probe.wasm'), true);
+        assert.equal(useBeforeStatic(app, '/pkg/_framework', mw), true);
         assert.deepEqual(stack.map((l) => l.name), ['auth', 'mw', 'serveStatic', 'other']);
     });
 
     it('supports the Express 5 router property', () => {
         const { app, stack } = fakeApp([staticLayer], 'router');
         function mw() { }
-        assert.equal(useBeforeStatic(app, '/pkg/_framework', mw, '/pkg/_framework/probe.wasm'), true);
+        assert.equal(useBeforeStatic(app, '/pkg/_framework', mw), true);
         assert.equal(stack[0].name, 'mw');
     });
 
-    it('leaves the layer in place when no static layer matches', () => {
-        const { app, stack } = fakeApp([{ name: 'serveStatic', handle() { }, match: (p) => p.startsWith('/other') }]);
+    it('leaves the layer in place when no static layer matches, or none can say', () => {
+        const { app, stack } = fakeApp([
+            { name: 'serveStatic', handle() { }, match: (p) => p.startsWith('/other') }, { name: 'serveStatic', handle() { } },
+        ]);
         function mw() { }
-        assert.equal(useBeforeStatic(app, '/pkg/_framework', mw, '/pkg/_framework/probe.wasm'), false);
+        assert.equal(useBeforeStatic(app, '/pkg/_framework', mw), false);
         assert.equal(stack[stack.length - 1].name, 'mw');
     });
 
     it('returns false when the router does not hold the handler as given', () => {
         const stack = [{ ...staticLayer }];
         const app = { _router: { stack }, use(mount, fn) { stack.push({ handle: (...args) => fn(...args) }); } };
-        assert.equal(useBeforeStatic(app, '/pkg/_framework', function mw() { }, '/pkg/_framework/x'), false);
+        assert.equal(useBeforeStatic(app, '/pkg/_framework', function mw() { }), false);
         assert.equal(stack[0].name, 'serveStatic');
     });
 
     it('returns false when the router internals are unknown', () => {
-        const app = { use() { } };
-        assert.equal(useBeforeStatic(app, '/pkg/_framework', function mw() { }, '/pkg/_framework/x'), false);
+        for (const app of [{ use() { } }, { use() { }, router: { stack: [] } }]) {
+            assert.equal(useBeforeStatic(app, '/pkg/_framework', function mw() { }), false);
+        }
     });
 });
 
 describe('error log', () => {
     /** A running plugin's log route on a clock the test sets. */
-    function errorLog() {
+    function errorLog(t) {
         const clock = { now: 0 };
+        t.mock.method(performance, 'now', () => clock.now);
         const lines = [];
         let post;
         const app = {
@@ -255,30 +265,33 @@ describe('error log', () => {
         const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ona-'));
         fs.mkdirSync(path.join(base, 'public'));
         fs.writeFileSync(path.join(base, 'public', 'index.html'), '<html></html>');
-        createPlugin(app, base, () => clock.now).start();
+        createPlugin(app, base).start();
         const send = (body) => {
-            const res = { code: 200, status(c) { this.code = c; return this; }, json() {} };
+            const res = { code: 200, status(c) { this.code = c; return this; }, json({ ok }) { this.ok = ok; } };
             post({ body }, res, () => assert.fail('passed on'));
+            assert.equal(res.ok, res.code === 200);
             return res.code;
         };
         return { clock, lines, send };
     }
 
-    it('stamps the server\'s time, not the client\'s', () => {
-        const log = errorLog();
+    it('stamps the server\'s time, not the client\'s', (t) => {
+        const log = errorLog(t);
         log.send({ message: 'boom', ts: 'x'.repeat(100_000) });
         assert.match(log.lines[0], /^\[onaplotter\] client-error \d{4}-\d\d-\d\dT[\d:.]+Z {2}\| boom$/);
     });
 
-    it('cuts every field', () => {
-        const log = errorLog();
+    it('cuts every field', (t) => {
+        const log = errorLog(t);
         log.send({ message: 'm'.repeat(1000), stack: 's'.repeat(10_000), url: 'u'.repeat(500), userAgent: 'a'.repeat(300) });
         const length = (c) => log.lines[0].match(new RegExp(c + '{100,}'))[0].length;
         assert.deepEqual(['m', 's', 'u', 'a'].map(length), [800, 8192, 400, 200]);
+        log.send({ message: 'm', stack: 's\n'.repeat(5000) });
+        assert.equal(log.lines[1].match(/s/g).length, 4096);
     });
 
-    it('lets no field start a line of its own', () => {
-        const log = errorLog();
+    it('lets no field start a line of its own', (t) => {
+        const log = errorLog(t);
         log.send({
             message: 'a\nforged', url: 'b\r\nforged', userAgent: 'c\u001b\u009bforged',
             stack: 'first\r\nforged\rforged\nat\u0000x',
@@ -288,8 +301,8 @@ describe('error log', () => {
         assert.deepEqual(rest, ['  forged', '  forged', '  at x | at b forged']);
     });
 
-    it('takes 60 entries a minute and refuses the rest', () => {
-        const log = errorLog();
+    it('takes 60 entries a minute and refuses the rest', (t) => {
+        const log = errorLog(t);
         for (let i = 0; i < 60; i++) assert.equal(log.send({ message: 'm' }), 200);
         log.clock.now = 59_999;
         assert.equal(log.send({ message: 'm' }), 429);
@@ -299,14 +312,14 @@ describe('error log', () => {
         assert.equal(log.lines.length, 61);
     });
 
-    it('logs a report without a body as one without a message', () => {
-        const log = errorLog();
+    it('logs a report without a body as one without a message', (t) => {
+        const log = errorLog(t);
         assert.equal(log.send(undefined), 200);
         assert.match(log.lines[0], / {2}\| no message$/);
     });
 
-    it('answers 400 to a body it cannot read', () => {
-        const log = errorLog();
+    it('answers 400 to a body it cannot read', (t) => {
+        const log = errorLog(t);
         assert.equal(log.send({ message: { toString: null } }), 400);
     });
 });
@@ -349,24 +362,29 @@ describe('plugin lifecycle', () => {
         plugin.start();
         plugin.stop();
         plugin.start();
-        plugin.start();
+        // Another plugin object on the same server.
+        createPlugin(app, deployDir()).start();
         assert.equal(app.routes.post.length, 1);
         assert.equal(app.routes.get.length, 1);
         assert.equal(app.routes.use.length, 3, '_framework, js, css');
     });
 
-    it('serves the SPA fallback while running', () => {
+    it('serves the SPA fallback while running, for the paths of the app that name no file', () => {
         const app = fakeApp();
         const base = deployDir();
         createPlugin(app, base).start();
+        const { p } = app.routes.get[0];
+        for (const route of ['/signalk-onaplotter/map', '/signalk-onaplotter/settings/chart']) assert.match(route, p);
+        for (const other of ['/signalk-onaplotter/js/a.js', '/signalk-onaplotter/', '/x/signalk-onaplotter/map']) assert.doesNotMatch(other, p);
         const { res, nextCalls } = call(app.routes.get[0].h);
         assert.equal(res.sent, path.join(base, 'public', 'index.html'));
         assert.equal(nextCalls, 0);
     });
 
-    it('takes an error report on its own clock while running', () => {
+    it('takes an error report while running', () => {
         const app = fakeApp();
         createPlugin(app, deployDir()).start();
+        assert.equal(app.routes.post[0].p, '/signalk-onaplotter/log');
         assert.deepEqual(call(app.routes.post[0].h).res.sent, { ok: true });
     });
 
@@ -401,9 +419,20 @@ describe('plugin lifecycle', () => {
         assert.equal(app.routes.get.length, 0);
     });
 
+    it('stops when a restart finds the bundle gone', () => {
+        const app = fakeApp();
+        const base = deployDir();
+        const plugin = createPlugin(app, base);
+        plugin.start();
+        fs.rmSync(path.join(base, 'public', 'index.html'));
+        plugin.start();
+        assert.equal(call(app.routes.get[0].h).nextCalls, 1);
+    });
+
     it('is made for the folder it is installed in, with no settings to fill in', () => {
         const plugin = require('./index.js')(fakeApp());
         assert.equal(plugin.id, path.basename(__dirname));
+        assert.match(plugin.name, /OnaPlotter/);
         assert.deepEqual(plugin.schema(), { type: 'object', properties: {} });
     });
 
@@ -417,9 +446,19 @@ describe('plugin lifecycle', () => {
         assert.deepEqual(debugged.map((m) => /precompressed (\S+)\//.exec(m)[1]), ['_framework', 'js', 'css']);
     });
 
-    it('mounts the precompressed dirs under the package prefix', () => {
+    it('serves the precompressed dirs under the package prefix, ahead of express.static', () => {
         const app = fakeApp();
-        createPlugin(app, deployDir()).start();
+        app._router.stack.push({ name: 'serveStatic', match: (p) => p.startsWith('/signalk-onaplotter') });
+        app.debug = assert.fail;
+        const base = deployDir();
+        const file = path.join(base, 'public', 'js', 'x.js');
+        fs.mkdirSync(path.dirname(file));
+        for (const suffix of ['', '.br']) fs.writeFileSync(file + suffix, 'x');
+        createPlugin(app, base).start();
+        const res = fakeRes();
+        app.routes.use[1].h({ method: 'GET', path: '/x.js', headers: { 'accept-encoding': 'br' } }, res, assert.fail);
+        assert.equal(res.sent, file + '.br');
+        assert.equal(app._router.stack.at(-1).name, 'serveStatic');
         assert.deepEqual(app.routes.use.map((r) => r.p), [
             '/signalk-onaplotter/_framework', '/signalk-onaplotter/js',
             '/signalk-onaplotter/css',

@@ -4,6 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,8 +48,10 @@ test('another script, or no script (node -e, a REPL), is not', () => {
     const { dir, url } = layout();
     try {
         assert.equal(isEntryPoint(url, join(dir, 'other.mjs')), false);
-        assert.equal(isEntryPoint(url, undefined), false);
-        assert.equal(isEntryPoint(url, ''), false);
+        const { stdout } = spawnSync(process.execPath, ['-e',
+            `import(${JSON.stringify(new URL('../cliEntry.mjs', import.meta.url))}).then((m) => console.log(m.isEntryPoint('${url}')))`],
+            { encoding: 'utf8' });
+        assert.equal(stdout, 'false\n');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }

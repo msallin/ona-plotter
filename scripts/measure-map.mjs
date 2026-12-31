@@ -42,7 +42,7 @@ const SLOW_MS = 50;
 export function summarize(gaps) {
     if (gaps.length === 0) throw new Error('no frames were measured');
     const sorted = [...gaps].sort((a, b) => a - b);
-    const at = share => sorted[Math.min(sorted.length - 1, Math.ceil(share * sorted.length) - 1)];
+    const at = share => sorted[Math.ceil(share * sorted.length) - 1];
     return {
         frames: sorted.length,
         median: at(0.5),
@@ -103,7 +103,6 @@ function leg({ kind, ms, px, apart, ratio }) {
             pointerId: id, pointerType: 'touch', clientX: at, clientY: y,
             buttons: type === 'pointermove' || type === 'pointerdown' ? 1 : 0, bubbles: true, cancelable: true,
         }));
-        if (type === 'pointerup' || type === 'pointercancel') fingers.delete(id);
     };
     const pinch = (type, distance) => {
         send(type, 901, x - distance / 2);
@@ -250,13 +249,11 @@ export async function measureMap(argv, chromium) {
         await page.waitForTimeout(5000);
         const stop = () => void page.evaluate(() => { window.__onaMeasureStop = true; });
         const signals = values.cdp ? ['SIGINT', 'SIGTERM'] : [];
-        if (values.cdp) {
-            // Ctrl+C would leave the helm's chart in Free: the leg under way
-            // ends instead, and the run with it, through what puts Follow back.
-            await page.evaluate(() => { delete window.__onaMeasureStop; });
-            // Heard until Follow is back: a second Ctrl+C must not cut that short.
-            for (const signal of signals) process.on(signal, stop);
-        }
+        // Ctrl+C would leave the helm's chart in Free: the leg under way
+        // ends instead, and the run with it, through what puts Follow back.
+        await page.evaluate(() => { delete window.__onaMeasureStop; });
+        // Heard until Follow is back: a second Ctrl+C must not cut that short.
+        for (const signal of signals) process.on(signal, stop);
         const wasFollowing = await stopFollowing(page);
         try {
             const view = values.view?.split(',').map(Number);
