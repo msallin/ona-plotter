@@ -82,7 +82,6 @@ export function paint(ctx, d, fill, stroke, width, dash = SOLID) {
         ctx.lineWidth = width;
         ctx.strokeStyle = stroke;
         ctx.stroke(path);
-        ctx.setLineDash(SOLID);
     }
 }
 
@@ -90,7 +89,6 @@ export function paint(ctx, d, fill, stroke, width, dash = SOLID) {
 function label(ctx, text, x, y, px) {
     ctx.font = `700 ${px}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
     ctx.fillStyle = '#fff';
     ctx.fillText(text, x, y);
 }
@@ -129,16 +127,16 @@ function drawAton(ctx, shape, dash) {
             return;
         case SHAPE_ATON_SAFE_WATER:
             paint(ctx, circle(14, 14, 9), '#fff', '#000', ATON_OUTLINE, dash);
-            paint(ctx, 'M14,5 L14,23', null, ATON_SAFE, 6, SOLID);
+            paint(ctx, 'M14,5 L14,23', null, ATON_SAFE, 6);
             return;
         case SHAPE_ATON_SPECIAL:
             paint(ctx, circle(14, 14, 9), ATON_SPECIAL, '#000', ATON_OUTLINE, dash);
-            paint(ctx, 'M9,9 L19,19 M19,9 L9,19', null, '#000', 2, SOLID);
+            paint(ctx, 'M9,9 L19,19 M19,9 L9,19', null, '#000', 2);
             return;
         case SHAPE_ATON_BASE_STATION:
             // No dash: a base station is never virtual.
-            paint(ctx, rect(6, 14, 16, 10), ATON_BASE, '#000', ATON_OUTLINE, SOLID);
-            paint(ctx, 'M14,14 L14,4 M10,7 L18,7 M11,4 L17,4', null, ATON_BASE, 2, SOLID);
+            paint(ctx, rect(6, 14, 16, 10), ATON_BASE, '#000', ATON_OUTLINE);
+            paint(ctx, 'M14,14 L14,4 M10,7 L18,7 M11,4 L17,4', null, ATON_BASE, 2);
             return;
         default:
             paint(ctx, 'M14,5 L23,14 L14,23 L5,14 Z', ATON_UNKNOWN, '#000', ATON_OUTLINE, dash);
@@ -149,39 +147,39 @@ function drawAton(ctx, shape, dash) {
 function drawPoi(ctx, shape) {
     switch (shape) {
         case SHAPE_POI_FUEL:
-            paint(ctx, circle(14, 14, 11), '#0066cc', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, circle(14, 14, 11), '#0066cc', POI_STROKE, POI_OUTLINE);
             label(ctx, 'F', 14, 19, 14);
             return;
         case SHAPE_POI_MARINA:
-            paint(ctx, circle(14, 14, 11), '#5a3fb8', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, circle(14, 14, 11), '#5a3fb8', POI_STROKE, POI_OUTLINE);
             label(ctx, 'M', 14, 19, 14);
             return;
         case SHAPE_POI_HARBOUR:
-            paint(ctx, circle(14, 14, 11), '#0a5b8c', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, circle(14, 14, 11), '#0a5b8c', POI_STROKE, POI_OUTLINE);
             label(ctx, 'H', 14, 19, 14);
             return;
         case SHAPE_POI_MOORING:
-            paint(ctx, circle(11, 11, 8), '#2b8a3e', POI_STROKE, POI_OUTLINE, SOLID);
-            paint(ctx, 'M11,3 L11,6', null, POI_STROKE, 2, SOLID);
+            paint(ctx, circle(11, 11, 8), '#2b8a3e', POI_STROKE, POI_OUTLINE);
+            paint(ctx, 'M11,3 L11,6', null, POI_STROKE, 2);
             return;
         case SHAPE_POI_SLIPWAY:
-            paint(ctx, 'M13,4 L23,22 L3,22 Z', '#8a4f00', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, 'M13,4 L23,22 L3,22 Z', '#8a4f00', POI_STROKE, POI_OUTLINE);
             label(ctx, 'S', 13, 20, 9);
             return;
         case SHAPE_POI_PIER:
-            paint(ctx, rect(4, 9, 18, 8), '#555', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, rect(4, 9, 18, 8), '#555', POI_STROKE, POI_OUTLINE);
             label(ctx, 'P', 13, 16, 9);
             return;
         case SHAPE_POI_CHANDLERY:
-            paint(ctx, circle(13, 13, 10), '#b8417e', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, circle(13, 13, 10), '#b8417e', POI_STROKE, POI_OUTLINE);
             label(ctx, 'C', 13, 17, 11);
             return;
         case SHAPE_POI_DRINKING_WATER:
-            paint(ctx, circle(11, 11, 8), '#06b6d4', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, circle(11, 11, 8), '#06b6d4', POI_STROKE, POI_OUTLINE);
             label(ctx, 'W', 11, 15, 11);
             return;
         default:
-            paint(ctx, circle(11, 11, 8), '#777', POI_STROKE, POI_OUTLINE, SOLID);
+            paint(ctx, circle(11, 11, 8), '#777', POI_STROKE, POI_OUTLINE);
             label(ctx, 'PO', 11, 15, 9);
     }
 }
@@ -194,7 +192,6 @@ function drawPoi(ctx, shape) {
 export function drawMarkSprite(ctx, shape, box, variant, dpr) {
     ctx.scale(dpr, dpr);
     ctx.translate(-box / 2, -box / 2);
-    ctx.lineJoin = 'miter';
     if (shape <= SHAPE_ATON_UNKNOWN) drawAton(ctx, shape, variant === VARIANT_VIRTUAL ? VIRTUAL_DASH : SOLID);
     else drawPoi(ctx, shape);
 }

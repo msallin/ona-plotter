@@ -77,18 +77,16 @@ export const PLACEMENT_STRIDE = 5;
 /** "rgba(r, g, b, a)" for a packed little-endian RGBA word (Rgba.Packed). */
 export function cssRgba(packed) {
     const r = packed & 0xff;
-    const g = (packed >>> 8) & 0xff;
-    const b = (packed >>> 16) & 0xff;
-    const a = (packed >>> 24) & 0xff;
+    const g = (packed >> 8) & 0xff;
+    const b = (packed >> 16) & 0xff;
+    const a = packed >>> 24;
     return `rgba(${r}, ${g}, ${b}, ${a / 255})`;
 }
 
-// What a beacon's category reads as inside its bullseye, by shape.
-const BEACON_TEXT = { [SHAPE_SART_BEACON]: 'SART', [SHAPE_MOB_BEACON]: 'MOB', [SHAPE_EPIRB_BEACON]: 'EPIRB' };
-
-function isBeacon(shape) {
-    return shape >= SHAPE_BEACON && shape <= SHAPE_EPIRB_BEACON;
-}
+// What each beacon reads inside its bullseye.
+const BEACON_TEXT = {
+    [SHAPE_BEACON]: null, [SHAPE_SART_BEACON]: 'SART', [SHAPE_MOB_BEACON]: 'MOB', [SHAPE_EPIRB_BEACON]: 'EPIRB',
+};
 
 // A radar target in a size x size box: the dark halo, the open
 // triangle stroked in the tone, a dark dot with a tone dot on it.
@@ -141,7 +139,6 @@ function drawBeacon(ctx, shape, dpr) {
     ctx.font = '700 7px sans-serif';
     ctx.letterSpacing = '0.35px';
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'alphabetic';
     ctx.lineWidth = 0.6;
     ctx.strokeStyle = '#7f1d1d';
     ctx.strokeText(text, 0, 3);
@@ -254,7 +251,7 @@ function drawShape(ctx, specs, o, dpr) {
         drawMarkSprite(ctx, shape, size, specs[o + SPEC_VARIANT], dpr);
     } else if (isChartSprite(shape)) {
         // A transparent colour is none.
-        const color = (word) => (word >>> 24 === 0 ? null : cssRgba(word));
+        const color = (word) => (word >> 24 === 0 ? null : cssRgba(word));
         drawChartSprite(ctx, shape, color(fill), color(specs[o + SPEC_FILL2]), color(specs[o + SPEC_FILL3]),
             cssRgba(stroke), specs[o + SPEC_PATTERN], dpr, size);
     } else if (isAnnotationSprite(shape)) {
@@ -267,7 +264,7 @@ function drawShape(ctx, specs, o, dpr) {
         drawOwnRing(ctx, size, fill, dpr);
     } else if (shape === SHAPE_CROSS) {
         drawCross(ctx, specs[o + SPEC_STROKE_PX], fill, dpr);
-    } else if (isBeacon(shape)) {
+    } else if (shape in BEACON_TEXT) {
         drawBeacon(ctx, shape, dpr);
     } else {
         drawDisc(ctx, size * dpr, specs[o + SPEC_STROKE_PX] * dpr, fill, stroke);
@@ -378,7 +375,7 @@ export function labelLines(text) {
 export function baselineY(top, lineHeightPx, metrics) {
     const ascent = metrics.fontBoundingBoxAscent;
     const descent = metrics.fontBoundingBoxDescent;
-    if (!(ascent >= 0) || !(descent >= 0)) return null;
+    if (ascent === undefined) return null;
     return top + (lineHeightPx - (ascent + descent)) / 2 + ascent;
 }
 
@@ -429,7 +426,7 @@ export function drawLabel(ctx, dpr, family, looks, look, text, x, y, w, h) {
     ctx.save();
     const o = look * LOOK_STRIDE;
     const border = looks[o + LOOK_BORDER] * dpr;
-    const radius = Math.max(0, Math.min(looks[o + LOOK_RADIUS] * dpr, w / 2, h / 2));
+    const radius = looks[o + LOOK_RADIUS] * dpr;
     roundedRect(ctx, x, y, w, h, radius);
     ctx.fillStyle = cssRgba(looks[o + LOOK_FILL]);
     ctx.fill();
@@ -442,12 +439,10 @@ export function drawLabel(ctx, dpr, family, looks, look, text, x, y, w, h) {
     ctx.fillStyle = cssRgba(looks[o + LOOK_TEXT]);
     ctx.textAlign = 'center';
     const halo = looks[o + LOOK_HALO_PX] * dpr;
-    if (halo > 0) {
-        // Half of the stroke lies inside the letter.
-        ctx.lineWidth = 2 * halo;
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = cssRgba(looks[o + LOOK_HALO]);
-    }
+    // Half of the stroke lies inside the letter.
+    ctx.lineWidth = 2 * halo;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = cssRgba(looks[o + LOOK_HALO]);
     const lines = labelLines(text);
     let top = y + (looks[o + LOOK_PAD_Y] + looks[o + LOOK_BORDER] + looks[o + LOOK_HALO_PX]) * dpr;
     for (let i = 0; i < lines.length; i++) {

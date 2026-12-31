@@ -27,15 +27,8 @@ export function isAnnotationSprite(shape) {
 
 function shadow(ctx, color, offsetY, blur, dpr) {
     ctx.shadowColor = color;
-    ctx.shadowOffsetX = 0;
     ctx.shadowOffsetY = offsetY * dpr;
     ctx.shadowBlur = blur * dpr;
-}
-
-function noShadow(ctx) {
-    ctx.shadowColor = 'transparent';
-    ctx.shadowOffsetY = 0;
-    ctx.shadowBlur = 0;
 }
 
 // The pin of a 22 x 28 drawing, centred in its 28 px box: its tip is 1 px
@@ -46,20 +39,19 @@ function drawNotePin(ctx, fill, stroke, dpr) {
     // shadowBlur twice one.
     shadow(ctx, 'rgba(0,0,0,0.35)', 1.5, 4, dpr);
     paint(ctx, NOTE_PIN, fill, null);
-    noShadow(ctx);
+    ctx.shadowColor = 'transparent';
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     paint(ctx, NOTE_PIN, null, stroke, 1.4);
     paint(ctx, NOTE_SHEET, '#ffffff', null);
     paint(ctx, NOTE_FOLD, null, stroke, 1);
     paint(ctx, NOTE_LINES, null, stroke, 1.2);
-    ctx.lineCap = 'butt';
 }
 
 function drawRegionHazard(ctx, dpr) {
     shadow(ctx, 'rgba(0,0,0,0.45)', 1, 3, dpr);
     paint(ctx, circle(0, 0, 12), 'rgba(220,38,38,0.92)', null);
-    noShadow(ctx);
+    ctx.shadowColor = 'transparent';
     paint(ctx, circle(0, 0, 11), null, 'rgba(255,255,255,0.85)', 2);
     // The 16-unit viewBox drawn 14 px wide.
     ctx.scale(14 / 16, 14 / 16);
