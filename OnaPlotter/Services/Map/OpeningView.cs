@@ -34,6 +34,7 @@ public readonly record struct OpeningView(double Lat, double Lon, int Zoom)
     /// <summary>Whether this is the view the chart opens with for want of a
     /// position.</summary>
     public static bool IsWorld(double lat, double lon, double zoom) =>
-        Math.Abs(lat - World.Lat) < CentreTolerance && Math.Abs(lon - World.Lon) < CentreTolerance
+        // The world is centred on 0, 0.
+        Math.Abs(lat) < CentreTolerance && Math.Abs(lon) < CentreTolerance
         && Math.Abs(zoom - World.Zoom) < ZoomTolerance;
 }

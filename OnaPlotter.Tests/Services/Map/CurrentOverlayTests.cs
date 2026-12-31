@@ -178,6 +178,18 @@ public class CurrentOverlayTests
     }
 
     [Test]
+    public async Task The_Last_Current_Stands_For_Now_Only_So_Long_After_Its_Time()
+    {
+        var rig = new Rig().On();
+        rig.Overlays.SetConnected(false);
+
+        rig.Wait(CurrentOverlayController.NowLastsFor - ForecastTime.Tick);
+        await Assert.That(rig.Shown).IsEqualTo(0f);
+        rig.Wait(ForecastTime.Tick);
+        await Assert.That(rig.Shown).IsNull();
+    }
+
+    [Test]
     public async Task No_Current_In_View_Is_Told_From_None_At_All()
     {
         var rig = new Rig();
@@ -309,14 +321,15 @@ public class CurrentOverlayTests
     [Test]
     public async Task An_Old_Frame_Is_Asked_For_Again_And_Stays_Meanwhile()
     {
-        var rig = new Rig().On();
+        // Due between two ticks of the clock.
+        var rig = new Rig(minute: 5).On();
         rig.Choose(5);
         int asked = rig.Asked;
         rig.Wait(CurrentOverlayController.RefreshAfter - ForecastTime.Tick);
         await Assert.That(rig.Asked).IsEqualTo(asked);
 
         rig.Fail(null);
-        rig.Wait(2 * ForecastTime.Tick);
+        rig.Wait(ForecastTime.Tick + TimeSpan.FromSeconds(1));
         await Assert.That(rig.Asked).IsGreaterThan(asked);
         await Assert.That((rig.Shown, rig.State)).IsEqualTo((300f, ForecastState.Stale));
     }
@@ -327,7 +340,10 @@ public class CurrentOverlayTests
         var rig = new Rig().On();
         rig.Page.OnHidden!(true);
         rig.Wait(TimeSpan.FromHours(2));
+        // Nor for a chart that is moved meanwhile.
+        rig.Move(5);
         await Assert.That(rig.Asked).IsEqualTo(1);
+        rig.Move(0);
 
         rig.Hold();
         rig.Page.OnHidden(false);
@@ -486,7 +502,9 @@ public class CurrentOverlayTests
         rig.On();
 
         await Assert.That((rig.State, rig.Asked)).IsEqualTo((ForecastState.NotLoaded, 1));
-        rig.Wait(CurrentOverlayController.BackoffMin);
+        rig.Wait(CurrentOverlayController.BackoffMin - TimeSpan.FromSeconds(1));
+        await Assert.That(rig.Asked).IsEqualTo(1);
+        rig.Wait(TimeSpan.FromSeconds(1));
         await Assert.That(rig.Asked).IsEqualTo(2);
     }
 

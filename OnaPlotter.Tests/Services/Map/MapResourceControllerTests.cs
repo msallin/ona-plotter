@@ -209,6 +209,18 @@ public class MapResourceControllerTests
 
     // - Per-resource redraw (CRUD + delta path) --------------------
 
+    // The marker is added only where there is none.
+    [Test]
+    public async Task RedrawNote_RemovesThenAdds()
+    {
+        var layers = new FakeLayers();
+
+        NewController(layers).RedrawNote(new SignalkNote { Id = "n1", Position = new NotePosition { Latitude = 47.4, Longitude = 8.5 } });
+
+        await Assert.That(layers.NoteRemoves).IsEquivalentTo(new[] { "n1" });
+        await Assert.That(layers.Notes).IsEquivalentTo(new[] { "n1" });
+    }
+
     [Test]
     public async Task RedrawWaypoint_RemovesThenAdds_ForwardingMobFlags()
     {
@@ -240,6 +252,9 @@ public class MapResourceControllerTests
         var ctrl = NewController(layers);
 
         ctrl.RedrawWaypoint(new SignalkWaypoint { Id = "w1" });
+        // Half a position is none.
+        ctrl.RedrawWaypoint(new SignalkWaypoint { Id = "w1", Latitude = 54.0 });
+        ctrl.RedrawWaypoint(new SignalkWaypoint { Id = "w1", Longitude = 10.0 });
 
         await Assert.That(layers.WaypointRemoves.Count).IsEqualTo(0);
         await Assert.That(layers.Waypoints.Count).IsEqualTo(0);

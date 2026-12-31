@@ -221,8 +221,18 @@ public class SharedPinTests
         draft.Take(new SharedPin(null, null, 47, 8, "From B"));
         await Assert.That(draft.Description).IsEqualTo("Typed\nFrom B");
 
+        // Blank lines go with the line that goes, the text before stays.
+        draft.Description = "  Typed\n\nFrom B";
+        draft.Take(new SharedPin(null, null, 47, 8, "From C"));
+        await Assert.That(draft.Description).IsEqualTo("  Typed\nFrom C");
+        draft.Take(new SharedPin(null, " Sand\n", 47, 8, "From C"));
+        await Assert.That(draft.Description).IsEqualTo(" Sand\nFrom C");
+
         // As saved by one plotter and shared on.
         draft.Take(new SharedPin(null, "Sand\nFrom A", 47, 8, "From A"));
         await Assert.That(draft.Description).IsEqualTo("Sand\nFrom A");
+        // With the line ends of another system.
+        draft.Take(new SharedPin(null, "From A\r\nSand", 47, 8, "From A"));
+        await Assert.That(draft.Description).IsEqualTo("From A\r\nSand");
     }
 }

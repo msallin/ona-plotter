@@ -53,7 +53,36 @@ public class FreeAreaTests
             .IsEqualTo(new FitInsets(0, expectedTop, 0, 0));
     }
 
+    // Gaps narrower than a fit can use are none, however tall they are.
+    [Test]
+    public async Task Narrow_Strips_Beside_The_Boxes_Are_Not_Taken() =>
+        await Assert.That(FreeArea.Find([500, 1000, 150, 0, 350, 1000])).IsEqualTo(default(FitInsets));
+
+    // The first box from the top bounds the free part on its right.
+    [Test]
+    public async Task The_Free_Part_Can_End_At_The_Highest_Box() =>
+        await Assert.That(FreeArea.Find([1000, 400, 700, 0, 1000, 400])).IsEqualTo(new FitInsets(0, 0, 300, 0));
+
     [Test]
     public async Task An_Unmeasured_Chart_Has_No_Free_Part() =>
         await Assert.That(FreeArea.IsFree([], default)).IsFalse();
+
+    [Test]
+    public async Task A_Chart_Without_Boxes_Is_Free() =>
+        await Assert.That(FreeArea.IsFree([1000, 800], default)).IsTrue();
+
+    [Test]
+    public async Task A_Box_Within_What_The_Insets_Leave_Out_Does_Not_Reach_In() =>
+        await Assert.That(FreeArea.IsFree([1000, 800, 900, 700, 1000, 800], new FitInsets(0, 0, 100, 100))).IsTrue();
+
+    [Test]
+    [Arguments(0, 100, 100, 200, false)]
+    [Arguments(200, 100, 300, 200, false)]
+    [Arguments(100, 0, 200, 100, false)]
+    [Arguments(100, 200, 200, 300, false)]
+    [Arguments(99, 99, 101, 101, true)]
+    [Arguments(199, 199, 201, 201, true)]
+    public async Task A_Box_Reaches_Into_A_Rectangle_But_Not_By_Sharing_An_Edge(
+        double left, double top, double right, double bottom, bool touched) =>
+        await Assert.That(FreeArea.IsTouched([1000, 800, left, top, right, bottom], 100, 100, 200, 200)).IsEqualTo(touched);
 }

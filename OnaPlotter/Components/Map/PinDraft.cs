@@ -20,10 +20,11 @@ public sealed class PinDraft
     // Where saves without an answer may have put it since.
     private readonly List<(double Lat, double Lon)?> _maybeAt = [];
 
-    // Where a note is, which the dialog does not change.
+    // Where a note is, which the dialog does not change. Not read for a
+    // waypoint, whose place is the one entered.
     private (double Lat, double Lon)? _noteAt;
 
-    private PinDraft() { }
+    private PinDraft(string id) => Id = id;
 
     /// <summary>A waypoint, or else a note.</summary>
     public bool IsWaypoint { get; private init; }
@@ -33,7 +34,7 @@ public sealed class PinDraft
 
     /// <summary>The id on the server, the same however often the save is
     /// tried.</summary>
-    public string Id { get; private set; } = "";
+    public string Id { get; private set; }
 
     /// <summary>It is an edit of one that is on the server.</summary>
     public bool IsEdit { get; private set; }
@@ -57,10 +58,10 @@ public sealed class PinDraft
 
     /// <summary>A new waypoint, at a place on the chart to begin with.</summary>
     public static PinDraft NewWaypoint(double lat, double lon, CoordinateFormat format) =>
-        new() { IsWaypoint = true, Id = ResourceId.New(), Position = new PositionEntry((lat, lon), format) };
+        new(ResourceId.New()) { IsWaypoint = true, Position = new PositionEntry((lat, lon), format) };
 
     /// <summary>A new note at a place on the chart.</summary>
-    public static PinDraft NewNote(double lat, double lon) => new() { Id = ResourceId.New(), _noteAt = (lat, lon) };
+    public static PinDraft NewNote(double lat, double lon) => new(ResourceId.New()) { _noteAt = (lat, lon) };
 
     public static PinDraft Of(SignalkWaypoint wp, CoordinateFormat format)
     {
@@ -74,15 +75,14 @@ public sealed class PinDraft
         (note.Position!.Latitude, note.Position.Longitude), null, note.Title, note.Description);
 
     private static PinDraft Edit(bool isWaypoint, string id, (double, double)? at, PositionEntry? position,
-        string? name, string? description) => new()
+        string? name, string? description) => new(id)
     {
         IsWaypoint = isWaypoint,
-        Id = id,
         IsEdit = true,
         Position = position,
         Name = name ?? "",
         Description = description ?? "",
-        _noteAt = isWaypoint ? null : at,
+        _noteAt = at,
         _shownAt = at,
         _toldAt = at,
         _shownName = name ?? "",

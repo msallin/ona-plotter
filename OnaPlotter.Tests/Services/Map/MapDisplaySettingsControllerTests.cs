@@ -395,6 +395,31 @@ public class MapDisplaySettingsControllerTests
     }
 
     [Test]
+    public async Task Each_Value_The_Chart_Refuses_Is_Named_To_The_Helm()
+    {
+        List<string> told = [];
+        var (sut, _, chart) = New((_, action) => told.Add(action));
+        foreach (var function in new[]
+                 {
+                     "SetCogVectorMinutes", "SetFollowLookAhead", "SetFollowResume", "SetRadarRangeRings", "SetDistanceRings",
+                     "SetRadarUseWireBearing", "SetRadarClutterFilter", "SetRadarBearingCorrection", "SetAtonsVisible",
+                     "SetAisLabelsVisible", "SetChartTheme", "SetBigType", "SetPositionFormat", "SetUnits", "SetChartFilter",
+                 })
+            chart.Answers[function] = () => throw new InvalidOperationException("no chart");
+
+        sut.PushAll();
+
+        await Assert.That(told).IsEquivalentTo(
+        [
+            "Set the COG vector", "Set how far ahead the chart looks", "Set when the chart follows the boat again",
+            "Set the radar range rings", "Set the distance rings", "Set the radar's bearing source",
+            "Set the radar clutter filter", "Set the radar bearing correction", "Show or hide the AtoNs",
+            "Show or hide the AIS labels", "Set the chart's theme", "Set the chart's text size",
+            "Set the position format", "Set the units", "Set the chart filter",
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task A_Preview_That_Cannot_Be_Shown_Is_Told_And_The_Next_Change_Resends_Everything()
     {
         List<string> told = [];

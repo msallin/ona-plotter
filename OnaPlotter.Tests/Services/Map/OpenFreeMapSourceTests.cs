@@ -302,6 +302,25 @@ public class OpenFreeMapSourceTests
     }
 
     [Test]
+    public async Task Each_Minute_Asked_Meanwhile_Fetches_Once_When_It_Is_Over()
+    {
+        var rig = new Rig();
+        for (int i = 0; i < 6; i++) rig.Answer(TileJson(Build1));
+        await rig.Source.StartAsync();
+        rig.Source.Refresh();
+
+        for (int round = 3; round <= 4; round++)
+        {
+            rig.Source.Refresh();
+            rig.Source.Refresh();
+            rig.Time.Advance(OpenFreeMapSource.RefreshFloor);
+            await Eventually.Is(() => rig.Requests.Count >= round);
+            await Assert.That(rig.Requests.Count).IsEqualTo(round);
+        }
+        rig.Source.Dispose();
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task Stopped_Or_Disposed_It_Asks_No_More(bool dispose)

@@ -125,6 +125,17 @@ public class PositionEntryTests
     }
 
     [Test]
+    public async Task A_Pasted_Text_As_Long_As_Any_That_Is_Read_Is_Read()
+    {
+        var entry = NewEntry();
+
+        bool isTaken = entry.Paste("48°30'N 4°30'W".PadRight(CoordinateParser.MaxLength));
+
+        await Assert.That(isTaken).IsTrue();
+        await Assert.That(entry.Value).IsEqualTo((48.5, -4.5));
+    }
+
+    [Test]
     [Arguments("47,38", "Can be read in more than one way. Add N or S and E or W")]
     [Arguments("47,5 3.5", "Can be read in more than one way. Add N or S and E or W")]
     [Arguments("91, 3.5", "Latitude goes up to 90°, longitude up to 180°")]
@@ -179,6 +190,8 @@ public class PositionEntryTests
         entry.Enter(Lat, "47,38");
         await Assert.That((entry.Value, entry.Reason))
             .IsEqualTo((null, "Can be read in more than one way. Add N or S and E or W"));
+        // Nor is it read as the latitude alone.
+        await Assert.That(entry.ReadAsHalf).IsNull();
         entry.Enter(Lat, "47,38 N");
         entry.Enter(Lon, "3 E");
         await Assert.That(entry.Value).IsEqualTo((47.38, 3));

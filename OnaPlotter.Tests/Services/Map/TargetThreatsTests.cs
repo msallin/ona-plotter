@@ -222,6 +222,15 @@ public class TargetThreatsTests
     }
 
     [Test]
+    public async Task AServerAlarmOfSomethingElse_ThatNamesTheTarget_RatesNothing()
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Notifications.Apply("notifications.environment.depth.belowKeel", "alarm", "Shallow", targetRef: scene.Target);
+
+        await ShowsAsync(scene, Cpa.Threat.None);
+    }
+
+    [Test]
     public async Task RadarTarget_IsFoundByThePluginsNameForIt()
     {
         var scene = new TargetScene(0, 1852, sog: 5, cog: 0, "radar.nav1.17");

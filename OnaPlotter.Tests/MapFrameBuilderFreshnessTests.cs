@@ -113,6 +113,21 @@ public class MapFrameBuilderFreshnessTests
     }
 
     [Test]
+    public async Task StaleFix_PointsTheIconByTheCompass_WhateverTheHelmPicked()
+    {
+        var b = new Boat();
+        b.AllLive();
+        var byCog = default(FrameSources) with { Icon = ShipOrientationSource.CogTrue };
+        await Assert.That(b.Build(byCog).Pos!.Value.IconTrueRad).IsEqualTo(0.8);
+
+        b.Age(InstrumentFreshness.PositionStaleAfter);
+        b.Nav.Apply("navigation.headingTrue", 0.7);
+        b.Nav.Apply("navigation.courseOverGroundTrue", 0.8);
+
+        await Assert.That(b.Build(byCog).Pos!.Value.IconTrueRad).IsEqualTo(0.7);
+    }
+
+    [Test]
     public async Task StaleTrueWind_ClearsTheLaylines_AndRecovers()
     {
         // The masthead unit dies: laylines from the last TWD would send
@@ -198,7 +213,7 @@ public class MapFrameBuilderFreshnessTests
         clock.Advance(TimeSpan.FromMinutes(5));
         nav.RefreshFreshness();
         await Assert.That(b.Build(nav).Track).IsNull();
-        await Assert.That(b.PrevLat).IsNull();
+        await Assert.That(b.Prev).IsNull();
 
         nav.ApplyPosition(54.05, 11.0);
         await Assert.That(b.Build(nav).Track).IsNull();

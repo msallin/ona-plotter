@@ -31,6 +31,19 @@ public class ChartPositionTests
         await Assert.That(ChartPosition.LongitudesOverlap(otherWest, otherEast, west, east)).IsEqualTo(expected);
     }
 
+    // Twice round the world: each point goes on from the one before.
+    [Test]
+    public async Task A_Line_That_Winds_Round_The_World_More_Than_Once_Stays_In_One_Piece()
+    {
+        double[] written = [0, 170, -20, 150, -40, 130, -60, 110];
+        double[][] line = [.. written.Select(lon => new double[] { 0, lon })];
+
+        ChartPosition.JoinAcrossAntimeridian(line);
+
+        await Assert.That(line.Select(p => p[1])).IsEquivalentTo(
+            new double[] { 0, 170, 340, 510, 680, 850, 1020, 1190 }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     [Test]
     [Arguments(0, 0, true)]
     [Arguments(90, 180, true)]

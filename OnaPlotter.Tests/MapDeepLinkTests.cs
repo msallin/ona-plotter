@@ -87,6 +87,8 @@ public class MapDeepLinkTests
         // page's lookup matches the stored id.
         var t = MapDeepLink.Parse("?focus=route:abc%2Fdef");
         await Assert.That(t!.Value.Id).IsEqualTo("abc/def");
+        // A link written by hand may leave an '=' as it is.
+        await Assert.That(MapDeepLink.Parse("?focus=route:a=b")!.Value.Id).IsEqualTo("a=b");
     }
 
     [Test]

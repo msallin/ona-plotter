@@ -186,8 +186,8 @@ public sealed class CurrentOverlayController : ForecastOverlay
         var refresh = held?.FetchedUtc + (_anyInView ? RefreshAfter : RefreshNothingAfter);
         if (refresh > now && !IsRefused)
         {
-            // The clock's next tick comes too late for it.
-            if (!_anyInView && MayAsk) _nextTry = refresh;
+            // The clock's next tick may come much later.
+            _nextTry = refresh;
             // All there: the next failure is a new one.
             if (_failure == CurrentsFailure.Transient) ClearFailure();
             return;

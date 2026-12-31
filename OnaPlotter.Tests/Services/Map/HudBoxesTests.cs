@@ -29,6 +29,8 @@ public class HudBoxesTests
 
     [Test]
     [Arguments(1000.6, 799.5, true)]
+    [Arguments(1001, 800, true)]
+    [Arguments(1000, 801, true)]
     [Arguments(800, 1000, false)]
     public async Task A_Measurement_Is_For_The_Chart_It_Was_Made_On(double width, double height, bool same)
         => await Assert.That(Card(500).IsFor(width, height)).IsEqualTo(same);
@@ -38,6 +40,8 @@ public class HudBoxesTests
     [Arguments(321, 100, false)]
     [Arguments(100, 519, true)]
     [Arguments(100, 521, false)]
+    // From the right and from below.
+    [Arguments(319, 519, true)]
     public async Task What_Reaches_Within_The_Reach_Covers_The_Point(double x, double y, bool covered)
         => await Assert.That(Card(500).Covers(new ScreenPoint(x, y), 20)).IsEqualTo(covered);
 
@@ -56,6 +60,44 @@ public class HudBoxesTests
         // A banner reaches into it: beside or below, it is what is free now.
         hud.Set([1000, 800, 0, 0, 300, 80, 0, 0, 1000, 120]);
         await Assert.That(hud.Covered).IsEqualTo(new FitInsets(0, 120, 0, 0));
+    }
+
+    [Test]
+    public async Task A_Free_Part_Exactly_That_Much_Larger_Takes_The_Place()
+    {
+        // Beside the card 640 x 800, then below it 1000 x 640: 1.25 times it.
+        var hud = new HudBoxes();
+        hud.Set([1000, 800, 0, 0, 360, 500]);
+        hud.Set([1000, 800, 0, 0, 360, 160]);
+
+        await Assert.That(hud.Covered).IsEqualTo(new FitInsets(0, 160, 0, 0));
+    }
+
+    // The area is what is left of the chart, whichever edges are covered.
+    [Test]
+    public async Task A_Free_Part_Under_A_Card_At_The_Right_Or_The_Bottom_Is_Measured_By_What_Is_Left()
+    {
+        var hud = new HudBoxes();
+        hud.Set([1000, 800, 700, 0, 1000, 800]);
+        await Assert.That(hud.Covered).IsEqualTo(new FitInsets(0, 0, 300, 0));
+        // The card goes to the bottom: 1000 x 700 is exactly 1.25 times 700 x 800.
+        hud.Set([1000, 800, 0, 700, 1000, 800]);
+        await Assert.That(hud.Covered).IsEqualTo(new FitInsets(0, 0, 0, 100));
+        // And back to the right, where 700 x 800 is smaller: it stays.
+        hud.Set([1000, 800, 900, 700, 1000, 800]);
+        await Assert.That(hud.Covered).IsEqualTo(new FitInsets(0, 0, 0, 100));
+    }
+
+    // A card on the point's right.
+    [Test]
+    public async Task What_Lies_Beside_The_Point_Within_The_Reach_Covers_It()
+    {
+        var hud = new HudBoxes();
+        hud.Set([1000, 800, 500, 300, 600, 500]);
+
+        await Assert.That(hud.Covers(new ScreenPoint(490, 400), 20)).IsTrue();
+        await Assert.That(hud.Covers(new ScreenPoint(550, 290), 20)).IsTrue();
+        await Assert.That(hud.Covers(new ScreenPoint(470, 400), 20)).IsFalse();
     }
 
     [Test]
