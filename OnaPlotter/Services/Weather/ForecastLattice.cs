@@ -66,7 +66,7 @@ public static class ForecastLattice
         // The part over the antimeridian starts again at -180, so that a
         // point is the same one from either side.
         AddColumns(west, Math.Min(west + width, 180), 0);
-        if (west + width > 180) AddColumns(-180, west + width - 360, 360);
+        if (west + width >= 180) AddColumns(-180, west + width - 360, 360);
         into.Sort(static (a, b) => a.Distance.CompareTo(b.Distance));
 
         void AddColumns(double from, double to, double unwrap)
