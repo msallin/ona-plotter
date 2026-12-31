@@ -477,7 +477,7 @@ async function tileCacheFirstInner(request, asked) {
     }
 
     // Not awaited: the page has its tile first.
-    if (cache && response.status === 200) storeTile(cache, request, response, asked, Date.now());
+    if (cache && response.status === 200 && mayStore(response)) storeTile(cache, request, response, asked, Date.now());
     return response;
 }
 
@@ -520,6 +520,10 @@ function fetchWithin(ms, request, asked, options) {
     return fetch(request, { signal: asked.controller.signal, referrer: request.referrer, ...options });
 }
 
+/** False for a stand-in the server does not want kept: charts-provider-simple
+ *  answers with an empty tile while the chart's own server does not. */
+const mayStore = (response) => !/\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '');
+
 /** Stores a tile with the time it is from (STORED_HEADER). */
 function putTile(cache, request, response, storedAt) {
     const headers = new Headers(response.headers);
@@ -560,7 +564,7 @@ async function refreshTile(request, clientId) {
     const asked = startTileRequest(clientId);
     try {
         const response = await fetchTile(request, asked);
-        if (response.status === 200 && !isHtml(response)) await putTile(await getTileCache(), request, response, Date.now());
+        if (response.status === 200 && !isHtml(response) && mayStore(response)) await putTile(await getTileCache(), request, response, Date.now());
     } catch (_) {
         refreshQueue.clear();
     } finally {
