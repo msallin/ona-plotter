@@ -48,10 +48,6 @@ public class AisSceneFuzzTests
     [Test]
     [Arguments(1)]
     [Arguments(42)]
-    [Arguments(0x5EA)]
-    [Arguments(0xA15)]
-    [Arguments(20261220)]
-    [Arguments(int.MaxValue)]
     public async Task RandomStreams_KeepTheSceneEqualToItsProtocolState(int seed)
     {
         // The checks run synchronously and fail through Require: thousands

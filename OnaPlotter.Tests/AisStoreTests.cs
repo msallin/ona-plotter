@@ -8,16 +8,10 @@ namespace OnaPlotter.Tests;
 public class AisStoreTests
 {
     [Test]
-    public async Task Empty_CountIsZero()
+    public async Task A_New_Store_Holds_Nothing()
     {
         var store = TestAis.Store();
         await Assert.That(store.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Empty_GetVessels_ReturnsEmpty()
-    {
-        var store = TestAis.Store();
         await Assert.That(store.GetVessels()).IsEmpty();
     }
 
@@ -668,5 +662,143 @@ public class AisStoreTests
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply(ctx, "navigation.position", pos);
         await Assert.That(store.ShouldSeed(ctx, TestClock.FixedUtcNow.AddHours(-5))).IsTrue();
+    }
+
+    private const string Ship = "vessels.urn:mrn:imo:mmsi:211000004";
+    private const string Blip = "radar.42.t7";
+    private static readonly JsonElement Position = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+
+    [Test]
+    public async Task Version_MovesForwardWithEveryChange()
+    {
+        var (clock, store) = ClockedStore();
+        var seen = new List<int> { store.Version };
+        void Changed() => seen.Add(store.Version);
+
+        store.Apply(Ship, "navigation.position", Position);
+        Changed();
+        store.Apply(Ship, "navigation.closestApproach",
+            JsonSerializer.SerializeToElement(new { distance = 100, timeTo = 60 }));
+        Changed();
+        store.ClearServerCollisionData();
+        Changed();
+        store.UpdateBuddies([Ship]);
+        Changed();
+        store.SetBuddy(Ship, false);
+        Changed();
+        store.RemoveContext(Ship);
+        Changed();
+        store.Apply(Ship, "navigation.position", Position);
+        Changed();
+        clock.Advance(TimeSpan.FromMinutes(11));
+        store.GetVessels();
+        Changed();
+        store.Apply(Blip, "position", Position);
+        Changed();
+        store.Evict(Blip);
+        Changed();
+
+        await Assert.That(seen.Zip(seen.Skip(1)).All(p => p.Second > p.First)).IsTrue()
+            .Because(string.Join(",", seen));
+    }
+
+    [Test]
+    public async Task ClearServerCollisionData_WithNone_KeepsTheVersion()
+    {
+        var store = TestAis.Store();
+        store.Apply(Ship, "navigation.position", Position);
+        int before = store.Version;
+
+        store.ClearServerCollisionData();
+
+        await Assert.That(store.Version).IsEqualTo(before);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task SetBuddy_AlsoCountsForAVesselNotHeardYet(bool isBuddy)
+    {
+        var store = TestAis.Store();
+        store.UpdateBuddies(isBuddy ? [] : [Ship]);
+
+        store.SetBuddy(Ship, isBuddy);
+        store.Apply(Ship, "navigation.position", Position);
+
+        await Assert.That(store.GetVessels().Single().IsBuddy).IsEqualTo(isBuddy);
+    }
+
+    [Test]
+    public async Task TheRemoveWindow_IsTheHelms()
+    {
+        var store = TestAis.Store(settings: new FakeSettings { AisRemoveMinutes = 30 });
+
+        await Assert.That(store.ShouldSeed(Ship, TestClock.FixedUtcNow.AddMinutes(-30))).IsTrue();
+        await Assert.That(store.ShouldSeed(Ship, TestClock.FixedUtcNow.AddMinutes(-31))).IsFalse();
+    }
+
+    [Test]
+    public async Task ATargetAsOldAsTheRemoveWindow_IsStillKept()
+    {
+        var (clock, store) = ClockedStore();
+        store.Apply(Ship, "navigation.position", Position);
+        // Nothing of AIS: it is aged from when it was added.
+        store.Apply("vessels.urn:mrn:imo:mmsi:211000005", "sensors.ais.class", "B");
+        store.Apply("vessels.urn:mrn:imo:mmsi:972000001", "navigation.state", "ais-sart");
+        clock.Advance(TimeSpan.FromMinutes(10));
+
+        await Assert.That(store.GetAlarmTargets().Length).IsEqualTo(2);
+        await Assert.That(store.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ThePruneSweep_IsNotRepeatedWithinTwoMinutes()
+    {
+        var (clock, store) = ClockedStore();
+        store.Apply(Ship, "navigation.position", Position);
+        clock.Advance(TimeSpan.FromMinutes(9));
+        store.GetVessels();
+
+        clock.Advance(TimeSpan.FromMinutes(2));
+
+        await Assert.That(store.GetVessels().Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ADeltaWithoutATimestamp_BringsALostRadarTargetBackAtOnce()
+    {
+        var (_, store) = ClockedStore();
+        store.RemoveContext(Blip, TestClock.FixedUtcNow);
+
+        store.Apply(Blip, "position", Position);
+
+        await Assert.That(store.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(-5, -5)]
+    [Arguments(0, -1)]
+    [Arguments(1, 2)] // a server running ahead: both read as now
+    public async Task ALostRadarTarget_IsNotBroughtUpByDataNoNewerThanItsLoss(int lostS, int dataS)
+    {
+        var (_, store) = ClockedStore();
+        store.RemoveContext(Blip, TestClock.FixedUtcNow.AddSeconds(lostS));
+
+        store.Apply(Blip, "position", Position, TestClock.FixedUtcNow.AddSeconds(dataS));
+
+        await Assert.That(store.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ALossAsOldAsTheRemoveWindow_IsStillRemembered()
+    {
+        var (clock, store) = ClockedStore();
+        store.RemoveContext(Blip, TestClock.FixedUtcNow);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        store.GetVessels();
+
+        store.Apply(Blip, "position", Position, TestClock.FixedUtcNow.AddSeconds(-1));
+
+        await Assert.That(store.Count).IsEqualTo(0);
     }
 }

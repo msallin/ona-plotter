@@ -198,11 +198,19 @@ public class ColregsTests
     }
 
     [Test]
-    public async Task Labels_AreNonEmptyForResolvedCases()
-    {
-        await Assert.That(Colregs.ShortLabel(Colregs.Category.HeadOn)).IsEqualTo("Head-on");
-        await Assert.That(Colregs.RoleLabel(Colregs.Role.GiveWay)).IsEqualTo("Give way");
-    }
+    [Arguments(Colregs.Category.HeadOn, "Head-on")]
+    [Arguments(Colregs.Category.Overtaking, "Overtaking")]
+    [Arguments(Colregs.Category.BeingOvertaken, "Being overtaken")]
+    [Arguments(Colregs.Category.CrossingFromPort, "Crossing (P)")]
+    [Arguments(Colregs.Category.CrossingFromStarboard, "Crossing (S)")]
+    public async Task EveryEncounter_HasItsLabel(Colregs.Category category, string label)
+        => await Assert.That(Colregs.ShortLabel(category)).IsEqualTo(label);
+
+    [Test]
+    [Arguments(Colregs.Role.GiveWay, "Give way")]
+    [Arguments(Colregs.Role.StandOn, "Stand on")]
+    public async Task EveryDuty_HasItsLabel(Colregs.Role role, string label)
+        => await Assert.That(Colregs.RoleLabel(role)).IsEqualTo(label);
 
     [Test]
     public async Task ShortLabel_Returns_Null_For_Indeterminate()
@@ -224,24 +232,6 @@ public class ColregsTests
     }
 
     [Test]
-    public async Task SamePosition_NoCrash_ReturnsResult()
-    {
-        // Degenerate: two vessels at exactly the same lat/lon. The
-        // bearing math collapses to atan2(0,0) = 0, so the classifier
-        // sees the target dead ahead. This is unphysical (two boats
-        // can't occupy the same point) but a noisy GPS or a SignalK
-        // self/AIS dispatch race could produce it. Pin: must not throw,
-        // must return SOMETHING - callers can decide whether to
-        // suppress display when ownDistance == 0.
-        var r = Colregs.Classify(
-            ownLat: 47.5, ownLon: 8.5, ownCogRad: 0, ownSogMs: 5,
-            tgtLat: 47.5, tgtLon: 8.5, tgtCogRad: Math.PI, tgtSogMs: 5);
-        // No exception is the main contract here. Category is whatever
-        // the bearing-is-0-and-courses-reciprocal math produces.
-        await Assert.That(r.Category).IsNotEqualTo((Colregs.Category)999);
-    }
-
-    [Test]
     public async Task InfiniteCog_ReturnsIndeterminate()
     {
         // Defense-in-depth alongside the existing NaN_Inputs test:
@@ -256,5 +246,51 @@ public class ColregsTests
             ownLat: 0, ownLon: 0, ownCogRad: 0, ownSogMs: 5,
             tgtLat: 0.01, tgtLon: 0, tgtCogRad: 0, tgtSogMs: double.NegativeInfinity);
         await Assert.That(r2.Category).IsEqualTo(Colregs.Category.Indeterminate);
+    }
+
+    [Test]
+    [Arguments(Cpa.StationaryMs, 5.0)]
+    [Arguments(5.0, Cpa.StationaryMs)]
+    public async Task AVesselAtTheStationarySpeed_IsUnderWay(double ownSogMs, double tgtSogMs)
+    {
+        var r = Run(tgtLatNm: 0.5, tgtLonNm: 0, tgtCogDeg: 180,
+            ownSogKn: ownSogMs / Knots, tgtSogKn: tgtSogMs / Knots);
+        await Assert.That(r.Category).IsEqualTo(Colregs.Category.HeadOn);
+    }
+
+    [Test]
+    public async Task ABoatKeepingStationOnOurQuarter_DoesNotOvertake()
+    {
+        var (lat, lon) = AtRelative(140, 0.1);
+        var r = Run(lat, lon, tgtCogDeg: 0);
+        await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
+    }
+
+    [Test]
+    [Arguments("sail training ship", Colregs.VesselType.Sail)]
+    [Arguments("Mainsail tender", Colregs.VesselType.Power)]
+    public async Task ATypeThatStartsWithSail_IsASailingVessel(string shipType, Colregs.VesselType expected)
+        => await Assert.That(Colregs.FromAisShipType(shipType)).IsEqualTo(expected);
+
+    // The target is due north, so the courses give the bearing on the bow.
+    [Test]
+    [Arguments(22.5, 202.5, Colregs.Category.CrossingFromPort)]       // 22.5 off the port bow, reciprocal
+    [Arguments(337.5, 157.5, Colregs.Category.CrossingFromStarboard)] // the same to starboard
+    [Arguments(0, 157.5, Colregs.Category.CrossingFromPort)]          // ahead, 22.5 off the reciprocal
+    [Arguments(1, 271, Colregs.Category.CrossingFromPort)]            // 1 off the bow it bears on a side
+    [Arguments(359, 89, Colregs.Category.CrossingFromStarboard)]
+    [Arguments(-112.5, 200, Colregs.Category.CrossingFromStarboard)]  // 22.5 abaft the beam, not more
+    [Arguments(112.5, 160, Colregs.Category.CrossingFromPort)]
+    public async Task ExactlyOnAnAngleLimit_ItIsACrossing(double ownCogDeg, double tgtCogDeg, Colregs.Category expected)
+    {
+        var r = Run(tgtLatNm: 0.5, tgtLonNm: 0, tgtCogDeg, ownSogKn: 3, tgtSogKn: 10, ownCogDeg);
+        await Assert.That(r.Category).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ATargetRightAhead_FromTheOtherSide_EndsTheCrossingHeld()
+    {
+        var category = Colregs.CategoryOf(0, 0, 0, 3, 0.01, 0, 270 * DegToRad, 3, Colregs.Category.CrossingFromPort);
+        await Assert.That(category).IsEqualTo(Colregs.Category.CrossingFromStarboard);
     }
 }

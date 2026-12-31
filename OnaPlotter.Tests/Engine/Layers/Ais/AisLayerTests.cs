@@ -241,6 +241,8 @@ public class AisLayerTests
         var crosses = rig.Records(rig.Layer.Markers.Crosses);
         await Assert.That(crosses.Length).IsEqualTo(2 * QuadRecord.Floats);
         await Assert.That(rig.SpriteOf(Rig.Quad(crosses, 0))).IsEqualTo((SpriteShape.Cross, AlarmCross));
+        // The crosses stay upright on a turned chart.
+        await Assert.That(Rig.Quad(crosses, 0)[QuadRecord.NorthUp]).IsEqualTo(0f);
         var lines = rig.Records(rig.Layer.Lines.Overlays);
         await Assert.That(lines.Length).IsEqualTo(2 * LineRecord.Floats);
         var projection = Rig.Line(lines, 0);
@@ -429,7 +431,7 @@ public class AisLayerTests
         var bridge = new FakeGlBridge { ReducedMotion = true };
         var rig = new Rig(bridge: bridge);
         rig.Push(Full(1,
-            Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger },
+            Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger, Opacity = 0.6 },
             Target(B, Lat + 0.004, Lon, "Raft", Identity("Raft", beacon: BeaconKind.Sart)) with { RotationRad = null }));
         rig.Bridge.Settle();
 
@@ -440,7 +442,14 @@ public class AisLayerTests
         await Assert.That(rig.SpriteOf(beacon).Shape).IsEqualTo(SpriteShape.SartBeacon);
         await Assert.That((double)beacon[QuadRecord.OffsetW]).IsEqualTo(SidePx(beacon));
         await Assert.That(ring[QuadRecord.OffsetW]).IsEqualTo((float)(SidePx(ring) * AisPulse.StillRingScale / AisSymbols.RingMaxScale));
-        await Assert.That(Alpha(ring)).IsEqualTo(255);
+        await Assert.That(ring[QuadRecord.OffsetH]).IsEqualTo(ring[QuadRecord.OffsetW]);
+        // Upright on a turned chart, and faded with its stale target.
+        await Assert.That((beacon[QuadRecord.NorthUp], ring[QuadRecord.NorthUp])).IsEqualTo((0f, 0f));
+        await Assert.That(Alpha(ring)).IsEqualTo(153);
+        // Rasterised at its widest, so it is never scaled up.
+        var spec = rig.SpriteSpecOf(ring);
+        await Assert.That((spec[1], spec[2])).IsEqualTo(((double)AisSymbols.RingDiameterPx * AisSymbols.RingMaxScale,
+            (double)AisSymbols.RingBorderPx * AisSymbols.RingMaxScale));
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
         double SidePx(float[] quad)
@@ -1043,6 +1052,7 @@ public class AisLayerTests
         var room = CappedPacking.On(rig.Host.Atlas, 0);
         Restore();
         await Assert.That(Drawn()).IsEqualTo((0, 0, 0));
+        await Assert.That(rig.Host.HitTest(rig.ScreenOf(Lat, Lon), PointerKind.Touch).IsHit).IsFalse();
 
         room.Capacity = int.MaxValue;
         Restore();
@@ -1076,7 +1086,235 @@ public class AisLayerTests
         await Assert.That(rig.Quads(rig.Layer.Markers.Markers)).IsEqualTo(others.Length);
     }
 
+    // --- Asking for frames ---------------------------------------------------------------------
+
+    [Test]
+    public async Task The_Label_Switch_And_Harbour_Mode_Show_Without_Waiting_For_A_Push()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon)));
+        rig.Bridge.Settle();
+
+        rig.Layer.SetAisLabelsVisible(false);
+        rig.Bridge.Settle();
+        await Assert.That(rig.LabelTexts()).IsEmpty();
+        rig.Layer.SetAisLabelsVisible(true);
+        rig.Bridge.Settle();
+        await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Freya"]);
+        rig.Layer.SetHarborMode(true);
+        rig.Bridge.Settle();
+        await Assert.That(rig.LabelTexts()).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_New_Own_Fix_Draws_Only_While_An_Overlay_Has_An_Own_Point()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon)));
+        rig.Bridge.Settle();
+        rig.Layer.SetBoatPosition(Lat - 0.006, Lon);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        rig.Push(Delta(2, 1, [Threat(Moved(A, Lat, Lon), AisCpaOverlay.Warn, cpaLat: Lat + 0.004, cpaLon: Lon + 0.02,
+            ownLat: Lat - 0.004, ownLon: Lon + 0.02)]));
+        rig.Bridge.Settle();
+        rig.Layer.SetBoatPosition(Lat - 0.006, Lon);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        rig.Layer.SetBoatPosition(null, null);
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Lines(rig.Layer.Lines.Overlays)).IsEqualTo(2);
+    }
+
+    // --- The warning chip ----------------------------------------------------------------------
+
+    private static AisVesselPayload Warned(double tcpaMin = 9) => Threat(Target(A, Lat, Lon), AisCpaOverlay.Warn,
+        cpaLat: Lat, cpaLon: Lon + 0.03, ownLat: Lat, ownLon: Lon + 0.01, tcpaMin: tcpaMin);
+
+    private static bool ChipShown(Rig rig) => rig.LabelTexts().Any(t => t.StartsWith("Freya\n", StringComparison.Ordinal));
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Tap_Or_The_Mouse_Opens_The_Chip_On_A_Resting_Chart(bool mouse)
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Warned()));
+        rig.Bridge.Settle();
+        var segment = rig.ScreenOf(Lat, Lon + 0.02);
+
+        if (mouse) rig.Bridge.Pointer(PointerEventType.Move, 1, segment.X, segment.Y, PointerKind.Mouse, buttons: 0);
+        else
+        {
+            rig.Bridge.Pointer(PointerEventType.Down, 1, segment.X, segment.Y);
+            rig.Bridge.Pointer(PointerEventType.Up, 1, segment.X, segment.Y, buttons: 0, atMs: 80);
+        }
+        rig.Bridge.Settle();
+
+        await Assert.That(ChipShown(rig)).IsTrue();
+    }
+
+    [Test]
+    public async Task An_Open_Chip_Stays_While_Its_Figures_Change()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Warned()));
+        rig.Run();
+        Tap(rig, rig.ScreenOf(Lat, Lon + 0.02), 1);
+
+        rig.Push(Delta(2, 1, [Warned(tcpaMin: 7) with { Static = null }]));
+        rig.Run();
+
+        await Assert.That(ChipShown(rig)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Long_Press_On_The_Segment_Leaves_The_Chip_Shut()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Warned()));
+        rig.Run();
+        var segment = rig.ScreenOf(Lat, Lon + 0.02);
+
+        rig.Bridge.Pointer(PointerEventType.Down, 1, segment.X, segment.Y);
+        rig.Run(60);
+        rig.Bridge.Pointer(PointerEventType.Up, 1, segment.X, segment.Y, buttons: 0, atMs: GestureRecognizer.LongPressMs + 200);
+        rig.Run(40);
+
+        await Assert.That(ChipShown(rig)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(-6.0)]
+    [Arguments(6.0)]
+    public async Task A_Touch_Just_Beside_A_Level_Segment_Hits_It(double offsetY)
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Warned()));
+        rig.Run();
+        var middle = rig.ScreenOf(Lat, Lon + 0.02);
+
+        var hit = rig.Host.HitTest(middle with { Y = middle.Y + offsetY }, PointerKind.Touch);
+
+        await Assert.That(rig.Layer.TryResolveHit(hit, out _, out var part)).IsTrue();
+        await Assert.That(part).IsEqualTo(AisHitPart.Segment);
+    }
+
+    // --- Sprites and animation -----------------------------------------------------------------
+
+    [Test]
+    public async Task Every_Glyph_In_The_Alarm_And_Buddy_Tones_Is_Ready_Before_A_Target_Needs_It()
+    {
+        var rig = new Rig();
+        rig.Run(2);
+        var sprites = rig.Bridge.AtlasSprites.Chunk(SpriteSpec.Stride)
+            .Where(s => s[0] == (int)SpriteShape.Chevron)
+            .Select(s => (Fill: (int)s[3], Category: (ShipCategory)(int)s[6]))
+            .ToHashSet();
+
+        var missing = Enum.GetValues<ShipCategory>().Where(c => c <= ShipCategory.Service)
+            .SelectMany(c => new[] { (DangerTone.Packed, c), (BuddyTone.Packed, c) })
+            .Where(wanted => !sprites.Contains(wanted));
+
+        await Assert.That(missing).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Theme_Change_Recolours_The_Cpa_Cross_And_The_Ring()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Warned() with { CpaOverlay = AisCpaOverlay.Alarm, CpaThreat = Cpa.Threat.Alarm, Pulse = true }));
+        rig.Run();
+        var night = new Rgba(120, 30, 30, 255);
+
+        rig.Bridge.Colors[AisColors.AlarmCrossToken] = night.Packed;
+        rig.Bridge.Colors[AisColors.AlarmLineToken] = night.Packed;
+        rig.Host.Theme.Refresh();
+        rig.Run();
+
+        await Assert.That(rig.SpriteOf(Rig.Quad(rig.Records(rig.Layer.Markers.Crosses), 0)).Fill).IsEqualTo(night);
+        var ring = rig.SpriteSpecOf(Rig.Quad(rig.Records(rig.Layer.Markers.Animated), 0));
+        await Assert.That(Rgba.FromPacked((int)ring[4])).IsEqualTo(night.WithOpacity(AisColors.PulseRingOpacity));
+    }
+
+    [Test]
+    public async Task A_Light_Chart_Keeps_A_Dangerous_Vector_In_The_Danger_Colour()
+    {
+        var rig = new Rig();
+        rig.Bridge.LightTheme = true;
+        rig.Host.Theme.Refresh();
+        rig.Push(Full(1, Target(A, Lat, Lon) with
+        {
+            VectorEndLat = Lat + 0.003,
+            VectorEndLon = Lon + 0.003,
+            VectorTone = AisTone.Danger,
+        }));
+        rig.Run();
+
+        var line = Rig.Line(rig.Records(rig.Layer.Lines.Vectors), 0);
+        await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(line)[LineRecord.Color])).IsEqualTo(DangerTone);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Pulse_Is_Drawn_While_It_Can_Reach_The_View_At_Its_Widest(bool beacon)
+    {
+        var rig = new Rig();
+        var shape = beacon ? SpriteShape.SartBeacon : SpriteShape.Circle;
+        AisVesselPayload At(double x)
+        {
+            var (lat, lon) = Projection.ToLatLon(rig.Camera.ScreenToWorld(new ScreenPoint(x, rig.Camera.ViewportHeight / 2)));
+            var target = Target(A, lat, lon) with { Pulse = !beacon, MarkerTone = AisTone.Danger };
+            return beacon ? target with { Static = Identity("Raft", beacon: BeaconKind.Sart), RotationRad = null } : target;
+        }
+        // How far the sprite reaches from its anchor at its widest.
+        rig.Push(Full(1, At(100)));
+        rig.Run();
+        var spec = rig.Bridge.AtlasSprites.Chunk(SpriteSpec.Stride).First(s => s[0] == (int)shape);
+        double side = SpriteAtlas.SizePx(new SpriteSpec(shape, spec[1], spec[2], default, default), 1);
+        double reach = side / 2 * (beacon ? AisPulse.BeaconMaxScale : 1);
+
+        rig.Push(Full(2, At(1 - reach)));
+        rig.Run();
+        await Assert.That(rig.Quads(rig.Layer.Markers.Animated)).IsEqualTo(1);
+        rig.Push(Full(3, At(-1 - reach)));
+        rig.Run();
+        await Assert.That(rig.Quads(rig.Layer.Markers.Animated)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Beacon_Pulses_On_While_A_Ring_Would_Be_Faded_Out()
+    {
+        var rig = new Rig();
+        rig.Push(Full(1, Target(A, Lat, Lon, identity: Identity("Raft", beacon: BeaconKind.Sart)) with { RotationRad = null }));
+        rig.Run();
+        rig.Bridge.StrayFrame(AisPulse.NextRing(rig.Bridge.Clock) - 200 - rig.Bridge.Clock);
+        for (int i = 0; rig.Bridge.FrameRequested && i < 5; i++) rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
+        // With its own fade, not the rings'.
+        await Assert.That(Alpha(Rig.Quad(rig.Records(rig.Layer.Markers.Animated), 0))).IsGreaterThan(0);
+    }
+
     // --- Hits ----------------------------------------------------------------------------------
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Beacon_Is_Hit_Over_A_Vessel_At_The_Same_Spot(bool beaconFirst)
+    {
+        var rig = new Rig();
+        var vessel = Target(A, Lat, Lon);
+        var raft = Target(B, Lat, Lon, identity: Identity("Raft", beacon: BeaconKind.Sart)) with { RotationRad = null };
+        rig.Push(Full(1, beaconFirst ? [raft, vessel] : [vessel, raft]));
+        rig.Run();
+
+        var hit = rig.Host.HitTest(rig.ScreenOf(Lat, Lon), PointerKind.Touch);
+
+        await Assert.That(rig.Layer.TryResolveHit(hit, out var context, out _)).IsTrue();
+        await Assert.That(context).IsEqualTo(B);
+    }
 
     [Test]
     public async Task Hits_Name_The_Vessel_On_Its_Marker_Cross_And_Segment()
@@ -1096,6 +1334,8 @@ public class AisLayerTests
         }
 
         await Expect(rig.ScreenOf(Lat, Lon), PointerKind.Touch, A, AisHitPart.Marker, SceneSlot.Icons);
+        var edge = rig.ScreenOf(Lat, Lon);
+        await Expect(edge with { X = edge.X - AisSymbols.AisIconPx / 2 }, PointerKind.Mouse, A, AisHitPart.Marker, SceneSlot.Icons);
         await Expect(rig.ScreenOf(Lat + 0.004, Lon + 0.02), PointerKind.Mouse, A, AisHitPart.Cross, SceneSlot.Icons);
         await Expect(rig.ScreenOf(Lat - 0.004, Lon + 0.02), PointerKind.Touch, A, AisHitPart.Cross, SceneSlot.Icons);
         await Expect(rig.ScreenOf(Lat, Lon + 0.02), PointerKind.Mouse, A, AisHitPart.Segment, SceneSlot.CpaOverlays);

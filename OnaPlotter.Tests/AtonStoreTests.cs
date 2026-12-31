@@ -174,4 +174,47 @@ public class AtonStoreTests
 
         await Assert.That(s.GetAtons().Length).IsEqualTo(1);
     }
+
+    [Test]
+    public async Task AMarkHeardExactlyADayAgo_IsTakenAndKept()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var s = TestAis.Atons(time);
+        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "navigation.position",
+            Parse("""{"latitude":54.5,"longitude":10.2}"""), TestClock.FixedUtcNow.AddHours(-24));
+
+        await Assert.That(s.GetAtons().Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ThePruneSweep_IsNotRepeatedWithinAQuarterHour()
+    {
+        var (s, time) = StoreWithBuoy();
+        time.Advance(TimeSpan.FromHours(23) + TimeSpan.FromMinutes(50));
+        s.GetAtons();
+
+        time.Advance(TimeSpan.FromMinutes(15));
+
+        await Assert.That(s.GetAtons().Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Version_MovesForwardWithEveryChange_AndNotWithASweepThatFindsNothing()
+    {
+        var (s, time) = StoreWithBuoy();
+        int held = s.Version;
+        s.GetAtons();
+        await Assert.That(s.Version).IsEqualTo(held);
+
+        time.Advance(TimeSpan.FromHours(25));
+        s.GetAtons();
+        int pruned = s.Version;
+        await Assert.That(pruned).IsGreaterThan(held);
+
+        s.Apply("atons.urn:mrn:imo:mmsi:992111234", "name", Parse("\"BUOY\""));
+        int again = s.Version;
+        s.Reset();
+        await Assert.That(again).IsGreaterThan(pruned);
+        await Assert.That(s.Version).IsGreaterThan(again);
+    }
 }

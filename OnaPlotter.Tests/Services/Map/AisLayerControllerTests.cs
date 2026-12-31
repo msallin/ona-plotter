@@ -258,12 +258,19 @@ public class AisLayerControllerTests
     {
         private readonly CpaThreatEvaluator _real = new(new MooredVesselTracker());
 
+        /// <summary>The targets of the last cleanup.</summary>
+        public string[] Kept { get; private set; } = [];
+
         public CpaAssessment Assess(AisVessel v, in CpaOwnState own, DateTime now) =>
             v.Context == context ? throw new InvalidOperationException("simulated") : _real.Assess(v, own, now);
 
         public Colregs.Category EncounterOf(string context, DateTime now) => _real.EncounterOf(context, now);
 
-        public void Cleanup(IReadOnlyCollection<AisVessel> vessels) => _real.Cleanup(vessels);
+        public void Cleanup(IReadOnlyCollection<AisVessel> vessels)
+        {
+            Kept = [.. vessels.Select(v => v.Context)];
+            _real.Cleanup(vessels);
+        }
     }
 
     [Test]
@@ -686,6 +693,76 @@ public class AisLayerControllerTests
         await Assert.That(v.Trail).IsNull();
         await Assert.That(v.TrailAppend).IsEquivalentTo(new[] { 47.001, 8.0 })
             .Because("only the new trail point goes on the wire");
+    }
+
+    [Test]
+    public async Task TwoVesselsGoingAtOnce_AreBothRemoved()
+    {
+        var time = TestClock.New();
+        var store = TestAis.Store(time);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, new FakeSettings { AisRemoveMinutes = 10 }, time: time);
+        svc.Push(new NavigationData(TestClock.New()));
+
+        store.Evict("vessels.urn:mrn:imo:mmsi:111");
+        store.Evict("vessels.urn:mrn:imo:mmsi:222");
+        svc.Push(new NavigationData(TestClock.New()));
+
+        await Assert.That(layer.Updates[1].Removed)
+            .IsEquivalentTo(["vessels.urn:mrn:imo:mmsi:111", "vessels.urn:mrn:imo:mmsi:222"]);
+    }
+
+    [Test]
+    public async Task AVesselBackAfterLeavingTheChart_StartsANewTrail()
+    {
+        const string boat = "vessels.urn:mrn:imo:mmsi:111";
+        var time = TestClock.New();
+        var store = TestAis.Store(time);
+        SeedVessel(store, boat, 47.0, 8.0, sog: 0.05);
+        var settings = new FakeSettings { HarborMode = true };
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, settings, new MooredVesselTracker(), time);
+        svc.Push(new NavigationData(TestClock.New()));
+        time.Advance(TimeSpan.FromSeconds(75));      // past the moored dwell
+
+        // Harbor mode takes the moored boat off the chart, until it is off.
+        SeedVessel(store, boat, 47.001, 8.0, sog: 0.05);
+        svc.Push(new NavigationData(TestClock.New()));
+        settings.HarborMode = false;
+        time.Advance(AisLayerController.MaxSkipInterval);
+        svc.Push(new NavigationData(TestClock.New()));
+
+        await Assert.That(layer.Updates[^1].V0().Trail).IsEquivalentTo(new[] { 47.001, 8.0 });
+    }
+
+    [Test]
+    public async Task TheJudgement_IsToldWhichTargetsAreLeft()
+    {
+        var store = TestAis.Store();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
+        var evaluator = new FailingFor("");
+        var svc = NewServiceWith(store, new FakeAisLayer(), null, new MooredVesselTracker(), null, null, null, null, evaluator);
+        svc.Push(new NavigationData(TestClock.New()));
+        await Assert.That(evaluator.Kept).IsEquivalentTo(["vessels.urn:mrn:imo:mmsi:111"]);
+
+        store.Evict("vessels.urn:mrn:imo:mmsi:111");
+        svc.Push(new NavigationData(TestClock.New()));
+
+        await Assert.That(evaluator.Kept).IsEmpty();
+    }
+
+    [Test]
+    public async Task AFullSkipWindowOld_IsBuiltAgain()
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Chart.Push(scene.Own);
+        scene.Time.Advance(AisLayerController.MaxSkipInterval);
+
+        scene.Chart.Push(scene.Own);
+
+        await Assert.That(scene.Chart.LatestTargets.BuiltAtUtc).IsEqualTo(scene.Now);
     }
 
     [Test]

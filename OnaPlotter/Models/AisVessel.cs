@@ -356,7 +356,7 @@ public sealed class AisVessel
                 {
                     if (!IsInOrder(ref _serverCpa, seen)) return false;
                     // No gap from one of unknown age.
-                    if (ServerCpaUpdatedUtc is { } prior && prior != default && _serverCpa.Utc > prior)
+                    if (ServerCpaUpdatedUtc is { } prior && prior != default)
                         (_serverCpaGaps ??= new()).Add(_serverCpa.Utc - prior);
                     ServerCpaMetres = caDistance;
                     ServerTcpaSeconds = caTime;

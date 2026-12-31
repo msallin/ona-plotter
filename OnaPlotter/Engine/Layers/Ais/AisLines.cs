@@ -57,17 +57,12 @@ internal sealed class AisLines
     public BatchHandle Vectors { get; }
     public BatchHandle Overlays { get; }
 
-    /// <summary>Whether the last <see cref="Write"/> drew an own projection
-    /// line, so a new own fix has something to move.</summary>
-    public bool DrewOwnProjection { get; private set; }
-
     /// <summary>Writes every live target's vector and overlay from where
     /// <paramref name="drawn"/> put its marker, relative to
     /// <paramref name="origin"/>; the own projections start at
     /// <paramref name="boat"/> (any world copy), none without it.</summary>
     public void Write(AisScene scene, ReadOnlySpan<WorldPoint> drawn, AisColors colors, WorldPoint origin, WorldPoint? boat)
     {
-        bool drewOwn = false;
         int vectors = 0, lines = 0;
         double shipScale = colors.VectorScale;
         for (int slot = 0; slot < scene.SlotCount; slot++)
@@ -91,14 +86,10 @@ internal sealed class AisLines
             if (target.OwnCpaPoint is not { } ownPoint) continue;
             var own = WorldWrap.Continue(ownPoint, start.X);
             if (boat is { } b)
-            {
                 Line(ref _overlayRecords, ref lines, origin, WorldWrap.Continue(b, own.X), own,
                     ProjectionWidthPx, ProjectionDashPx, ProjectionGapPx, lineColor.WithOpacity(ProjectionOpacity));
-                drewOwn = true;
-            }
             Line(ref _overlayRecords, ref lines, origin, own, cpa, SegmentWidth(target.CpaOverlay), 0, 0, lineColor.WithOpacity(SegmentOpacity));
         }
-        DrewOwnProjection = drewOwn;
         _scene.SetOrRemove(Vectors, origin, _vectorRecords.AsSpan(0, vectors * LineRecord.Floats), VectorOrder);
         _scene.SetOrRemove(Overlays, origin, _overlayRecords.AsSpan(0, lines * LineRecord.Floats), OverlayOrder);
     }

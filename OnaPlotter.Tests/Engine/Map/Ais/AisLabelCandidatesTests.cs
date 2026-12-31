@@ -408,6 +408,7 @@ public class AisLabelCandidatesTests
     public async Task ChipCompact_FirstPlacementInsideTheBandSplitsAtTheMidpoint()
     {
         await Assert.That(AisLabelCandidates.ChipCompact(79, null)).IsTrue();
+        await Assert.That(AisLabelCandidates.ChipCompact(80, null)).IsFalse();
         await Assert.That(AisLabelCandidates.ChipCompact(81, null)).IsFalse();
     }
 
@@ -450,6 +451,33 @@ public class AisLabelCandidatesTests
         // 85 px with no previous placement: the midpoint split says "on the line".
         await Assert.That(Of(Candidates(labels, Open with { Zoom = zoom85 }), AisLabelKind.CpaChip)[0].Align)
             .IsEqualTo(LabelAlign.Center);
+    }
+
+    [Test]
+    public async Task Chip_OfTheNextVesselInASlotPlacesAfresh()
+    {
+        var (scene, labels) = Build(Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm));
+        LabelCandidate Chip(double zoom) => Of(Candidates(labels, Open with { Zoom = zoom }), AisLabelKind.CpaChip)[0];
+        double zoom85 = ZoomFor(scene, 85);
+        await Assert.That(Chip(ZoomFor(scene, 60)).Align).IsEqualTo(LabelAlign.Above);
+
+        scene.Apply(Delta(2, 1, [Threat(Vessel(B, identity: Identity("Bodil")), AisCpaOverlay.Alarm)], A));
+
+        await Assert.That(Chip(zoom85).Align).IsEqualTo(LabelAlign.Center);
+    }
+
+    [Test]
+    public async Task ChipText_FollowsTheDistanceAndTheTitle()
+    {
+        var v = Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm, cpaNm: 0.25, tcpaMin: 12);
+        var (scene, labels) = Build(v);
+        string Text() => Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text;
+        await Assert.That(Text()).IsEqualTo("Freya\n0.25nm  T -12′");
+
+        scene.Apply(Delta(2, 1, [v with { Cpa = new(0.2, Unit.NauticalMiles, 2) }]));
+        await Assert.That(Text()).IsEqualTo("Freya\n0.20nm  T -12′");
+        scene.Apply(Delta(3, 2, [v with { Cpa = new(0.2, Unit.NauticalMiles, 2), Static = Identity(title: "Freya II") }]));
+        await Assert.That(Text()).IsEqualTo("Freya II\n0.20nm  T -12′");
     }
 
     [Test]

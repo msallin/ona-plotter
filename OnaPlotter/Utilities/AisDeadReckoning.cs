@@ -56,7 +56,7 @@ public static class AisDeadReckoning
             || !double.IsFinite(sog) || !double.IsFinite(cog) || sog <= 0)
             return new Position(lat, lon);
 
-        if (age > maxExtrapolation) age = maxExtrapolation > TimeSpan.Zero ? maxExtrapolation : TimeSpan.Zero;
+        if (age > maxExtrapolation) age = maxExtrapolation;
         var (pLat, pLon) = GeoMath.DestPoint(lat, lon, cog, sog * age.TotalSeconds);
         return new Position(pLat, pLon);
     }

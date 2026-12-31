@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Map;
@@ -154,5 +155,37 @@ public class AisPayloadBuilderTests
         var payload = Build(stopped);
         await Assert.That(payload.CpaPointLat!.Value).IsEqualTo(stopped.Latitude!.Value).Within(1e-9);
         await Assert.That(payload.OwnCpaPointLat!.Value).IsEqualTo(stopped.Latitude.Value).Within(1e-5);
+    }
+
+    [Test]
+    public async Task OnlyAnAisTarget_CarriesItsShipTypeGlyph()
+    {
+        var v = Target();
+        v.ShipType = "Sailing";
+        await Assert.That(Identity(v).GlyphCategory).IsEqualTo(ShipCategory.Sail);
+
+        v.Source = TargetSource.Radar;
+        await Assert.That(Identity(v).GlyphCategory).IsEqualTo(ShipCategory.None);
+    }
+
+    [Test]
+    public async Task TheBearing_IsToTheTarget()
+    {
+        var v = Target();
+        (v.Latitude, v.Longitude) = (47.0, 8.01);
+
+        await Assert.That(Build(v).BearingText).IsEqualTo("90°T");
+    }
+
+    [Test]
+    public async Task ABoatAtTheStationarySpeed_MovesOnToTheClosestApproach()
+    {
+        var target = Target();
+        target.SpeedOverGround = Cpa.StationaryMs;
+        await Assert.That(Build(target).CpaPointLat!.Value).IsLessThan(target.Latitude!.Value);
+
+        var own = Own();
+        own.Apply("navigation.speedOverGround", Cpa.StationaryMs);
+        await Assert.That(Build(Target(), own).OwnCpaPointLat!.Value).IsGreaterThan(47.0);
     }
 }

@@ -481,7 +481,7 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
             if (confirmed < level) level = confirmed > held ? confirmed : held;
         }
         if (level == Cpa.Threat.Alarm && limits == CpaLimitSet.Slow
-            && sog < CpaLimitSelector.SlowSpeedMs && age < SlowReportConfirmAge && age > TimeSpan.Zero)
+            && sog < CpaLimitSelector.SlowSpeedMs && age < SlowReportConfirmAge)
         {
             var reported = LevelExtrapolated(v, now, TimeSpan.Zero, own, cog, sog, zones, held);
             if (reported < Cpa.Threat.Alarm) level = Cpa.Threat.Warn;

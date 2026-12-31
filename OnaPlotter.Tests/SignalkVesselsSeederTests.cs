@@ -61,6 +61,7 @@ public class SignalkVesselsSeederTests
         await Assert.That(alpha).IsNotNull();
         await Assert.That(alpha!.Name).IsEqualTo("Alpha");
         await Assert.That(alpha.Callsign).IsEqualTo("ALPHA1");
+        await Assert.That(alpha.Mmsi).IsEqualTo("111111111");
         await Assert.That(bravo).IsNotNull();
         await Assert.That(bravo!.Name).IsEqualTo("Bravo");
     }
@@ -84,6 +85,23 @@ public class SignalkVesselsSeederTests
 
         await Assert.That(ais.GetVessels().Single().PositionUpdatedUtc).IsEqualTo(heard);
         await Assert.That(ais.GetVessels().Single().Latitude).IsEqualTo(50.1);
+    }
+
+    [Test]
+    public async Task SeedAsync_AContextWithoutTheMmsi_TakesItFromTheTree()
+    {
+        const string body = """
+        {"urn:mrn:signalk:uuid:c0d79334": {
+            "mmsi": "972000001",
+            "navigation": {"position": {"value":{"latitude":50.0,"longitude":1.0},"timestamp":"2025-01-01T11:59:00.000Z"}}}}
+        """;
+        var (seeder, ais) = Build(HttpStatusCode.OK, body);
+
+        await seeder.SeedAsync(CancellationToken.None);
+
+        var beacon = ais.GetVessels().Single();
+        await Assert.That(beacon.Mmsi).IsEqualTo("972000001");
+        await Assert.That(beacon.IsDistressBeacon).IsTrue();
     }
 
     [Test]

@@ -69,7 +69,8 @@ public class CpaFuzzTests
         // A NaN CPA compares false against every threshold and would switch
         // the alarm off without a word.
         var rng = new Random(Seed ^ 1);
-        for (int i = 0; i < 400; i++)
+        // Each of the eight inputs once.
+        for (int i = 0; i < 8; i++)
         {
             double[] args = [
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,

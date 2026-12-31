@@ -349,6 +349,25 @@ public class RelativePlotModelTests
     }
 
     [Test]
+    public async Task The_Scale_Takes_In_The_Far_Side_Of_The_Swing_Circle()
+    {
+        // 500 m to the anchor, 400 m of circle beyond it: 900 m and the
+        // margin need the 0.75 nm scale.
+        var (lat, lon) = At(0, 500);
+        var m = Build(p => p.SetAnchor(new AnchorRing(lat, lon, 400, false, false)));
+
+        await Assert.That(m.Range.RangeNm).IsEqualTo(0.75);
+    }
+
+    [Test]
+    public async Task A_Mark_Right_On_The_Rim_Is_Not_Pinned()
+    {
+        var mark = new PlotMark(0, 100, 100, 0, Placed: true, Pinned: false);
+
+        await Assert.That(mark.PinTo(100).Pinned).IsFalse();
+    }
+
+    [Test]
     public async Task A_Large_Swing_Circle_Reaches_Ten_Radii()
     {
         // 150 m of scope out: 1.4 km from the anchor still watches it.
@@ -378,6 +397,8 @@ public class RelativePlotModelTests
         await Assert.That(RangeWithTargetAt(2.2).RangeNm).IsEqualTo(3.0);
         await Assert.That(RangeWithTargetAt(1.2).RangeNm).IsEqualTo(3.0);
         await Assert.That(RangeWithTargetAt(0.9).RangeNm).IsEqualTo(1.5);
+        // Growing never waits.
+        await Assert.That(RangeWithTargetAt(2.5).RangeNm).IsEqualTo(3.0);
         // Nothing to show any more: straight to the default, no hold.
         m.Begin(Own(), OrientationMode.North, Now);
         m.End();
@@ -392,6 +413,8 @@ public class RelativePlotModelTests
             p.AddTarget(Payload("far-alarm", 30, 80 * Nm, Cpa.Threat.Alarm), Vessel);
             p.AddTarget(Payload("far-ship", 100, 60 * Nm), Vessel);
             p.AddTarget(Payload("near", 100, 1 * Nm), Vessel);
+            var (lat, lon) = At(200, 1 * Nm);
+            p.AddMob(lat, lon, null);
         });
 
         await Assert.That(m.Range.RangeNm).IsEqualTo(48.0);
@@ -402,6 +425,13 @@ public class RelativePlotModelTests
         await AssertNear(Math.Sqrt(alarm.X * alarm.X + alarm.Y * alarm.Y), 48 * Nm, 1e-6);
         // Pinned on its bearing: 030 north-up.
         await AssertNear(Math.Atan2(alarm.X, alarm.Y), Rad(30), 1e-3);
+        // The record says which are pinned: the far target, not the near
+        // one or the near mark.
+        int flags = RelativePlotLayout.HeaderLength + 3;
+        await Assert.That(((int)m.Packed[flags] & RelativePlotLayout.CodePinned,
+                (int)m.Packed[flags + RelativePlotLayout.TargetStride] & RelativePlotLayout.CodePinned,
+                m.Packed[RelativePlotLayout.HeaderLength + 2 * RelativePlotLayout.TargetStride + 2]))
+            .IsEqualTo((RelativePlotLayout.CodePinned, 0, 0.0));
     }
 
     [Test]
@@ -445,11 +475,11 @@ public class RelativePlotModelTests
     [Test]
     public async Task A_Crowded_Harbour_Caps_The_Plain_Targets_And_Keeps_Every_Danger_And_The_Mob()
     {
-        // 400 moored boats around the berth, three closing in the alarm
+        // 509 moored boats around the berth, three closing in the alarm
         // band further out, and a person in the water.
         var m = Build(p =>
         {
-            for (int i = 0; i < 400; i++) p.AddTarget(Payload($"moored-{i:D3}", i, 100 + i), Vessel);
+            for (int i = 0; i < 509; i++) p.AddTarget(Payload($"moored-{i:D3}", i, 100 + i), Vessel);
             for (int i = 0; i < 3; i++) p.AddTarget(Payload($"alarm-{i}", 120 * i, 0.9 * Nm, Cpa.Threat.Alarm), Vessel);
             var (lat, lon) = At(300, 150);
             p.AddMob(lat, lon, Now.AddMinutes(-1));
@@ -489,6 +519,9 @@ public class RelativePlotModelTests
         for (int i = 0; i < 300; i++) m.AddTarget(Payload($"s{i:D3}", i, 300 + i), Vessel);
         m.End();
         await Assert.That(logger.Entries.Count).IsEqualTo(2);
+        // They end the episode too.
+        Update(300);
+        await Assert.That(logger.Entries.Count).IsEqualTo(3);
     }
 
     // --- beacons and mobs ------------------------------------------------------------------
@@ -748,6 +781,8 @@ public class RelativePlotModelTests
         await Assert.That(far.Leg!.Value.Clipped).IsTrue();
         await AssertNear(far.Leg.Value.X, far.Range.RangeNm * Nm, 1e-6);
         await Assert.That(far.Leg.Value.ArrivalRadiusM).IsEqualTo(0.0);
+        await Assert.That(far.Packed[RelativePlotLayout.LegFlags])
+            .IsEqualTo((double)(RelativePlotLayout.LegPresent | RelativePlotLayout.LegClipped));
         // The leg doesn't widen the scale.
         await Assert.That(far.Range.RangeNm).IsEqualTo(1.5);
 
@@ -821,6 +856,8 @@ public class RelativePlotModelTests
         m.AddTarget(Payload("t", 0, 100), Vessel);
         m.AddTarget(Payload("b", 0, 100), Beacon());
         m.AddMob(OwnLat, OwnLon, null);
+        m.SetLeg(new FrameCourseLine(OwnLat, OwnLon, 50, false));
+        m.SetAnchor(new AnchorRing(OwnLat, OwnLon, 40, false, false));
         m.End();
         await Assert.That(m.Version).IsEqualTo(1);
 
@@ -830,6 +867,8 @@ public class RelativePlotModelTests
         await Assert.That(m.Targets.Length).IsEqualTo(0);
         await Assert.That(m.Beacons.Length).IsEqualTo(0);
         await Assert.That(m.Mobs.Length).IsEqualTo(0);
+        await Assert.That(m.Leg).IsNull();
+        await Assert.That(m.Anchor).IsNull();
     }
 
     [Test]
@@ -840,6 +879,8 @@ public class RelativePlotModelTests
         await Assert.That(() => m.AddMob(OwnLat, OwnLon, null)).Throws<InvalidOperationException>();
         await Assert.That(() => m.SetLeg(null)).Throws<InvalidOperationException>();
         await Assert.That(() => m.SetAnchor(null)).Throws<InvalidOperationException>();
+        var noTargets = NewAisLayer(TestAis.Store(), TestClock.New()).LatestTargets;
+        await Assert.That(() => m.AddTargets(noTargets)).Throws<InvalidOperationException>();
         await Assert.That(m.End).Throws<InvalidOperationException>();
         m.Begin(Own(), OrientationMode.North, Now);
         m.End();
