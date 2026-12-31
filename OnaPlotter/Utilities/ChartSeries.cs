@@ -47,7 +47,7 @@ internal struct ChartSeriesBuilder
         if (maxVertices < 2)
             throw new ArgumentOutOfRangeException(nameof(maxVertices), maxVertices, "Need at least two vertices.");
         _count = count;
-        _stride = count > maxVertices ? (int)Math.Ceiling(count / (double)maxVertices) : 1;
+        _stride = (int)Math.Ceiling(count / (double)maxVertices);
         _vertices = new List<TimeSeriesSample>(Math.Min(count, maxVertices + 1));
         _index = 0;
         _min = double.MaxValue;

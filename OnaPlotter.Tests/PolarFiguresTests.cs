@@ -59,6 +59,16 @@ public class PolarFiguresTests
         await Assert.That((await FiguresAsync(10 * part, 150)).OnTarget).IsEqualTo(expected);
     }
 
+    // 1 kn in the polar, so that 0.95 kn is 95 % of the best VMG to the last digit.
+    [Test]
+    public async Task OnTarget_AtExactlyNinetyFivePercent()
+    {
+        var f = await FiguresAsync(0.95, 40, csv: "TWA,10\n40,1\n150,1");
+
+        await Assert.That(f.VmgRatio).IsEqualTo(0.95);
+        await Assert.That(f.OnTarget).IsTrue();
+    }
+
     [Test]
     [Arguments(69.0, true, true)]
     [Arguments(70.0, true, false)]

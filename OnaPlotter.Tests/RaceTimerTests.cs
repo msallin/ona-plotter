@@ -69,6 +69,19 @@ public class RaceTimerTests
     }
 
     [Test]
+    public async Task A_Tick_A_Hair_Before_A_Whole_Second_Left_Is_Followed_By_One_At_It()
+    {
+        await using var timer = New();
+        timer.Toggle();
+        // The first tick finds a tick more than 298 s left.
+        _clock.Sleeps(TimeSpan.FromSeconds(1) - TimeSpan.FromTicks(1));
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        _clock.Advance(TimeSpan.FromMilliseconds(1));
+
+        await Assert.That(_shown).IsEquivalentTo(["5:00", "4:59", "4:58"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task After_The_Gun_It_Ticks_No_More()
     {
         await using var timer = New();

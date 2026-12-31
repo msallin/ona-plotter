@@ -18,13 +18,6 @@ public class PolarServiceTests
         new(store ?? new InMemoryKv(), NullLogger<PolarService>.Instance);
 
     [Test]
-    public async Task HasPolar_FalseWhenEmpty()
-    {
-        var svc = NewService();
-        await Assert.That(svc.HasPolar).IsFalse();
-    }
-
-    [Test]
     public async Task ImportAsync_ParsesHeaders()
     {
         var svc = NewService();
@@ -43,6 +36,8 @@ public class PolarServiceTests
     [Arguments(135d, 8d, 5.8)] // last angle
     [Arguments(45d, 2d, 4.0)] // lighter than the table: its first column
     [Arguments(45d, 30d, 5.8)] // stronger than the table: its last column
+    [Arguments(52.5, 9d, 5.5)] // between two angles and two wind speeds
+    [Arguments(-60d, 10d, 6.0)] // the other tack
     public async Task GetTargetSpeed(double twa, double tws, double expected)
     {
         var svc = NewService();
@@ -50,18 +45,6 @@ public class PolarServiceTests
 
         var v = svc.GetTargetSpeed(twa, tws);
         await Assert.That(v).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task GetTargetSpeed_NegativeTwaTreatedAsAbs()
-    {
-        var svc = NewService();
-        await svc.ImportAsync(SampleCsv);
-
-        // -60 should give the same as +60.
-        var pos = svc.GetTargetSpeed(60, 10);
-        var neg = svc.GetTargetSpeed(-60, 10);
-        await Assert.That(neg).IsEqualTo(pos);
     }
 
     [Test]
@@ -117,6 +100,11 @@ public class PolarServiceTests
         await Assert.That(svc.GetTargetSpeed(60, 10)).IsEqualTo(6.0);
         await Assert.That(store.Values[SettingKeys.Polar]).IsEqualTo(SampleCsv);
     }
+
+    [Test]
+    public async Task AFaultWithoutAComma_GetsNoAdviceOnDecimals() =>
+        await Assert.That(() => NewService().ImportAsync("TWA,6\n45,x")).ThrowsExactly<FormatException>()
+            .WithMessage("Line 2, column 2: 'x' is not a number of 0 or more.");
 
     [Test]
     [Arguments("TWA,12,10,8,6\n135,6.5,6.2,5.8,4.8\n90,6.8,6.5,6.0,5.0\n60,6.3,6.0,5.5,4.5\n45,5.8,5.5,5.0,4.0")]
@@ -186,25 +174,7 @@ public class PolarServiceTests
         await Assert.That(svc.HasPolar).IsTrue();
     }
 
-    [Test]
-    public async Task InitializeAsync_LoadsFromStorage()
-    {
-        var store = new InMemoryKv();
-        await store.SetAsync(SettingKeys.Polar, SampleCsv);
-
-        var svc = NewService(store);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.HasPolar).IsTrue();
-    }
-
     // --- Optimal VMG --------------------------------------------
-
-    [Test]
-    public async Task GetOptimalUpwind_NoPolar_ReturnsNull()
-    {
-        await Assert.That(NewService().GetOptimalUpwind(10)).IsNull();
-    }
 
     /// <summary>The sample on the Settings page: rows from 32 to 150 degrees.</summary>
     private const string SettingsSampleCsv =

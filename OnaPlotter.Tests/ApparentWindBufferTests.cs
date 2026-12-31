@@ -99,6 +99,18 @@ public sealed class ApparentWindBufferTests
     }
 
     [Test]
+    public async Task ASeedAfterAClockSetBack_IsAChangeOfItsOwn()
+    {
+        Sample(3);
+        var before = _buffer.Visible(Always, 1000);
+        _clock.AdjustTime(TestClock.FixedUtcNow.AddSeconds(7));
+        _buffer.Add(0, Second);
+        _buffer.Seed([Recorded(-5)], MinGap);
+
+        await Assert.That(_buffer.Visible(Always, 1000).Edition).IsNotEqualTo(before.Edition);
+    }
+
+    [Test]
     [Arguments(double.NaN, 5)]
     [Arguments(0, double.PositiveInfinity)]
     public async Task ANonFiniteReading_IsDropped(double angle, double speed)

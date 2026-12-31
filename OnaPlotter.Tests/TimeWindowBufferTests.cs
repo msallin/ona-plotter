@@ -51,16 +51,29 @@ public class TimeWindowBufferTests
     }
 
     [Test]
-    public async Task Version_BumpsOnEvictionDuringQuery()
+    public async Task Count_LeavesOutTheExpired_AlsoWhileTheyAreStillHeld()
+    {
+        var (clock, series) = NewScalar();
+        for (int i = 0; i < 4; i++)
+        {
+            series.Add(i);
+            clock.Advance(TimeSpan.FromMinutes(3));
+        }
+
+        await Assert.That(series.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Warmup_IsNotMetByASampleThatHasExpired()
     {
         var (clock, series) = NewScalar();
         series.Add(1);
-        long before = series.Version;
+        clock.Advance(Retention - TimeSpan.FromSeconds(10));
+        series.Add(2);
+        clock.Advance(TimeSpan.FromSeconds(30));
 
-        clock.Advance(Retention + TimeSpan.FromSeconds(1));
-        _ = series.Mean(TimeSpan.FromMinutes(1));
-
-        await Assert.That(series.Version).IsGreaterThan(before);
+        // Half a minute of samples is no half of ten minutes.
+        await Assert.That(series.Mean(Retention)).IsNull();
     }
 
     [Test]
@@ -195,6 +208,30 @@ public class TimeWindowBufferTests
     }
 
     [Test]
+    public async Task Seed_TakesFromTheStartOfTheRetentionToNow_InTimeOrder()
+    {
+        var (clock, series) = NewScalar();
+        var now = clock.GetUtcNow().UtcDateTime;
+
+        series.Seed([(now - Retention, 1), (now - TimeSpan.FromMinutes(5), 2), (now - TimeSpan.FromMinutes(7), 3),
+            (now - TimeSpan.FromMinutes(5), 4), (now, 5)], TimeSpan.FromSeconds(5));
+
+        await Assert.That(series.SnapshotIn(Retention).Select(s => s.Value).SequenceEqual([1, 2, 5])).IsTrue();
+    }
+
+    [Test]
+    public async Task Seed_ASampleThatHasExpired_KeepsNoRecordedOneOut()
+    {
+        var (clock, series) = NewScalar();
+        series.Add(1);
+        clock.Advance(Retention + TimeSpan.FromSeconds(1));
+
+        series.Seed([(clock.GetUtcNow().UtcDateTime - Retention + TimeSpan.FromSeconds(1), 2)], TimeSpan.FromSeconds(5));
+
+        await Assert.That(series.SnapshotIn(Retention).Select(s => s.Value).SequenceEqual([2])).IsTrue();
+    }
+
+    [Test]
     public async Task Seed_Null_Throws()
     {
         var (_, series) = NewScalar();
@@ -245,22 +282,47 @@ public class TimeWindowBufferTests
         await Assert.That(series.Mean(TimeSpan.FromMinutes(1), 0.0)).IsEqualTo(2.0);
     }
 
-    [Test]
-    public async Task Direction_LongRun_KeepsTheCircularMeanOfTheRetainedWindow()
+    private readonly record struct Stamped(DateTime Ts) : ITimedSample;
+
+    private static TimeWindowBuffer<Stamped> NewBuffer(FakeTimeProvider clock, TimeSpan retention) => new(retention, clock);
+
+    private static void Sample(TimeWindowBuffer<Stamped> buffer, FakeTimeProvider clock, int count, TimeSpan between)
     {
-        var clock = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var series = new RollingDirectionSeries(Retention, clock);
-
-        // 350 deg for the first 15 minutes, 10 deg afterwards: only the
-        // last ten minutes are retained.
-        for (int i = 0; i < 180; i++)
+        for (int i = 0; i < count; i++)
         {
-            series.Add((i < 90 ? 350.0 : 10.0) * Math.PI / 180.0);
-            clock.Advance(TimeSpan.FromSeconds(10));
+            buffer.Add(new Stamped(buffer.Now));
+            clock.Advance(between);
         }
-
-        double mean = series.Mean(TimeSpan.FromMinutes(5))!.Value * 180.0 / Math.PI;
-        await Assert.That(mean).IsEqualTo(10.0).Within(1e-6);
-        await Assert.That(series.Count).IsEqualTo(60);
     }
+
+    [Test]
+    public async Task WithoutAnyQuery_TheExpiredDoNotPileUp()
+    {
+        var clock = TestClock.New();
+        var buffer = NewBuffer(clock, TimeSpan.FromSeconds(10));
+
+        Sample(buffer, clock, 1000, TimeSpan.FromSeconds(1));
+
+        await Assert.That(buffer.End - buffer.Head).IsEqualTo(11);
+        await Assert.That(buffer.End).IsLessThanOrEqualTo(22);
+    }
+
+    [Test]
+    public async Task WhatExpired_IsNeitherFoundNorKeptByASeed()
+    {
+        var clock = TestClock.New();
+        var buffer = NewBuffer(clock, Retention);
+        Sample(buffer, clock, 4, TimeSpan.FromMinutes(3));
+        buffer.EvictOlderThan(buffer.Now - Retention);
+        await Assert.That(buffer.Head).IsEqualTo(1);
+        await Assert.That(buffer.FirstIndexSince(DateTime.MinValue)).IsEqualTo(1);
+
+        buffer.Seed([new Stamped(buffer.Now - TimeSpan.FromMinutes(1))], TimeSpan.FromSeconds(5));
+
+        await Assert.That((buffer.Head, buffer.End)).IsEqualTo((0, 4));
+    }
+
+    [Test]
+    public async Task AnEmptyBuffer_AnswersNoQuery() =>
+        await Assert.That(NewBuffer(TestClock.New(), Retention).TryPrepareQuery(TimeSpan.FromMinutes(1), 0, out _)).IsFalse();
 }

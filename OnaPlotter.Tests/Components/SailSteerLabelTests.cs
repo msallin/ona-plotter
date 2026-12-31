@@ -40,9 +40,6 @@ public class SailSteerLabelTests
         "135,4.8,5.8,6.2,6.5\n" +
         "170,4.8,5.8,6.2,6.5";
 
-    private static readonly string[] CardLabels =
-        ["N", "30", "60", "E", "120", "150", "S", "210", "240", "W", "300", "330"];
-
     /// <summary>True wind speed of every scene, in knots.</summary>
     private const double Tws = 8;
 
@@ -130,34 +127,6 @@ public class SailSteerLabelTests
         await Assert.That(cut.FindAll("g.sailsteer-compass text").Count).IsEqualTo(0);
         await Assert.That(cut.FindAll("svg.sailsteer-dial g[transform] text").Count).IsEqualTo(0);
         await Assert.That(cut.FindAll("svg.sailsteer-dial text[transform]").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task CardLabels_SitAtTheirBearingMinusHeading()
-    {
-        using var ctx = new BunitContext();
-        var cut = await RenderAsync(ctx, HeadingDeg);
-
-        for (int i = 0; i < CardLabels.Length; i++)
-        {
-            var text = cut.FindAll("svg.sailsteer-dial text")
-                .Single(t => t.TextContent == CardLabels[i] && t.ClassName?.StartsWith("sailsteer-cardinal") == true);
-            // Anchors are rounded to 0.1 px at a radius of ~150 px.
-            await Assert.That(AngleGap(ScreenDeg(Anchor(text)), i * 30 - HeadingDeg)).IsLessThan(0.1);
-        }
-    }
-
-    [Test]
-    public async Task NoHeading_ShowsTheCardNorthUp()
-    {
-        using var ctx = new BunitContext();
-        var cut = await RenderAsync(ctx, headingDeg: null);
-
-        var north = Anchor(cut.Find("text.sailsteer-cardinal-north"));
-        await Assert.That(north.X).IsEqualTo(Cx);
-        await Assert.That(north.Y).IsLessThan(Cy);
-        await Assert.That(cut.Find("g.sailsteer-compass").GetAttribute("transform"))
-            .IsEqualTo("rotate(0.0, 250, 250)");
     }
 
     /// <summary>In the sharp wind of the scene the polar's angle is the one

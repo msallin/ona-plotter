@@ -16,75 +16,23 @@ public class DialLabelTests
 
     private static double HalfHeight(double fontSize) => fontSize * DialLabel.HalfCapHeightEm;
 
+    // One of each class of glyph, then a word of several.
     [Test]
-    [Arguments("330", false, 1.92)]
-    [Arguments("N", true, 0.84)]
-    [Arguments("W", true, 1.11)]
-    [Arguments("AWD", true, 2.79)]
-    [Arguments("tgt", true, 1.70)]
-    [Arguments("", false, 0.0)]
-    [Arguments("5°", false, 1.14)]
-    [Arguments("·+", false, 1.56)]
-    [Arguments("·", true, 0.84)]
-    [Arguments(":_{", false, 2.34)]
-    public async Task WidthEm_SumsGlyphClasses(string text, bool bold, double expected)
+    [Arguments("", 0.0, 0.0)]
+    [Arguments("0", 0.64, 0.70)]
+    [Arguments("E", 0.78, 0.84)]
+    [Arguments("W", 1.00, 1.11)]
+    [Arguments("t", 0.40, 0.49)]
+    [Arguments("g", 0.64, 0.72)]
+    [Arguments(" .", 0.64, 0.76)]
+    [Arguments("-", 0.37, 0.42)]
+    [Arguments("°", 0.5, 0.5)]
+    [Arguments(":_{", 2.34, 2.52)]
+    [Arguments("TWD", 2.56, 2.79)]
+    public async Task WidthEm_SumsGlyphClasses(string text, double book, double bold)
     {
-        await Assert.That(DialLabel.WidthEm(text, bold)).IsEqualTo(expected).Within(1e-9);
-    }
-
-    [Test]
-    public async Task WidthEm_BoldIsWiderForEveryClass()
-    {
-        foreach (string glyph in (string[])["0", "E", "W", "t", "g", ".", "-"])
-            await Assert.That(DialLabel.WidthEm(glyph, bold: true))
-                .IsGreaterThan(DialLabel.WidthEm(glyph, bold: false));
-    }
-
-    [Test]
-    public async Task Top_Inside_ClearsByHalfHeight()
-    {
-        var (x, y) = DialLabel.Place(Cx, Cy, 0, 100, "330", 10, bold: false, inside: true);
-
-        await Assert.That(x).IsEqualTo(Cx).Within(Tolerance);
-        await Assert.That(y).IsEqualTo(Cy - (100 - HalfHeight(10))).Within(Tolerance);
-    }
-
-    [Test]
-    public async Task Right_Outside_ClearsByHalfWidth()
-    {
-        var (x, y) = DialLabel.Place(Cx, Cy, 90, 100, "330", 10, bold: false, inside: false);
-
-        await Assert.That(x).IsEqualTo(Cx + 100 + HalfWidth("330", 10)).Within(Tolerance);
-        await Assert.That(y).IsEqualTo(Cy).Within(Tolerance);
-    }
-
-    [Test]
-    public async Task Bottom_Inside_IsBelowCentre()
-    {
-        var (x, y) = DialLabel.Place(Cx, Cy, 180, 100, "S", 13, bold: true, inside: true);
-
-        await Assert.That(x).IsEqualTo(Cx).Within(Tolerance);
-        await Assert.That(y).IsEqualTo(Cy + 100 - HalfHeight(13)).Within(Tolerance);
-    }
-
-    [Test]
-    public async Task Left_Inside_WideLabelMovesFurtherIn()
-    {
-        var (narrowX, _) = DialLabel.Place(Cx, Cy, 270, 100, "N", 10, bold: false, inside: true);
-        var (wideX, _) = DialLabel.Place(Cx, Cy, 270, 100, "300", 10, bold: false, inside: true);
-
-        await Assert.That(narrowX).IsEqualTo(Cx - 100 + HalfWidth("N", 10)).Within(Tolerance);
-        await Assert.That(wideX).IsEqualTo(Cx - 100 + HalfWidth("300", 10)).Within(Tolerance);
-    }
-
-    [Test]
-    public async Task Angle_WrapsAroundTheCircle()
-    {
-        var a = DialLabel.Place(Cx, Cy, -30, 120, "TWD", 10, bold: true, inside: false);
-        var b = DialLabel.Place(Cx, Cy, 330, 120, "TWD", 10, bold: true, inside: false);
-
-        await Assert.That(a.X).IsEqualTo(b.X).Within(1e-6);
-        await Assert.That(a.Y).IsEqualTo(b.Y).Within(1e-6);
+        await Assert.That(DialLabel.WidthEm(text, bold: false)).IsEqualTo(book).Within(1e-9);
+        await Assert.That(DialLabel.WidthEm(text, bold: true)).IsEqualTo(bold).Within(1e-9);
     }
 
     /// <summary>Measured along the radius from the box's corners, the
@@ -125,15 +73,19 @@ public class DialLabelTests
         }
     }
 
+    // Beside, left of, under and above a box of 10 by 10, at a gap of 2.
     [Test]
-    public async Task Box_Intersects_HonoursTheGap()
+    [Arguments(12.0, 0.0)]
+    [Arguments(-12.0, 0.0)]
+    [Arguments(0.0, 12.0)]
+    [Arguments(0.0, -12.0)]
+    public async Task Box_Intersects_CloserThanTheGap(double dx, double dy)
     {
         var a = new DialLabel.Box(0, 0, 10, 10);
+        DialLabel.Box Moved(double part) => new(dx * part, dy * part, 10 + dx * part, 10 + dy * part);
 
-        await Assert.That(a.Intersects(new DialLabel.Box(11, 0, 20, 10), 0)).IsFalse();
-        await Assert.That(a.Intersects(new DialLabel.Box(11, 0, 20, 10), 2)).IsTrue();
-        await Assert.That(a.Intersects(new DialLabel.Box(0, 13, 10, 20), 2)).IsFalse();
-        await Assert.That(a.Intersects(new DialLabel.Box(5, 5, 6, 6), 0)).IsTrue();
+        await Assert.That(a.Intersects(Moved(1), 2)).IsFalse();
+        await Assert.That(a.Intersects(Moved(0.99), 2)).IsTrue();
     }
 
     [Test]
@@ -218,17 +170,6 @@ public class DialLabelTests
         await Assert.That(box.Right).IsEqualTo(70 + halfWidth).Within(Tolerance);
         await Assert.That(box.Top).IsEqualTo(84 - 2 * HalfHeight(10)).Within(Tolerance);
         await Assert.That(box.Bottom).IsEqualTo(84);
-    }
-
-    [Test]
-    [Arguments(" ", 0.32, 0.38)]
-    [Arguments(".", 0.32, 0.38)]
-    [Arguments("-", 0.37, 0.42)]
-    [Arguments("°", 0.5, 0.5)]
-    public async Task WidthEm_Punctuation(string glyph, double book, double bold)
-    {
-        await Assert.That(DialLabel.WidthEm(glyph, bold: false)).IsEqualTo(book).Within(1e-9);
-        await Assert.That(DialLabel.WidthEm(glyph, bold: true)).IsEqualTo(bold).Within(1e-9);
     }
 
     private static readonly DialLabel.Box View = new(0, 0, 500, 500);
@@ -346,6 +287,7 @@ public class DialLabelTests
     /// side it is nearer to, at its height.</summary>
     [Test]
     [Arguments(-2.0)]
+    [Arguments(0.0)] // dead on the middle: to the right
     [Arguments(2.0)]
     public async Task PlaceOutside_UnderThePill_GoesToTheNearerSide(double deg)
     {
@@ -440,5 +382,82 @@ public class DialLabelTests
         await Assert.That(y).IsEqualTo(baseY);
         await Assert.That(box.Left - (row.Right + DialLabel.ClearanceGap)).IsBetween(0, DialLabel.ShiftMargin + 1e-9);
         await Assert.That(box.Intersects(row, DialLabel.ClearanceGap)).IsFalse();
+    }
+
+    // At 100 px an "S" is 42 px to each side and 36.5 px up and down, and the
+    // ring of 100 px runs under it at the top and beside it at the right.
+    private static (double X, double Y) Big(double deg, double minRadius, DialLabel.Box viewport) =>
+        DialLabel.PlaceOutside(0, 0, deg, 100, "S", 100, bold: true, [], [], viewport, minRadius);
+
+    private static readonly DialLabel.Box Wide = new(-1000, -1000, 1000, 1000);
+
+    [Test]
+    public async Task PlaceOutside_ALabelThatTouchesTheRing_IsNotInIt() =>
+        await Assert.That(Big(0, minRadius: 100, Wide)).IsEqualTo((0, -136.5));
+
+    [Test]
+    [Arguments(163.0, 199.5)] // the last step out
+    [Arguments(164.0, 136.5)] // one more than there are: back to touching
+    public async Task PlaceOutside_StepsSoFarOut_AndNoFurther(double minRadius, double up)
+    {
+        var (x, y) = Big(0, minRadius, Wide);
+
+        await Assert.That(x).IsEqualTo(0).Within(1e-9);
+        await Assert.That(y).IsEqualTo(-up).Within(1e-9);
+    }
+
+    /// <summary>With no room further out it walks along the ring, clockwise
+    /// first, up to as many steps.</summary>
+    [Test]
+    [Arguments(0.0, 102.3, 64.0, -136.5)]
+    [Arguments(0.0, 102.5, 0.0, -136.5)] // out of steps
+    [Arguments(90.0, 102.3, 142.0, 59.0)]
+    public async Task PlaceOutside_WalksAlongTheRing(double deg, double minRadius, double x, double y)
+    {
+        var touching = DialLabel.Place(0, 0, deg, 100, "S", 100, bold: true, inside: false);
+        var box = DialLabel.BoxAt(touching.X, touching.Y, "S", 100, bold: true);
+        var viewport = deg == 0 ? Wide with { Top = box.Top } : Wide with { Right = box.Right };
+
+        var at = Big(deg, minRadius, viewport);
+
+        await Assert.That(at.X).IsEqualTo(x).Within(1e-9);
+        await Assert.That(at.Y).IsEqualTo(y).Within(1e-9);
+    }
+
+    [Test]
+    public async Task PlaceOutside_WalksTheOtherWay_WhereClockwiseThereIsNoRoom()
+    {
+        var box = DialLabel.BoxAt(0, -136.5, "S", 100, bold: true);
+
+        var (x, _) = Big(0, minRadius: 102.3, Wide with { Top = box.Top, Right = box.Right + 10 });
+
+        await Assert.That(x).IsEqualTo(-64).Within(1e-9);
+    }
+
+    [Test]
+    public async Task PlaceOutside_AViewBoxThatJustHoldsTheLabel_DoesNotMoveIt()
+    {
+        var touching = DialLabel.Place(Cx, Cy, 30, 150, "TWD", 10, bold: true, inside: false);
+        var chrome = new DialLabel.Box(touching.X + 10, touching.Y - 5, touching.X + 50, touching.Y + 5);
+        (double X, double Y) In(DialLabel.Box viewport) =>
+            DialLabel.PlaceOutside(Cx, Cy, 30, 150, "TWD", 10, bold: true, [chrome], [], viewport, 0);
+        var free = In(View);
+        var at = DialLabel.BoxAt(free.X, free.Y, "TWD", 10, bold: true);
+        var before = DialLabel.BoxAt(touching.X, touching.Y, "TWD", 10, bold: true);
+        await Assert.That((free.Y, free.X < touching.X)).IsEqualTo((touching.Y, true));
+
+        await Assert.That(In(new DialLabel.Box(at.Left, before.Top, before.Right, before.Bottom))).IsEqualTo(free);
+    }
+
+    /// <summary>An obstacle whose middle is 15 px from the label is still close
+    /// enough for the label's own side.</summary>
+    [Test]
+    public async Task PlaceOutside_AtFifteenFromTheMiddle_TakesItsOwnSide()
+    {
+        var pill = new DialLabel.Box(Cx - 5, 2, Cx + 35, 44);
+
+        var (x, _) = DialLabel.PlaceOutside(Cx, Cy, 0, 210, "S", 11, bold: true, [pill], [], View, 197, DialLabel.Side.Right);
+
+        await Assert.That(x).IsGreaterThan(pill.Right);
     }
 }

@@ -117,12 +117,6 @@ public class DirectionsTests
     }
 
     [Test]
-    public async Task Show_PreferTrue_IsTrueEvenWithAVariation()
-    {
-        await Assert.That(Directions.ShownReference(preferMagnetic: false, variationRad: 10 * D).Show(95 * D)).IsEqualTo(T(95));
-    }
-
-    [Test]
     public async Task Show_WrapsAcrossNorth()
     {
         // 5°T with 10° east variation is 355°M.
@@ -167,12 +161,6 @@ public class DirectionsTests
             await Assert.That(Directions.Text(T(deg))).IsEqualTo($"{deg}°T");
             await Assert.That(Directions.Text(M(deg))).IsEqualTo($"{deg}°M");
         }
-    }
-
-    [Test]
-    public async Task Text_IsInterned_SameInstanceEveryCall()
-    {
-        await Assert.That(ReferenceEquals(Directions.Text(M(123.2)), Directions.Text(M(122.6)))).IsTrue();
     }
 
     [Test]

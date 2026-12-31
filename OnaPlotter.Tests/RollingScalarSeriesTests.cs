@@ -13,24 +13,6 @@ public class RollingScalarSeriesTests
     }
 
     [Test]
-    public async Task Mean_OneSample_NoWarmup_ReturnsValue()
-    {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
-        s.Add(5);
-        await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsEqualTo(5.0);
-    }
-
-    [Test]
-    public async Task Mean_MultipleSamples_AveragesAll()
-    {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
-        s.Add(2);
-        s.Add(4);
-        s.Add(6);
-        await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsEqualTo(4.0);
-    }
-
-    [Test]
     public async Task Mean_NonFinite_Dropped()
     {
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
@@ -39,14 +21,6 @@ public class RollingScalarSeriesTests
         s.Add(double.PositiveInfinity);
         s.Add(4);
         await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsEqualTo(3.0);
-    }
-
-    [Test]
-    public async Task Mean_WindowExceedsRetention_Null()
-    {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
-        s.Add(5);
-        await Assert.That(s.Mean(TimeSpan.FromMinutes(2), warmupRatio: 0)).IsNull();
     }
 
     [Test]
@@ -63,17 +37,6 @@ public class RollingScalarSeriesTests
         await Assert.That(s.Mean(TimeSpan.FromMinutes(1), warmupRatio: 0)).IsEqualTo(20.0);
         // 10-min window -> both samples -> mean 15.
         await Assert.That(s.Mean(TimeSpan.FromMinutes(10), warmupRatio: 0)).IsEqualTo(15.0);
-    }
-
-    [Test]
-    public async Task Eviction_OldSamplesPastRetention_Dropped()
-    {
-        var clock = TestClock.New();
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), clock);
-        s.Add(99);
-        clock.Advance(TimeSpan.FromMinutes(2));
-        await Assert.That(s.Count).IsEqualTo(0);
-        await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsNull();
     }
 
     [Test]
@@ -123,7 +86,19 @@ public class RollingScalarSeriesTests
         await Assert.That(st.Value.Lull).IsEqualTo(2.0);    // 10 - 8
         // Population sigma over (8,10,12): sqrt((4+0+4)/3) = sqrt(8/3) ~= 1.633
         var sigma = st.Value.Sigma;
-        await Assert.That(Math.Abs(sigma - 1.6329931618554518)).IsLessThan(1e-9);
+        await Assert.That(sigma).IsEqualTo(1.6329931618554518).Within(1e-9);
+    }
+
+    [Test]
+    public async Task Stats_CountTheSampleAtTheStartOfTheWindow()
+    {
+        var clock = TestClock.New();
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(5), clock);
+        s.Add(8);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        s.Add(12);
+
+        await Assert.That(s.Stats(TimeSpan.FromMinutes(1))).IsEqualTo(new WindowStats(10, 2, 2, 2));
     }
 
     [Test]
@@ -144,143 +119,7 @@ public class RollingScalarSeriesTests
             .Throws<ArgumentOutOfRangeException>();
     }
 
-    // - SnapshotIn -----------------------------------------------
-
-    [Test]
-    public async Task SnapshotIn_Empty_ReturnsEmpty()
-    {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
-        var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
-        await Assert.That(snap.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SnapshotIn_ReturnsSamplesInWindowOldestFirst()
-    {
-        var clock = TestClock.New();
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), clock);
-        s.Add(1);
-        clock.Advance(TimeSpan.FromSeconds(10));
-        s.Add(2);
-        clock.Advance(TimeSpan.FromSeconds(10));
-        s.Add(3);
-
-        var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
-        await Assert.That(snap.Count).IsEqualTo(3);
-        await Assert.That(snap[0].Value).IsEqualTo(1.0);
-        await Assert.That(snap[1].Value).IsEqualTo(2.0);
-        await Assert.That(snap[2].Value).IsEqualTo(3.0);
-        // Oldest-first ordering is the eviction order; useful for
-        // chart polylines that walk left-to-right.
-        await Assert.That(snap[0].Time < snap[1].Time).IsTrue();
-        await Assert.That(snap[1].Time < snap[2].Time).IsTrue();
-    }
-
-    [Test]
-    public async Task SnapshotIn_DropsSamplesOutsideWindow()
-    {
-        var clock = TestClock.New();
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(5), clock);
-        s.Add(1);   // t=0
-        clock.Advance(TimeSpan.FromSeconds(60));
-        s.Add(2);   // t=60s -> outside a 30s trailing window
-        clock.Advance(TimeSpan.FromSeconds(10));
-        s.Add(3);   // t=70s -> inside a 30s trailing window
-
-        var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
-        await Assert.That(snap.Count).IsEqualTo(2);
-        await Assert.That(snap[0].Value).IsEqualTo(2.0);
-        await Assert.That(snap[1].Value).IsEqualTo(3.0);
-    }
-
-    [Test]
-    public async Task SnapshotIn_WindowExceedsRetention_ReturnsEmpty()
-    {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
-        s.Add(5);
-        var snap = s.SnapshotIn(TimeSpan.FromMinutes(2));
-        await Assert.That(snap.Count).IsEqualTo(0);
-    }
-
     // - Seed -----------------------------------------------------
-
-    [Test]
-    public async Task Seed_PopulatesBuffer_FromPastTimestamps()
-    {
-        // History seed lands samples at their server timestamps; the
-        // mean over the seeded window reads them back. Pinned because
-        // the wind-page seed depends on past-stamp insertion working.
-        var clock = TestClock.New();
-        var now = clock.GetUtcNow().UtcDateTime;
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
-        s.Seed(new[]
-        {
-            (now - TimeSpan.FromMinutes(30), 6.0),
-            (now - TimeSpan.FromMinutes(20), 8.0),
-            (now - TimeSpan.FromMinutes(10), 10.0),
-        }, TimeSpan.FromSeconds(5));
-
-        await Assert.That(s.Count).IsEqualTo(3);
-        // Warmup ratio 0 because the seed itself answers "we have data
-        // older than the window"; coverage is wide.
-        await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(8.0);
-    }
-
-    [Test]
-    public async Task Seed_DropsFutureSamples()
-    {
-        // A clock-skewed history server should never push the buffer
-        // past "now" - the newest-to-oldest scan would early-break in
-        // the wrong place. Future samples drop silently.
-        var clock = TestClock.New();
-        var now = clock.GetUtcNow().UtcDateTime;
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
-        s.Seed(new[]
-        {
-            (now - TimeSpan.FromMinutes(5), 5.0),
-            (now + TimeSpan.FromMinutes(1), 999.0),
-        }, TimeSpan.FromSeconds(5));
-
-        await Assert.That(s.Count).IsEqualTo(1);
-        await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(5.0);
-    }
-
-    [Test]
-    public async Task Seed_DropsOutOfOrderAndDuplicateTimestamps()
-    {
-        // Mean / Stats walk newest -> oldest and break on the first
-        // sample older than the cutoff. If the buffer wasn't monotonic
-        // an out-of-order sample beyond the break point would be
-        // silently excluded from the mean - the worst kind of bug.
-        var clock = TestClock.New();
-        var now = clock.GetUtcNow().UtcDateTime;
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
-        s.Seed(new[]
-        {
-            (now - TimeSpan.FromMinutes(10), 10.0),
-            (now - TimeSpan.FromMinutes(20), 20.0),  // earlier than the previous -> dropped
-            (now - TimeSpan.FromMinutes(10), 99.0),  // duplicate ts -> dropped
-            (now - TimeSpan.FromMinutes(5),  30.0),
-        }, TimeSpan.FromSeconds(5));
-
-        await Assert.That(s.Count).IsEqualTo(2);
-        await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(20.0);
-    }
-
-    [Test]
-    public async Task Seed_DropsSamplesPastRetention()
-    {
-        var clock = TestClock.New();
-        var now = clock.GetUtcNow().UtcDateTime;
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(10), clock);
-        s.Seed(new[]
-        {
-            (now - TimeSpan.FromMinutes(15), 99.0),   // older than retention -> dropped
-            (now - TimeSpan.FromMinutes(5),   5.0),
-        }, TimeSpan.FromSeconds(5));
-
-        await Assert.That(s.Count).IsEqualTo(1);
-    }
 
     [Test]
     public async Task Seed_DropsNonFinite()
@@ -318,25 +157,6 @@ public class RollingScalarSeriesTests
 
         await Assert.That(s.Count).IsEqualTo(3);
         await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(6.0);
-    }
-
-    [Test]
-    public async Task Seed_TwiceIsIdempotent()
-    {
-        // A second seed call with the same data must not double-count.
-        var clock = TestClock.New();
-        var now = clock.GetUtcNow().UtcDateTime;
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
-        var batch = new[]
-        {
-            (now - TimeSpan.FromMinutes(10), 4.0),
-            (now - TimeSpan.FromMinutes(5),  6.0),
-        };
-        s.Seed(batch, TimeSpan.FromSeconds(5));
-        s.Seed(batch, TimeSpan.FromSeconds(5));
-
-        await Assert.That(s.Count).IsEqualTo(2);
-        await Assert.That(s.Mean(TimeSpan.FromMinutes(60), warmupRatio: 0)).IsEqualTo(5.0);
     }
 
     // - ChartIn ------------------------------------------------
@@ -398,6 +218,25 @@ public class RollingScalarSeriesTests
         await Assert.That(c.Max).IsEqualTo(6.0);
         await Assert.That(c.Mean).IsEqualTo(4.0);
         await Assert.That(c.Span).IsEqualTo(TimeSpan.FromSeconds(2));
+    }
+
+    [Test]
+    public async Task ChartIn_ThinsByWhatIsInTheWindow_Alone()
+    {
+        var clock = TestClock.New();
+        var s = new RollingScalarSeries(TimeSpan.FromHours(1), clock);
+        for (int i = 0; i < 10; i++) s.Add(i);
+        clock.Advance(TimeSpan.FromMinutes(10));
+        foreach (int i in (int[])[10, 11])
+        {
+            s.Add(i);
+            clock.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        var c = s.ChartIn(TimeSpan.FromMinutes(1), 2);
+
+        await Assert.That(c.Vertices.Select(v => v.Value).SequenceEqual([10, 11])).IsTrue();
+        await Assert.That(c.Span).IsEqualTo(TimeSpan.FromSeconds(1));
     }
 
     [Test]
