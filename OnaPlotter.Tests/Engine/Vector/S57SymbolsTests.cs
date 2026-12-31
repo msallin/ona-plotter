@@ -24,6 +24,15 @@ public class S57SymbolsTests
     private static S57Shape ShapeOf(S57Layer layer, int shape = 0, int water = 0, int wreck = 0, float depth = None) =>
         Of(layer, shape, water: water, wreck: wreck, depth: depth)!.Value.Shape;
 
+    [Test]
+    public async Task A_Symbol_Keeps_What_It_Is_Made_Of()
+    {
+        var symbol = S57Symbol.Of(S57Shape.RockDanger, S57Pattern.BorderedSquares, 13, 6, 1).WithDepth();
+        await Assert.That((symbol.Shape, symbol.Pattern, symbol.HasDepth))
+            .IsEqualTo((S57Shape.RockDanger, S57Pattern.BorderedSquares, true));
+        await Assert.That((symbol.Color(0), symbol.Color(1), symbol.Color(2))).IsEqualTo((13, 6, 1));
+    }
+
     // --- Hazards ---------------------------------------------------------------------------------
 
     // Water level, depth, CATWRK, and what a wreck, an obstruction and a rock of

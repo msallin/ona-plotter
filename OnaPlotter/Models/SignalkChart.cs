@@ -417,8 +417,7 @@ public sealed class SignalkChart
         if (end >= 0) path = path[..end];
         var segment = path[(path.LastIndexOf('/') + 1)..];
         int dot = segment.LastIndexOf('.');
-        if (dot < 0 || dot == segment.Length - 1) return default;
-        return segment[(dot + 1)..];
+        return dot < 0 ? default : segment[(dot + 1)..];
     }
 
     /// <summary>

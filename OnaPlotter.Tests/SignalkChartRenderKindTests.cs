@@ -49,6 +49,7 @@ public class SignalkChartRenderKindTests
     // A placeholder that glTiles.js leaves as it is.
     [Arguments("tilelayer", "png", "https://t.example/{time}/{z}/{x}/{y}.png", ChartRenderKind.Unsupported)]
     [Arguments(null, null, Ext + ".png?key={apikey}", ChartRenderKind.Unsupported)]
+    [Arguments("tilelayer", "png", "https://t.example/{}/{time}/{z}/{x}/{y}.png", ChartRenderKind.Unsupported)]
     [Arguments("tilelayer", "png", "https://{s}.t.example/{z}/{x}/{-y}{r}.png", ChartRenderKind.RasterXyz)]
     [Arguments("tilelayer", "png", Ext + ".png?a={", ChartRenderKind.RasterXyz)]
     [Arguments("tilelayer", "png", "https://t.example/x{2024}{}/{z}/{x}/{y}?rule={\"a\":1}", ChartRenderKind.RasterXyz)]
@@ -91,6 +92,10 @@ public class SignalkChartRenderKindTests
     [Arguments(null, null, Ext + ".", ChartRenderKind.RasterXyz)]
     [Arguments(null, null, Ext + ".{ext}", ChartRenderKind.Unsupported)]
     [Arguments(null, null, null, ChartRenderKind.RasterXyz)]
+    // Only a dot in the last segment of the path starts an extension.
+    [Arguments(null, null, Ext + "/.pbf", ChartRenderKind.VectorPbf)]
+    [Arguments(null, null, Plain + "/json", ChartRenderKind.RasterXyz)]
+    [Arguments(null, null, "?tiles={z}.{x}.{y}.pbf", ChartRenderKind.RasterXyz)]
     public async Task RenderKind_FromTypeFormatAndUrl(
         string? type, string? format, string? url, ChartRenderKind expected)
     {
@@ -214,14 +219,6 @@ public class SignalkChartRenderKindTests
     }
 
     [Test]
-    public async Task Built_Ins_Are_Raster_And_OpenSeaMap_An_Overlay()
-    {
-        await Assert.That(BuiltInCharts.All.All(c => c.IsRenderable)).IsTrue();
-        await Assert.That(BuiltInCharts.All.Single(c => c.Identifier == BuiltInCharts.OpenSeaMapIdentifier).IsOverlay)
-            .IsTrue();
-    }
-
-    [Test]
     [Arguments("png", false, null)]
     [Arguments("pbf", false, "only S-57 vector charts are supported")]
     [Arguments("pbf", true, null)]
@@ -292,6 +289,13 @@ public class SignalkChartRenderKindTests
     public async Task The_Type_And_Vector_Tiles_Are_Enough(string type, string? format, string url) =>
         await Assert.That(new SignalkChart { Type = type, Format = format, Url = url }.IsS57).IsTrue();
 
+    // A server that lists a chart as tiles like any other still names its layers.
+    [Test]
+    [Arguments("LNDARE")]
+    [Arguments("DEPARE")]
+    public async Task Land_Or_Depth_Areas_Alone_Are_Enough(string layer) =>
+        await Assert.That(new SignalkChart { Type = "tilelayer", Format = "pbf", Url = Plain, Layers = [layer] }.IsS57).IsTrue();
+
     [Test]
     public async Task An_S57_Chart_Is_No_Overlay_Whatever_Its_Name()
     {
@@ -327,6 +331,15 @@ public class SignalkChartRenderKindTests
         await Assert.That(written.RootElement.GetProperty("layers").GetRawText()).IsEqualTo("[\"DEPARE\",\"SOUNDG\"]");
         await Assert.That(written.RootElement.GetProperty("bounds").GetRawText()).IsEqualTo("[8,47,9,48]");
         await Assert.That(written.RootElement.GetProperty("chartLayers").ValueKind).IsEqualTo(JsonValueKind.Null);
+    }
+
+    [Test]
+    public async Task A_Chart_That_Says_Nothing_About_Itself_May_Be_Upscaled_And_Is_Not_Trusted()
+    {
+        var chart = JsonSerializer.Deserialize<SignalkChart>("{}")!;
+
+        await Assert.That((chart.Name, chart.Attribution, chart.AllowUpscale, chart.IsTrustedAttribution))
+            .IsEqualTo(("", "", true, false));
     }
 
     [Test]

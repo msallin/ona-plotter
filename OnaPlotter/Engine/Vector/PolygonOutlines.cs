@@ -195,8 +195,8 @@ internal sealed class PolygonOutlines
     }
 
     // Counts the edges of each band and claims their squares, and in a second
-    // round writes them to their bands. False when the work ran out before.
-    private bool Prepare(ref long workLeft)
+    // round writes them to their bands, as far as the work goes.
+    private void Prepare(ref long workLeft)
     {
         while (_phase != Phase.Take)
         {
@@ -205,14 +205,14 @@ internal sealed class PolygonOutlines
                 ref readonly var ring = ref _rings[_ring];
                 for (; ring.First + _edge < ring.Last; _edge++)
                 {
-                    if (workLeft <= 0) return false;
+                    if (workLeft <= 0) return;
                     int places = _phase == Phase.Count ? Count(ring.First + _edge, ring.Polygon) : Place(ring.First + _edge, ring.Polygon);
                     workLeft -= 1 + places;
                     if (_phase == Phase.Place || (_places += places) <= MaxPlaces) continue;
                     _compares = false;
                     _ring = _edge = 0;
                     _phase = Phase.Take;
-                    return true;
+                    return;
                 }
             }
             _ring = _edge = 0;
@@ -224,7 +224,6 @@ internal sealed class PolygonOutlines
             }
             _phase++;
         }
-        return true;
     }
 
     // Both return the places they wrote to.
@@ -289,7 +288,8 @@ internal sealed class PolygonOutlines
     public bool Next(ref long workLeft, out OutlinePiece piece)
     {
         piece = default;
-        if (_phase != Phase.Take && !Prepare(ref workLeft)) return false;
+        if (_phase != Phase.Take) Prepare(ref workLeft);
+        // Also when the work ran out getting ready.
         if (_ring == _ringCount || workLeft <= 0) return false;
         workLeft--;
         ref readonly var ring = ref _rings[_ring];

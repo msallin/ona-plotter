@@ -24,9 +24,11 @@ public class TileGeometryBuilderTests
     private static double Share(double units) => units / 4096;
 
     [Test]
-    public async Task An_Empty_Tile_Is_Land()
+    [Arguments(0)]
+    [Arguments(8)]
+    public async Task An_Empty_Tile_Is_Land(int zoom)
     {
-        var built = BuiltTile.Of([], 8);
+        var built = BuiltTile.Of([], zoom);
         await Assert.That(built.Triangles.Count).IsEqualTo(2);
         await Assert.That(built.Area(Palette.Land)).IsEqualTo(1);
         await Assert.That(built.Lines.Length).IsEqualTo(0);
@@ -193,6 +195,29 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.All(s => s.Color == Palette.Coast)).IsTrue();
     }
 
+    // A 64th of the side along the cut, or a unit beside it, is one side of a
+    // slit; a unit less is shore, and so is an edge that only starts on the cut.
+    [Test]
+    [Arguments(2048, 3000, 2112, 3064, 1)]
+    [Arguments(2049, 3000, 2112, 3064, 1)]
+    [Arguments(2047, 3000, 2112, 3064, 1)]
+    [Arguments(2048, 3000, 2112, 3063, 0)]
+    [Arguments(1000, 1900, 1064, 2048, 1)]
+    [Arguments(1000, 1900, 1063, 2048, 0)]
+    public async Task An_Edge_Along_The_Cut_Is_A_Slit_From_A_64th_Of_The_Side(int left, int top, int right, int bottom, int seams)
+    {
+        var built = BuiltTile.Of(Water(Rect(left, top, right, bottom)), 6);
+        await Assert.That(built.LineSegments.Count(s => s.Color == Palette.Water)).IsEqualTo(seams);
+        await Assert.That(built.LineSegments.Count).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task A_Coast_That_Only_Starts_Where_The_Sea_Is_Cut_Is_One()
+    {
+        var built = BuiltTile.Of(Water([2048, 100, 2500, 900, 1500, 900]), 6);
+        await Assert.That(built.LineSegments.Count(s => s.Color == Palette.Coast)).IsEqualTo(3);
+    }
+
     [Test]
     public async Task A_Lake_That_Ends_Where_The_Sea_Is_Cut_Has_Its_Whole_Shore()
     {
@@ -217,9 +242,22 @@ public class TileGeometryBuilderTests
         float Width(string kind, int units) => BuiltTile.Of(Tile("water", l => l.Polygon([Rect(100, 100, 4000, 100 + units)], ("class", kind))), 14)
             .LineSegments.Select(s => s.Width).Distinct().Single();
         await Assert.That(Width("lake", 2000)).IsEqualTo(1.5f);
-        await Assert.That(Width("river", 16)).IsBetween(0.55f, 0.65f);
+        // Twice the area over the way around is 15.93 units, 1.99 px: of the 5 px
+        // of a full line.
+        await Assert.That(Width("river", 16)).IsEqualTo(1.5f * 1.9918f / 5).Within(1e-3f);
         await Assert.That(Width("river", 4)).IsEqualTo(1.5f * StyleOutline.LeastShare);
         await Assert.That(Width("ocean", 4)).IsEqualTo(1.5f);
+    }
+
+    [Test]
+    public async Task The_Islands_Of_A_Water_Make_It_Narrower()
+    {
+        // A moat 16 units wide round an island.
+        var built = BuiltTile.Of(Water(Rect(100, 100, 4000, 4000), Reversed(Rect(116, 116, 3984, 3984))), 14);
+        var lake = BuiltTile.Of(Tile("water", l => l.Polygon([Rect(100, 100, 4000, 4000), Reversed(Rect(116, 116, 3984, 3984))], ("class", "river"))), 14);
+
+        await Assert.That(lake.LineSegments.Select(s => s.Width).Distinct().Single()).IsEqualTo(1.5f * 1.9999f / 5).Within(1e-3f);
+        await Assert.That(built.LineSegments.Select(s => s.Width).Distinct().Single()).IsEqualTo(1.5f);
     }
 
     [Test]
@@ -342,9 +380,11 @@ public class TileGeometryBuilderTests
     [Arguments(true, DecodeFailure.BadTags)]
     public async Task A_Damaged_Feature_Fails_The_Tile_And_Not_The_Builder(bool inItsTags, DecodeFailure expected)
     {
+        var rng = new Random(3);
+        int[] scribble = [.. Enumerable.Range(0, 1000).Select(_ => rng.Next(0, 4096))];
         byte[] tile = Tile("water", l =>
         {
-            l.Polygon([Rect(0, 0, 900, 900)]);
+            l.Polygon([scribble]).Polygon([Rect(0, 0, 900, 900)]);
             if (inItsTags) l.Message(new ProtoWriter().Packed(2, [0]).ToArray());
             else l.Feature(MvtGeometryType.Polygon, [MvtWriter.Command(7, 1)]);
         });
@@ -355,6 +395,7 @@ public class TileGeometryBuilderTests
         await Assert.That(builder.Continue(tile, index, int.MaxValue, true)).IsTrue();
         await Assert.That(builder.Failure).IsEqualTo(expected);
         await Assert.That(builder.RecordBytes).IsEqualTo(0);
+        await Assert.That(builder.LostPolygons).IsEqualTo(0);
 
         byte[] sound = Water(Rect(0, 0, 900, 900));
         MvtReader.Index(sound, index);
@@ -365,12 +406,13 @@ public class TileGeometryBuilderTests
     }
 
     [Test]
-    [Arguments("river", DecodeFailure.TooManyPoints)]
-    [Arguments("ditch", DecodeFailure.None)]
-    public async Task At_Most_1_000_000_Points_Drawn_A_Tile(string kind, DecodeFailure expected)
+    [Arguments("river", 0, DecodeFailure.None)]
+    [Arguments("river", 2, DecodeFailure.TooManyPoints)]
+    [Arguments("ditch", 2, DecodeFailure.None)]
+    public async Task At_Most_1_000_000_Points_Drawn_A_Tile(string kind, int more, DecodeFailure expected)
     {
-        // Lines to and fro by a unit, two bytes a point, and one line more than
-        // the limit has room for.
+        // Lines to and fro by a unit, two bytes a point, as many as the limit
+        // has room for.
         int points = DecodeLimits.MaxFeaturePoints;
         byte[] most = new ProtoWriter().Packed(2, [0, 0]).Varint(3, 2).Bytes(4, [
             .. new ProtoWriter().Varint(MvtWriter.Command(1, 1)).ToArray(), 100, 100,
@@ -379,26 +421,37 @@ public class TileGeometryBuilderTests
         byte[] tile = Tile("waterway", l =>
         {
             l.Tag("class", kind);
-            for (int i = 0; i <= DecodeLimits.MaxPoints / points; i++) l.Message(most);
+            for (int i = 0; i < DecodeLimits.MaxPoints / points; i++) l.Message(most);
+            if (more > 0) l.Line([[0, 0, 100, 0]], ("class", kind));
         });
         await Assert.That(BuiltTile.Of(tile, 9).Failure).IsEqualTo(expected);
     }
 
+    // Stairs down from the north-west and the corner under them: it crosses
+    // itself nowhere and no level line more than twice, so it fills however many
+    // points it has.
+    private static int[] Stairs(int points) =>
+        [.. Enumerable.Range(0, points - 1).SelectMany(i => new[] { 10 + (i + 1) / 2, 10 + i / 2 }), 10, 10 + (points - 2) / 2];
+
+    // A polygon of a version 1 feature has no roles, and may be twice as large.
     [Test]
-    public async Task A_Polygon_Of_More_Than_50_000_Points_Is_Left_Out()
+    [Arguments(DecodeLimits.MaxPolygonPoints, 2u, false, 0)]
+    [Arguments(DecodeLimits.MaxPolygonPoints + 1, 2u, false, 1)]
+    [Arguments(DecodeLimits.MaxPolygonPoints, 2u, true, 1)]
+    [Arguments(DecodeLimits.MaxUnsortedPolygonPoints, 1u, false, 0)]
+    [Arguments(DecodeLimits.MaxUnsortedPolygonPoints + 1, 1u, false, 1)]
+    public async Task A_Polygon_Of_More_Points_Than_The_Limit_With_Its_Holes_Is_Left_Out(int points, uint version, bool hole, int dropped)
     {
-        // One ring over the limit, and one that is only with its hole.
-        var rng = new Random(5);
-        int[] Ring(int points) => Star(rng, 32768, 32768, 32000, 32700, points);
-        int[] hole = Reversed(Star(rng, 32768, 32768, 20000, 21000, DecodeLimits.MaxPolygonPoints / 2));
-        byte[] tile = Tile("water", l => l
-            .Polygon([Ring(DecodeLimits.MaxPolygonPoints + 1)])
-            .Polygon([Ring(DecodeLimits.MaxPolygonPoints / 2 + 1), hole])
-            .Polygon([Rect(0, 0, 16384, 16384)]), extent: 65536);
+        int[][] rings = hole ? [Stairs(points), Reversed(Rect(20, 2000, 30, 2010))] : [Stairs(points)];
+        byte[] tile = Tile("water", l => l.Polygon(rings).Polygon([Rect(0, 16384, 16384, 32768)]), version, extent: 65536);
+
         var built = BuiltTile.Of(tile, 8, options: new BuilderOptions(ThinPx: 0));
+
         await Assert.That(built.Failure).IsEqualTo(DecodeFailure.None);
-        await Assert.That(built.DroppedPolygons).IsEqualTo(2);
-        await Assert.That(built.Area(Palette.Water)).IsEqualTo(0.0625).Within(1e-9);
+        await Assert.That(built.DroppedPolygons).IsEqualTo(dropped);
+        // The square beside it is filled either way.
+        if (dropped == 0) await Assert.That(built.Area(Palette.Water)).IsGreaterThan(0.07);
+        else await Assert.That(built.Area(Palette.Water)).IsEqualTo(0.0625).Within(1e-9);
     }
 
     [Test]
@@ -428,6 +481,25 @@ public class TileGeometryBuilderTests
         var over = Of(DecodeLimits.MaxRecordBytes / perFeature + 1);
         await Assert.That(over.Failure).IsEqualTo(DecodeFailure.TooManyRecords);
         await Assert.That(over.RecordBytes).IsEqualTo(0);
+    }
+
+    // 7 MB of records in lines of one segment each: the limit counts a segment
+    // once.
+    [Test]
+    public async Task Many_Short_Lines_Count_Only_Their_Segments()
+    {
+        uint[] roads = [.. MvtLayerWriter.Commands([.. Enumerable.Range(0, 1000).Select(i =>
+        {
+            int x = 10 + 40 * (i % 100), y = 10 + 40 * (i / 100);
+            return new[] { x, y, x + 20, y };
+        })], close: false)];
+        var built = BuiltTile.Of(Tile("transportation", l =>
+        {
+            for (int i = 0; i < 200; i++) l.Feature(MvtGeometryType.LineString, roads, [("class", "primary")]);
+        }), 8);
+
+        await Assert.That(built.Failure).IsEqualTo(DecodeFailure.None);
+        await Assert.That(built.RecordBytes).IsGreaterThan(200 * 1000 * 36);
     }
 
     // As many lakes as fit, with four lines each. Sixty of them on the side of a
@@ -487,6 +559,10 @@ public class TileGeometryBuilderTests
     [Arguments("Vogelschutzgebiet", 4)]
     [Arguments("game_land", 0)]
     [Arguments("State Beach", 0)]
+    [Arguments("historic", 0)]
+    [Arguments("historic_site", 0)]
+    [Arguments("forest_reserve", 0)]
+    [Arguments("MCF", 0)]
     public async Task Every_Class_Of_The_Park_Layer_Is_Outlined_But_The_Few_That_Are_No_Reserve(string kind, int lines)
     {
         var built = BuiltTile.Of(Tile("park", l => l.Polygon([Rect(1024, 1024, 3072, 3072)], ("class", kind))), 12);
@@ -691,12 +767,59 @@ public class TileGeometryBuilderTests
             await Assert.That(builder.RecordBytes).IsEqualTo(0);
         }
 
+        builder.Reset();
+        await Assert.That(builder.IsParked).IsFalse();
+        builder.Start(index, 8, Palette);
+        await Assert.That(builder.Continue(tile, index, int.MaxValue, allowLargePolygons: false)).IsFalse();
+
         // One step starts its fill; from there it is not broken off.
         await Assert.That(builder.Continue(tile, index, 1, allowLargePolygons: true)).IsFalse();
         await Assert.That(builder.IsParked).IsFalse();
         await Assert.That(builder.Continue(tile, index, int.MaxValue, allowLargePolygons: false)).IsTrue();
         await Assert.That(builder.IsParked).IsFalse();
         await Assert.That(BuiltTile.Copy(builder, 8).SameRecordsAs(BuiltTile.Of(tile, 8, options: options))).IsTrue();
+    }
+
+    [Test]
+    [Arguments(5999, false)]
+    [Arguments(6000, true)]
+    public async Task A_Polygon_Of_The_Large_Size_Itself_Does_Not_Wait(int large, bool isBuilt)
+    {
+        byte[] tile = WithLargePolygon();
+        var builder = new TileGeometryBuilder(OsmBaseStyle.Style, new BuilderOptions(ThinPx: 0, LargePolygonPoints: large));
+        var index = new MvtTileIndex();
+        MvtReader.Index(tile, index);
+        builder.Start(index, 8, Palette);
+
+        await Assert.That(builder.Continue(tile, index, int.MaxValue, allowLargePolygons: false)).IsEqualTo(isBuilt);
+    }
+
+    [Test]
+    public async Task The_Tile_After_A_Very_Large_One_Has_Nothing_Of_It()
+    {
+        // Some 14 MB of lakes and their shores: more room than is kept.
+        uint[] lakes = [.. MvtLayerWriter.Commands([.. Enumerable.Range(0, 1000).Select(i =>
+        {
+            int x = 10 + 10 * (i % 100), y = 10 + 10 * (i / 100);
+            return new[] { x, y, x + 8, y, x, y + 8 };
+        })], close: true)];
+        byte[] large = Tile("water", l =>
+        {
+            for (int i = 0; i < 95; i++) l.Feature(MvtGeometryType.Polygon, lakes);
+        });
+        byte[] small = Water(Rect(0, 0, 900, 900));
+        var builder = new TileGeometryBuilder(OsmBaseStyle.Style);
+        var index = new MvtTileIndex();
+        MvtReader.Index(large, index);
+        builder.Start(index, 8, Palette);
+        builder.Continue(large, index, int.MaxValue, true);
+        await Assert.That(builder.RecordBytes).IsGreaterThan(9 * 1024 * 1024);
+
+        MvtReader.Index(small, index);
+        builder.Start(index, 8, Palette);
+        builder.Continue(small, index, int.MaxValue, true);
+
+        await Assert.That(BuiltTile.Copy(builder, 8).SameRecordsAs(BuiltTile.Of(small, 8))).IsTrue();
     }
 
     [Test]
@@ -772,6 +895,49 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.Count).IsEqualTo(6000);
         await Assert.That(built.Calls).IsGreaterThan(12_000 / TileGeometryBuilder.LinePointsPerStep);
         await Assert.That(built.SameRecordsAs(BuiltTile.Of(tile, 9))).IsTrue();
+    }
+
+    // What a call does is about what it was asked for, whatever kind of work a
+    // tile is made of: a kind that counted for nothing would hold up a frame.
+    private static readonly VectorStyle Kinds = new("s",
+    [
+        new("area", new("", []), 0, 16, StylePart.Fill, 0, Outline: new(1, new(0, 2, 1, 2))),
+        new("line", new("", []), 0, 16, StylePart.Line, 0, new(0, 1, 16, 1)),
+        new("dot", new("", []), 0, 16, StylePart.Dot, 0, new(0, 4, 1, 4)),
+        new("some", new("class", ["drawn"]), 0, 16, StylePart.Line, 0, new(0, 1, 16, 1)),
+    ]);
+
+    public static IEnumerable<Func<(string What, byte[] Tile, int Work, int Calls)>> Loads()
+    {
+        static int[] Zigzag(int points) => [.. Enumerable.Range(0, points).SelectMany(i => new[] { i % 4000, 10 + i % 2 * 20 })];
+        static int[] Outside(int points) => [.. Rect(5000, 0, 5100, 100).Take(6), .. Enumerable.Range(3, points - 3).SelectMany(i => new[] { 5000, 100 + i })];
+        return
+        [
+            () => ("layers without a rule", Layers(100, i => $"none{i}", l => l.Tag("a", 1).Tag("b", 2).Tag("c", 3)), 1, 101),
+            () => ("layers with keys", Layers(100, i => $"none{i}", l => l.Tag("a", 1).Tag("b", 2).Tag("c", 3)), 40, 11),
+            () => ("features no rule takes", Layers(1, _ => "some", l => { for (int i = 0; i < 100; i++) l.Line([[0, 0, 9, 9]], ("class", "other")); }), 10, 11),
+            () => ("polygons beside the tile", Layers(1, _ => "area", l => { for (int i = 0; i < 100; i++) l.Polygon([Outside(100)]); }), 1000, 21),
+            () => ("triangles", Layers(1, _ => "area", l => { for (int i = 0; i < 20; i++) l.Polygon([[100 * i, 0, 100 * i + 50, 0, 100 * i, 50]]); }), 1, 443),
+            () => ("lines of half a part", Layers(1, _ => "line", l => l.Line([Zigzag(2500), Zigzag(2500), Zigzag(2500)])), 1, 6),
+            () => ("dots", Layers(1, _ => "dot", l => l.Points(Zigzag(12_000))), 7000, 3),
+        ];
+    }
+
+    private static byte[] Layers(int count, Func<int, string> name, Action<MvtLayerWriter> write)
+    {
+        var writer = new MvtWriter();
+        for (int i = 0; i < count; i++) writer.Layer(name(i), write);
+        return writer.ToArray();
+    }
+
+    [Test]
+    [MethodDataSource(nameof(Loads))]
+    public async Task A_Call_Ends_Once_Its_Work_Is_Used_Up(string what, byte[] tile, int work, int calls)
+    {
+        var built = BuiltTile.Of(tile, 9, Kinds, options: new(ThinPx: 0), quantum: () => work);
+
+        await Assert.That(built.Calls).IsEqualTo(calls).Because(what);
+        await Assert.That(built.SameRecordsAs(BuiltTile.Of(tile, 9, Kinds, options: new(ThinPx: 0)))).IsTrue();
     }
 
     [Test]

@@ -44,7 +44,7 @@ public static class ChartStack
             int rank = 0;
             for (int j = 0; j < layers.Length; j++)
             {
-                if (j == i || layers[j].Overlay) continue;
+                if (layers[j].Overlay) continue;
                 int zj = layers[j].ZIndex ?? DefaultZIndex;
                 if (zj < z || (zj == z && j < i)) rank++;
             }

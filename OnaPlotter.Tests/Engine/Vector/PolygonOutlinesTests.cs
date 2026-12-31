@@ -18,16 +18,18 @@ public class PolygonOutlinesTests
 
     // The pieces of polygons, each an exterior ring and its holes; the rule of
     // each is its place.
-    private static List<OutlinePiece> PiecesOf(IEnumerable<int[][]> polygons, bool firstIsExterior = true, long work = long.MaxValue)
+    private static List<OutlinePiece> PiecesOf(IEnumerable<int[][]> polygons, bool firstIsExterior = true, long work = long.MaxValue,
+        double reach = Reach, PolygonOutlines? outlines = null)
     {
-        var outlines = new PolygonOutlines();
+        outlines ??= new PolygonOutlines();
+        outlines.Clear();
         int rule = 0;
         foreach (var rings in polygons)
         {
             int[] starts = [.. rings.SkipLast(1).Aggregate(new List<int>(), (at, ring) => [.. at, at.LastOrDefault() + ring.Length / 2])];
             outlines.Add(rule++, 1, [.. rings.SelectMany(Points)], starts, firstIsExterior);
         }
-        outlines.Start(Extent, Reach);
+        outlines.Start(Extent, reach);
         var pieces = new List<OutlinePiece>();
         while (!outlines.IsDone)
         {
@@ -122,6 +124,82 @@ public class PolygonOutlinesTests
         await Assert.That(PiecesOf([[Rect(0, 0, 1000, 1000)], [Rect(1005, 0, 2000, 1000)]]).Any(p => p.IsShared)).IsFalse();
     }
 
+    // The squares that tell what lies near are 16 units wide: borders on their
+    // lines count on both sides.
+    [Test]
+    public async Task A_Basin_On_The_Lines_Of_The_Grid_Opens_Only_Its_Entrance()
+    {
+        var pieces = PiecesOf([[Rect(0, 1008, 3008, 1200)], [Rect(1008, 1200, 1504, 1696)]]);
+        var south = pieces.Where(p => p.Rule == 0 && p.From.Y == 1200 && p.To.Y == 1200).ToList();
+        await Assert.That(string.Join(" ", south.Select(p => p.IsShared))).IsEqualTo("False True False");
+        await Assert.That(south[1].From.X).IsEqualTo(1504).Within(1);
+        await Assert.That(south[1].To.X).IsEqualTo(1008).Within(1);
+    }
+
+    [Test]
+    public async Task What_Lies_Beyond_A_Polygons_Last_Edge_Says_Nothing_About_The_Next_Ones_First()
+    {
+        // The first ends on its border with the second, which starts on its far
+        // side. A wide reach keeps both points clear of the border between them.
+        int[] first = Rect(1000, 0, 2000, 1000), second = [0, 1000, 0, 0, 1000, 0, 1000, 1000];
+        var pieces = PiecesOf([[first], [second]], reach: 40);
+
+        await Assert.That(Shared(pieces, 0).Count).IsEqualTo(1);
+        await Assert.That(pieces.First(p => p.Rule == 1) is { IsShared: false, From.X: 0, To.X: 0 }).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Long_Edge_Is_Looked_At_In_As_Many_Goes_As_The_Work_Asks_For()
+    {
+        var outlines = new PolygonOutlines();
+        outlines.Add(0, 1, Points(Rect(0, 1000, 3000, 1200)), [], firstIsExterior: true);
+        outlines.Add(1, 1, Points(Rect(1001, 1200, 1501, 1700)), [], firstIsExterior: true);
+        outlines.Start(Extent, Reach);
+        int goes = 1;
+        for (long left = 1; !outlines.IsDone; goes++, left = 1) while (outlines.Next(ref left, out _)) { }
+        // The canal's long sides alone are 187 looks each.
+        await Assert.That(goes).IsGreaterThan(374);
+
+        outlines.Start(Extent, Reach);
+        long enough = long.MaxValue;
+        while (outlines.Next(ref enough, out _)) { }
+        await Assert.That(outlines.IsDone).IsTrue();
+    }
+
+    [Test]
+    public async Task Forgotten_Polygons_Are_Not_Compared_With()
+    {
+        var outlines = new PolygonOutlines();
+        PiecesOf([[Rect(3000, 3000, 3100, 3100)], [Rect(3200, 3200, 3300, 3300)], [Rect(1000, 0, 2000, 1000)]], outlines: outlines);
+
+        var pieces = PiecesOf([[Rect(0, 0, 1000, 1000)], [Rect(3000, 3000, 3100, 3100)]], outlines: outlines);
+
+        await Assert.That(pieces.Count).IsEqualTo(8);
+        await Assert.That(pieces.Any(p => p.IsShared)).IsFalse();
+
+        outlines.Add(0, 1, Points(Rect(0, 0, 9, 9)), [], firstIsExterior: true);
+        outlines.Release();
+        await Assert.That((outlines.IsDone, outlines.EdgesLeft)).IsEqualTo((true, 0));
+    }
+
+    // Comparing costs a place for each square an edge passes and each band of
+    // the tile it is in: 1,000,000 of them and no more. A strip across the tile
+    // costs 518, so these are exactly that many with the last one 2010 wide.
+    [Test]
+    [Arguments(2010, true)]
+    [Arguments(2030, false)]
+    public async Task Polygons_That_Cost_Too_Much_To_Compare_Are_All_Outline(int lastWidth, bool isCompared)
+    {
+        static int[][] Strip(int width) => [Rect(0, 2000, width, 2008)];
+        var outlines = new PolygonOutlines();
+        // Water under the strips, from an earlier tile.
+        PiecesOf([[Rect(0, 2010, 4095, 2100)], [Rect(0, 0, 9, 9)]], outlines: outlines);
+
+        var pieces = PiecesOf([Strip(4095), [Rect(0, 2008, 4095, 2016)], .. Enumerable.Repeat(Strip(4095), 1928), Strip(lastWidth)], outlines: outlines);
+
+        await Assert.That(pieces.Any(p => p.IsShared)).IsEqualTo(isCompared);
+    }
+
     [Test]
     public async Task Without_Known_Sides_Every_Edge_Counts()
     {
@@ -158,10 +236,15 @@ public class PolygonOutlinesTests
     {
         // 10 000 small triangles in a few rows of the tile, over each other.
         var rng = new Random(1);
-        var pieces = PiecesOf(Enumerable.Range(0, 10_000).Select(_ => rng.Next(4080)).Select(x => new[] { new[] { x, 100, x + 7, 100, x, 106 } }), work: work);
+        var pieces = PiecesOf(Enumerable.Range(0, 10_000).Select(_ => rng.Next(3990)).Select(x => new[] { new[] { x, 100, x + 100, 100, x, 106 } }), work: work);
+        // Also the edge it was given up in goes on where it was.
+        foreach (var own in pieces.GroupBy(p => p.Rule))
+            await Assert.That(own.Zip(own.Skip(1)).All(p => p.First.To == p.Second.From)).IsTrue().Because($"rule {own.Key}");
         int last = pieces.FindLastIndex(p => p.IsShared);
         await Assert.That(last).IsBetween(100, pieces.Count - 10_000);
-        await Assert.That(pieces.Count).IsEqualTo(30_000);
+        // Three edges each, the first of them in several pieces where only a part
+        // of one is shared.
+        await Assert.That(pieces.Count).IsBetween(30_000, 31_000);
         await Assert.That(pieces.Skip(last + 1).All(p => !p.IsShared)).IsTrue();
     }
 

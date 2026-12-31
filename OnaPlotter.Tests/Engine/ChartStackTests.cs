@@ -28,10 +28,17 @@ public class ChartStackTests
         await AssertOpacities(Opacities([(50, false)]), [1.0]);
     }
 
+    // Of two base charts the upper one fades: the higher z, or the later of two
+    // alike. No z is the default 50.
     [Test]
-    public async Task Stack_TwoBases_RampToTop()
+    [Arguments(50, 51, false)]
+    [Arguments(53, 50, true)]
+    [Arguments(null, 49, true)]
+    [Arguments(50, 50, false)]
+    public async Task Stack_TwoBases_RampToTop(int? first, int? second, bool firstOnTop)
     {
-        await AssertOpacities(Opacities([(50, false), (51, false)]), [1.0, ChartStack.TopOpacity]);
+        double[] expected = firstOnTop ? [ChartStack.TopOpacity, 1.0] : [1.0, ChartStack.TopOpacity];
+        await AssertOpacities(Opacities((first, false), (second, false)), expected);
     }
 
     [Test]
@@ -43,24 +50,6 @@ public class ChartStackTests
         await Assert.That(o[1]).IsEqualTo(1.0 - step).Within(1e-12);
         await Assert.That(o[2]).IsEqualTo(1.0 - 2 * step).Within(1e-12);
         await Assert.That(o[3]).IsEqualTo(ChartStack.TopOpacity).Within(1e-12);
-    }
-
-    [Test]
-    public async Task Stack_RanksByZIndexNotInputOrder()
-    {
-        await AssertOpacities(Opacities([(53, false), (50, false)]), [ChartStack.TopOpacity, 1.0]);
-    }
-
-    [Test]
-    public async Task Stack_MissingZIndex_IsTheDefault50()
-    {
-        await AssertOpacities(Opacities([(null, false), (49, false)]), [ChartStack.TopOpacity, 1.0]);
-    }
-
-    [Test]
-    public async Task Stack_EqualZIndexes_KeepInsertionOrder()
-    {
-        await AssertOpacities(Opacities([(50, false), (50, false)]), [1.0, ChartStack.TopOpacity]);
     }
 
     [Test]

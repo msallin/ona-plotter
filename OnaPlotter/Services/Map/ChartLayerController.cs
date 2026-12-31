@@ -263,7 +263,6 @@ public sealed class ChartLayerController
                 && _wanted.Remove(BuiltInCharts.OsmVectorIdentifier))
             {
                 _savedNotDrawn = null;
-                touched.Add(BuiltInCharts.OsmVectorIdentifier);
             }
             Reconcile(touched);
         });
