@@ -31,14 +31,23 @@ public class VectorTilesTests
         public override long GetTimestamp() => 0;
     }
 
+    /// <summary>A clock that is <paramref name="stepMs"/> on whenever it is read:
+    /// each step of the decoding takes that long.</summary>
+    private sealed class StepClock(int stepMs) : TimeProvider
+    {
+        private long _now;
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => _now += stepMs;
+    }
+
     private sealed class Rig
     {
-        public Rig(byte[]? tile = null, bool slow = false, long budget = 96_000_000, double zoom = 9)
+        public Rig(byte[]? tile = null, bool slow = false, long budget = 96_000_000, double zoom = 9, TimeProvider? clock = null)
         {
             Bridge.TileFile = _ => tile ?? Coast();
             Health.TilesStalled += () => Stalls++;
             Host = new GlEngineHost(Bridge, Health, new TileBudget(budget, 0.7, 3), Log, 0, 22, gridPhaseMs: 0,
-                tileBudgetClock: slow ? new SlowClock() : new StoppedClock());
+                tileBudgetClock: clock ?? (slow ? new SlowClock() : new StoppedClock()));
             Host.Mount("map");
             Host.Camera.JumpTo(Center, zoom, 0);
             Layer = Add();
@@ -95,6 +104,11 @@ public class VectorTilesTests
     private static readonly byte[] Heavy = new MvtWriter().Layer("water", l =>
     {
         for (int i = 0; i < 3600; i++) l.Polygon([TestRings.Rect(i % 60 * 68, i / 60 * 68, i % 60 * 68 + 40, i / 60 * 68 + 40)], ("class", "lake"));
+    }).ToArray();
+
+    private static byte[] Roads(int count) => new MvtWriter().Layer("transportation", l =>
+    {
+        for (int i = 0; i < count; i++) l.Line([[0, i * 20, 4096, i * 20]], ("class", "motorway"));
     }).ToArray();
 
     // --- Drawing -------------------------------------------------------------------------------
@@ -278,7 +292,7 @@ public class VectorTilesTests
     [Test]
     public async Task A_Theme_Changed_While_A_Tile_Is_Built_Reaches_It()
     {
-        var rig = new Rig(slow: true, tile: Heavy);
+        var rig = new Rig(slow: true);
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
         rig.Bridge.BringBytes(rig.Bridge.Pending.Keys.First(), Heavy);
@@ -315,7 +329,11 @@ public class VectorTilesTests
     public async Task A_Chart_Of_Any_Style_Is_Drawn_To_The_Maps_Deepest_Zoom(int lastData)
     {
         foreach (var style in new[] { OsmBaseStyle.Chart, Nautical })
-            await Assert.That(TilePyramid.TileZoomFor(ChartUpscale.MapMaxZoom, VectorTiles.SourceOf(style, 9, lastData, null))).IsEqualTo(lastData);
+        {
+            var source = VectorTiles.SourceOf(style, 9, lastData, null);
+            await Assert.That(source.MaxZoom).IsEqualTo(ChartUpscale.MapMaxZoom + style.ZoomOffset);
+            await Assert.That(TilePyramid.TileZoomFor(ChartUpscale.MapMaxZoom, source)).IsEqualTo(lastData);
+        }
     }
 
     [Test]
@@ -464,6 +482,38 @@ public class VectorTilesTests
     }
 
     [Test]
+    // A tile of this file takes two steps. The still share is 10 ms, the busy
+    // one 3 ms, and no step starts once it is spent.
+    [Arguments(10, false, 0)]
+    [Arguments(5, false, 1)]
+    [Arguments(3, false, 2)]
+    [Arguments(3, true, 0)]
+    public async Task A_Frame_Decodes_For_Its_Share_Of_Time(int stepMs, bool cameraBusy, int tiles)
+    {
+        var rig = new Rig(clock: new StepClock(stepMs));
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        foreach (int id in rig.Bridge.Pending.Keys.Take(6).ToArray()) rig.Bridge.BringBytes(id, Coast());
+
+        await Assert.That(rig.Host.VectorTiles.Run(rig.Host.Tiles, 0, cameraBusy)).IsTrue();
+
+        await Assert.That(rig.Host.Vectors.Keys.Count(k => rig.Host.Vectors.TryGet(k, out var e) && e!.State == VectorTileState.Ready))
+            .IsEqualTo(tiles);
+    }
+
+    [Test]
+    public async Task A_Frame_That_Decodes_The_Last_Tile_Has_Still_Worked()
+    {
+        var rig = new Rig();
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        rig.Bridge.BringBytes(rig.Bridge.Pending.Keys.First(), Coast());
+
+        await Assert.That(rig.Host.VectorTiles.Run(rig.Host.Tiles, 0, cameraBusy: false)).IsTrue();
+        await Assert.That(rig.Host.VectorTiles.Run(rig.Host.Tiles, 0, cameraBusy: false)).IsFalse();
+    }
+
+    [Test]
     public async Task A_Gesture_Holds_A_Large_Polygon_Up_And_The_First_Still_Frame_Goes_On_With_It()
     {
         var rig = new Rig();
@@ -489,12 +539,13 @@ public class VectorTilesTests
     [Test]
     public async Task Following_The_Boat_Holds_Nothing_Up()
     {
-        var rig = new Rig(Large, budget: 1_000_000);
+        var rig = new Rig(budget: 1_000_000);
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
         rig.Bridge.Pointer(PointerEventType.Down, 1, 300, 300);
         rig.Bridge.Pointer(PointerEventType.Move, 1, 320, 300);
         rig.Bridge.Frame();
+        rig.Bridge.BringBytes(rig.Bridge.Pending.Keys.First(), Large);
         rig.Bridge.LoadAll();
         rig.Bridge.Frame();
         await Assert.That(rig.Host.Vectors.PickNext(cameraBusy: false)!.State).IsEqualTo(VectorTileState.Parked);
@@ -550,6 +601,56 @@ public class VectorTilesTests
     }
 
     [Test]
+    public async Task Rings_Are_Priced_By_A_Complete_View_And_By_The_Heaviest_Tiles_At_A_New_Zoom()
+    {
+        var rig = new Rig().Settle();
+        var chart = rig.Host.Tiles.Find(rig.Layer)!.Tiles;
+        var shown = chart.Selection.Visible.ToArray();
+        long held = shown.Sum(p => rig.Host.Vectors.TryGet(new TileKey(chart.Source, p.Id), out var e) ? e!.HeldBytes : 0) / shown.Length;
+        await Assert.That(chart.Chart.RingTileBytes).IsEqualTo(held);
+
+        // The same zoom, not all here yet: the price stays.
+        rig.Jump(8.0 / 256, 0);
+        rig.Bridge.Frame();
+        await Assert.That(chart.Chart.RingTileBytes).IsEqualTo(held);
+
+        rig.Jump(0, 0, 11);
+        rig.Bridge.Frame();
+        await Assert.That(chart.Chart.RingTileBytes).IsEqualTo(VectorTiles.HeaviestTileBytes);
+    }
+
+    [Test]
+    public async Task Rings_Are_Not_Planned_Anew_For_A_Small_Change_Of_Weight()
+    {
+        var rig = new Rig();
+        // Five roads more in the east: a few percent heavier.
+        var files = new Dictionary<bool, byte[]> { [false] = Roads(100), [true] = Roads(105) };
+        rig.Bridge.TileFile = tile => files[tile.Z == 8 && tile.X >= 136];
+        rig.Settle();
+        var chart = rig.Host.Tiles.Find(rig.Layer)!.Tiles;
+        long price = chart.Chart.RingTileBytes;
+
+        rig.Jump(8.0 / 256, 0);
+        rig.Settle();
+
+        await Assert.That(chart.Chart.RingTileBytes).IsEqualTo(price);
+    }
+
+    [Test]
+    public async Task A_New_Price_Of_The_Rings_Asks_For_The_Frame_That_Plans_Them()
+    {
+        var rig = new Rig().Settle();
+        var layer = rig.Host.Tiles.Find(rig.Layer)!;
+        // As planned when the tiles weighed something else.
+        layer.Tiles.Chart = layer.Tiles.Chart with { RingTileBytes = VectorTiles.HeaviestTileBytes };
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        rig.Host.VectorTiles.Draw(layer);
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    [Test]
     public async Task Evicted_Tiles_Leave_The_Scene_And_A_Removed_Layer_Leaves_Nothing()
     {
         var rig = new Rig(Heavy, budget: 16_000_000).Settle();
@@ -602,6 +703,34 @@ public class VectorTilesTests
         await Assert.That(rig.Bridge.Draws).IsGreaterThan(draws);
         await Assert.That(rig.Selected.Count).IsEqualTo(rig.Host.Tiles.Find(rig.Layer)!.Tiles.Selection.Visible.Length - 1);
         await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("its decoding failed"))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task The_Address_Is_Doubted_By_Five_Misses_In_Half_A_Minute_Both_Ends_Included()
+    {
+        var rig = new Rig();
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        var tile = rig.Bridge.Pending.Values.First();
+        var wanted = new TileKey(tile.Source, new TileId(tile.Z, tile.X, tile.Y));
+        int doubts = 0;
+        rig.Host.VectorTiles.AddressDoubted += () => doubts++;
+        void Miss(double atMs, int times = 1)
+        {
+            for (int i = 0; i < times; i++) rig.Host.VectorTiles.OnNotFound(wanted, OsmBaseStyle.Chart, atMs);
+        }
+
+        Miss(1000, VectorTiles.MissingTiles - 1);
+        await Assert.That(doubts).IsEqualTo(0);
+        Miss(1000 + VectorTiles.MissingWindowMs);
+        await Assert.That(doubts).IsEqualTo(1);
+
+        // Again once the interval is over, to the millisecond.
+        double again = 1000 + VectorTiles.MissingWindowMs + VectorTiles.DoubtIntervalMs;
+        Miss(again - 1, VectorTiles.MissingTiles);
+        await Assert.That(doubts).IsEqualTo(1);
+        Miss(again);
+        await Assert.That(doubts).IsEqualTo(2);
     }
 
     [Test]
@@ -716,7 +845,7 @@ public class VectorTilesTests
     [Test]
     public async Task After_A_Lost_Context_Tiles_Not_Decoded_Yet_Go_On()
     {
-        var rig = new Rig(Heavy, slow: true);
+        var rig = new Rig(slow: true);
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
         // One ready, one in work, one queued, the others not here yet.
@@ -754,6 +883,21 @@ public class VectorTilesTests
         rig.Bridge.Settle();
         await Assert.That(rig.Host.Vectors.Count + rig.Host.Scene.HandleCount).IsEqualTo(0);
         await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Tile_The_Frame_Does_Not_Take_Back_After_A_Lost_Context_Is_Let_Go()
+    {
+        var rig = new Rig().Settle();
+        int held = rig.Host.Vectors.Count;
+        // One of no chart, as a bug would leave it behind.
+        var stray = new TileKey(999, new TileId(8, 1, 1));
+        rig.Host.Vectors.Enqueue(stray, 999_999, System.Buffers.ArrayPool<byte>.Shared.Rent(16), 16);
+
+        LoseAndRestore(rig);
+
+        await Assert.That(rig.Host.Vectors.TryGet(stray, out _)).IsFalse();
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(held);
     }
 
     [Test]

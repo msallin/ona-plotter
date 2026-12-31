@@ -79,6 +79,17 @@ public class SlotColorChainsTests
     }
 
     [Test]
+    public async Task No_Slot_And_No_Whole_Chain_Are_Refused()
+    {
+        var chains = new SlotColorChains();
+
+        await Assert.That(() => SlotColorChains.Validate((SceneSlot)SlotColorChains.SlotCount, Identity)).Throws<ArgumentException>();
+        await Assert.That(() => Set(chains, SceneSlot.BaseCharts)).Throws<ArgumentException>();
+        await Assert.That(() => Set(chains, SceneSlot.BaseCharts, new float[ColorMatrixLayout.MaxLength + ColorMatrixLayout.Length]))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
     public async Task Slots_With_The_Same_Values_Share_A_Stamp_And_Other_Values_Get_A_New_One()
     {
         var chains = new SlotColorChains();

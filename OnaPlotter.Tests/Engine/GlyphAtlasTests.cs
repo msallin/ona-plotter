@@ -425,6 +425,19 @@ public class GlyphAtlasTests
     }
 
     [Test]
+    public async Task A_Text_Measured_Without_A_Height_Takes_No_Room()
+    {
+        var rig = new Rig();
+        rig.Bridge.MeasuresNoHeight = true;
+
+        rig.Host.AddLabelSource(new FakeLabelSource(rig.Label(1, "Tern", LabelPriority.Danger)));
+        rig.Settle();
+
+        await Assert.That(rig.Glyphs.TryMeasure("Tern", LabelLook.Name, out _, out _)).IsFalse();
+        await Assert.That(rig.Glyphs.LeftOutDangerCount).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Left_Out_Label_Whose_Priority_Rises_Is_Measured_In_That_Frame()
     {
         // A name crowded out of a full atlas becomes a CPA alarm's target.

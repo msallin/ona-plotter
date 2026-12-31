@@ -234,6 +234,58 @@ public class ColorChainTests
         await Assert.That(two.Clear().Stages).IsEqualTo(0);
     }
 
+    // What the slider filter does not make: folds that carry an offset, clamps
+    // that only one channel or one side needs, and more clamps than there are
+    // stages.
+    [Test]
+    [Arguments("sepia(0.5)", 1)]
+    [Arguments("brightness(0.5) contrast(0.5)", 1)]
+    [Arguments("brightness(0.5) contrast(2)", 1)]
+    [Arguments("contrast(0.45) sepia(1) brightness(0.5)", 1)]
+    [Arguments("brightness(0.5) saturate(2) contrast(0.5)", 2)]
+    [Arguments("brightness(1.000000001) brightness(0.5)", 1)]
+    [Arguments("brightness(2) brightness(2) brightness(2) brightness(2) brightness(2)", ColorMatrixLayout.MaxStages)]
+    public async Task A_Chain_Matches_Css_In_As_Few_Stages_As_That_Takes(string filter, int stages)
+    {
+        var chain = ParseCss(filter);
+        var composed = Compose(chain);
+
+        await Assert.That(composed.Stages).IsEqualTo(stages);
+        await Assert.That(WorstError(chain)).IsLessThan(Tolerance);
+        // The same colour on the CPU, in 8 bits.
+        foreach (var c in ChartColors)
+        {
+            byte[] bytes = [.. c.Select(v => (byte)Math.Round(v * 255))];
+            var seen = composed.Apply(new Rgba(bytes[0], bytes[1], bytes[2], 200));
+            var want = Css(chain, [.. bytes.Select(v => v / 255.0)]);
+            double worst = new[] { seen.R - (255 * want[0]), seen.G - (255 * want[1]), seen.B - (255 * want[2]) }.Max(Math.Abs);
+            await Assert.That(worst).IsLessThan(0.5 + 1e-6);
+            await Assert.That(seen.A).IsEqualTo((byte)200);
+        }
+    }
+
+    [Test]
+    [Arguments(1.0, 1.0, 0.5)]
+    [Arguments(1.0, 0.5, 0.5)]
+    [Arguments(0.5, 0.5, 1.0)]
+    [Arguments(0.5, 1.0, 1.0)]
+    public async Task A_Multiplied_Colour_Changes_Every_Channel_With_A_Factor(double red, double green, double blue)
+    {
+        var seen = new ColorChain().Multiply(red, green, blue).Apply(new Rgba(200, 200, 200, 255));
+
+        await Assert.That(seen).IsEqualTo(new Rgba((byte)(200 * red), (byte)(200 * green), (byte)(200 * blue), 255));
+    }
+
+    [Test]
+    public async Task One_Channel_Pushed_Out_Is_Clamped_Before_What_Follows()
+    {
+        var chain = new ColorChain().Multiply(0.5, 2, 0.5).Brightness(0.5);
+
+        await Assert.That(chain.Stages).IsEqualTo(2);
+        // Green: 400 clamps to 255 before it is halved.
+        await Assert.That(chain.Apply(new Rgba(100, 200, 100, 255))).IsEqualTo(new Rgba(25, 128, 25, 255));
+    }
+
     // --- Against Chromium -----------------------------------------------------------------------
 
     // Chromium rounds to 8 bits between functions: up to 3 steps over a

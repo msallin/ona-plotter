@@ -33,6 +33,9 @@ public class GpuTextureTests
             .Throws<ArgumentOutOfRangeException>();
         using var largest = new GpuTexture(bridge, health, 4096, 4096, TextureFormat.R8);
         await Assert.That(largest.EnsureCreated()).IsTrue();
+        bridge.MaxTextureSizePx = 1;
+        using var smallest = new GpuTexture(bridge, health, 1, 1, TextureFormat.R8);
+        await Assert.That(smallest.EnsureCreated()).IsTrue();
     }
 
     [Test]
@@ -158,6 +161,7 @@ public class GpuTextureTests
 
         texture.Dispose();
         texture.Dispose();
+        await Assert.That(texture.IsResident).IsFalse();
         health.RaiseContextLost();
 
         await Assert.That(bridge.FreedTextures).IsEquivalentTo([texture.Id]);
