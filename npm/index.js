@@ -39,22 +39,20 @@ const CONTENT_TYPES = {
  */
 function acceptableEncodings(acceptEncoding) {
     const q = new Map();
-    for (const part of String(acceptEncoding || '').split(',')) {
-        const [rawName, ...params] = part.trim().split(';');
-        const name = rawName.trim().toLowerCase();
-        if (!name) continue;
+    for (const part of (acceptEncoding || '').split(',')) {
+        const [name, ...params] = part.split(';');
         let weight = 1;
         for (const p of params) {
             const m = /^\s*q\s*=\s*(\d+\.?\d*|\.\d+)\s*$/i.exec(p);
             if (m) weight = Number(m[1]);
         }
-        q.set(name, weight);
+        q.set(name.trim().toLowerCase(), weight);
     }
     const wildcard = q.has('*') ? q.get('*') : 0;
     return ENCODING_PREFERENCE
-        .map((enc, order) => ({ enc, order, weight: q.has(enc) ? q.get(enc) : wildcard }))
+        .map((enc) => ({ enc, weight: q.has(enc) ? q.get(enc) : wildcard }))
         .filter((e) => e.weight > 0)
-        .sort((a, b) => b.weight - a.weight || a.order - b.order)
+        .sort((a, b) => b.weight - a.weight)
         .map((e) => e.enc);
 }
 
@@ -119,17 +117,17 @@ function createPrecompressedMiddleware(rootDir, exists = fs.existsSync) {
  * app.use put it when the router internals are not recognised; identity
  * serving then continues unchanged.
  */
-function useBeforeStatic(app, mountPath, middleware, probePath) {
+function useBeforeStatic(app, mountPath, middleware) {
     app.use(mountPath, middleware);
     const router = app._router || app.router;
     const stack = router && router.stack;
     if (!Array.isArray(stack)) return false;
-    const oursIdx = stack.findIndex((l) => l && l.handle === middleware);
-    if (oursIdx < 0) return false;
-    const staticIdx = stack.findIndex((l, i) => i !== oursIdx && l && l.name === 'serveStatic'
-        && typeof l.match === 'function' && l.match(probePath));
-    if (staticIdx < 0 || staticIdx > oursIdx) return staticIdx > oursIdx;
-    const [ours] = stack.splice(oursIdx, 1);
+    const ours = stack.at(-1);
+    if (ours?.handle !== middleware) return false;
+    const staticIdx = stack.findIndex((l) => l.name === 'serveStatic'
+        && typeof l.match === 'function' && l.match(mountPath));
+    if (staticIdx < 0) return false;
+    stack.pop();
     stack.splice(staticIdx, 0, ours);
     return true;
 }
@@ -185,10 +183,9 @@ module.exports = function (app) {
 /**
  * Builds the plugin object. baseDir holds public/ (the deployed webapp
  * bundle); its folder name is the package name, so the shim stays
- * portable across scoped / renamed installs. uptimeMs is a clock that is
- * never set back, so a corrected system time cannot close the error log.
+ * portable across scoped / renamed installs.
  */
-function createPlugin(app, baseDir, uptimeMs = () => performance.now()) {
+function createPlugin(app, baseDir) {
     const PACKAGE_NAME = path.basename(baseDir);
     const INDEX_HTML = path.join(baseDir, 'public', 'index.html');
     const ROUTE_PREFIX = '/' + PACKAGE_NAME;
@@ -235,7 +232,8 @@ function createPlugin(app, baseDir, uptimeMs = () => performance.now()) {
         // device on the network on purpose, as errors before the login
         // matter too; hence the limits. No CORS: the client is same-origin.
         app.post(ROUTE_PREFIX + '/log', whileRunning(state, (req, res) => {
-            const uptime = uptimeMs();
+            // Never set back, so a corrected system time cannot close the log.
+            const uptime = performance.now();
             if (uptime - state.logWindowStart >= 60_000) {
                 state.logWindowStart = uptime;
                 state.logCount = 0;
@@ -263,8 +261,7 @@ function createPlugin(app, baseDir, uptimeMs = () => performance.now()) {
             const mount = ROUTE_PREFIX + '/' + dir;
             const ahead = useBeforeStatic(app, mount,
                 whileRunning(state, createPrecompressedMiddleware(
-                    path.join(baseDir, 'public', dir))),
-                mount + '/probe.js');
+                    path.join(baseDir, 'public', dir))));
             if (!ahead) {
                 app.debug('precompressed ' + dir + '/ serving registered behind ' +
                     'express.static; clients receive identity-encoded files');

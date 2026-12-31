@@ -36,6 +36,7 @@ test('each entry becomes a flat hashed bundle the service worker serves as immut
         assert.deepEqual(Object.keys(bundles).sort(), [...ENTRIES].sort());
         for (const bundle of Object.values(bundles)) {
             assert.match(bundle, HASHED_BUNDLE);
+            assert.doesNotMatch(`${bundle}.br`, HASHED_BUNDLE);
             assert.match(`js/${bundle}`, JS_BUNDLE);
             assert.ok(readdirSync(out).includes(bundle));
         }
@@ -101,7 +102,7 @@ test('the published copies of inlined modules go, unless something loaded on its
         'shared.js': "import { d } from './deep.js';\nexport const s = d;\n",
         'deep.js': "export const d = 2;\n",
         'csharp.js': "export const c = 3;\n",
-        'loose.js': "import { s } from './shared.js';\nexport const l = s;\n",
+        'loose.js': "import { s } from './shared.js';\nexport const l = await s;\n",
         'boot.js': "console.log('classic script');\n",
     });
     const out = tree(t, {});
@@ -121,8 +122,29 @@ test('the published copies of inlined modules go, unless something loaded on its
 
 test('htmlModuleRefs reads the scripts and module preloads of a page', () => {
     const html = '<link rel="modulepreload" href="js/kv.js" />\n<script src="./js/gl/boot.js"></script>\n'
+        + "<script src = '/js/late.js'></script>\n"
         + '<script src="_framework/blazor.webassembly.js"></script>\n<link rel="manifest" href="manifest.json" />';
-    assert.deepEqual(htmlModuleRefs(html), ['gl/boot.js', 'kv.js']);
+    assert.deepEqual(htmlModuleRefs(html), ['kv.js', 'gl/boot.js', 'late.js']);
+});
+
+test('separateModules reads the app\'s own C# and its page', (t) => {
+    const app = tree(t, {
+        'Services/A.cs': 'const string Path = "./js/a.js";',
+        'Components/B.razor': 'Import("js/gl/b.js"); Import("./js/a.js");',
+        'wwwroot/index.html': '<script src="js/page.js"></script>',
+        'Services/A.cs.orig': '"./js/no.js"',
+        'bin/B.cs': '"./js/no.js"',
+        'obj/Release/C.cs': '"./js/no.js"',
+        'node_modules/D.cs': '"./js/no.js"',
+        'wwwroot/E.cs': '"./js/no.js"',
+    });
+    assert.deepEqual(separateModules(app).sort(), ['a.js', 'gl/b.js', 'page.js']);
+});
+
+test('a bundle is minified, licence texts left out', async (t) => {
+    const src = tree(t, { 'top.js': '/*! licence */\nexport const twice = (distance) => distance * 2;\n' });
+    const bundles = await bundleInterop(src, src, ['top.js'], []);
+    assert.doesNotMatch(readFileSync(join(src, bundles['top.js']), 'utf8'), /licence|distance/);
 });
 
 test('index.html preloads every module the layout needs at each start', async () => {

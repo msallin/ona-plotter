@@ -30,7 +30,7 @@ export const STATIC_EVERY_SENDS = 60;
 // True on the sends that carry static data; `sendIndex` counts a
 // stream's sends from 0. Example: 0, 60, 120 -> true; 1, 59 -> false.
 export function isStaticSend(sendIndex) {
-    return sendIndex >= 0 && sendIndex % STATIC_EVERY_SENDS === 0;
+    return sendIndex % STATIC_EVERY_SENDS === 0;
 }
 
 // Deterministic PRNG so a given seed produces the same run.
@@ -72,6 +72,7 @@ function readNumber(env, name, fallback, parse, isValid, rule) {
     return value;
 }
 
+// NaN for text that is no number: no comparison with it holds.
 const isInt = s => /^-?\d+$/.test(s);
 const parseIntStrict = s => (isInt(s) ? parseInt(s, 10) : NaN);
 
@@ -82,27 +83,27 @@ const parseIntStrict = s => (isInt(s) ? parseInt(s, 10) : NaN);
 //       -> { aisCount: 200, aisRateHz: 0.5, seed: 42, tickMs: 1000, ... }
 export function parseConfig(env) {
     const tickMs = readNumber(env, 'FAKE_TICK_MS', 1000, parseIntStrict,
-        v => Number.isInteger(v) && v > 0, 'a positive integer (ms)');
+        v => v > 0, 'a positive integer (ms)');
     return {
         seed: readNumber(env, 'FAKE_SEED', 42, parseIntStrict,
             Number.isInteger, 'an integer'),
         tickMs,
         centreLat: readNumber(env, 'FAKE_CENTRE_LAT', 43.2, Number,
-            v => Number.isFinite(v) && v > -85 && v < 85, 'a latitude in (-85, 85)'),
+            v => v > -85 && v < 85, 'a latitude in (-85, 85)'),
         centreLon: readNumber(env, 'FAKE_CENTRE_LON', -7.6, Number,
-            v => Number.isFinite(v) && v >= -180 && v <= 180, 'a longitude in [-180, 180]'),
+            v => v >= -180 && v <= 180, 'a longitude in [-180, 180]'),
         aisCount: readNumber(env, 'FAKE_AIS_COUNT', 5, parseIntStrict,
-            v => Number.isInteger(v) && v >= 0 && v <= MAX_AIS_COUNT,
+            v => v >= 0 && v <= MAX_AIS_COUNT,
             `an integer in [0, ${MAX_AIS_COUNT}]`),
         // null = emit AIS on the own-vessel tick (the historical cadence).
         aisRateHz: readNumber(env, 'FAKE_AIS_RATE_HZ', null, Number,
-            v => Number.isFinite(v) && v > 0 && v <= 50, 'a rate in (0, 50] Hz'),
+            v => v > 0 && v <= 50, 'a rate in (0, 50] Hz'),
         trackLoops: readNumber(env, 'FAKE_TRACK_LOOPS', 0, parseIntStrict,
-            v => Number.isInteger(v) && v >= 0, 'a non-negative integer (0 = forever)'),
+            v => v >= 0, 'a non-negative integer (0 = forever)'),
         atons: readNumber(env, 'FAKE_ATONS', 1, parseIntStrict, v => v === 0 || v === 1, '0 or 1') === 1,
         // 0 takes a free port.
         listenPort: readNumber(env, 'FAKE_LISTEN_PORT', 10111, parseIntStrict,
-            v => Number.isInteger(v) && v >= 0 && v <= 65535, 'a port'),
+            v => v >= 0 && v <= 65535, 'a port'),
     };
 }
 
@@ -115,9 +116,7 @@ export function parseConfig(env) {
 export function ownVesselDelta(cfg, tick, rng, timestamp) {
     const t = (tick * cfg.tickMs) / 1000;
     const lapsDone = cfg.trackLoops > 0 && t >= cfg.trackLoops * CIRCLE_PERIOD_SEC;
-    const theta = lapsDone
-        ? 2 * Math.PI * cfg.trackLoops
-        : (2 * Math.PI * t) / CIRCLE_PERIOD_SEC;
+    const theta = lapsDone ? 0 : (2 * Math.PI * t) / CIRCLE_PERIOD_SEC;
     const lat = cfg.centreLat + CIRCLE_RADIUS_DEG * Math.sin(theta);
     const lon = cfg.centreLon + CIRCLE_RADIUS_DEG * Math.cos(theta);
     // The heading is the tangent; theta runs from east through north.
@@ -183,7 +182,7 @@ const KN = NM / 3600;
 // the 6 nm box walls (see foldIntoBox) so a long soak keeps all of them
 // in view at constant density.
 export function buildAisTargets(cfg) {
-    const named = NAMED_TARGETS.slice(0, cfg.aisCount).map(v => ({ ...v, kind: 'named' }));
+    const named = NAMED_TARGETS.slice(0, cfg.aisCount).map(v => ({ ...v, named: true }));
     const rng = mulberry32(cfg.seed ^ EXTRAS_SEED_SALT);
     const extras = [];
     for (let i = NAMED_TARGETS.length + 1; i <= cfg.aisCount; i++) {
@@ -196,7 +195,7 @@ export function buildAisTargets(cfg) {
         const sog = moving ? (0.5 + rng() * 11.5) * KN : 0;
         const cog = rng() * 2 * Math.PI;
         extras.push({
-            kind: 'extra', name: `TARGET ${id}`, mmsi: String(MMSI_BASE + i),
+            name: `TARGET ${id}`, mmsi: String(MMSI_BASE + i),
             shipType, callsign: `BN${id}`, northM, eastM, sog, cog,
         });
     }
@@ -222,7 +221,7 @@ function wrapRadians(a) {
 // Position and course of a target `tSec` seconds into the run.
 export function targetStateAt(cfg, v, tSec) {
     const cosLat = Math.cos(cfg.centreLat * Math.PI / 180);
-    if (v.kind === 'named') {
+    if (v.named) {
         const { pos, sign } = foldIntoBox(v.sog * tSec, NAMED_REACH_M);
         return {
             latitude: cfg.centreLat + (v.offsetLat + (Math.cos(v.cog) * pos) / METRES_PER_DEG_LAT),

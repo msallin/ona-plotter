@@ -23,12 +23,18 @@ export function fakeBrowser(t, { follow = 'off', holds = false, breaksAtFrame = 
         return Math.abs(a - b);
     };
     const canvas = {
-        getBoundingClientRect: () => ({ x: 0, y: 0, width: 1280, height: 800 }),
-        // One finger drags the chart, two zoom it.
-        dispatchEvent({ type, pointerId, clientX }) {
+        getBoundingClientRect: () => ({ x: 200, y: 100, width: 1080, height: 700 }),
+        // One finger drags the chart, two zoom it: fingers that came down on
+        // it and that page and chart may take.
+        dispatchEvent({ type, pointerId, pointerType, clientX, clientY, buttons, bubbles, cancelable }) {
+            const lifted = type === 'pointerup' || type === 'pointercancel';
+            if (!lifted && type !== 'pointerdown' && type !== 'pointermove') throw new Error(`no such event: ${type}`);
+            if (pointerType !== 'touch' || buttons !== (lifted ? 0 : 1) || !bubbles || !cancelable) return;
+            const inside = clientX >= 200 && clientX <= 1280 && clientY >= 100 && clientY <= 800;
+            if (type === 'pointerdown' ? !inside : !fingers.has(pointerId)) return;
             const before = fingers.get(pointerId);
             const apart = fingers.size === 2 ? span() : 0;
-            if (type === 'pointerup' || type === 'pointercancel') fingers.delete(pointerId);
+            if (lifted) fingers.delete(pointerId);
             else fingers.set(pointerId, clientX);
             if (holds || type !== 'pointermove') return;
             if (fingers.size === 2) camera[2] += Math.log2(span() / apart);
@@ -45,6 +51,7 @@ export function fakeBrowser(t, { follow = 'off', holds = false, breaksAtFrame = 
             if (!holds) camera = [lat, lon, zoom, camera[3]];
         },
         setCamera(...to) {
+            if (!to.every(Number.isFinite)) throw new Error(`no camera: ${to}`);
             turning = true;
             if (!holds) camera = to;
         },
@@ -79,7 +86,7 @@ export function fakeBrowser(t, { follow = 'off', holds = false, breaksAtFrame = 
 
     let following = follow;
     const followButton = {
-        getAttribute: async () => `ctrl-btn${following === 'on' || following === 'stuck' ? ' active' : ''}`
+        getAttribute: async (name) => name === 'class' && `ctrl-btn${following === 'on' || following === 'stuck' ? ' active' : ''}`
             + `${following === 'waiting' ? ' ctrl-btn-waiting' : ''}`,
         click: async () => {
             if (following === 'stuck') return;
@@ -100,14 +107,17 @@ export function fakeBrowser(t, { follow = 'off', holds = false, breaksAtFrame = 
         locator: () => followButton,
         context: () => ({
             newCDPSession: async () => ({
-                send: async (_, { rate }) => { log.push(`cpu ${rate}`); },
+                send: async (method, { rate }) => {
+                    if (method !== 'Emulation.setCPUThrottlingRate') throw new Error(`no such command: ${method}`);
+                    log.push(`cpu ${rate}`);
+                },
             }),
         }),
     };
     const browser = {
         contexts: () => [{ pages: () => [page] }],
-        newPage: async ({ viewport }) => {
-            log.push(`page ${viewport.width}x${viewport.height}`);
+        newPage: async ({ viewport, ignoreHTTPSErrors }) => {
+            log.push(`page ${viewport.width}x${viewport.height}${ignoreHTTPSErrors ? ', any certificate' : ''}`);
             return page;
         },
         close: async () => { log.push('close'); },
@@ -116,5 +126,5 @@ export function fakeBrowser(t, { follow = 'off', holds = false, breaksAtFrame = 
         launch: async () => { log.push('launch'); return browser; },
         connectOverCDP: async (url) => { log.push(`connect ${url}`); return browser; },
     };
-    return { chromium, log, storage, fingers: () => [...fingers.keys()], turning: () => turning };
+    return { chromium, log, storage, camera: () => camera, fingers: () => [...fingers.keys()], turning: () => turning };
 }

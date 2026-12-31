@@ -17,7 +17,7 @@ import { ReplayCursor, parseCapture } from '../../docker/fake-radar/captureFile.
 import { encodeRadarMessage } from '../../docker/fake-radar/spokeEncoder.mjs';
 
 test('parseArgs: defaults, every flag, and refusals', () => {
-    assert.deepEqual(parseArgs(['--server', 'http://boat:3000/'], {}), {
+    assert.deepEqual(parseArgs(['--server', 'http://boat:3000//'], {}), {
         server: 'http://boat:3000', radar: null, seconds: 60, out: DEFAULT_OUT, token: null, user: null, password: null,
     });
     const env = { SIGNALK_PASSWORD: 'p' };
@@ -31,6 +31,7 @@ test('parseArgs: defaults, every flag, and refusals', () => {
         [['--server'], /needs a value/],
         [['--server', '--radar'], /needs a value/],
         [['--server', 'boat:3000'], /http\(s\) URL/],
+        [['--server', 'ftp://b?http://b'], /http\(s\) URL/],
         [['--server', 'http://b', '--seconds', '0'], /positive/],
         [['--server', 'http://b', '--seconds', 'x'], /positive/],
         [['--server', 'http://b', '--user', 'u'], /SIGNALK_PASSWORD/],
@@ -89,7 +90,9 @@ test('spokeSocketUrl: ws over http, wss over https, id escaped, token as query',
 test('radarIds reads every list shape; pickRadar picks or refuses', () => {
     assert.deepEqual(radarIds({ version: '3.4.0', radars: { a: { name: 'A' }, b: { name: 'B' } } }), ['a', 'b']);
     assert.deepEqual(radarIds({ a: {}, version: '1' }), ['a']);
-    assert.deepEqual(radarIds([{ id: 'x' }, { name: 'no id' }, null]), ['x']);
+    assert.deepEqual(radarIds([{ id: 'x' }, { name: 'no id' }, { id: '' }, null]), ['x']);
+    assert.deepEqual(radarIds({ radars: 1, a: {} }), ['a']);
+    assert.deepEqual(radarIds('no list'), []);
     assert.deepEqual(radarIds(null), []);
     assert.equal(pickRadar(['a', 'b'], null), 'a');
     assert.equal(pickRadar(['a', 'b'], 'b'), 'b');
@@ -152,15 +155,17 @@ function socketOf(play) {
         constructor(url) {
             super();
             this.url = url;
+            this.closes = 0;
             setImmediate(() => play(this));
         }
         send(type, fields) {
             this.dispatchEvent(Object.assign(new Event(type), fields));
         }
         frame(bytes) {
+            assert.equal(this.binaryType, 'arraybuffer', 'a Blob would have to be read first');
             this.send('message', { data: Uint8Array.from(bytes).buffer });
         }
-        close() {}
+        close() { this.closes++; }
     };
 }
 
@@ -187,29 +192,37 @@ test('record: logs in, puts what the server says into the header and keeps the b
         ws.send('message', { data: 'text is no spoke frame' });
         ws.frame(frameOf(1));
         ws.frame(frameOf(2));
-        t.mock.timers.tick(5000);
+        t.mock.timers.tick(4999);
+        assert.equal(ws.closes, 0);
+        ws.frame(frameOf(3));
+        t.mock.timers.tick(1);
     }, { argv: ['--user', 'admin', '--seconds', '5'], env: { SIGNALK_PASSWORD: 'pw' } });
     await done;
 
     const { header, records } = parseCapture(Uint8Array.from(fs.readFileSync(out)));
     assert.deepEqual([header.radarId, header.source, header.info.name, header.state.status, header.position.latitude],
         ['r1', 'http://boat', 'HALO', 'standby', 52]);
-    assert.equal(records.length, 2);
-    assert.equal(asked[0].init.body, '{"username":"admin","password":"pw"}');
+    assert.equal(records.length, 3);
+    assert.equal(socket().closes, 1);
+    assert.deepEqual(asked[0].init, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"username":"admin","password":"pw"}',
+    });
     assert.equal(asked[1].init.headers.Authorization, 'Bearer jwt');
     assert.equal(socket().url, 'ws://boat/signalk/v2/api/vessels/self/radars/r1/spokes?token=jwt');
     assert.match(console.warn.mock.calls[0].arguments[0], /r1 is standby/);
-    assert.match(console.log.mock.calls[0].arguments[0], /: 2 frames, 2 spokes, \d+ bytes from radar r1$/);
+    assert.match(console.log.mock.calls[0].arguments[0], /: 3 frames, 3 spokes, \d+ bytes from radar r1$/);
 });
 
 test('record: what the server does not have is left out of the header, and Ctrl+C keeps what came', async (t) => {
     const asked = server(t, BOAT);
     const listeners = process.listenerCount('SIGINT');
-    const { out, done } = run(t, (ws) => {
+    const { out, done, socket } = run(t, (ws) => {
         ws.frame(frameOf(1));
         process.emit('SIGINT');
     });
     await done;
+    t.mock.timers.tick(60_000);
+    assert.equal(socket().closes, 1, 'at once, and the clock no longer runs');
 
     const { header } = parseCapture(Uint8Array.from(fs.readFileSync(out)));
     assert.deepEqual(Object.keys(header).sort(), ['capabilities', 'format', 'radarId', 'recordedAt', 'source']);
@@ -218,13 +231,14 @@ test('record: what the server does not have is left out of the header, and Ctrl+
 });
 
 test('record: a server that closes the socket normally ends the recording', async (t) => {
-    server(t, BOAT);
+    server(t, { ...BOAT, [`${RADARS}/r1/state`]: { status: 'transmit' } });
     const { out, done } = run(t, (ws) => {
         ws.frame(frameOf(1));
         ws.send('close', { code: 1000 });
     });
     await done;
     assert.ok(fs.existsSync(out));
+    assert.equal(console.warn.mock.callCount(), 0, 'the radar transmits');
 });
 
 for (const [what, play, reason] of [

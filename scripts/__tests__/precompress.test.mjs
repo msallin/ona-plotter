@@ -30,12 +30,22 @@ test('writes br and gz siblings that decode to the original', (t) => {
     assert.equal(gunzipSync(readFileSync(file + '.gz')).toString(), css);
 });
 
-test('skips images and files that do not shrink', (t) => {
+test('compresses every kind of text the publish holds, and no image or font', (t) => {
     const dir = tempDir(t);
-    writeFileSync(join(dir, 'icon.png'), Buffer.alloc(4096, 7));
+    const text = ['a.css', 'a.html', 'a.js', 'a.js.map', 'a.json', 'a.mjs', 'a.svg', 'B.JS'];
+    for (const name of [...text, 'icon.png', 'font.woff2']) writeFileSync(join(dir, name), 'aaaaaaaa'.repeat(100));
+    precompressDir(dir);
+    assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith('.br')).sort(), text.map((name) => `${name}.br`).sort());
+});
+
+test('a file that does not shrink has no sibling, nor keeps an earlier one', (t) => {
+    const dir = tempDir(t);
     writeFileSync(join(dir, 'tiny.js'), 'x');
+    writeFileSync(join(dir, 'tiny.js.br'), 'of a longer tiny.js');
+    // Brotli makes 12 bytes of these 12.
+    writeFileSync(join(dir, 'same.js'), 'abababababab');
     assert.equal(precompressDir(dir), 0);
-    assert.deepEqual(readdirSync(dir).sort(), ['icon.png', 'tiny.js']);
+    assert.deepEqual(readdirSync(dir).sort(), ['same.js', 'tiny.js']);
 });
 
 test('a missing directory fails the publish by its name', (t) => {

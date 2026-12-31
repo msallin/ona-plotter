@@ -174,8 +174,10 @@ test('detector: a later !important beats even a more specific override', () => {
 
 test('detector: an !important override loses only to a later !important at >= specificity', () => {
     const css = `@media (max-width: 600px) { .a { color: red !important; } }\n.a { color: blue; }\n.b .a { color: green !important; }`;
-    const findings = findCascadeLosses(parseRules(css));
-    assert.deepEqual(findings.map(f => f.beatenBy.selector), ['.b .a']);
+    const findings = findCascadeLosses(parseRules(css.replace('}\n.b', '}\n.a:where(.c) { color: brown }\n.b')));
+    assert.deepEqual(findings.map(f => [f.override.value, f.beatenBy.selector]), [['red !important', '.b .a']]);
+    const weaker = css.replace('.a { color: red', '#p .a { color: red');
+    assert.deepEqual(findCascadeLosses(parseRules(weaker)), []);
 });
 
 test('detector: same value, other class, other tier, min-width tier and custom properties are no findings', () => {
@@ -193,7 +195,7 @@ test('detector: same value, other class, other tier, min-width tier and custom p
 });
 
 test('detector: a touch override beaten by a later base rule is one finding', () => {
-    for (const query of ['(pointer: coarse)', '(any-pointer: coarse)']) {
+    for (const query of ['(pointer: coarse)', '(any-pointer:coarse)']) {
         const css = `@media ${query} { .a { padding: 12px; } }\n.a { padding: 5px; }`;
         assert.deepEqual(findCascadeLosses(parseRules(css)).map(f => f.property), ['padding'], query);
     }
@@ -207,6 +209,13 @@ test('allow: a component rule beats a generic override, not one for the componen
 }
 .region-mode-toggle .map-btn { padding: 6px; }`;
     assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.override.value), ['12px']);
+});
+
+test('detector: a later rule under a condition that is no size still wins', () => {
+    for (const group of ['@media (prefers-contrast: more)', '@supports (min-width: 0)']) {
+        const css = `@media (max-width: 600px) { .a { color: red; } }\n${group} { .a { color: blue; } }`;
+        assert.deepEqual(findCascadeLosses(parseRules(css)).map(f => f.beatenBy.value), ['blue'], group);
+    }
 });
 
 test('detector: allow() exempts a later rule', () => {
@@ -302,6 +311,73 @@ test('detector: a rescuer restricted by an ancestor the override lacks rescues n
     assert.deepEqual(findCascadeLosses(parseRules(child), { allow }).map(f => f.property), ['right']);
 });
 
+// A compact right edge, the later rule that beats it, and the size-tier
+// rule that may put it back.
+const lossesWith = ({ override = '.m .x', rescuer, later = '#z .x.open', context = '@media (max-width: 600px)' }) =>
+    findCascadeLosses(parseRules(`
+${context} { ${rescuer} { right: 1px !important; } }
+@media (max-width: 600px) { ${override} { right: 1px; } }
+${later} { right: 2px; }`)).length;
+
+test('detector: a rescuer asks for nothing that the override and the later rule do not', () => {
+    for (const extra of ['.big', '#helm', '[open]', ':hover', ':not(.p)', ':not(.p:is(.q, .r))', ' *', ' main']) {
+        assert.equal(lossesWith({ rescuer: `.m${extra} .x.open` }), 1, extra);
+        assert.equal(lossesWith({ rescuer: `.m${extra} .x.open`, override: `.m${extra} .x` }), 0, extra);
+    }
+    // Names that only begin alike are different names.
+    for (const kind of ['.', '#', ':', '']) {
+        assert.equal(lossesWith({ rescuer: `${kind}ab .x.open`, override: `${kind}ac .x` }), 1, `${kind}ab`);
+    }
+    assert.equal(lossesWith({ rescuer: '.m1 .x.open', override: '.m2 .x' }), 1);
+    assert.equal(lossesWith({ rescuer: '[a] .x.open', override: '[b] .x' }), 1);
+    for (const [asked, held] of [
+        ['#ab', '.ab'], ['.aba', '.aab'], ['[main]', 'main'], [':not(.p)', '.p:not(.q)'],
+        [':not(:is(.p))', ':not(:is(.q)):is(.p)'],
+    ]) assert.equal(lossesWith({ rescuer: `${asked} .x.open`, override: `${held} .x` }), 1, asked);
+    // It may ask for less.
+    assert.equal(lossesWith({ rescuer: '.x.open' }), 0);
+    assert.equal(lossesWith({ rescuer: '.m .x', override: '.m.n .x' }), 0);
+});
+
+test('detector: a rescuer with a child combinator needs the same ancestors as one of the two rules', () => {
+    assert.equal(lossesWith({ rescuer: '.m > .x.open', override: '.m > .x' }), 0);
+    assert.equal(lossesWith({ rescuer: '.m > .x.open', later: '.m > .x.open' }), 0);
+    assert.equal(lossesWith({ rescuer: '.m > .x.open' }), 1);
+    // A combinator within :not() is no ancestor.
+    const state = '.x.open:not(.p > .q)';
+    assert.equal(lossesWith({ rescuer: `.m ${state}`, later: state }), 0);
+});
+
+test('detector: a rescuer needs all its conditions to hold where the override does', () => {
+    const coarse = '@media (max-width: 600px) { @media (pointer: coarse)';
+    assert.equal(findCascadeLosses(parseRules(`
+${coarse} { .m .x.open { right: 1px !important; } } }
+@media (max-width: 600px) { .m .x { right: 1px; } }
+.x.open { right: 2px; }`)).length, 1);
+    // A condition that both share need not be a size.
+    assert.deepEqual(findCascadeLosses(parseRules(`
+@supports (display: grid) { @media (max-width: 600px) {
+    .m .x.open { right: 1px; }
+    .m .x { right: 1px; }
+} }
+.x.open { right: 2px; }`)), []);
+});
+
+test('detector: only a rule for a size rescues, and only one that wins', () => {
+    const css = `
+@media (max-width: 600px) { .x { right: 1px; } }
+.x { right: 2px; }
+.x { right: 1px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css)).map(f => f.beatenBy.value), ['2px']);
+    const behind = `
+@media (max-width: 600px) { .x { right: 1px; } }
+.m .x { right: 2px; }
+@media (max-width: 600px) { .x { right: 3px; } }`;
+    assert.deepEqual(findCascadeLosses(parseRules(behind)).map(f => f.override.value), ['1px']);
+    // As specific as the later rule, source order decides.
+    assert.deepEqual(findCascadeLosses(parseRules(behind.replace('.m .x', '.x'))), []);
+});
+
 test('detector: the winning declaration of the later rule is compared, by importance then order', () => {
     // The later rule's second color wins: a loss against the red override.
     const repeated = `@media (max-width: 600px) { .a { color: red; } }\n.a { color: red; color: blue; }`;
@@ -317,6 +393,9 @@ test('detector: the winning declaration of the later rule is compared, by import
 test('lastCompound strips functional pseudo-classes and ancestors', () => {
     assert.equal(lastCompound('.map-container.big-type > .hud-stack .hud-value:not(.x)'), '.hud-value');
     assert.equal(lastCompound('.route-edit-list.collapsed'), '.route-edit-list.collapsed');
+    assert.equal(lastCompound(':is(.a, .b) .c'), '.c');
+    // What is left of it names no class, not that of the ancestor.
+    assert.equal(lastCompound('.a :is(.b, .c)'), '');
 });
 
 test('parser: comments, strings with braces, selector lists, nested groups, skipped at-rules', () => {
@@ -352,6 +431,12 @@ test('specificity: classes, ids, types, attributes, pseudo-classes and elements'
     assert.deepEqual(specificity(':is(.a:not(#b), .c)'), [1, 1, 0]);
     assert.deepEqual(specificity('.m:has(> .x:is(.y, .z.w))'), [0, 4, 0]);
     assert.deepEqual(specificity('*'), [0, 0, 0]);
+    assert.deepEqual(specificity('.a:not(.b) .c'), [0, 3, 0]);
+    assert.deepEqual(specificity(':is(.a:not(#b), .c) p'), [1, 1, 1]);
+    assert.deepEqual(specificity(':is(ul, li) p'), [0, 0, 2]);
+    assert.deepEqual(specificity(':is()'), [0, 0, 0]);
+    assert.deepEqual(specificity('li:nth-child(2n+1)::part(knob)'), [0, 1, 2]);
+    assert.deepEqual(specificity('main > h2 + x-card'), [0, 0, 3]);
 });
 
 test('compareSpecificity and propertiesOverlap', () => {
@@ -363,6 +448,23 @@ test('compareSpecificity and propertiesOverlap', () => {
     assert.ok(propertiesOverlap('gap', 'gap'));
     assert.ok(!propertiesOverlap('padding', 'margin-left'));
     assert.ok(!propertiesOverlap('font-size', 'line-height'));
+});
+
+test('propertiesOverlap: a shorthand with each property it sets', () => {
+    const sets = `
+        padding: padding-top padding-right padding-bottom padding-left padding-inline padding-block
+        margin: margin-top margin-right margin-bottom margin-left margin-inline margin-block
+        inset: top right bottom left
+        flex: flex-grow flex-shrink flex-basis
+        flex-flow: flex-direction flex-wrap
+        gap: row-gap column-gap
+        overflow: overflow-x overflow-y
+        font: font-size font-weight font-family font-style line-height
+        background: background-color background-image
+        border: border-width border-style border-color`;
+    for (const [, shorthand, longhands] of sets.matchAll(/([\w-]+):(.*)/g)) {
+        for (const longhand of longhands.trim().split(' ')) assert.ok(propertiesOverlap(shorthand, longhand), longhand);
+    }
 });
 
 test('detector: a rescuer in a state of its own (a pseudo-class more) rescues nothing', () => {
@@ -392,10 +494,54 @@ test('parser: a comment inside a value or a skipped at-rule, and a stray semicol
     assert.deepEqual(rules[0].decls.map(d => d.value), ['1px  2px', 'red']);
 });
 
+test('parser: the line of a rule behind text over several lines', () => {
+    const before = [
+        '/* one\ntwo */',
+        '@keyframes a {\n/*}*/ from { opacity: 0 }\n}',
+        '/* one *//* two\n*/',
+        '.b,\n.c { margin:\n0 }',
+        '/*}*/ /* two\nlines */',
+    ];
+    for (const text of before) {
+        const rule = parseRules(`${text}\n.a { color: red }`).at(-1);
+        assert.deepEqual([rule.selector, rule.line], ['.a', text.split('\n').length + 1], text);
+    }
+});
+
+test('parser: braces and semicolons in strings and url() end nothing', () => {
+    const rules = parseRules(`
+@font-face { src: url("a}b"); }
+@font-face { src: url('a}b'); }
+.a { content: "\\"}"; }
+.b { content: '}'; }
+.c { mask: url(data:image/png;base64,AA); color: red }`);
+    assert.deepEqual(rules.map(r => [r.selector, ...r.decls.map(d => d.value)]), [
+        ['.a', '"\\"}"'], ['.b', "'}'"], ['.c', 'url(data:image/png;base64,AA)', 'red'],
+    ]);
+});
+
+test('parser: statements without a block, and spaces where CSS allows them', () => {
+    const rules = parseRules(`
+@layer base, parts;
+@media  (max-width: 600px)
+    and (pointer:  coarse) {
+    .a  >
+    .b { COLOR : red; content: "!important"; margin: 0 ! IMPORTANT ; *zoom: 1 }
+}`);
+    assert.deepEqual(rules.map(r => [r.selector, r.context]), [['.a > .b', ['@media (max-width: 600px) and (pointer: coarse)']]]);
+    assert.deepEqual(rules[0].decls, [
+        { prop: 'color', value: 'red', important: false },
+        { prop: 'content', value: '"!important"', important: false },
+        { prop: 'margin', value: '0', important: true },
+    ]);
+});
+
 test('parser: a truncated sheet keeps the rules it has', () => {
     assert.deepEqual(parseRules('.a { color: red }\n.b { color: blue').map(r => [r.selector, r.decls[0].value]),
         [['.a', 'red'], ['.b', 'blue']]);
-    assert.deepEqual(parseRules('.a { color: red }\n/* .b { color: blue }').map(r => r.selector), ['.a']);
+    for (const rest of ['/* .b { color: blue }', '@keyframes b { from {', '@font-face { src: "b']) {
+        assert.deepEqual(parseRules(`.a { color: red }\n${rest}`).map(r => r.selector), ['.a'], rest);
+    }
 });
 
 test('parser: a string continued on the next line counts its line', () => {

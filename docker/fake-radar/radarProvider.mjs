@@ -83,7 +83,7 @@ export function parseRadarConfig(env, defaultCapturePath, fileExists) {
 function readAntenna(value) {
     const raw = (value ?? '').trim();
     if (raw === '') return null;
-    const parts = raw.split(',').map((p) => (p.trim() === '' ? NaN : Number(p)));
+    const parts = raw.split(',').map((p) => (p === '' ? NaN : Number(p)));
     if (parts.length !== 2 || !parts.every((v) => Math.abs(v) <= 100)) {
         throw new Error(`FAKE_RADAR_ANTENNA=${JSON.stringify(value)} is invalid: expected "forward,starboard" metres in [-100, 100]`);
     }
@@ -94,7 +94,7 @@ function readCoordinate(env, name, fallback, limit) {
     const raw = (env[name] ?? '').trim();
     if (raw === '') return fallback;
     const v = Number(raw);
-    if (!Number.isFinite(v) || Math.abs(v) > limit) throw new Error(`${name}=${JSON.stringify(raw)} is invalid: expected a number in [-${limit}, ${limit}]`);
+    if (!(Math.abs(v) <= limit)) throw new Error(`${name}=${JSON.stringify(raw)} is invalid: expected a number in [-${limit}, ${limit}]`);
     return v;
 }
 
@@ -129,7 +129,7 @@ export function createFakeRadar(cfg, io) {
     let spokesSent = 0;
 
     const info = capture
-        ? { ...(capture.header.info ?? {}), name: `Replay of ${capture.header.info?.name ?? capture.header.radarId}`, radarIpAddress: '127.0.0.1' }
+        ? { ...capture.header.info, name: `Replay of ${capture.header.info?.name ?? capture.header.radarId}`, radarIpAddress: '127.0.0.1' }
         : { name: 'Ona fake radar', brand: 'Ona', model: 'Synthetic', radarIpAddress: '127.0.0.1' };
 
     function controls() {
@@ -152,10 +152,8 @@ export function createFakeRadar(cfg, io) {
         if (power !== POWER.transmit) return;
         const elapsed = io.now() - startedAt;
         if (cursor) {
-            const due = cursor.take(elapsed);
-            if (due.length === 0) return;
             const at = ownPosition() ?? cfg.centre;
-            for (const frame of due) {
+            for (const frame of cursor.take(elapsed)) {
                 // Patched in the capture buffer itself: the frame is sent
                 // again only a loop later, re-patched with the then current
                 // position, so no copy per send is needed.
@@ -175,8 +173,7 @@ export function createFakeRadar(cfg, io) {
         if (due <= spokesSent) return;
         due = Math.min(due, spokesSent + MAX_SPOKES_PER_FRAME);
         const own = ownVessel();
-        const headingSpokes = own.headingRad === null ? 0
-            : Math.round(own.headingRad * SPOKES_PER_REVOLUTION / (2 * Math.PI));
+        const headingSpokes = Math.round((own.headingRad ?? 0) * SPOKES_PER_REVOLUTION / (2 * Math.PI));
         const time = io.wallClock();
         const spokes = [];
         for (let n = spokesSent; n < due; n++) {
@@ -268,10 +265,10 @@ export function createFakeRadar(cfg, io) {
         switch (controlId) {
             case 'power': {
                 const p = typeof raw === 'string' ? POWER[raw] : raw;
-                if (p !== POWER.off && p !== POWER.standby && p !== POWER.transmit) {
+                if (!Object.values(POWER).includes(p)) {
                     return { success: false, error: `Control power value ${JSON.stringify(raw)} is not a legal value` };
                 }
-                if (p === POWER.transmit && power !== POWER.transmit) restartClock();
+                if (power !== POWER.transmit) restartClock();
                 power = p;
                 return { success: true };
             }
@@ -283,11 +280,10 @@ export function createFakeRadar(cfg, io) {
                 return { success: true };
             }
             case 'gain': {
-                const g = value !== null && typeof value === 'object' ? value : { value };
-                if (typeof g.value !== 'number' || g.value < 0 || g.value > 100) {
-                    return { success: false, error: `Control gain value ${JSON.stringify(g.value)} is not a legal value` };
+                if (typeof raw !== 'number' || raw < 0 || raw > 100) {
+                    return { success: false, error: `Control gain value ${JSON.stringify(raw)} is not a legal value` };
                 }
-                gain = { auto: g.auto === true, value: g.value };
+                gain = { auto: value.auto === true, value: raw };
                 return { success: true };
             }
             default:
@@ -311,8 +307,7 @@ export function createFakeRadar(cfg, io) {
             timer = io.setInterval(tick, FRAME_INTERVAL_MS);
         },
         stop() {
-            if (timer !== null) io.clearInterval(timer);
-            timer = null;
+            io.clearInterval(timer);
         },
     };
 }
@@ -333,7 +328,7 @@ function describeRecordedPosition(header) {
 
 function valueOf(node) {
     if (node !== null && typeof node === 'object' && 'value' in node) return node.value;
-    return node ?? null;
+    return node;
 }
 
 // Ranges a control write may pick: supportedRanges, else the range

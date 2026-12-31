@@ -25,6 +25,7 @@ const SHELL_FILES = {
     'index.html': '<html><body>seed</body></html>',
     'appsettings.json': '{}',
     'css/app.css': '/* seed */',
+    'css/print.css': '/* seed */',
     'js/errorRelayBoot.js': 'console.log("seed");',
     '_framework/dotnet.js': '/* runtime */',
 };
@@ -34,6 +35,7 @@ const SHELL_FILES = {
  *  expects. Anything else the real SW has (fetch handler etc.) is
  *  irrelevant to the stamp. */
 const SW_SOURCE = [
+    `// The publish fills the line \`const PUBLISHED_ASSETS = [];\` below in.`,
     `const CACHE_NAME = 'ona-plotter-dev';`,
     `const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';`,
     `const SCOPE = self.registration ? self.registration.scope : self.location.href;`,
@@ -41,6 +43,7 @@ const SW_SOURCE = [
     `const APP_SHELL = [`,
     `    SCOPE,`,
     `    new URL('css/app.css', SCOPE).toString(),`,
+    `    new URL( "css/print.css" ,SCOPE ).toString(),`,
     `    ...PUBLISHED_ASSETS.map((rel) => new URL(rel, SCOPE).toString())`,
     `];`,
     ``,
@@ -117,6 +120,14 @@ test('changing a shell file bumps the CACHE_NAME', (t) => {
     assert.notEqual(restamp(swPath), before);
 });
 
+test('moving bytes from one shell file to the next bumps the CACHE_NAME', (t) => {
+    const swPath = wwwroot(t, { files: { ...SHELL_FILES, 'css/app.css': 'a{}', 'css/print.css': 'b{}' } });
+    const before = stampServiceWorker(swPath);
+    put(join(swPath, '..'), 'css/app.css', 'a{}b');
+    put(join(swPath, '..'), 'css/print.css', '{}');
+    assert.notEqual(restamp(swPath), before);
+});
+
 test('changing the worker source bumps the CACHE_NAME', (t) => {
     // A new fetch rule or cache strategy is a behaviour change even when
     // no cached file changed.
@@ -170,6 +181,8 @@ test('lists every published _framework file and js module, sorted', (t) => {
         '_framework/OnaPlotter.fs8ygj2sr2.wasm',
         '_framework/OnaPlotter.fs8ygj2sr2.wasm.gz',
         'js/gl/glInterop.js',
+        'js/gl.js',
+        'js/tile.map.js',
         'js/glInterop.7HD2KQ1M.js',
         'js/glInterop.7HD2KQ1M.js.br',
         'js/platform/viewport.js',
@@ -184,9 +197,11 @@ test('lists every published _framework file and js module, sorted', (t) => {
         '_framework/dotnet.js',
         '_framework/dotnet.native.l9w6gmu0b1.wasm',
         'js/errorRelayBoot.js',
+        'js/gl.js',
         'js/gl/glInterop.js',
         'js/glInterop.7HD2KQ1M.js',
         'js/platform/viewport.js',
+        'js/tile.map.js',
         'js/version.g.js',
     ]);
 });
@@ -237,6 +252,8 @@ test('an APP_SHELL file missing from the publish -> refused', (t) => {
     // The worker's cache.addAll would reject on the 404: the install
     // fails at every helm, silently, and no update ever activates.
     assertRefused(wwwroot(t, { files: shellFilesWithout('css/app.css') }), /the publish lacks files the worker's install needs \(css\/app\.css\)/);
+    // Also one named in another layout.
+    assertRefused(wwwroot(t, { files: shellFilesWithout('css/print.css') }), /install needs \(css\/print\.css\)/);
 });
 
 test('a publish without appsettings.json -> refused', (t) => {
@@ -276,16 +293,19 @@ test('two hashed versions of one bundle -> refused', (t) => {
 
 test('one version per asset is a single publish', (t) => {
     // A fingerprinted file next to its unfingerprinted re-export, and two
-    // fingerprinted files that differ only in extension, are not stale.
+    // fingerprinted files that differ only in extension, are not stale; nor
+    // are names with a word as long as a fingerprint in the middle.
     const swPath = wwwroot(t);
     for (const rel of ['js/gl/glInterop.js', 'js/glInterop.7HD2KQ1M.js',
                        '_framework/dotnet.native.gyn70opcq7.js', '_framework/dotnet.native.mjledzavap.wasm',
                        '_framework/Microsoft.Extensions.Logging.xjram1wz68.wasm',
-                       '_framework/Microsoft.Extensions.Logging.Abstractions.9ej5t6lkh9.wasm']) {
+                       '_framework/Microsoft.Extensions.Logging.Abstractions.9ej5t6lkh9.wasm',
+                       '_framework/System.Runtime.InteropServices.2g1h3k4l5m.wasm',
+                       'js/map.components.min.js', 'js/map.components.min.json']) {
         put(join(swPath, '..'), rel, `/* ${rel} */`);
     }
     stampServiceWorker(swPath);
-    assert.equal(readPublishedAssets(swPath).length, 8);
+    assert.equal(readPublishedAssets(swPath).length, 11);
 });
 
 // --- verify (the Docker image's guard) ---------------------------------
@@ -311,8 +331,18 @@ test('verify rejects a CACHE_NAME that is not a content stamp', (t) => {
     // A name not derived from the contents, e.g. a git-hash stand-in.
     const swPath = wwwroot(t);
     stampServiceWorker(swPath);
-    writeFileSync(swPath, readFileSync(swPath, 'utf8').replace(/ona-plotter-[0-9a-f]{12}/, 'ona-plotter-unknown'));
-    assert.deepEqual(verifyServiceWorker(swPath), ['CACHE_NAME ona-plotter-unknown is not a content stamp']);
+    const stamped = readFileSync(swPath, 'utf8');
+    for (const name of ['ona-plotter-unknown', 'ona-plotter-0123456789abcdef']) {
+        writeFileSync(swPath, stamped.replace(/ona-plotter-[0-9a-f]{12}/, name));
+        assert.deepEqual(verifyServiceWorker(swPath), [`CACHE_NAME ${name} is not a content stamp`]);
+    }
+});
+
+test('verify rejects a list without a module', (t) => {
+    const swPath = wwwroot(t);
+    stampServiceWorker(swPath);
+    writeFileSync(swPath, readFileSync(swPath, 'utf8').replace(',"js/errorRelayBoot.js"', ''));
+    assert.deepEqual(verifyServiceWorker(swPath), ['PUBLISHED_ASSETS lists nothing under js/']);
 });
 
 test('verify rejects a list naming files the publish lacks', (t) => {

@@ -23,13 +23,15 @@ const CENTRE = { latitude: 43.2, longitude: -7.6 };
 test('echoAt: targets, coast band, shadowed land and open sea', () => {
     for (const t of TARGETS) {
         assert.equal(echoAt(t.east, t.north), 15, 'target core');
+        assert.equal(echoAt(t.east + t.radius * 0.6, t.north), 15, 'core up to its edge');
         assert.equal(echoAt(t.east + t.radius * 0.9, t.north), 10, 'target edge');
+        assert.equal(echoAt(t.east + t.radius, t.north), 10, 'target rim');
         assert.equal(echoAt(t.east + t.radius * 1.1, t.north), 0, 'just outside');
     }
     const coastNorth = LAND.north - LAND.radius;
     assert.equal(echoAt(0, coastNorth - 1), 0, 'sea just off the coast');
-    assert.equal(echoAt(0, coastNorth + 1), 14, 'coast');
-    assert.equal(echoAt(0, coastNorth + 149), 14, 'still in the coast band');
+    assert.equal(echoAt(0, coastNorth), 14, 'coast');
+    assert.equal(echoAt(0, coastNorth + 150), 14, 'still in the coast band');
     assert.equal(echoAt(0, coastNorth + 400), 0, 'radar shadow inland');
     assert.equal(echoAt(0, 0), 0, 'open sea at the centre');
 });
@@ -48,6 +50,26 @@ test('renderSpoke hits a target along its true bearing, and is deterministic', (
     const next = renderSpoke({ ...args, revolution: 4 });
     assert.equal(next[cell], 15);
     assert.notDeepEqual(next.subarray(0, 80), data.subarray(0, 80));
+});
+
+test('renderSpoke samples each cell at its middle', () => {
+    // Cells of 300 m; the coast shows from 1200 to 1350 m.
+    const data = renderSpoke({ origin: { east: 0, north: 0 }, bearingRad: 0, rangeM: 2400, length: 8, seed: 1, revolution: 0, spoke: 0 });
+    assert.deepEqual([...data.subarray(1)], [0, 0, 0, 14, 0, 0, 0]);
+});
+
+test('clutter thins with range, in all its strengths, another one in each spoke, and covers no echo', () => {
+    const sweep = (seed, origin) => Array.from({ length: 64 }, (_, spoke) =>
+        renderSpoke({ origin, bearingRad: Math.PI, rangeM: 300, length: 100, seed, revolution: 0, spoke }));
+    const openSea = sweep(1, { east: 0, north: -3000 });
+    const share = (from, to) => openSea.flatMap(s => [...s.subarray(from, to)]).filter(v => v > 0).length / (64 * (to - from));
+    assert.ok(Math.abs(share(0, 20) - 0.54) < 0.08, `near ${share(0, 20)}`);
+    assert.ok(Math.abs(share(80, 100) - 0.06) < 0.04, `far ${share(80, 100)}`);
+    assert.deepEqual([...new Set(openSea.flatMap(s => [...s]))].sort(), [0, 1, 2, 3, 4]);
+    assert.equal(new Set(openSea.map(String)).size, 64);
+    assert.notDeepEqual(sweep(2, { east: 0, north: -3000 }), openSea);
+    // From the middle of a target 50 m wide.
+    for (const spoke of sweep(1, TARGETS[0])) assert.ok(spoke.subarray(0, 16).every(v => v >= 10));
 });
 
 test('clutter stays in the weak band and near the antenna', () => {
@@ -74,7 +96,14 @@ test('capabilities carry the geometry and range list Ona needs to start the over
     assert.equal(caps.maxSpokeLength, MAX_SPOKE_LENGTH);
     assert.ok(caps.supportedRanges.includes(DEFAULT_RANGE));
     assert.equal(caps.maxRange, Math.max(...caps.supportedRanges));
+    assert.equal(caps.hasSparseSpokes, false);
+    assert.deepEqual(caps.controls.range.validValues, caps.supportedRanges);
+    assert.deepEqual(caps.controls.power.descriptions, { 0: 'Off', 1: 'Standby', 2: 'Transmit' });
+    // No echo, then weak blue, medium green and strong red.
     assert.equal(caps.legend.pixels.length, caps.legend.pixelColors);
+    assert.ok(caps.legend.pixels.every(p => p.type === 'normal'));
+    assert.deepEqual(caps.legend.pixels.map(p => p.color),
+        ['#00000000', ...Array(4).fill('#0050c8ff'), ...Array(5).fill('#00c850ff'), ...Array(6).fill('#e02020ff')]);
 });
 
 // --- config -------------------------------------------------------------
@@ -87,6 +116,9 @@ test('parseRadarConfig: defaults, capture discovery and refusals', () => {
     assert.equal(parseRadarConfig({ FAKE_RADAR_CAPTURE: ' /y.spokes ' }, '/x/capture.spokes', none).capturePath, '/y.spokes');
     const custom = parseRadarConfig({ FAKE_RADAR_ID: 'nav1', FAKE_RADAR_SEED: '-7', FAKE_CENTRE_LAT: '50', FAKE_CENTRE_LON: '' }, null, none);
     assert.deepEqual([custom.radarId, custom.seed, custom.centre], ['nav1', -7, { latitude: 50, longitude: -7.6 }]);
+    const spaced = parseRadarConfig({ FAKE_RADAR_ID: ' nav1 ', FAKE_RADAR_SEED: ' 12 ', FAKE_CENTRE_LAT: ' ', FAKE_CENTRE_LON: '180', FAKE_RADAR_ANTENNA: ' ' }, null, none);
+    assert.deepEqual([spaced.radarId, spaced.seed, spaced.centre, spaced.antenna], ['nav1', 12, { latitude: 43.2, longitude: 180 }, null]);
+    assert.deepEqual(parseRadarConfig({ FAKE_RADAR_ANTENNA: '100,-100' }, null, none).antenna, { forward: 100, starboard: -100 });
     for (const env of [{ FAKE_RADAR_ID: 'a/b' }, { FAKE_RADAR_SEED: '1.5' }, { FAKE_CENTRE_LAT: '91' }, { FAKE_CENTRE_LON: 'x' },
         { FAKE_RADAR_POWER: 'warming' }, { FAKE_RADAR_POWER: 'toString' },
         { FAKE_RADAR_ANTENNA: '5' }, { FAKE_RADAR_ANTENNA: '5,' }, { FAKE_RADAR_ANTENNA: '101,0' }]) {
@@ -104,8 +136,9 @@ test('parseRadarConfig: FAKE_RADAR_POWER picks the power at start', () => {
 
 test('an antenna off the GPS: its controls and the place the spokes come from', async () => {
     const antenna = parseRadarConfig({ FAKE_RADAR_ANTENNA: ' -30, 10 ' }, null, () => false).antenna;
-    // Heading east: aft is west, starboard is south.
-    const h = harness({ heading: Math.PI / 2, antenna });
+    // Heading 30 degrees: 30 m aft is 15 m west and 26 m south, 10 m to
+    // starboard 8.7 m east and 5 m south.
+    const h = harness({ heading: Math.PI / 6, antenna });
     h.radar.start();
     const { controls } = await h.radar.methods.getState('fake0');
     assert.deepEqual([controls.antennaForward, controls.antennaStarboard], [{ value: -30 }, { value: 10 }]);
@@ -116,7 +149,15 @@ test('an antenna off the GPS: its controls and the place the spokes come from', 
     h.advance(FRAME_INTERVAL_MS);
     const spoke = decodeRadarMessage(h.frames[0]).spokes[0];
     const from = toLocalMetres(CENTRE, { latitude: spoke.lat, longitude: spoke.lon });
-    assert.ok(Math.abs(from.east + 30) < 0.01 && Math.abs(from.north + 10) < 0.01, JSON.stringify(from));
+    assert.ok(Math.abs(from.east + 6.34) < 0.01 && Math.abs(from.north + 30.98) < 0.01, JSON.stringify(from));
+});
+
+test('an antenna off the GPS stays on it while no heading says where it is', () => {
+    const h = harness({ heading: null, magnetic: { heading: 1 }, antenna: { forward: 20, starboard: 5 } });
+    h.radar.start();
+    h.advance(FRAME_INTERVAL_MS);
+    const [spoke] = spokesOf(h.frames);
+    assert.deepEqual([spoke.bearing, spoke.lat, spoke.lon], [undefined, CENTRE.latitude, CENTRE.longitude]);
 });
 
 test('without a true heading, magnetic plus variation turns spokes and antenna', () => {
@@ -190,10 +231,12 @@ test('the Radar API 3.4 bodies: lean list entry, state, capabilities, unknown id
     const h = harness();
     const m = h.radar.methods;
     assert.deepEqual(await m.getRadars(), ['fake0']);
-    assert.deepEqual(Object.keys(await m.getRadarInfo('fake0')).sort(), ['brand', 'model', 'name', 'radarIpAddress']);
+    assert.deepEqual(await m.getRadarInfo('fake0'),
+        { name: 'Ona fake radar', brand: 'Ona', model: 'Synthetic', radarIpAddress: '127.0.0.1' });
     const state = await m.getState('fake0');
     assert.equal(state.status, 'transmit');
-    assert.equal(state.controls.range.value, DEFAULT_RANGE);
+    assert.deepEqual(state.controls,
+        { power: { value: POWER.transmit }, range: { value: DEFAULT_RANGE }, gain: { auto: true, value: 50 } });
     assert.equal(state.id, 'fake0');
     assert.ok(!Number.isNaN(Date.parse(state.timestamp)));
     assert.equal((await m.getCapabilities('fake0')).spokesPerRevolution, SPOKES_PER_REVOLUTION);
@@ -234,13 +277,20 @@ test('the picture is fixed in true coordinates: the target shows on its bearing 
 });
 
 test('without heading or position: no bearing, the scene centre as origin', () => {
-    const h = harness({ heading: null, position: null });
-    h.radar.start();
-    h.advance(FRAME_INTERVAL_MS);
-    const [s] = spokesOf(h.frames);
-    assert.equal(s.bearing, undefined);
-    assert.equal(s.lat, undefined);
-    assert.equal(s.lon, undefined);
+    const sweep = (options) => {
+        const h = harness(options);
+        h.radar.start();
+        for (let i = 0; i < 25; i++) h.advance(FRAME_INTERVAL_MS);
+        return spokesOf(h.frames);
+    };
+    const pictures = (spokes) => spokes.map(s => String(s.data));
+    const atCentre = pictures(sweep({ heading: 0, position: CENTRE }));
+    // Signal K sends nulls for a position it has lost.
+    for (const position of [null, { latitude: null, longitude: null }]) {
+        const spokes = sweep({ heading: null, position });
+        assert.deepEqual([spokes[0].bearing, spokes[0].lat, spokes[0].lon], [undefined, undefined, undefined]);
+        assert.deepEqual(pictures(spokes), atCentre);
+    }
 });
 
 test('a late tick caps the frame size; a stall longer than a revolution drops the backlog', () => {
@@ -279,12 +329,27 @@ test('control writes: range and power take effect and publish; bad values are re
     h.advance(FRAME_INTERVAL_MS);
     assert.equal(spokesOf(h.frames)[0].angle, 0, 'transmit restarts the sweep clock');
 
-    assert.equal((await m.setControl('fake0', 'power', 7)).success, false);
-    assert.deepEqual(await m.setControl('fake0', 'gain', { auto: false, value: 30 }), { success: true });
-    assert.deepEqual(await m.getControl('fake0', 'gain'), { auto: false, value: 30 });
-    assert.equal((await m.setControl('fake0', 'gain', 101)).success, false);
-    assert.equal((await m.setControl('fake0', 'rain', 1)).success, false);
-    assert.equal((await m.setControl('other', 'range', 1852)).success, false);
+    await m.setControl('fake0', 'power', 'transmit');
+    h.advance(FRAME_INTERVAL_MS);
+    assert.notEqual(spokesOf([h.frames.at(-1)])[0].angle, 0, 'transmit again: the sweep goes on');
+
+    await m.setControl('fake0', 'power', 'off');
+    assert.equal((await m.getState('fake0')).status, 'off');
+    for (const [value, held] of [[{ auto: true, value: 0 }, { auto: true, value: 0 }], [100, { auto: false, value: 100 }]]) {
+        assert.deepEqual(await m.setControl('fake0', 'gain', value), { success: true });
+        assert.deepEqual(await m.getControl('fake0', 'gain'), held);
+    }
+    h.deltas.length = 0;
+    for (const [id, control, value, error] of [
+        ['fake0', 'power', 7, 'Control power value 7 is not a legal value'],
+        ['fake0', 'power', null, 'Control power value null is not a legal value'],
+        ['fake0', 'gain', 101, 'Control gain value 101 is not a legal value'],
+        ['fake0', 'gain', { value: -1 }, 'Control gain value -1 is not a legal value'],
+        ['fake0', 'gain', { value: '5' }, 'Control gain value "5" is not a legal value'],
+        ['fake0', 'rain', 1, 'Control rain is not supported by the fake radar'],
+        ['other', 'range', 1852, 'Radar other not found'],
+    ]) assert.deepEqual(await m.setControl(id, control, value), { success: false, error });
+    assert.equal(h.deltas.length, 0, 'a refused write publishes nothing');
 });
 
 // --- replay ---------------------------------------------------------------
@@ -303,7 +368,8 @@ test('replay serves the recorded capabilities and sends the frames verbatim at t
     const { bytes, frames, caps } = captureBytes({ status: 'transmit', controls: { range: { value: 5556 } } });
     const h = harness({ capture: bytes });
     assert.deepEqual(await h.radar.methods.getCapabilities('fake0'), caps);
-    assert.equal((await h.radar.methods.getRadarInfo('fake0')).name, 'Replay of HALO A');
+    assert.deepEqual(await h.radar.methods.getRadarInfo('fake0'),
+        { name: 'Replay of HALO A', brand: 'Navico', radarIpAddress: '127.0.0.1' });
     assert.equal((await h.radar.methods.getState('fake0')).controls.range.value, 5556);
     h.radar.start();
     h.advance(0);
@@ -316,26 +382,35 @@ test('replay serves the recorded capabilities and sends the frames verbatim at t
     assert.deepEqual(h.frames, [frames[0], frames[1], frames[2], frames[0]]);
 });
 
+test('replay starts at its recorded range, else the largest listed one', async () => {
+    const rangeOf = async (state) =>
+        (await harness({ capture: captureBytes(state).bytes }).radar.methods.getControl('fake0', 'range')).value;
+    assert.equal(await rangeOf({ controls: { range: { value: 1852 } } }), 1852);
+    for (const state of [undefined, {}, { controls: {} }, { controls: { range: { value: 0 } } }, { controls: { range: { value: '1852' } } }]) {
+        assert.equal(await rangeOf(state), 5556, JSON.stringify(state));
+    }
+});
+
 test('replay keeps its recorded range: another one is refused', async () => {
     const { bytes } = captureBytes(undefined);
     const h = harness({ capture: bytes });
-    // No recorded state: the largest listed range.
-    assert.equal((await h.radar.methods.getState('fake0')).controls.range.value, 5556);
     assert.equal((await h.radar.methods.setControl('fake0', 'range', 1852)).success, false);
     assert.equal((await h.radar.methods.setControl('fake0', 'range', 5556)).success, true);
 });
 
 test('a capture that lists no supported ranges offers those of its range control, else the default', async () => {
-    const rangeOf = async (controls) => {
+    const rangeOf = async (controls, supportedRanges) => {
         const bytes = Uint8Array.from(Buffer.concat([
-            encodeCaptureHeader({ format: 1, radarId: 'r', capabilities: { spokesPerRevolution: 4096, maxSpokeLength: 1024, controls } }),
+            encodeCaptureHeader({ format: 1, radarId: 'r', capabilities: { spokesPerRevolution: 4096, maxSpokeLength: 1024, supportedRanges, controls } }),
             encodeCaptureRecord(0, encodeRadarMessage({ spokes: [] })),
         ]));
         const h = harness({ capture: bytes });
         return (await h.radar.methods.getState('fake0')).controls.range.value;
     };
     // As mayara lists them.
-    assert.equal(await rangeOf({ range: { validValues: [926, 3704] } }), 3704);
+    assert.equal(await rangeOf({ range: { validValues: [926, 5556] } }), 5556);
+    assert.equal(await rangeOf({ range: { validValues: [926, 5556] } }, []), 5556);
+    assert.equal(await rangeOf({}), DEFAULT_RANGE);
     assert.equal(await rangeOf(undefined), DEFAULT_RANGE);
 });
 

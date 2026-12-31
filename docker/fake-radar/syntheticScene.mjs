@@ -109,7 +109,7 @@ export function renderSpoke({ origin, bearingRad, rangeM, length, seed, revoluti
         if (v === 0 && r < CLUTTER_RANGE_M) {
             const n = noise(seed, revolution, spoke, i);
             const density = 1 - r / CLUTTER_RANGE_M;
-            if (n < density * CLUTTER_DENSITY) v = 1 + Math.floor(n / CLUTTER_DENSITY * CLUTTER_MAX) % CLUTTER_MAX;
+            if (n < density * CLUTTER_DENSITY) v = 1 + Math.floor(n / CLUTTER_DENSITY * CLUTTER_MAX);
         }
         data[i] = v;
     }

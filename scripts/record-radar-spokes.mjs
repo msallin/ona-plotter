@@ -96,15 +96,9 @@ export function spokeSocketUrl(server, radarId, token) {
  *   [ { id, ... } ]                      (array)
  */
 export function radarIds(body) {
-    let radars = body;
-    if (body && typeof body === 'object' && !Array.isArray(body) && body.radars && typeof body.radars === 'object') {
-        radars = body.radars;
-    }
+    const radars = body?.radars && typeof body.radars === 'object' ? body.radars : body;
     if (Array.isArray(radars)) return radars.map(r => r?.id).filter(id => typeof id === 'string' && id !== '');
-    if (radars && typeof radars === 'object') {
-        return Object.entries(radars).filter(([, v]) => v && typeof v === 'object').map(([k]) => k);
-    }
-    return [];
+    return Object.entries(radars ?? {}).filter(([, v]) => v && typeof v === 'object').map(([k]) => k);
 }
 
 /** The radar to record: the requested one (must exist), else the only / first. */
@@ -156,15 +150,15 @@ export class CaptureRecorder {
 export async function writeCaptureAtomically(out, produce) {
     const partial = `${out}.partial`;
     const fd = fs.openSync(partial, 'w');
-    let closed = false;
     try {
-        await produce((bytes) => fs.writeSync(fd, bytes));
-        fs.closeSync(fd);
-        closed = true;
+        try {
+            await produce((bytes) => fs.writeSync(fd, bytes));
+        } finally {
+            fs.closeSync(fd);
+        }
         fs.renameSync(partial, out);
     } catch (e) {
-        if (!closed) fs.closeSync(fd);
-        fs.rmSync(partial, { force: true });
+        fs.rmSync(partial);
         throw e;
     }
 }
@@ -218,31 +212,27 @@ export async function record(argv, env, Socket) {
 async function recordSocket(ws, seconds, recorder) {
     ws.binaryType = 'arraybuffer';
     let failure = null;
-    let interrupted;
-    const done = new Promise((resolve) => {
-        const stop = () => { ws.close(); resolve(); };
-        const timer = setTimeout(stop, seconds * 1000);
-        interrupted = () => { clearTimeout(timer); stop(); };
-        process.once('SIGINT', interrupted);
-        ws.addEventListener('message', (ev) => {
-            if (typeof ev.data === 'string') return;
-            try {
-                recorder.frame(new Uint8Array(ev.data));
-            } catch (e) {
-                failure = new Error(`frame ${recorder.frames + 1} does not decode: ${e.message}`);
-                clearTimeout(timer);
-                stop();
-            }
-        });
-        ws.addEventListener('close', (ev) => {
-            clearTimeout(timer);
-            if (ev.code !== 1000 && ev.code !== 1005) failure ??= new Error(`spoke socket closed: ${ev.code} ${ev.reason}`);
-            resolve();
-        });
-        ws.addEventListener('error', () => { failure ??= new Error('spoke socket error'); });
+    const { promise: done, resolve } = Promise.withResolvers();
+    const stop = () => { ws.close(); resolve(); };
+    const timer = setTimeout(stop, seconds * 1000);
+    process.once('SIGINT', stop);
+    ws.addEventListener('message', (ev) => {
+        if (typeof ev.data === 'string') return;
+        try {
+            recorder.frame(new Uint8Array(ev.data));
+        } catch (e) {
+            failure = new Error(`frame ${recorder.frames + 1} does not decode: ${e.message}`);
+            stop();
+        }
     });
+    ws.addEventListener('close', (ev) => {
+        if (ev.code !== 1000 && ev.code !== 1005) failure ??= new Error(`spoke socket closed: ${ev.code} ${ev.reason}`);
+        resolve();
+    });
+    ws.addEventListener('error', () => { failure ??= new Error('spoke socket error'); });
     await done;
-    process.off('SIGINT', interrupted);
+    clearTimeout(timer);
+    process.off('SIGINT', stop);
     if (failure) throw failure;
     if (recorder.frames === 0) throw new Error('no frames received; the replayer needs at least one');
 }
