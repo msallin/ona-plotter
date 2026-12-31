@@ -7,8 +7,8 @@
 //   BASE_URL=http://localhost:5282/ SK_USER=admin SK_PASSWORD=admin npm run screenshots
 //
 // The fake-data seed is fixed, so a re-run reproduces the same scene
-// give or take the vessels' movement since the stack started: restart
-// the stack right before a run, or targets drift off the chart.
+// give or take where the vessels are in their runs by then: restart the
+// stack right before a run for the same pictures.
 //
 // Store limits: 1280x800 recommended, under ~500 KB each, at most six
 // shown, the first is the hero image. JPEG keeps chart tiles small.

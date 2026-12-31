@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     aisDeltas, ATONS, atonDeltas, buildAisTargets, EXTRAS_HALF_BOX_M, foldIntoBox, isStaticSend, MAX_AIS_COUNT,
-    mulberry32, ownVesselDelta, parseConfig, STATIC_EVERY_SENDS, targetStateAt,
+    mulberry32, NAMED_REACH_M, ownVesselDelta, parseConfig, STATIC_EVERY_SENDS, targetStateAt,
 } from './scene.js';
 
 const TS = '2026-01-01T00:00:00.000Z';
@@ -189,6 +189,26 @@ test('extras stay inside the 6 nm box over a 2 h run and course follows travel',
         const travel = (Math.atan2(dE, dN) + 2 * Math.PI) % (2 * Math.PI);
         const diff = Math.abs(((travel - a.cog + 3 * Math.PI) % (2 * Math.PI)) - Math.PI);
         assert.ok(diff < 1e-3, `t=${t} travel=${travel} cog=${a.cog}`);
+    }
+});
+
+test('the named targets turn back at their reach and are still near after days', () => {
+    const cfg = parseConfig({});
+    const cosLat = Math.cos(cfg.centreLat * Math.PI / 180);
+    for (const v of buildAisTargets(cfg)) {
+        const start = targetStateAt(cfg, v, 0);
+        const fromStart = (t) => {
+            const s = targetStateAt(cfg, v, t);
+            return Math.hypot((s.latitude - start.latitude) * 111000, (s.longitude - start.longitude) * 111000 * cosLat);
+        };
+        for (const t of [3600, 86_400, 30 * 86_400]) assert.ok(fromStart(t) <= NAMED_REACH_M + 1e-6, `${v.name} at ${t} s`);
+        if (v.sog === 0) continue;
+        const turn = NAMED_REACH_M / v.sog;
+        assert.ok(Math.abs(fromStart(turn) - NAMED_REACH_M) < 1e-6, v.name);
+        assert.equal(targetStateAt(cfg, v, turn - 1).cog, v.cog);
+        const back = targetStateAt(cfg, v, turn + 1).cog;
+        assert.ok(Math.abs(Math.abs(back - v.cog) - Math.PI) < 1e-9, `${v.name} heads back`);
+        assert.ok(fromStart(turn + 1) < NAMED_REACH_M);
     }
 });
 
