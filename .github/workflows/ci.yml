@@ -71,36 +71,29 @@ jobs:
   # wall time the longer of the two instead of their sum. A red build job
   # still fails the run.
   #
-  # `dotnet run --no-build` on a leg needs what this build left: bin/ and
-  # obj/, the build stamp written into wwwroot/js, and the NuGet packages.
-  # The static web asset manifests and obj/'s restore files name them by
-  # absolute path, the same on every runner, so the workspace-local package
-  # folder holds this project's packages alone and ships with the rest.
+  # The Kestrel host of the Docker image serves the app. `dotnet run
+  # --no-build` on a leg needs what this build left: the host's bin/ and obj/,
+  # and the app's files, which the host's static web asset manifest names by
+  # absolute path, the same on every runner. Those are in wwwroot, with the
+  # build stamp written into it, and in the app's obj/.
   e2e-build:
     runs-on: ubuntu-24.04
-    env:
-      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
     steps:
       - uses: actions/checkout@v7
 
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
+      - uses: ./.github/actions/setup
         with:
-          global-json-file: global.json
+          nuget-cache: 'true'
 
-      - name: Install workloads
-        run: dotnet workload install wasm-tools --skip-manifest-update
+      - name: Build the app and its host (Release)
+        run: dotnet build OnaPlotter.Server --configuration Release
 
-      - name: Build OnaPlotter (Release)
-        run: dotnet build OnaPlotter/OnaPlotter.csproj --configuration Release
-
-      # A tar keeps the file modes and the hidden package folder, which the
-      # artifact upload would not.
+      # A tar keeps the file modes, which the artifact upload would not.
       - name: Pack the build
         run: >-
           tar -cf e2e-app.tar
-          OnaPlotter/bin/Release OnaPlotter/obj OnaPlotter/wwwroot/js/version.g.js
-          .nuget/packages
+          OnaPlotter/obj OnaPlotter/wwwroot/js/version.g.js
+          OnaPlotter.Server/bin OnaPlotter.Server/obj
 
       - name: Upload the build
         uses: actions/upload-artifact@v7
@@ -191,10 +184,13 @@ jobs:
         run: tar -xf e2e-app.tar && rm e2e-app.tar
 
       # The app looks for its server where its own appsettings.json says, at
-      # http://localhost:3000.
+      # http://localhost:3000. The host's launch settings make this Development,
+      # which serves the files of the build instead of a publish. Without the
+      # level it logs six lines for every request.
       - name: Start OnaPlotter
         run: |
-          nohup dotnet run --project OnaPlotter --configuration Release --no-build \
+          nohup dotnet run --project OnaPlotter.Server --configuration Release --no-build -- \
+            --urls http://localhost:5282 --Logging:LogLevel:Microsoft.AspNetCore=Warning \
             > onaplotter.log 2>&1 &
           echo $! > onaplotter.pid
           for i in $(seq 1 30); do
