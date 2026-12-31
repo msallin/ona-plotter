@@ -231,5 +231,25 @@ public class GlyphSlotsTests
         rig.Slots.Clear();
         await Assert.That((rig.Slots.Width, rig.Slots.Height, rig.Slots.ResidentCount)).IsEqualTo((0, 0, 0));
         await Assert.That(labels[1].Rect.IsEmpty).IsTrue();
+        // Without a texture there is no room on it.
+        await Assert.That(rig.Place(labels[0])).IsEqualTo((SlotResult.NeedsCompaction, null));
+    }
+
+    [Test]
+    public async Task A_Label_With_No_Room_Is_Marked_Left_Out_Until_It_Gets_A_Slot()
+    {
+        var rig = new Rig(units: 2, rows: 1);
+        var tooWide = rig.Label(LabelPriority.Poi, 3);
+        var held = rig.Label(LabelPriority.Poi, 2);
+        var crowded = rig.Label(LabelPriority.Poi, 2);
+        await Assert.That(rig.Place(tooWide)).IsEqualTo((SlotResult.LeftOut, null));
+        await Assert.That(tooWide.LeftOut).IsTrue();
+
+        rig.Repack();
+        await Assert.That((held.LeftOut, crowded.LeftOut, crowded.Resident)).IsEqualTo((false, true, false));
+
+        rig.Leave(held);
+        rig.Slots.Repack(rig.Slots.LiveInOrder(rig.Entries, GlyphSlots.RebuildOrder), 1);
+        await Assert.That((crowded.LeftOut, crowded.Resident)).IsEqualTo((false, true));
     }
 }

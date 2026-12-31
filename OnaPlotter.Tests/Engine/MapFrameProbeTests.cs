@@ -44,8 +44,8 @@ public class MapFrameProbeTests
 
     // The same with the ring tiles failed too: the visible ones first fail
     // with 503, which lets the rings out, those fail so as well, and at the
-    // retries the link is down. `notFound`: a ring tile that gets a 404.
-    private static Rig OfflineWithRings(Func<Rig, TileKey>? notFound = null)
+    // retries the link is down. `notFound`: the ring tiles that get a 404.
+    private static Rig OfflineWithRings(Func<Rig, Func<TileKey, bool>>? notFound = null)
     {
         var r = new Rig();
         r.Frame.Tick(16);
@@ -53,7 +53,7 @@ public class MapFrameProbeTests
         r.Sink.Clear();
         r.Frame.Tick(32);
         var missing = notFound?.Invoke(r);
-        MapFrameFixture.Drain(r.Sink, r.Frame, 32, (id, key) => r.Frame.OnTileFailed(id, key == missing ? 404 : 503, 32));
+        MapFrameFixture.Drain(r.Sink, r.Frame, 32, (id, key) => r.Frame.OnTileFailed(id, missing?.Invoke(key) == true ? 404 : 503, 32));
         r.Sink.Clear();
         r.Frame.Tick(TileRetryPolicy.RetryBaseMs + 100);
         foreach (var (id, _) in r.Sink.Requests.ToList()) r.Frame.OnTileFailed(id, 0, 1200);
@@ -73,9 +73,9 @@ public class MapFrameProbeTests
     }
 
     // Probes at 30, 60 and 120 s failed: the next is due at 240 s.
-    private static Rig BackedOff(bool withRings = false)
+    private static Rig BackedOff(bool withRings = false, Func<Rig, Func<TileKey, bool>>? notFound = null)
     {
-        var r = withRings ? OfflineWithRings() : Offline();
+        var r = withRings ? OfflineWithRings(notFound) : Offline();
         FailProbe(r, 30_000, 30_100);
         FailProbe(r, 60_000, 60_100);
         FailProbe(r, 120_000, 120_100);
@@ -144,7 +144,8 @@ public class MapFrameProbeTests
         {
             var visible = rig.Visible(Osm).ToHashSet();
             int minX = visible.Min(k => k.Tile.X), minY = visible.Min(k => k.Tile.Y), maxY = visible.Max(k => k.Tile.Y);
-            return left = new TileKey(Osm, rig.Chart(Osm).Selection.Ring.ToArray().First(t => t.Id.X == minX - 1 && t.Id.Y > minY && t.Id.Y < maxY).Id);
+            left = new TileKey(Osm, rig.Chart(Osm).Selection.Ring.ToArray().First(t => t.Id.X == minX - 1 && t.Id.Y > minY && t.Id.Y < maxY).Id);
+            return key => key == left;
         });
         FailProbe(r, 30_000, 30_100);
         FailProbe(r, 60_000, 60_100);
@@ -300,6 +301,22 @@ public class MapFrameProbeTests
         // those tiles, so a pan that brings the failed ring into view makes
         // no demand.
         var r = BackedOff(withRings: true);
+        r.Frame.Invalidate();
+        r.Frame.Tick(121_000);
+        r.Cam.PanByScreen(256, 0);
+        r.Frame.Tick(125_000);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(240_000.0);
+    }
+
+    [Test]
+    public async Task AfterARestore_APanOntoRingTilesThatGot404_IsNoDemand()
+    {
+        // The column left of the view has no tiles: answers without a retry.
+        var r = BackedOff(withRings: true, notFound: rig =>
+        {
+            int left = rig.Visible(Osm).Min(k => k.Tile.X) - 1;
+            return key => key.Tile.X == left;
+        });
         r.Frame.Invalidate();
         r.Frame.Tick(121_000);
         r.Cam.PanByScreen(256, 0);

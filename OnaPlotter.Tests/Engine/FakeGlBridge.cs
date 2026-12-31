@@ -108,6 +108,10 @@ internal sealed class FakeGlBridge : IGlBridge
     public Func<string, bool>? MeasuresAsNothing { get; set; }
     /// <summary>Boxes come back with a width and no height.</summary>
     public bool MeasuresNoHeight { get; set; }
+    /// <summary>A renderer that is not live: measuring writes no size.</summary>
+    public bool MeasureWritesNothing { get; set; }
+    /// <summary>What every size is measured as instead.</summary>
+    public double? MeasuredSize { get; set; }
     public int MeasureCalls { get; private set; }
     /// <summary>Texts measured, in the order sent.</summary>
     public List<string> MeasuredTexts { get; } = [];
@@ -455,6 +459,12 @@ internal sealed class FakeGlBridge : IGlBridge
             var look = looks.Slice((int)lookOf[i] * LabelLooks.Stride, LabelLooks.Stride);
             string text = texts[i];
             MeasuredTexts.Add(text);
+            if (MeasureWritesNothing) continue;
+            if (MeasuredSize is { } size)
+            {
+                sizesOut[2 * i] = sizesOut[2 * i + 1] = size;
+                continue;
+            }
             if (MeasuresAsNothing?.Invoke(text) == true)
             {
                 sizesOut[2 * i] = sizesOut[2 * i + 1] = 0;

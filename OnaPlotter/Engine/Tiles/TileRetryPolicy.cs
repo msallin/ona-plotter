@@ -235,13 +235,10 @@ internal sealed class TileRetryPolicy
     /// (the lower bound); false means none is, so the scan is skipped.</summary>
     public bool MayBeDue(double nowMs) => nowMs >= _nextDueMs;
 
-    /// <summary>A wait that was looked at and is not yet due: the bound
-    /// covers it.</summary>
-    public void NoteWaiting(double dueMs) => _nextDueMs = Math.Min(_nextDueMs, dueMs);
-
     /// <summary>The waits due at <paramref name="nowMs"/> and not in
     /// <paramref name="inFlight"/> (retried already, waiting for the reply),
-    /// and moves the bound to the earliest one still waiting. The span
+    /// and moves the bound to the earliest one not yet due, in flight or not
+    /// (a probe's may be). The span
     /// aliases the scratch list: valid until the next
     /// <see cref="TakeDue"/> or <see cref="PullTransientIn"/>.</summary>
     public ReadOnlySpan<TileKey> TakeDue(double nowMs, HashSet<TileKey> inFlight)
@@ -250,9 +247,8 @@ internal sealed class TileRetryPolicy
         double next = double.PositiveInfinity;
         foreach (var (key, retry) in _retries)
         {
-            if (inFlight.Contains(key)) continue;
             if (retry.DueMs > nowMs) next = Math.Min(next, retry.DueMs);
-            else _keys.Add(key);
+            else if (!inFlight.Contains(key)) _keys.Add(key);
         }
         _nextDueMs = next;
         return CollectionsMarshal.AsSpan(_keys);

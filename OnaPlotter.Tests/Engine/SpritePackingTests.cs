@@ -26,6 +26,27 @@ public class SpritePackingTests
     }
 
     [Test]
+    public async Task An_Entry_With_No_Width_Or_Height_Takes_No_Room_And_Its_Old_Rect_Goes()
+    {
+        double[] rects = [.. Enumerable.Repeat(9.0, 12)];
+
+        var result = ShelfPacker.Pack([0, 5, 5, 0, 4, 4], rects, 64, 64, ShelfPacker.Cursor.Start, new long[3]);
+
+        await Assert.That(rects).IsEquivalentTo(new double[] { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 4, 4 }, CollectionOrdering.Matching);
+        await Assert.That(result.Dropped).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(30, 0)]
+    [Arguments(31, 1)]
+    public async Task An_Entry_Fits_A_Sheet_With_Padding_On_Both_Sides(int width, int dropped)
+    {
+        var (result, _) = Pack([width, 4], 32);
+
+        await Assert.That(result.Dropped).IsEqualTo(dropped);
+    }
+
+    [Test]
     public async Task A_Full_Row_Starts_A_Shelf_And_An_Entry_That_Cannot_Fit_Stays_Empty()
     {
         // Two 10 x 5 entries need 23 px side by side: the second goes below.

@@ -147,7 +147,7 @@ public class TileRetryPolicyTests
     }
 
     [Test]
-    public async Task TakeDue_SkipsTheInFlight_AndMovesTheBoundToTheEarliestStillWaiting()
+    public async Task TakeDue_SkipsTheInFlight_AndMovesTheBoundToTheEarliestNotYetDue()
     {
         var (policy, _) = Make();
         await Assert.That(policy.MayBeDue(1e12)).IsFalse();
@@ -160,12 +160,13 @@ public class TileRetryPolicyTests
         await Assert.That(due).IsEquivalentTo([A]);
         await Assert.That(policy.MayBeDue(1999)).IsFalse();
         await Assert.That(policy.MayBeDue(2000)).IsTrue();
-        // In flight: neither due nor in the bound.
+        // A probe in flight before it was due: not taken, but in the bound, so
+        // it is asked again should the probe be lost.
+        await Assert.That(policy.TakeDue(1500, [B]).ToArray()).IsEquivalentTo([A]);
+        await Assert.That(policy.MayBeDue(2000)).IsTrue();
+        // Due and in flight: neither taken nor in the bound.
         await Assert.That(policy.TakeDue(5000, [A, B]).Length).IsEqualTo(0);
         await Assert.That(policy.MayBeDue(1e12)).IsFalse();
-        // NoteWaiting brings the bound back.
-        policy.NoteWaiting(3000);
-        await Assert.That(policy.MayBeDue(3000)).IsTrue();
     }
 
     [Test]

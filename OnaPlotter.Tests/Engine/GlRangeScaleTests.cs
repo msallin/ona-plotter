@@ -51,6 +51,8 @@ public class GlRangeScaleTests
     {
         _modules.Arrive();
         var chip = NewChip();
+        // No reading yet: an empty one.
+        await Assert.That(Calls).IsEqualTo("mount mapDiv, update 4  0 0");
         _calls.Clear();
 
         chip.Update("0.5 nm", 90, 13);

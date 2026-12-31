@@ -73,7 +73,7 @@ public interface IWakeSource
 /// </summary>
 public sealed class FrameStages
 {
-    private readonly List<IFrameStage>[] _stages = new List<IFrameStage>[(int)FramePhase.Draw + 1];
+    private readonly List<IFrameStage>[] _stages = new List<IFrameStage>[(int)FramePhase.Tiles + 1];
     private bool _running;
 
     public FrameStages()
@@ -109,8 +109,8 @@ public sealed class FrameStages
         return _stages[(int)phase].Remove(stage);
     }
 
-    /// <summary>Runs the stages of <paramref name="phase"/> for frame time
-    /// <paramref name="t"/>.</summary>
+    /// <summary>Runs the stages of <paramref name="phase"/>, one stages may
+    /// register for, at frame time <paramref name="t"/>.</summary>
     public void Run(FramePhase phase, double t)
     {
         var list = _stages[(int)phase];

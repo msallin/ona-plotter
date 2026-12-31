@@ -188,12 +188,15 @@ public class GlyphAtlasTests
         await Assert.That(resets).IsEqualTo(1);
         await Assert.That(uploads).IsEqualTo(1);
         await Assert.That(rasterised).IsEqualTo(200 + LabelLookSet.FirstOfMap);
-        long version = rig.Glyphs.Version;
+        long version = rig.Glyphs.Version, metrics = rig.Glyphs.MetricsVersion;
+        await Assert.That(version).IsGreaterThan(0);
         rig.Bridge.ClearLog();
         rig.Bridge.MeasuredTexts.Clear();
 
         source.Set([.. names, rig.Label(5000, "Arrived")]);
         rig.Frame();
+
+        await Assert.That(rig.Glyphs.MetricsVersion).IsGreaterThan(metrics);
 
         await Assert.That(rig.Bridge.MeasuredTexts).IsEquivalentTo(["Arrived"], CollectionOrdering.Matching);
         await Assert.That(rig.Bridge.LastDrawnTexts).IsEquivalentTo(["Arrived"], CollectionOrdering.Matching);
@@ -844,7 +847,10 @@ public class GlyphAtlasTests
         await Assert.That(glyphs.TryMeasure("Fuel", LabelLook.Name, out _, out _)).IsTrue();
         await Assert.That(() => glyphs.AddSource(source)).Throws<InvalidOperationException>();
         await Assert.That(() => glyphs.Attach(host)).Throws<InvalidOperationException>();
+        // Its labels go with the next frame, which nothing else may ask for.
+        await Assert.That(bridge.FrameRequested).IsFalse();
         await Assert.That(glyphs.RemoveSource(source)).IsTrue();
+        await Assert.That(bridge.FrameRequested).IsTrue();
         await Assert.That(glyphs.RemoveSource(source)).IsFalse();
     }
 
@@ -1046,5 +1052,256 @@ public class GlyphAtlasTests
         for (int i = 0; i < 40; i++)
             await Assert.That(shelves.TryAllocate(8, 10 + i * 2, out _, out int y, out _)).IsTrue();
         await Assert.That(shelves.UsedHeight).IsEqualTo(Enumerable.Range(0, 40).Sum(i => 10 + i * 2));
+    }
+
+    // --- Reading, again and again --------------------------------------------------
+
+    [Test]
+    public async Task A_Source_Is_Read_Again_Only_Once_Its_Version_Or_The_Set_Changed()
+    {
+        var rig = new Rig();
+        LabelCandidate[] first = [rig.Label(1, "Freya")], second = [rig.Label(2, "Tern")];
+        var removed = new FakeLabelSource(first);
+        rig.Glyphs.AddSource(removed);
+        rig.Glyphs.AddSource(new FakeLabelSource(second));
+        rig.Settle();
+        rig.Glyphs.RemoveSource(removed);
+        rig.Settle();
+
+        // Changed in place, with no new version.
+        second[0] = rig.Label(2, "Skua");
+        rig.Frame();
+
+        await Assert.That(rig.Bridge.MeasuredTexts).DoesNotContain("Skua");
+    }
+
+    private sealed class FailingSource(LabelCandidate name) : ILabelSource
+    {
+        private readonly LabelCandidate[] _candidates = [name];
+
+        public bool Fails { get; set; } = true;
+
+        public long LabelVersion => 1;
+
+        public int DangerCount => 0;
+
+        public ReadOnlySpan<LabelCandidate> LabelCandidates =>
+            Fails ? throw new InvalidOperationException("no candidates") : _candidates;
+    }
+
+    [Test]
+    public async Task A_Source_That_Fails_Once_Is_Read_Again_In_A_Frame_The_Atlas_Asks_For()
+    {
+        // The atlas of an owner that outlives its failures: the host sees
+        // none, so it asks for no frame of its own.
+        var rig = new Rig();
+        var atlas = new GlyphAtlas(rig.Bridge, rig.Logger, texture: QuadRecord.MapNameTexture);
+        atlas.Attach(rig.Host, new ActionStage(t =>
+        {
+            try { atlas.Update(t); }
+            catch (InvalidOperationException) { }
+        }));
+        var look = (LabelLook)LabelLookSet.FirstOfMap;
+        var source = new FailingSource(rig.Label(1, "Solent", look: look));
+        atlas.AddSource(source);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+
+        source.Fails = false;
+        rig.Settle();
+
+        await Assert.That(atlas.TryMeasure("Solent", look, out _, out _)).IsTrue();
+    }
+
+    [Test]
+    public async Task With_No_Label_To_Draw_A_New_Version_Rebuilds_Nothing()
+    {
+        var rig = new Rig();
+        var source = new FakeLabelSource();
+        rig.Host.AddLabelSource(source);
+        rig.Settle();
+        long version = rig.Glyphs.Version, metrics = rig.Glyphs.MetricsVersion;
+
+        source.Set();
+        rig.Frame();
+
+        await Assert.That(rig.Glyphs.Version).IsEqualTo(version);
+        await Assert.That(rig.Glyphs.MetricsVersion).IsEqualTo(metrics);
+    }
+
+    [Test]
+    public async Task One_Text_Offered_Twice_Is_Drawn_Once()
+    {
+        var rig = new Rig();
+        rig.Host.AddLabelSource(new FakeLabelSource(rig.Label(1, "Freya")));
+        rig.Settle();
+        var source = new FakeLabelSource(rig.Label(2, "Twin"), rig.Label(3, "Twin", x: 100));
+        rig.Host.AddLabelSource(source);
+
+        rig.Frame();
+
+        await Assert.That(rig.Bridge.LastDrawnTexts).IsEquivalentTo(["Twin"], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Rebuild_Packs_In_Reading_Order_Also_After_Entries_Changed_Places()
+    {
+        var rig = new Rig();
+        rig.Bridge.MeasuresAsNothing = t => t == "Ghost";
+        var older = rig.Label(2, "Older");
+        var source = new FakeLabelSource(rig.Label(1, "Ghost"), older);
+        rig.Host.AddLabelSource(source);
+        rig.Settle();
+        // The entry that goes makes way for the newest one.
+        source.Set(older, rig.Label(3, "Newer"));
+        rig.Frame();
+        rig.Settle();
+
+        rig.Glyphs.ThemeChanged();
+        rig.Settle();
+
+        rig.Glyphs.TryGetRect("Older", LabelLook.Name, out var first);
+        rig.Glyphs.TryGetRect("Newer", LabelLook.Name, out var second);
+        await Assert.That((first.V0, first.U0).CompareTo((second.V0, second.U0))).IsLessThan(0);
+    }
+
+    [Test]
+    public async Task A_Label_That_Was_Never_Measured_Is_Tried_Afresh_When_It_Comes_Back()
+    {
+        // "Late" is measured as nothing until it is left out.
+        var rig = new Rig();
+        int asked = 0;
+        rig.Bridge.MeasuresAsNothing = t => t == "Late" && ++asked <= 1 + GlyphAtlas.EmptyMeasureRetries;
+        var source = new FakeLabelSource(rig.Label(1, "Late"));
+        rig.Host.AddLabelSource(source);
+        rig.Settle();
+        source.Touch();
+        rig.Frame();
+        rig.Settle();
+        await Assert.That(asked).IsEqualTo(1 + GlyphAtlas.EmptyMeasureRetries);
+
+        source.Set();
+        rig.Frame();
+        source.Set(rig.Label(1, "Late"));
+        rig.Frame();
+        rig.Settle();
+        await Assert.That(rig.Glyphs.TryMeasure("Late", LabelLook.Name, out _, out _)).IsTrue();
+
+        // Another text in the entry of one left out gets the same chances.
+        asked = 0;
+        rig.Bridge.MeasuresAsNothing = t => t == "Gone";
+        source.Set(rig.Label(1, "Gone"));
+        rig.Frame();
+        rig.Settle();
+        source.Set();
+        rig.Frame();
+        rig.Settle();
+        rig.Bridge.MeasuresAsNothing = t => t == "Fresh" && ++asked == 1;
+        source.Set(rig.Label(2, "Fresh"));
+        rig.Frame();
+        rig.Settle();
+        await Assert.That(rig.Glyphs.TryMeasure("Fresh", LabelLook.Name, out _, out _)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(double.PositiveInfinity)]
+    [Arguments(-40)]
+    public async Task A_Size_That_Is_None_Is_Asked_For_Again(double size)
+    {
+        var rig = new Rig();
+        rig.Bridge.MeasuredSize = size;
+        rig.Host.AddLabelSource(new FakeLabelSource(rig.Label(1, "Freya")));
+        rig.Bridge.Frame();
+        await Assert.That(rig.Glyphs.TryMeasure("Freya", LabelLook.Name, out _, out _)).IsFalse();
+
+        rig.Bridge.MeasuredSize = null;
+        rig.Settle();
+
+        await Assert.That(rig.Glyphs.TryMeasure("Freya", LabelLook.Name, out _, out _)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Renderer_That_Writes_No_Size_Leaves_The_Label_Unmeasured()
+    {
+        var rig = new Rig();
+        var source = new FakeLabelSource(rig.Label(1, "Freya"));
+        rig.Host.AddLabelSource(source);
+        rig.Settle();
+        rig.Bridge.MeasureWritesNothing = true;
+
+        source.Set(rig.Label(1, "Freya"), rig.Label(2, "Tern"));
+        rig.Frame();
+        rig.Settle();
+
+        await Assert.That(rig.Glyphs.TryMeasure("Tern", LabelLook.Name, out _, out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Largest_Size_Not_Known_At_First_Is_Asked_For_Again_By_A_Compaction()
+    {
+        // The smallest atlas, full. Then a crowd leaves and a name too wide
+        // for any of their slots comes: a compaction.
+        var rig = new Rig(maxAtlasSize: 0);
+        var atlas = new GlyphAtlas(rig.Bridge, rig.Logger, texture: QuadRecord.MapNameTexture);
+        atlas.Attach(rig.Host);
+        var look = (LabelLook)LabelLookSet.FirstOfMap;
+        var names = Enumerable.Range(0, 100).Select(i => rig.Label(i, "Bay " + i, look: look)).ToArray();
+        var source = new FakeLabelSource(names);
+        atlas.AddSource(source);
+        rig.Settle();
+        int held = names.Count(n => atlas.TryMeasure(n.Text, look, out _, out _));
+        await Assert.That(atlas.LeftOutCount).IsGreaterThan(0);
+        rig.Bridge.MaxAtlasSizePx = 4096;
+
+        source.Set([rig.Label(200, "A name wider than the others", LabelPriority.Warn, look), .. names[(held / 2)..]]);
+        rig.Frame();
+
+        await Assert.That(atlas.LeftOutCount).IsEqualTo(0);
+        await Assert.That(atlas.WidthPx).IsEqualTo(GlyphAtlas.MaxWidthPx);
+    }
+
+    [Test]
+    public async Task A_Context_Restore_With_No_Label_Left_Draws_Nothing()
+    {
+        var rig = new Rig();
+        var source = new FakeLabelSource(rig.Label(1, "Freya"));
+        rig.Host.AddLabelSource(source);
+        rig.Settle();
+        source.Set();
+        rig.Frame();
+        rig.Settle();
+        int draws = rig.Bridge.LabelDrawCalls;
+
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+        rig.Host.OnContextRestored(rig.Bridge.Clock);
+        rig.Settle();
+
+        await Assert.That(rig.Bridge.LabelDrawCalls).IsEqualTo(draws);
+        await Assert.That(rig.Glyphs.WidthPx).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Single_Name_Of_The_Map_Keeps_Its_Texture_While_Offered()
+    {
+        var rig = new Rig();
+        var names = new GlyphAtlas(rig.Bridge, rig.Logger, texture: QuadRecord.MapNameTexture, newPerFrame: 1);
+        names.Attach(rig.Host);
+        var look = (LabelLook)LabelLookSet.FirstOfMap;
+        var solent = rig.Label(1, "Solent", look: look);
+        var source = new FakeLabelSource(solent);
+        names.AddSource(source);
+        rig.Settle();
+        long version = names.Version;
+
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame(GlyphAtlas.EmptyKeepMs + 100);
+        rig.Settle();
+        await Assert.That(names.Version).IsEqualTo(version);
+
+        // No more than a frame's share: nothing is left for another.
+        source.Set(solent, rig.Label(2, "Needles", look: look));
+        rig.Frame();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(names.TryMeasure("Needles", look, out _, out _)).IsTrue();
     }
 }

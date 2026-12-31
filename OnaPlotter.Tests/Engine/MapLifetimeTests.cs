@@ -21,6 +21,9 @@ public class MapLifetimeTests
         var life = new MapLifetime(bridge, new RecordingLogger<MapLifetimeTests>(), "[test]", TestClock.New(), gridPhaseMs: 0, visibility: page);
         await Assert.That(page.OnHidden).IsNull();
         var host = life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, static _ => { })!;
+        // A first frame is asked for, and no label machinery without labels.
+        await Assert.That(bridge.FrameRequested).IsTrue();
+        await Assert.That(life.Glyphs).IsNull();
         bridge.Settle();
 
         page.OnHidden!(true);

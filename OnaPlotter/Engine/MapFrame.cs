@@ -714,9 +714,7 @@ public sealed class MapFrame
 
     // An origin went offline or came back: its charts take a request pass
     // on the next tick. Offline, that holds their pending tiles for the
-    // probe. Back online, it sends what was held and the due waits, and
-    // lowers the retry bound to the waits not yet due (which the bound left
-    // out while the origin was offline).
+    // probe. Back online, it sends what was held and the due waits.
     private void LinkChanged(int origin)
     {
         TroubleVersion++;
@@ -806,7 +804,6 @@ public sealed class MapFrame
             if (ChartOf(key.Source) is { } failedChart) _links.NoteHeldInView(failedChart.Origin, key);
         _retries.Forget(_isForgottenOnRestore);
         foreach (var chart in _charts) chart.Invalidate();
-        _retainStale = true;
         _invalidated = true;
     }
 
@@ -834,8 +831,6 @@ public sealed class MapFrame
         id = _ids.Acquire(key, out _);
         _retryWakeMs = null;
         _retries.OnLoaded(key);
-        _links.ForgetHeld(chart.Origin, key);
-        SwapCoordinator.MarkCheck(chart);
         if (bytes is not { } records)
         {
             _inFlight.Add(key);
@@ -946,7 +941,7 @@ public sealed class MapFrame
         _retries.Forget(_notRetained);
         _links.ForgetUnretained(_notRetained);
         _cancels.Clear();
-        if (_inFlight.Count > 0) _inFlight.RemoveWhere(_cancelIfNotRetained);
+        _inFlight.RemoveWhere(_cancelIfNotRetained);
         CallSink(SinkCall.Cancel, null);
         CallSink(SinkCall.Free, null);
     }
@@ -1036,28 +1031,19 @@ public sealed class MapFrame
             if (_cache.Contains(key) || _inFlight.Contains(key)) continue;
             bool hasRetry = _retries.TryGet(key, out var retry);
             bool failed = _retries.TryGetNotFound(key, out bool failedVisible);
-            if (failed)
+            // A 404'd tile with a wait is a Freshness one's refresh: it asks
+            // again when due, in the view or in the ring (a refresh never
+            // served would leave NextWakeMs in the past), and stays Failed
+            // until the answer. Without one, a ring prefetch's 404 is retried
+            // once the tile is on screen, and a visible tile's stands.
+            if (failed && !hasRetry)
             {
-                // A Freshness tile with a refresh entry asks again when it
-                // comes due, in the view or in the ring (a refresh never
-                // served would leave NextWakeMs in the past); it stays
-                // Failed (draws nothing) until the answer. Otherwise a ring
-                // prefetch's 404 is retried once the tile is on screen,
-                // and a visible tile's 404 stands.
-                bool refresh = failedVisible && chart.Policy == SwapPolicy.Freshness && hasRetry;
-                if (!refresh)
-                {
-                    if (!visible || failedVisible) continue;
-                    _retries.ForgetNotFound(key);
-                }
+                if (!visible || failedVisible) continue;
+                _retries.ForgetNotFound(key);
             }
             // A wait not yet due (an offline origin's waits all go to its
             // probe).
-            if (!offline && hasRetry && retry.DueMs > _nowMs)
-            {
-                _retries.NoteWaiting(retry.DueMs);
-                continue;
-            }
+            if (!offline && hasRetry && retry.DueMs > _nowMs) continue;
             // In tiles of the tile zoom, of which a coarser one spans several.
             double span = dim / t.Id.Dimension;
             double dx = (t.UnwrappedX + 0.5) * span - cx, dy = (t.Id.Y + 0.5) * span - cy;

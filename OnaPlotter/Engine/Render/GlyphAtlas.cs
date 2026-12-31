@@ -21,10 +21,10 @@ namespace OnaPlotter.Engine.Render;
 /// <para><b>Per frame</b> it runs in <see cref="FramePhase.Glyphs"/>, after
 /// the layers and before <see cref="LabelPlacer.Tick"/>. When a label
 /// source's <see cref="ILabelSource.LabelVersion"/> (or the set of
-/// sources) changed it reads every candidate, Distress first, then Danger
-/// (from the sources' Danger prefixes), then the rest, and every pair it has
-/// no entry for is measured and rasterised in that frame: one measure call
-/// and one draw call for all of them, each entry uploaded into its own slot.
+/// sources) changed it reads every candidate, and every pair it has no entry
+/// for is measured and rasterised in that frame, Distress first: one measure
+/// call and one draw call for all of them, each entry uploaded into its own
+/// slot.
 /// A change to the label set never rebuilds the atlas, and a frame in which
 /// no source changed crosses nothing to JS and allocates nothing.</para>
 ///
@@ -156,8 +156,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private readonly Stack<GlyphEntry> _pool = new();
     private readonly List<GlyphEntry> _work = [];
     private readonly List<ILabelSource> _direct = [];
-    private readonly List<ILabelSource> _seenSources = [];
-    private readonly List<long> _seenVersions = [];
+    // The sources as last read, each with the version it had.
+    private readonly List<(ILabelSource Source, long Version)> _seen = [];
     private readonly GlyphSlots _slots = new();
     private readonly AtlasRoomSchedule _room = new();
     private readonly GlyphEntry?[] _pills = new GlyphEntry?[LabelLooks.Count];
@@ -188,7 +188,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private double _emptySinceMs = double.NaN;
     // This frame's time.
     private double _frameMs;
-    private bool _invalid = true;
+    private bool _invalid;
     private bool _textureHeld;
     private bool _retryScan;
     private LogGate _fullGate = LogGate.UntilRecovered();
@@ -345,7 +345,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// while the atlas holds none, and for the looks of the map's names
     /// (<see cref="LabelLookSet.FirstOfMap"/>).</summary>
     public AtlasRect EmptyPill(LabelLook look) =>
-        (uint)look < (uint)_pills.Length && _pills[(int)look] is { Resident: true } p ? p.Rect : default;
+        _pills[(int)look] is { Resident: true } p ? p.Rect : default;
 
     /// <summary>The frame time of the repack or compaction held back (see
     /// <see cref="AtlasRoomSchedule"/>); null when none is.</summary>
@@ -381,7 +381,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             // Read after the scan: labels back in this frame keep their slots.
             if (emptyLong && _live == 0) rebuild = true;
             if (rebuild || (_work.Count > 0 && !_textureHeld)) RebuildAll(camera);
-            else if (_work.Count > 0) added = AddWork();
+            else added = AddWork();
             ConsiderRoom();
             // One upload, however often the frame repacked.
             if (Version == version)
@@ -437,35 +437,23 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private bool SourcesChanged()
     {
         int n = SourceCount;
-        bool changed = n != _seenSources.Count;
+        bool changed = n != _seen.Count;
         for (int i = 0; i < n; i++)
         {
             var s = SourceAt(i);
-            long v = s.LabelVersion;
-            if (i < _seenSources.Count)
-            {
-                if (ReferenceEquals(_seenSources[i], s) && _seenVersions[i] == v) continue;
-                _seenSources[i] = s;
-                _seenVersions[i] = v;
-            }
-            else
-            {
-                _seenSources.Add(s);
-                _seenVersions.Add(v);
-            }
+            var now = (s, s.LabelVersion);
+            if (i == _seen.Count) _seen.Add(now);
+            else if (_seen[i] != now) _seen[i] = now;
+            else continue;
             changed = true;
         }
-        if (_seenSources.Count > n)
-        {
-            _seenSources.RemoveRange(n, _seenSources.Count - n);
-            _seenVersions.RemoveRange(n, _seenVersions.Count - n);
-        }
+        _seen.RemoveRange(n, _seen.Count - n);
         return changed;
     }
 
-    // Marks every offered pair live and queues the new ones (and those whose
-    // priority rose since they were left out), Distress first, then Danger,
-    // then the rest in source order; then sweeps what no source offers.
+    // Marks every offered pair live, in source order, and queues the new ones
+    // and those whose priority rose since they were left out; then sweeps
+    // what no source offers.
     private void Scan()
     {
         _slots.BeginScan(++_generation);
@@ -474,32 +462,16 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         bool any = false;
         for (int i = 0; i < n && !any && _texture == QuadRecord.GlyphTexture; i++) any = SourceAt(i).LabelCandidates.Length > 0;
         for (var look = LabelLook.Name; any && (int)look < LabelLookSet.FirstOfMap; look++) Visit(PillText(look), look, LabelPriority.Distress, pill: true);
-        for (int i = 0; i < n; i++) VisitPrefix(SourceAt(i), LabelPriority.Distress);
-        for (int i = 0; i < n; i++) VisitPrefix(SourceAt(i), LabelPriority.Danger);
         for (int i = 0; i < n; i++)
         {
-            var s = SourceAt(i);
-            var candidates = s.LabelCandidates;
-            int prefix = LabelLayout.DangerPrefix(s, candidates.Length);
+            var candidates = SourceAt(i).LabelCandidates;
             for (int j = 0; j < candidates.Length; j++)
             {
                 ref readonly var c = ref candidates[j];
-                if (j < prefix && c.Priority.IsNeverDropped()) continue;
                 Visit(c.Text, c.Look, c.Priority, pill: false);
             }
         }
         Sweep();
-    }
-
-    private void VisitPrefix(ILabelSource source, LabelPriority priority)
-    {
-        var candidates = source.LabelCandidates;
-        int prefix = LabelLayout.DangerPrefix(source, candidates.Length);
-        for (int j = 0; j < prefix; j++)
-        {
-            ref readonly var c = ref candidates[j];
-            if (c.Priority == priority) Visit(c.Text, c.Look, priority, pill: false);
-        }
     }
 
     // A pill's key: the empty text for a one-line look, an empty second line
@@ -704,20 +676,16 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         // At the size it was tried at: the renderer is not asked again.
         Compact(packed);
         // The labels just taken in now hold slots, so a repack in the new
-        // order may take in more of those still out: an alarm in this frame.
-        // It ends: only one that leaves fewer alarms out compacts again at once.
-        if (missed.AnyUrgent) ConsiderRoom();
-        else if (missed.All > 0) _room.TryAgain();
+        // order may take in more of those still out: an alarm in this frame,
+        // any other at the end of the hold. It ends: only one that leaves
+        // fewer alarms out compacts again at once.
+        if (missed.All > 0) ConsiderRoom();
     }
 
     /// <summary>Whether a repack tried now would compact, regardless of
     /// intervals; for tests that check no such state is left at rest.
     /// Changes nothing.</summary>
-    internal bool RepackWouldTakeMore()
-    {
-        var waiting = _slots.Waiting(Entries);
-        return waiting.All > 0 && _slots.Trial(Entries, waiting, out _) is not null;
-    }
+    internal bool RepackWouldTakeMore() => _slots.Trial(Entries, _slots.Waiting(Entries), out _) is not null;
 
     /// <summary>Whether a Distress label waits that a repack tried now would
     /// take in, or a Danger one while every Distress and Danger label fits;
@@ -902,10 +870,9 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         _entries[e.Index] = moved;
         moved.Index = e.Index;
         _entries.RemoveAt(last);
-        if (e.Pill && ReferenceEquals(_pills[(int)e.Look], e)) _pills[(int)e.Look] = null;
+        if (ReferenceEquals(_pills[(int)e.Look], e)) _pills[(int)e.Look] = null;
         e.Text = "";
         e.W = e.H = 0;
-        e.Pill = false;
         e.Queued = false;
         e.LeftOut = false;
         e.EmptyMeasures = 0;

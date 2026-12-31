@@ -103,6 +103,9 @@ public class FrameStagesTests
         await Assert.That(() => stages.Run(FramePhase.Tiles, 0)).Throws<InvalidOperationException>();
         // A stage that threw leaves the registry usable.
         await Assert.That(stages.Remove(FramePhase.Tiles, meddler)).IsTrue();
+        var joiner = new ActionStage(_ => stages.Add(FramePhase.Layers, meddler));
+        stages.Add(FramePhase.Tiles, joiner);
+        await Assert.That(() => stages.Run(FramePhase.Tiles, 0)).Throws<InvalidOperationException>();
         await Assert.That(stages.Remove(FramePhase.Layers, stage)).IsTrue();
         await Assert.That(stages.Remove(FramePhase.Layers, stage)).IsFalse();
     }

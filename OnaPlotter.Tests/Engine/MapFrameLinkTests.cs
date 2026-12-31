@@ -424,4 +424,31 @@ public class MapFrameLinkTests
         frame.Tick(30_216);
         await Assert.That(frame.NextWakeMs).IsEqualTo(60_000.0);
     }
+
+    [Test]
+    public async Task GoingOffline_IsNewsOfTrouble_ForWhatIsPending()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        var sent = r.Sink.Requests.ToList();
+        r.Frame.OnTileLoaded(sent[0].Id, 256, 256, 100);
+        for (int i = 1; i < OriginLinks.OfflineAfterFailures; i++) r.Frame.OnTileFailed(sent[i].Id, 0, 100);
+        long version = r.Frame.TroubleVersion;
+        r.Frame.OnTileFailed(sent[OriginLinks.OfflineAfterFailures].Id, 0, 100);
+
+        await Assert.That(r.Frame.TroubleVersion).IsNotEqualTo(version);
+        await Assert.That(r.Frame.WaitingTiles).IsEqualTo(OriginLinks.OfflineAfterFailures);
+        // A tile that is here has none; one never asked in vain may not come.
+        await Assert.That(r.Frame.HasTrouble(sent[0].Key)).IsFalse();
+        await Assert.That(r.Frame.HasTrouble(sent[^1].Key)).IsTrue();
+    }
+
+    [Test]
+    public async Task Offline_NoRingIsOwed_SoNoneIsWaitedFor()
+    {
+        var (r, _) = Offline(100);
+        r.Cam.PanByScreen(20_000, 0);
+        r.Frame.Tick(1000, cameraBusy: true);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(30_000.0);
+    }
 }

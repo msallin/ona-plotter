@@ -96,8 +96,8 @@ public sealed class MapLifetime
     /// with its label atlas (<see cref="Glyphs"/>) when
     /// <paramref name="placesLabels"/>, mounts it into
     /// <paramref name="elementId"/>, runs <paramref name="attach"/> (the
-    /// facade's view, layers, stages and events) and asks for the first
-    /// frame. Returns the engine, or null when there is no renderer or the
+    /// facade's view, layers, stages and events); the mount has asked for the
+    /// first frame. Returns the engine, or null when there is no renderer or the
     /// start failed (logged, the renderer let go), both raising
     /// <see cref="IMapEngineHealth.Failed"/>, or when the page already left.
     /// </summary>
@@ -130,7 +130,6 @@ public sealed class MapLifetime
             glyphs?.Attach(host);
             host.Mount(elementId);
             attach(host);
-            host.RequestFrame();
             // Last: a start that fails has no watch to end.
             _visibilityWatch = _visibility.Watch(host.SetPageHidden);
             return host;

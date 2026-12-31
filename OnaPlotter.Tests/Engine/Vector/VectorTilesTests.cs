@@ -4,6 +4,7 @@ using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Engine.Vector;
 
@@ -287,6 +288,52 @@ public class VectorTilesTests
 
         tile.DrawAt(new PlacedTile(id, id.X), 50, OsmBaseStyle.NightPalette);
         await Assert.That(scene.InDrawOrder()[0].Vertices.SequenceEqual(before)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Tile_Is_Recoloured_From_The_Palettes_First_Colour_On()
+    {
+        var builder = Build(new MvtWriter().Layer("water", l => l.Polygon([TestRings.Rect(100, 100, 900, 900)], ("class", "lake"))).ToArray());
+        var was = new StylePalette([OsmBaseStyle.LightPalette.Water]);
+        var becomes = new StylePalette([new Rgba(0, 200, 0, 255)]);
+        var scene = new SceneBuffers();
+        var id = new TileId(8, 132, 90);
+        var tile = new VectorTileBatches(scene, SceneSlot.BaseCharts, TileFeatures.None);
+        tile.Fill(id, builder, 50, was);
+
+        tile.DrawAt(new PlacedTile(id, id.X), 50, becomes);
+
+        var records = IndexedTriangles.Vertices(scene.InDrawOrder()[0].Vertices.ToArray()).ToArray();
+        var colors = records.Chunk(TriangleVertex.Floats).Select(v => BitConverter.SingleToInt32Bits(v[TriangleVertex.Color])).Distinct();
+        await Assert.That(colors).Contains(becomes.Packed[0]);
+        await Assert.That(colors).DoesNotContain(0);
+    }
+
+    [Test]
+    public async Task A_World_Copy_Comes_Goes_And_Comes_Again()
+    {
+        var builder = Build(Coast());
+        var scene = new SceneBuffers();
+        var id = new TileId(8, 132, 90);
+        var tile = new VectorTileBatches(scene, SceneSlot.BaseCharts, TileFeatures.None);
+        tile.Fill(id, builder, 50, OsmBaseStyle.DarkPalette);
+        var drawn = new List<int>();
+
+        foreach (int copies in new[] { 1, 2, 1, 2, 2 })
+        {
+            for (int i = 0; i < copies; i++) tile.DrawAt(new PlacedTile(id, id.X + i * 256), 50, OsmBaseStyle.DarkPalette);
+            tile.EndPass();
+            drawn.Add(scene.InDrawOrder().Length);
+        }
+
+        // The same pass again changes nothing in the scene.
+        scene.TakeChanges();
+        for (int i = 0; i < 2; i++) tile.DrawAt(new PlacedTile(id, id.X + i * 256), 50, OsmBaseStyle.DarkPalette);
+        tile.EndPass();
+        await Assert.That(scene.TakeChanges().IsEmpty).IsTrue();
+
+        int one = drawn[0];
+        await Assert.That(drawn).IsEquivalentTo([one, 2 * one, one, 2 * one, 2 * one], CollectionOrdering.Matching);
     }
 
     [Test]

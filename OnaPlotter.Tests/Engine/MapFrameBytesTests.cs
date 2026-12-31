@@ -286,14 +286,28 @@ public class MapFrameBytesTests
         var visible = r.Take()[0].Key;
         await Assert.That(() => r.Frame.Restore(visible, 1000, out _)).Throws<InvalidOperationException>();
         r.Frame.AddChart(Seamark, new ChartTileSource(1, 18, 0), 0, "images");
+        r.Frame.OnTileLoaded(999, 1000, r.Now);
         r.Frame.Invalidate();
         await Assert.That(r.Frame.Restore(visible with { Source = OsmV2 }, 1000, out _)).IsFalse();
         await Assert.That(r.Frame.Restore(visible with { Source = Seamark }, 1000, out _)).IsFalse();
         await Assert.That(r.Frame.Restore(visible, Budget, out _)).IsTrue();
         // Out of view, and nothing left for it.
-        await Assert.That(r.Frame.Restore(new TileKey(Osm, new TileId(8, 0, 0)), 1000, out _)).IsFalse();
+        await Assert.That(r.Frame.Restore(new TileKey(Osm, new TileId(8, 0, 0)), 1000, out int evicted)).IsFalse();
+        await Assert.That(r.Sink.Freed).IsEquivalentTo([999, evicted]);
         await Assert.That(r.Frame.StateOf(visible)).IsEqualTo(TileState.Loaded);
         r.Tick();
         await Assert.That(() => r.Frame.Restore(visible, 1000, out _)).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task A_File_That_Came_Before_A_Lost_Context_Says_Nothing_Of_The_Next_Request()
+    {
+        var r = new Rig();
+        foreach (var (id, _) in r.Take()) r.Frame.OnTileArrived(id, out _, r.Now);
+        r.Frame.Invalidate();
+        r.Tick();
+        var again = r.Take();
+        r.Frame.OnNetworkOnline(r.Now);
+        await Assert.That(r.Sink.Cancelled).IsEquivalentTo(again.Select(q => q.Id));
     }
 }
