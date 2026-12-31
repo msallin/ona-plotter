@@ -10,7 +10,9 @@
 
 @if (_tipOpen)
 {
-    <div class="touch-coachmark" @onclick="DismissTipAsync">
+    @* The empty handler: WebKit makes mouse events of a tap only for an element
+       with a handler of its own, and Blazor's are not. *@
+    <div class="touch-coachmark" onmousedown="" @onclick="DismissTipAsync">
         <HoldsChart />
         <span>Tip: long-press the map for options</span>
     </div>
