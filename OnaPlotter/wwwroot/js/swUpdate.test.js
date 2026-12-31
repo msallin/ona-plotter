@@ -73,6 +73,13 @@ function dotNet() {
 
 const watch = (ref, container) => watchForUpdate(ref, 'OnUpdateReady', 'OnInstallFailed', container);
 
+describe('before the page has found its worker', () => {
+    it('a check and an update do nothing', async () => {
+        await assert.doesNotReject(poll('b1'));
+        assert.equal(applyUpdate(new FakeContainer(undefined), () => {}), false);
+    });
+});
+
 describe('watchForUpdate', () => {
     it('reports no service worker when the page has none', async () => {
         assert.equal(await watch(dotNet(), undefined), false);
@@ -122,11 +129,19 @@ describe('watchForUpdate', () => {
         await watch(ref, container);
         container.dispatchEvent(new MessageEvent('message', { data: { type: 'INSTALL_FAILED', reason: 'QuotaExceededError' } }));
         container.dispatchEvent(new MessageEvent('message', { data: { type: 'something-else' } }));
+        container.dispatchEvent(new MessageEvent('message', { data: null }));
         assert.deepEqual(ref.calls, [['OnInstallFailed', 'QuotaExceededError']]);
     });
 });
 
 describe('poll', () => {
+    it('asks for nothing while the host has no new build', async () => {
+        const reg = new FakeRegistration();
+        await watch(dotNet(), new FakeContainer(reg));
+        await poll(null);
+        assert.equal(reg.updates, 0);
+    });
+
     it('reports a build that started waiting without an event the page saw', async () => {
         // Each UpdateChecker tick re-checks reg.waiting.
         const ref = dotNet();
@@ -135,7 +150,6 @@ describe('poll', () => {
         reg.waiting = new FakeWorker('installed');
         await poll(null);
         assert.deepEqual(ref.calls, [['OnUpdateReady']]);
-        assert.equal(reg.updates, 0, 'no fetch without a new build on the host');
     });
 
     it('asks for the new worker while the host has a new build and none waits', async () => {
@@ -209,6 +223,19 @@ describe('poll', () => {
         assert.equal(reg.updates, 6, 'as after the first and the second failure of one build');
     });
 
+    it('counts no failure when the build it installed takes over or goes', async () => {
+        const reg = new FakeRegistration();
+        reg.onUpdate = () => reg.install();
+        await watch(dotNet(), new FakeContainer(reg));
+        await poll('b1');
+        // Another tab switched to it.
+        const worker = reg.waiting;
+        reg.waiting = null;
+        for (const state of ['activating', 'activated', 'redundant']) worker.become(state);
+        await poll('b1');
+        assert.equal(reg.updates, 2);
+    });
+
     it('counts an install the page did not start', async () => {
         // Another tab's, or the browser's own check.
         const { reg } = await failing();
@@ -250,6 +277,26 @@ describe('stopWatching', () => {
         await poll('b1');
         assert.deepEqual(ref.calls, []);
         assert.equal(installing.state, 'installed');
+    });
+
+    it('a page that watches again hears each event once, and retries from the start', async () => {
+        const [gone, ref] = [dotNet(), dotNet()];
+        const reg = new FakeRegistration();
+        const container = new FakeContainer(reg);
+        await watch(gone, container);
+        reg.startInstall();
+        await poll('b1');
+        reg.failInstall();
+        reg.startInstall();
+        await watch(ref, container);
+        container.dispatchEvent(new MessageEvent('message', { data: { type: 'INSTALL_FAILED', reason: 'TypeError' } }));
+        reg.failInstall();
+        assert.deepEqual(gone.calls, []);
+        assert.deepEqual(ref.calls, [['OnInstallFailed', 'TypeError']]);
+
+        // One failure counted: the next check asks again.
+        await poll('b1');
+        assert.equal(reg.updates, 1);
     });
 
     it('drops a callback C# rejects instead of leaving it unhandled', async () => {
@@ -342,7 +389,7 @@ describe('requestPersistentStorage', () => {
     it('reports a browser without the API or one that throws as unsupported', async () => {
         assert.equal(await requestPersistentStorage(undefined), 'unsupported');
         assert.equal(await requestPersistentStorage({}), 'unsupported');
-        assert.equal(await requestPersistentStorage({ persist: async () => { throw new Error('nope'); } }),
+        assert.equal(await requestPersistentStorage({ persisted: async () => false, persist: async () => { throw new Error('nope'); } }),
             'unsupported');
     });
 });

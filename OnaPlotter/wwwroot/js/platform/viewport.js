@@ -50,23 +50,21 @@ export function focusWrapTarget(focusables, active, back) {
     return null;
 }
 
-const trapped = new WeakSet();
+function keepTabInside(ev) {
+    if (ev.key !== 'Tab') return;
+    const focusables = Array.from(ev.currentTarget.querySelectorAll(FOCUSABLE));
+    const target = focusWrapTarget(focusables, document.activeElement, ev.shiftKey);
+    if (target === null) return;
+    ev.preventDefault();
+    target.focus();
+}
 
 // Keeps Tab / Shift+Tab inside `panel` (an aria-modal dialog; browsers
 // don't trap focus for that attribute). Runs as a native keydown
 // listener because only a synchronous handler can preventDefault the
 // browser's own Tab move; a Blazor round-trip arrives after focus has
-// already left. Idempotent per element; the listener goes away with the
-// element when the dialog is removed from the DOM.
-export function attachFocusTrap(panel, doc = globalThis.document) {
-    if (!panel || trapped.has(panel)) return;
-    trapped.add(panel);
-    panel.addEventListener('keydown', ev => {
-        if (ev.key !== 'Tab') return;
-        const focusables = Array.from(panel.querySelectorAll(FOCUSABLE));
-        const target = focusWrapTarget(focusables, doc.activeElement, ev.shiftKey);
-        if (target === null) return;
-        ev.preventDefault();
-        target.focus();
-    });
+// already left. Idempotent: the panel knows the listener by its function. It
+// goes away with the element when the dialog is removed from the DOM.
+export function attachFocusTrap(panel) {
+    panel?.addEventListener('keydown', keepTabInside);
 }

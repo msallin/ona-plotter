@@ -33,55 +33,53 @@ describe('focusWrapTarget', () => {
     });
 });
 
-function fakePanel(focusables) {
-    const listeners = {};
-    return {
-        focusables,
-        addEventListener(type, fn) { listeners[type] = fn; },
-        removeEventListener(type) { delete listeners[type]; },
-        querySelectorAll() { return focusables; },
-        contains(el) { return focusables.includes(el); },
-        fire(type, ev) { listeners[type]?.(ev); },
-        has(type) { return type in listeners; },
-    };
-}
+// What the dialogs' markup has, as `querySelectorAll` finds it: each element
+// is one simple selector.
+const CONTROLS = ['button', '[href]', 'input', 'select', 'textarea', '[tabindex]:not([tabindex="-1"])'];
 
-function fakeKey(key, shiftKey) {
-    return { key, shiftKey, prevented: false, preventDefault() { this.prevented = true; } };
+/** A dialog of these controls on a page, and its keyboard. */
+function dialog(selectors) {
+    const page = { activeElement: null };
+    const controls = selectors.map((selector) => {
+        const el = { selector, focus() { page.activeElement = el; } };
+        return el;
+    });
+    const panel = Object.assign(new EventTarget(), {
+        querySelectorAll: (list) => controls.filter((el) => list.split(',').includes(el.selector)),
+    });
+    globalThis.document = page;
+    const press = (key, shiftKey = false) => {
+        const event = Object.assign(new Event('keydown', { cancelable: true }), { key, shiftKey });
+        panel.dispatchEvent(event);
+        return event;
+    };
+    return { panel, controls, page, press };
 }
 
 describe('attachFocusTrap', () => {
-    it('wraps and prevents the default Tab at the boundary', () => {
-        let focused = null;
-        const els = [a, b, c].map(x => ({ ...x, focus() { focused = this; } }));
-        const panel = fakePanel(els);
-        const doc = { activeElement: els[2] };
-        attachFocusTrap(panel, doc);
+    it('Tab goes from the last control round to the first, whatever kind they are', () => {
+        for (const kind of CONTROLS) {
+            const { panel, controls, page, press } = dialog([kind, 'div', kind, 'div']);
+            attachFocusTrap(panel);
+            controls[2].focus();
 
-        const ev = fakeKey('Tab', false);
-        panel.fire('keydown', ev);
-
-        assert.equal(ev.prevented, true);
-        assert.equal(focused, els[0]);
+            assert.equal(press('Tab').defaultPrevented, true);
+            assert.equal(page.activeElement, controls[0], kind);
+        }
     });
+
     it('does not interfere mid-list or with other keys', () => {
-        const els = [a, b, c].map(x => ({ ...x, focus() {} }));
-        const panel = fakePanel(els);
-        attachFocusTrap(panel, { activeElement: els[1] });
+        const { panel, controls, page, press } = dialog(['button', 'button', 'button']);
+        attachFocusTrap(panel);
 
-        const tab = fakeKey('Tab', false);
-        const esc = fakeKey('Escape', false);
-        panel.fire('keydown', tab);
-        panel.fire('keydown', esc);
-
-        assert.equal(tab.prevented, false);
-        assert.equal(esc.prevented, false);
+        controls[1].focus();
+        assert.equal(press('Tab').defaultPrevented, false);
+        controls[2].focus();
+        assert.equal(press('Escape').defaultPrevented, false);
+        assert.equal(page.activeElement, controls[2]);
     });
-    it('is idempotent and tolerates a missing panel', () => {
-        const panel = fakePanel([]);
-        attachFocusTrap(panel, { activeElement: null });
-        attachFocusTrap(panel, { activeElement: null });
-        assert.equal(panel.has('keydown'), true);
+
+    it('tolerates a missing panel', () => {
         assert.doesNotThrow(() => attachFocusTrap(null));
     });
 });

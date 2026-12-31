@@ -31,6 +31,8 @@ test('a paste replaces the whole field', () => {
     replaceOnPaste(input);
     input.dispatchEvent(new Event('paste'));
     assert.equal(input.selected, true);
+    // A dialog closed meanwhile has no field any more.
+    assert.doesNotThrow(() => replaceOnPaste(null));
 });
 
 test('the field gets the focus unless the helm has gone on to another control', t => {
