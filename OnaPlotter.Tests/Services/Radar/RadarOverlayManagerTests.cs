@@ -1364,6 +1364,25 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    public async Task Provisional_Capabilities_Of_A_Followed_Radar_Are_Asked_Again_By_The_Poll()
+    {
+        // Nothing else would ask: a steady radar says nothing on the stream,
+        // and no list is read for one the stream follows.
+        var r = NewRig();
+        r.Api.CapsByRadar["nav1"] = new RadarCapabilities();
+        r.Store.ApplyPower("nav1", 1);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Api.CapsByRadar.Remove("nav1");
+
+        await PollTick(r, 1);
+
+        await Assert.That(RadarCapabilitiesCache.IsProvisional(r.Mgr.Capabilities["nav1"]!)).IsFalse();
+        page.Cancel();
+    }
+
+    [Test]
     public async Task Sparse_Spokes_Flag_Flows_From_Capabilities()
     {
         var r = NewRig();
