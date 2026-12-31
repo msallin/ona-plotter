@@ -14,7 +14,7 @@ namespace OnaPlotter.Utilities;
 /// kinks.</para>
 ///
 /// <para>Coordinates are projected to local metres via an equi-
-/// rectangular projection anchored at the first point. At the
+/// rectangular projection at the latitude of the first point. At the
 /// typical sailing scale (under a few hundred nm) the reported
 /// perpendicular distance is within ~0.5 % of the true great-circle
 /// value; for a 10 m tolerance the projection error is well below
@@ -51,23 +51,21 @@ public static class RouteSimplify
 
         // Project lat/lon to a local Cartesian frame in metres so RDP's
         // perpendicular-distance check reduces to a planar cross-product.
-        // Anchor at the first point's latitude; cos(lat) shrinks the lon
+        // cos of the first point's latitude shrinks the lon
         // scale to match the meridional one at that parallel.
-        double lat0 = latLon[0][0];
-        double lon0 = latLon[0][1];
-        double cosLat = Math.Cos(lat0 * GeoMath.DegToRad);
+        double cosLat = Math.Cos(latLon[0][0] * GeoMath.DegToRad);
 
         // Longitudes are unwrapped point-to-point (each step taken the
         // short way round) so a track crossing the antimeridian stays
         // continuous instead of jumping ~360 degrees in the projection.
         var xs = new double[n];
         var ys = new double[n];
-        double lon = lon0;
+        double lon = latLon[0][1];
         for (int i = 0; i < n; i++)
         {
             if (i > 0) lon += GeoMath.LongitudeDelta(latLon[i - 1][1], latLon[i][1]);
-            xs[i] = (lon - lon0) * cosLat * GeoMath.MetersPerDegree;
-            ys[i] = (latLon[i][0] - lat0) * GeoMath.MetersPerDegree;
+            xs[i] = lon * cosLat * GeoMath.MetersPerDegree;
+            ys[i] = latLon[i][0] * GeoMath.MetersPerDegree;
         }
 
         var keep = new bool[n];
@@ -115,8 +113,6 @@ public static class RouteSimplify
     private static int FarthestBeyondTolerance(
         double[] xs, double[] ys, int start, int end, double tolSq)
     {
-        if (end - start < 2) return -1;
-
         double sx = xs[start], sy = ys[start];
         double ex = xs[end], ey = ys[end];
         double dx = ex - sx, dy = ey - sy;

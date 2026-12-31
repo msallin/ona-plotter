@@ -56,6 +56,8 @@ public class TemporaryRouteCopyTests
             end: 1, next: 1);
 
         await Assert.That((string)copy["name"]!).IsEqualTo("Route → WP 2");
+        await Assert.That((string)copy["description"]!).IsEqualTo("");
+        await Assert.That((string)copy["feature"]!["type"]!).IsEqualTo("Feature");
         await Assert.That(Names(copy)).IsEquivalentTo(["WP1", "WP2"]);
     }
 
@@ -116,6 +118,17 @@ public class TemporaryRouteCopyTests
         var first = Route(Copy(Route(DaySail), end: 3, next: 1, legStart: (47.05, 8.3)).ToJsonString(), "c1");
 
         await Assert.That((string)Copy(first, end: 2, next: 1)["name"]!).IsEqualTo("Day sail → WP 3");
+    }
+
+    [Test]
+    public async Task A_Copy_The_Helm_Made_Their_Own_Is_Copied_Under_Its_Own_Name()
+    {
+        var mine = Copy(Route(DaySail), end: 3, next: 1);
+        mine["name"] = "Mine";
+
+        var copy = Route(Copy(Route(mine.ToJsonString(), "c1"), end: 2, next: 1).ToJsonString(), "c2");
+
+        await Assert.That((TemporaryRoute.SourceNameOf(copy), TemporaryRoute.SourceIdOf(copy))).IsEqualTo(("Mine", "c1"));
     }
 
     /// <summary>Written anew by a server or a client, but not changed.</summary>

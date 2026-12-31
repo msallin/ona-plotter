@@ -154,13 +154,6 @@ public sealed class ActiveRouteController(
         }
     }
 
-    /// <summary>Forgets what was drawn of the active route.</summary>
-    private void ForgetDrawing()
-    {
-        _drawn = null;
-        _labels.Forget();
-    }
-
     /// <summary>No press resolves on what is drawn until it is drawn
     /// anew.</summary>
     private void MarkOutdated() => _drawn = _drawn is { } drawn ? drawn with { IsCurrent = false } : null;
@@ -170,9 +163,7 @@ public sealed class ActiveRouteController(
     private void TurnRoute()
     {
         _geometry.Turn();
-        if (_geometry.Points is null) return;
-        MarkOutdated();
-        _clearDue = true;
+        if (_geometry.Points is not null) _clearDue = true;
     }
 
     /// <summary>Takes a change to, or the removal of, a route without drawing
@@ -298,7 +289,6 @@ public sealed class ActiveRouteController(
             // A retry that failed again changed nothing, and redrawing the
             // same geometry would make the route blink on every retry.
             if (!fetched && !applyDue && !_redrawDue && !_clearDue && !IsLegChanged(data)) return;
-            _redrawDue = true;
             // The replaced geometry of a route that stayed active.
             if (fetched && replaces) ClearActiveOverlay();
         }
@@ -326,7 +316,7 @@ public sealed class ActiveRouteController(
         // replacement geometry has arrived, so a failed fetch doesn't leave
         // the helm with no route on the chart. A route change or deactivation
         // clears straight away: the old drawing is the wrong route.
-        if (routeChanged) ForgetDrawing();
+        if (routeChanged) _drawn = null;
         else MarkOutdated();
         // Geometry still held is of this route: what is drawn of it stays
         // through the fetch, and the draw makes up for a failed clear.
@@ -348,7 +338,7 @@ public sealed class ActiveRouteController(
         bool held = _geometry.Points is not null;
         bool isNew = _geometry.Adopt(answer);
         bool isLost = held && _geometry.Points is null;
-        if (isNew || isLost) ForgetDrawing();
+        if (isNew || isLost) _drawn = null;
         if (isLost) ClearActiveOverlay();
         return isNew;
     }

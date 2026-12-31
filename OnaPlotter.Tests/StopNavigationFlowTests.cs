@@ -170,6 +170,8 @@ public class StopNavigationFlowTests
         bool inProgress = rig.Flow.StopInProgress;
         var second = rig.Flow.RequestStopAsync();
         bool refusedAtOnce = second.IsCompleted;
+        // Told while the request is out, for the course to be dimmed.
+        await Assert.That(rig.ChangedCount).IsEqualTo(1);
         rig.Gate.SetResult();
 
         await Assert.That(inProgress).IsTrue();
@@ -191,6 +193,8 @@ public class StopNavigationFlowTests
         await Assert.That(failed.ErrorMessage).IsEqualTo("server offline");
         await Assert.That(failed.CanUndo).IsFalse();
         await Assert.That(rig.Flow.StopInProgress).IsFalse();
+        // Request out, then over: the dim goes with it.
+        await Assert.That(rig.ChangedCount).IsEqualTo(2);
 
         rig.ClearResult = ApiResult.Ok;
         await Assert.That((await rig.Flow.RequestStopAsync()).Outcome).IsEqualTo(StopNavigationOutcome.Stopped);
@@ -389,6 +393,20 @@ public class StopNavigationFlowTests
     }
 
     [Test]
+    public async Task Stop_Counts_The_Settle_Window_From_When_The_Course_Went()
+    {
+        using var rig = await StoppedPointAsync();
+        double settle = StopNavigationFlow.ClearSettle.TotalSeconds;
+
+        rig.Advance(settle * 0.8);
+        rig.None();
+        rig.Advance(settle * 0.3);
+        rig.None();
+
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
+    }
+
+    [Test]
     public async Task Stop_Confirms_Only_Once_The_Course_Stayed_Absent_For_The_Settle_Window()
     {
         // Boundary: just under the window the stop still waits, at the
@@ -436,6 +454,10 @@ public class StopNavigationFlowTests
         rig.Advance(0.6);
         rig.Point(54.6, 11.3);
         await Assert.That(rig.Flow.StopInProgress).IsTrue();
+        // Gone again, it has to stay away for a window of its own.
+        rig.None();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
+        rig.Point(54.6, 11.3);
 
         rig.Advance(5);
         rig.Point(54.6, 11.3);
@@ -535,6 +557,20 @@ public class StopNavigationFlowTests
         rig.Route(R1, 54.6, 11.3, 1);
 
         await Assert.That(rig.Warnings).IsEmpty();
+        await Assert.That(rig.Flow.StopInProgress).IsTrue();
+    }
+
+    [Test]
+    public async Task Stop_Course_Back_As_The_Link_Drops_Ends_The_Absence()
+    {
+        using var rig = await StoppedPointAsync();
+        rig.None();
+        rig.Client.Disconnect();
+        rig.Point(54.6, 11.3);
+        rig.Advance(StopNavigationFlow.ClearSettle.TotalSeconds);
+
+        rig.None();
+
         await Assert.That(rig.Flow.StopInProgress).IsTrue();
     }
 
@@ -765,10 +801,13 @@ public class StopNavigationFlowTests
         answers[0].SetResult(first ? ApiResult.Ok : ApiResult.Fail("refused"));
         await older;
         await Assert.That(rig.Flow.StopInProgress).IsFalse();
+        int told = rig.ChangedCount;
         answers[1].SetResult(second ? ApiResult.Ok : ApiResult.Fail("refused"));
         await newer;
 
         await Assert.That(rig.Flow.StopInProgress).IsEqualTo(isBack);
+        // A stop that is back is told to those who show it.
+        await Assert.That(rig.ChangedCount > told).IsEqualTo(isBack);
     }
 
     [Test]

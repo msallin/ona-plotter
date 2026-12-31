@@ -36,7 +36,8 @@ public class RouteApiTests
     {
         var (api, _) = Counting(body);
 
-        await Assert.That((await api.GetGeometryAsync("/resources/routes/r1")).IsUnreadable).IsTrue();
+        var geometry = await api.GetGeometryAsync("/resources/routes/r1");
+        await Assert.That((geometry.IsUnreadable, geometry.Error)).IsEqualTo((true, "route without readable points"));
     }
 
     [Test]
@@ -50,18 +51,31 @@ public class RouteApiTests
 
         await Assert.That((created.Outcome, saved.Outcome, requests()))
             .IsEqualTo((WriteOutcome.Refused, WriteOutcome.Refused, 0));
+        await Assert.That(saved.Error).IsEqualTo("a route needs at least 2 waypoints");
+    }
+
+    [Test]
+    public async Task AWaypointOffTheChart_IsNotSaved()
+    {
+        var (api, requests) = Counting();
+        var stored = Stored("""{ "feature": { "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }""");
+
+        var saved = await api.UpdateAsync(stored, new([[47, 8], [91, 9]], null, [[[47, 8], [48, 9]]]));
+
+        await Assert.That((saved.Error, requests())).IsEqualTo(("a waypoint of it is not on the chart", 0));
     }
 
     [Test]
     public async Task ARouteWithoutAnId_IsNotWritten()
     {
         var (api, requests) = Counting();
-        var stored = Stored("""{ "feature": { "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }""");
-        stored.Id = "";
+        // Read from a body, which carries no id of its own.
+        var stored = ResourceNormalizer.ReadRoute(JsonElement.Parse(
+            """{ "feature": { "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }"""))!;
 
         var saved = await api.UpdateAsync(stored, new(null, null, [], Name: "New"));
 
-        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Refused, 0));
+        await Assert.That((saved.Error, requests())).IsEqualTo(("route id required", 0));
     }
 
     [Test]
@@ -85,7 +99,20 @@ public class RouteApiTests
 
         var saved = await api.UpdateAsync(stored, new(null, null, [], Name: "New", KnownNames: ["Old"]));
 
-        await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Changed, 0));
+        await Assert.That((saved.Outcome, saved.Error, requests()))
+            .IsEqualTo((WriteOutcome.Changed, "another client renamed it", 0));
+    }
+
+    // The name it had when the edit began: none.
+    [Test]
+    public async Task ARouteStillWithoutAName_TakesOne()
+    {
+        var (api, requests) = Counting();
+        var stored = Stored("""{ "feature": { "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }""");
+
+        var saved = await api.UpdateAsync(stored, new(null, null, [], Name: "New", KnownNames: [""]));
+
+        await Assert.That((saved.Success, requests())).IsEqualTo((true, 1));
     }
 
     [Test]

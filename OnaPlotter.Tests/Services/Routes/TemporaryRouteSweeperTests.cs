@@ -239,6 +239,60 @@ public class TemporaryRouteSweeperTests
         await Assert.That(_server.Changes).IsEquivalentTo(["PUT route copy"]);
     }
 
+    /// <summary>The server alone tells that it is followed, and so again that
+    /// it no longer is.</summary>
+    [Test]
+    public async Task A_Copy_The_Server_Says_Is_Followed_Waits_The_Ten_Minutes_Anew()
+    {
+        StoreCopy("copy");
+        using var ona = await Plotter.OnAsync(_server, _time);
+        _server.IsStreamBehind = true;
+        _server.Follow("copy", 1);
+        await PassMinutesAsync(11, ona);
+        _server.Go(null);
+
+        await PassMinutesAsync(10, ona);
+        await Assert.That(_server.Changes).IsEmpty();
+
+        await PassMinutesAsync(1, ona);
+        await Assert.That(_server.Changes).IsEquivalentTo(["DELETE route copy"]);
+    }
+
+    [Test]
+    public async Task A_Delete_The_Server_Fails_Is_Tried_Again_At_The_Next_Look()
+    {
+        StoreCopy("copy");
+        using var ona = await Plotter.OnAsync(_server, _time);
+        bool failed = false;
+        _server.Before = name => name.StartsWith("DELETE") && !failed && (failed = true)
+            ? new(HttpStatusCode.InternalServerError) : null;
+
+        await PassMinutesAsync(11, ona);
+        await Assert.That(_server.Changes).IsEmpty();
+        await PassMinutesAsync(1, ona);
+
+        await Assert.That(_server.Changes).IsEquivalentTo(["DELETE route copy"]);
+    }
+
+    /// <summary>Each would cost a request a minute.</summary>
+    [Test]
+    public async Task Neither_An_Ordinary_Route_Nor_The_Followed_Copy_Is_Asked_About()
+    {
+        StoreCopy("copy");
+        _server.Follow("copy", 1);
+        using var ona = await Plotter.OnAsync(_server, _time);
+        List<string> asked = [];
+        _server.Before = name =>
+        {
+            asked.Add(name);
+            return null;
+        };
+
+        await PassMinutesAsync(30, ona);
+
+        await Assert.That(asked).IsEmpty();
+    }
+
     [Test]
     public async Task A_Login_Without_Write_Access_Asks_Once_Per_Connection()
     {

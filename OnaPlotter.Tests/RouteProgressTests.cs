@@ -47,15 +47,12 @@ public class RouteProgressTests
     }
 
     [Test]
-    public async Task ResolveLegIndex_AnIndexWithoutPoints_IsReturned() =>
-        await Assert.That(RouteProgress.ResolveLegIndex(2, [], null, null)).IsEqualTo(2);
-
-    [Test]
-    [Arguments(null)]
-    [Arguments(-5)]
-    public async Task ResolveLegIndex_NoIndexAndNoPoints_IsNull(int? serverIndex)
+    [Arguments(2, 2)]
+    [Arguments(null, null)]
+    [Arguments(-5, null)]
+    public async Task ResolveLegIndex_WithoutPoints_OnlyAUsableIndexCounts(int? serverIndex, int? expected)
     {
-        await Assert.That(RouteProgress.ResolveLegIndex(serverIndex, [], 47.0, 8.0)).IsNull();
+        await Assert.That(RouteProgress.ResolveLegIndex(serverIndex, [], 47.0, 8.0)).IsEqualTo(expected);
     }
 
     [Test]
@@ -135,6 +132,13 @@ public class RouteProgressTests
     {
         double[][] route = [[54.0, 10.0], [54.0, 10.1], [54.1, 10.1], [54.1, 10.0], [54.0009, 10.0]];
         await Assert.That(RouteProgress.JoinIndex(route, lat, lon)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task JoinIndex_OnALegPastTheHarbourOfARoundTrip_IsThatLegsEnd()
+    {
+        double[][] route = [[47, 8], [47, 8.02], [47.02, 8.02], [47.001, 7.99], [47.001, 8.01], [46.99, 8.01], [47, 8]];
+        await Assert.That(RouteProgress.JoinIndex(route, 47.0011, 8.0)).IsEqualTo(4);
     }
 
     [Test]

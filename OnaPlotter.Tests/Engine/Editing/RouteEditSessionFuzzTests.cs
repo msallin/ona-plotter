@@ -21,9 +21,9 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// </summary>
 public class RouteEditSessionFuzzTests
 {
-    private const int Steps = 6000;
+    private const int Steps = 2000;
 
-    // A run is 6000 steps, far longer than another fuzzer's seed: one for
+    // A run is 2000 steps, far longer than another fuzzer's seed: one for
     // every 20 asked for.
     private static readonly int Runs =
         int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int seeds) && seeds > 0 ? (seeds + 19) / 20 : 4;

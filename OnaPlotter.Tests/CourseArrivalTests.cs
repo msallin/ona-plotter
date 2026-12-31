@@ -27,6 +27,16 @@ public class CourseArrivalTests
     }
 
     [Test]
+    [Arguments(0, 0, true)]
+    [Arguments(0.9e-6, 0.9e-6, true)]
+    [Arguments(1e-6, 0, false)]
+    [Arguments(0, 1e-6, false)]
+    public async Task TwoPositionsAreOneWaypoint_WithinAMillionthOfADegree(double lat, double lon, bool same)
+    {
+        await Assert.That(CourseState.IsSameWaypoint((0, 0), (lat, lon))).IsEqualTo(same);
+    }
+
+    [Test]
     public async Task AFlag_IsAnArrivalAtTheNextPoint()
     {
         var nav = To(47.4);
@@ -365,14 +375,102 @@ public class CourseArrivalTests
         await Assert.That(nav.LastArrival?.Latitude).IsEqualTo(47.4);
     }
 
+    // One flag that is still true holds it.
     [Test]
-    public async Task AnArrivalResetBeforeItsWaypointCame_IsForgotten()
+    [Arguments(null, false)]
+    [Arguments(false, false)]
+    [Arguments(true, true)]
+    public async Task AnArrivalResetBeforeItsWaypointCame_IsForgotten(bool? other, bool kept)
     {
         var nav = new NavigationData(TestClock.New());
+        if (other is { } value) nav.ApplyBool(Perpendicular, value);
         nav.ApplyBool(Arrival, true);
         nav.ApplyBool(Arrival, false);
         nav.ApplyCourseNextPointPosition(47.4, 8.5);
+        await Assert.That(nav.LastArrival is not null).IsEqualTo(kept);
+    }
+
+    [Test]
+    public async Task ACircleFlagBeforeItsWaypoint_FarFromIt_IsNoArrival()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyPosition(47.4, 8.5);
+        nav.Apply("navigation.course.arrivalCircle", 50);
+        nav.ApplyBool(Arrival, true);
+        nav.ApplyCourseNextPointPosition(47.5, 8.5);
         await Assert.That(nav.LastArrival).IsNull();
+    }
+
+    // The perpendicular of the leg before is still passed: at the new waypoint
+    // the circle flag alone does not tell which of the two it is in.
+    [Test]
+    public async Task TheCircleWithThePerpendicularStillPassed_IsNoArrivalAtAnotherWaypoint()
+    {
+        var nav = To(47.4);
+        nav.ApplyBool(Perpendicular, true);
+        nav.ApplyCourseNextPointPosition(47.5, 8.5);
+        nav.ApplyBool(Arrival, true);
+        await Assert.That(nav.LastArrival?.Latitude).IsEqualTo(47.4);
+    }
+
+    [Test]
+    public async Task WithoutACircle_AWaypointPassedIsLeftByTheDistanceItWasPassedAt()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyCourseNextPointPosition(47.4, 8.5);
+        nav.Apply(Distance, 100);
+        nav.ApplyBool(Perpendicular, true);
+        var first = nav.LastArrival;
+        nav.Apply(Distance, 1000);
+        nav.ApplyBool(Perpendicular, false);
+        nav.ApplyBool(Perpendicular, true);
+        await Assert.That(nav.LastArrival).IsNotSameReferenceAs(first);
+    }
+
+    [Test]
+    public async Task ADistanceInsideTheCircle_WithNoFlagPassed_IsNoArrival()
+    {
+        var nav = To(47.4);
+        nav.ApplyBool(Perpendicular, false);
+        nav.ApplyBool(Arrival, false);
+        nav.Apply(Distance, 10);
+        await Assert.That(nav.LastArrival).IsNull();
+    }
+
+    [Test]
+    public async Task ACircleOfNoRadius_HasNothingInsideIt()
+    {
+        var nav = ArrivedAt(47.4);
+        nav.ApplyCourseNextPointPosition(47.5, 8.5);
+        nav.Apply("navigation.course.arrivalCircle", 0);
+        nav.Apply(Distance, 0);
+        await Assert.That(nav.LastArrival?.Latitude).IsEqualTo(47.4);
+    }
+
+    [Test]
+    public async Task TheDistanceInsideTheCircle_AfterThePerpendicularFarOutside_IsAnArrival()
+    {
+        var nav = To(47.4);
+        nav.Apply(Distance, 500);
+        nav.ApplyBool(Perpendicular, true);
+        var passed = nav.LastArrival;
+        nav.Apply(Distance, 45);
+        await Assert.That(nav.LastArrival).IsNotSameReferenceAs(passed);
+    }
+
+    [Test]
+    public async Task ACourseEnded_TakesWhatWasCalculatedToItsWaypointAlong()
+    {
+        var nav = To(47.4);
+        foreach (var path in new[] { "distance", "bearingTrue", "timeToGo", "velocityMadeGood", "crossTrackError" })
+            nav.Apply($"navigation.course.calcValues.{path}", 5);
+        await Assert.That(new[] { nav.CourseNextPointDistance, nav.CourseNextPointBearing, nav.CourseNextPointTimeToGo,
+            nav.CourseNextPointVmg, nav.CrossTrackError }).DoesNotContain((double?)null);
+
+        nav.ClearCourse();
+
+        await Assert.That(new[] { nav.CourseNextPointDistance, nav.CourseNextPointBearing, nav.CourseNextPointTimeToGo,
+            nav.CourseNextPointVmg, nav.CrossTrackError }).IsEquivalentTo(new double?[5]);
     }
 
     [Test]
@@ -391,5 +489,10 @@ public class CourseArrivalTests
         if (!flagFirst) nav.ApplyBool(Arrival, true);
 
         await Assert.That(nav.LastArrival != known).IsEqualTo(isNew);
+
+        // What is known by now asks for no arrival at the waypoint after.
+        var after = nav.LastArrival;
+        nav.ApplyCourseNextPointPosition(47.6, 8.5);
+        await Assert.That(nav.LastArrival).IsSameReferenceAs(after);
     }
 }

@@ -150,13 +150,168 @@ public class AutoAdvanceServiceTests
         f.Data.EndBacklog(linkLives: false);
         f.Signalk.MarkConnectionClosed();
         f.Signalk.RaiseConnectionChanged();
-        await Settled(f);
+        Quiet(f, AutoAdvanceService.LiveSettle);
         await Assert.That(f.Course.Asked).IsEqualTo(0);
+        // The new link may send nothing.
         f.Signalk.MarkConnectionOpened();
         f.Signalk.RaiseConnectionChanged();
-        await Settled(f);
+        Quiet(f, AutoAdvanceService.Cooldown);
 
         await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)] // also with a flag still true that was acted on
+    public async Task AnArrivalAfterASilenceInTheData_IsNotActedOnAtOnce(bool flagHeld)
+    {
+        var f = await OnLeg3();
+        if (flagHeld) await Flag(f, Arrival, true);
+        Quiet(f, AutoAdvanceService.Cooldown);
+        int before = f.Course.Calls.Count;
+        // Nothing is waited for, so nothing looks at the data either.
+        Quiet(f, AutoAdvanceService.SleepGap + Step);
+        await Flag(f, Arrival, false);
+        await Flag(f, Arrival, true);
+        await Assert.That(f.Course.Calls.Count).IsEqualTo(before);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls.Count).IsEqualTo(before + 1);
+    }
+
+    [Test]
+    [Arguments(Arrival, Perpendicular)]
+    [Arguments(Perpendicular, Arrival)]
+    public async Task TheSecondFlagOfAnArrival_IsNoSecondArrival(string first, string second)
+    {
+        // The held course is still on the leg advanced from.
+        var f = await OnLeg3();
+        await Flag(f, first, true);
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Flag(f, second, true);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    [Test]
+    public async Task ArrivingAgainAtAWaypointTheHelmWentBackTo_MovesOnAgain()
+    {
+        var f = await OnLeg3();
+        await Flag(f, Arrival, true);
+        await Flag(f, Arrival, false);
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Flag(f, Arrival, true);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4", "pointIndex=4"]);
+    }
+
+    [Test]
+    public async Task APassedPerpendicular_IsNamedAsTheReasonToMoveOn()
+    {
+        var f = await OnLeg3();
+        await Flag(f, Perpendicular, true);
+
+        await Assert.That(f.Toasts.Active.Select(t => t.Message)).IsEquivalentTo(["Next waypoint (perpendicular passed)"]);
+    }
+
+    [Test]
+    public async Task AFlagLeftFromARoute_IsNothingToTellOnAGoTo()
+    {
+        var f = await OnLeg3();
+        await Flag(f, Perpendicular, true);
+        f.Data.ApplyString("navigation.course.activeRoute.href", null!);
+        f.Data.ApplyCourseNextPointPosition(10.0, 10.0);
+        await Tick(f);
+        Quiet(f, AutoAdvanceService.Cooldown);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(Warned(f)).IsFalse();
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    [Test]
+    [Arguments(3)]
+    [Arguments(4)] // another plotter was quicker
+    public async Task AFlagThatComesBackWhileTheServerIsAsked_IsNoSecondArrival(int serverIndex)
+    {
+        var (f, advance) = await Asking(ApiResult<ActiveRoutePoint?>.Ok(new(RouteA, serverIndex, false)));
+        await Flag(f, Arrival, false);
+        await Flag(f, Arrival, true);
+        await Answered(f, advance);
+        Quiet(f, AutoAdvanceService.Cooldown);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Asked).IsEqualTo(1);
+        await Assert.That(f.Course.Calls.Contains("pointIndex=4")).IsEqualTo(serverIndex == 3);
+    }
+
+    [Test]
+    public async Task ADoubtfulArrivalAtTheFinalWaypoint_IsNotReportedWhenTheServerDoesNotAnswer()
+    {
+        var f = NewFixture();
+        ActiveLeg(f.Data, index: 4, total: 5);
+        await Tick(f);
+        f.Course.Server = ApiResult<ActiveRoutePoint?>.Fail("offline");
+        // Just after a new link the flag may be of the leg just left.
+        f.Signalk.RaiseConnectionChanged();
+        await Flag(f, Arrival, true);
+        await Settled(f);
+
+        await Assert.That(f.Toasts.Active.Select(t => t.Message)).IsEquivalentTo(["Auto-advance failed: offline"]);
+    }
+
+    [Test]
+    public async Task AnArrivalCarriedToTheShortenedRoute_IsDroppedWhenTheFlagsAreReset()
+    {
+        var (f, advance) = await Asking(ApiResult<ActiveRoutePoint?>.Ok(new(EarlyEnd, 3, false)));
+        await EndEarly(f, index: 3, total: 7);
+        // The answer is so late that nothing else makes the arrival wait.
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Answered(f, advance);
+        f.Course.Server = null;
+        f.Course.Gate = new TaskCompletionSource();
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Assert.That(f.Course.Asked).IsEqualTo(2);
+        await Flag(f, Arrival, false);
+        f.Course.Gate.SetResult();
+        await Tick(f);
+
+        await Assert.That(f.Course.Calls).IsEmpty();
+    }
+
+    [Test]
+    public async Task ARetry_IsDroppedWhenTheFlagsAreResetWhileItAsks()
+    {
+        var f = await OnLeg3();
+        f.Course.Result = ApiResult.Fail("409");
+        // The request fails so late that the retry is due at once.
+        f.Course.OnSetIndex = () => f.Time.Advance(AutoAdvanceService.Cooldown);
+        await Flag(f, Arrival, true);
+        f.Course.Gate = new TaskCompletionSource();
+        Quiet(f, TimeSpan.FromSeconds(1));
+        await Assert.That(f.Course.Asked).IsEqualTo(2);
+        await Flag(f, Arrival, false);
+        f.Course.Gate.SetResult();
+        await Tick(f);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    [Test]
+    public async Task AFailureThatTakesItsTime_IsStillTriedAgain_OnASilentServer()
+    {
+        var f = await OnLeg3();
+        f.Course.Result = ApiResult.Fail("409");
+        f.Course.OnSetIndex = () =>
+        {
+            f.Course.OnSetIndex = null;
+            f.Time.Advance(TimeSpan.FromSeconds(5));
+        };
+        await Flag(f, Arrival, true);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4", "pointIndex=4"]);
     }
 
     [Test]
@@ -1010,14 +1165,18 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4", "pointIndex=4"]);
         await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
         await Assert.That(f.Toasts.Active.Select(t => t.Message)).IsEquivalentTo(["Auto-advance failed: 409"]);
+        // Told once: a toast the helm has closed does not come back.
+        f.Toasts.Active.ToList().ForEach(t => f.Toasts.Dismiss(t.Id));
+        Quiet(f, AutoAdvanceService.Cooldown);
+        await Assert.That(f.Toasts.Active).IsEmpty();
         f.Course.Result = ApiResult.Ok;
         Quiet(f, AutoAdvanceService.Cooldown);
-        await Assert.That(f.Course.Calls.Count).IsEqualTo(3);
+        await Assert.That(f.Course.Calls.Count).IsEqualTo(4);
         await Assert.That(f.Alarms.ActiveAlarm).IsNull();
 
         // Done: the flag that is still true starts nothing more.
         Quiet(f, AutoAdvanceService.Cooldown);
-        await Assert.That(f.Course.Calls.Count).IsEqualTo(3);
+        await Assert.That(f.Course.Calls.Count).IsEqualTo(4);
     }
 
     [Test]
@@ -1040,10 +1199,12 @@ public class AutoAdvanceServiceTests
         var f = await OnLeg3();
         f.Course.OnSetIndex = () => throw new InvalidOperationException("boom");
         await Flag(f, Arrival, true);
+        await Assert.That(f.Toasts.Active.Count(t => t.Message.StartsWith("Auto-advance failed"))).IsEqualTo(1);
+        f.Toasts.Active.ToList().ForEach(t => f.Toasts.Dismiss(t.Id));
         Quiet(f, AutoAdvanceService.Cooldown);
 
         await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4", "pointIndex=4"]);
-        await Assert.That(f.Toasts.Active.Count(t => t.Message.StartsWith("Auto-advance failed"))).IsEqualTo(1);
+        await Assert.That(f.Toasts.Active).IsEmpty();
     }
 
     [Test]

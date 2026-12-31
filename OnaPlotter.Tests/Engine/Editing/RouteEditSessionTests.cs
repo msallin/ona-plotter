@@ -313,6 +313,7 @@ public class RouteEditSessionTests
         var s = new RouteEditSession();
         long version = s.Version;
         await Assert.That(s.Add(60.0, 23.4)).IsFalse();
+        await Assert.That(s.Tap(60.0, 23.4, onLine: false)).IsFalse();
         await Assert.That(s.InsertOnSegment(60.0, 23.4)).IsFalse();
         await Assert.That(s.Remove(0)).IsFalse();
         await Assert.That(s.Reverse()).IsFalse();
@@ -341,6 +342,8 @@ public class RouteEditSessionTests
         await Assert.That(() => s.InsertOnSegment(lat, lon)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => s.DragTo(lat, lon)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(Coords(s)).IsEquivalentTo(Flat(Along(3)), CollectionOrdering.Matching);
+        // What was refused ended no drag.
+        await Assert.That(s.IsDragging).IsTrue();
     }
 
     // ---- Insert on a leg -------------------------------------------------
@@ -547,6 +550,8 @@ public class RouteEditSessionTests
         Step("DragTo", () => s.DragTo(60.3, 23.3));
         Step("CancelDrag", () => s.CancelDrag());
         Step("Stop", () => { s.Stop(); return true; });
+        Step("Start again", () => { s.Start(); return true; });
+        Step("Stop with nothing added", () => { s.Stop(); return true; });
         foreach (var (step, changed, bumped) in changes)
             await Assert.That(bumped).IsEqualTo(changed).Because(step);
     }
@@ -605,6 +610,19 @@ public class RouteEditSessionTests
         s.Add(61, 24);
         s.Load(Along(2));
         await Assert.That(s.CanUndo).IsFalse();
+    }
+
+    [Test]
+    [Arguments(61.0, 23.4)]
+    [Arguments(60.0, 24.0)]
+    public async Task Undo_TakesADragBackThatMovedInOneDirectionOnly(double lat, double lon)
+    {
+        var s = Loaded(3);
+        Drag(s, 0, lat, lon);
+
+        await Assert.That(s.Undo()).IsTrue();
+
+        await Assert.That(Coords(s)).IsEquivalentTo(Flat(Along(3)), CollectionOrdering.Matching);
     }
 
     [Test]

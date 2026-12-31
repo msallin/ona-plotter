@@ -13,6 +13,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using TUnit.Core.Executors;
 using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.Routes;
@@ -292,6 +293,58 @@ public class RouteLayerTests
             .IsEquivalentTo([(LogLevel.Information, false), (LogLevel.Information, true)], CollectionOrdering.Matching);
     }
 
+    [Test]
+    public async Task A_Vertex_Without_A_Label_Of_Its_Own_Is_Named_By_Its_Number()
+    {
+        var rig = new Rig();
+        rig.Add("a", Three(rig), points: ["Quay"]);
+
+        rig.Hover(500, 400);
+
+        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteVertexTooltip("Harbour run [2]"));
+    }
+
+    // Panned round the world without the batches' origin moving: the route is
+    // drawn, tapped and named in the copy now in view.
+    [Test]
+    public async Task A_Saved_Route_Goes_To_The_World_Copy_In_View_And_Is_Hit_There()
+    {
+        var rig = new Rig(lat: 0, lon: 0, zoom: 4);
+        rig.Add("a", [[0, -150], [0, -149]], points: ["Quay", null]);
+        var start = Projection.ToWorld(0, -150);
+        var there = new WorldPoint(start.X + 1, start.Y);
+
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(0, 100), 4, 0), 0);
+        rig.Run();
+        var drawn = rig.Camera.WorldToScreen(there);
+        await IsAt(rig.LineStart(rig.Saved.Lines), drawn.X, drawn.Y);
+
+        rig.Host.MoveCamera(static (cam, to) => cam.JumpTo(to), there);
+        rig.Run();
+        rig.Hover(512, 384);
+        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteVertexTooltip("Harbour run [1] · Quay"));
+        rig.Tap(522, 384, PointerKind.Mouse);
+        await Assert.That(rig.Page.Last.Content).IsTypeOf<RoutePopup>();
+    }
+
+    [Test]
+    public async Task A_Hit_Taken_Before_A_Redraw_Names_No_Vertex_Past_The_End()
+    {
+        var rig = new Rig();
+        rig.Add("a", Three(rig));
+        var saved = rig.Host.HitTest(new ScreenPoint(800, 400), PointerKind.Mouse);
+        await Assert.That(rig.Layer.TryResolveVertex(saved, out _, out _)).IsTrue();
+        rig.Add("a", rig.Path((200, 400), (500, 400)));
+        await Assert.That(rig.Layer.TryResolveVertex(saved, out _, out _)).IsFalse();
+
+        rig.Session.Layers.Routes.RemoveRoute("a");
+        rig.Activate(Three(rig));
+        var active = rig.Host.HitTest(new ScreenPoint(800, 400), PointerKind.Mouse);
+        await Assert.That(rig.Layer.WaypointPosition(active)).IsNotNull();
+        rig.Activate(rig.Path((200, 400), (500, 400)));
+        await Assert.That(rig.Layer.WaypointPosition(active)).IsNull();
+    }
+
     // --- The active route ----------------------------------------------------------------------
 
     [Test]
@@ -392,13 +445,20 @@ public class RouteLayerTests
     public async Task An_Edit_Hides_The_Overlay_And_A_Push_Meanwhile_Draws_Nothing()
     {
         var rig = new Rig();
+        var wp = rig.At(500, 400);
+        rig.Session.Layers.OwnShip.ApplyFrame(OwnShip.OwnShipLayerTests.Frame(course: new FrameCourseLine(wp[0], wp[1], 0, false)));
         rig.Activate(Three(rig));
         rig.Session.Layers.Routes.SetActiveOverlayHidden(true);
         rig.Run();
         await Assert.That(rig.Active.IsDrawn).IsFalse();
+        // Nor does the course line show.
+        await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsFalse();
 
         rig.Activate(Three(rig));
+        rig.Session.Layers.OwnShip.ApplyFrame(OwnShip.OwnShipLayerTests.Frame(course: new FrameCourseLine(wp[0], wp[1], 0, false)));
+        rig.Run();
         await Assert.That(rig.Has(rig.Active.Planned)).IsFalse();
+        await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsFalse();
         await Assert.That(rig.Warnings.Single()).Contains("hidden for an edit");
 
         rig.Session.Layers.Routes.SetActiveOverlayHidden(false);
@@ -421,6 +481,35 @@ public class RouteLayerTests
         rig.Activate(Three(rig), next: 2);
         await IsAt(rig.QuadAt(rig.Active.Marker), 800, 400);
         await Assert.That(rig.Placed.Single().Key).IsNotEqualTo(key);
+    }
+
+    [Test]
+    public async Task A_Moved_Waypoint_Is_Drawn_Where_It_Is_Now()
+    {
+        var rig = new Rig();
+        rig.Activate(Three(rig));
+
+        rig.Activate(rig.Path((200, 400), (500, 400), (800, 500)));
+
+        await IsAt(rig.LineEnd(rig.Active.Planned, 1), 800, 500);
+    }
+
+    // Also when only its place or only its number is another: two points of a
+    // route can lie on each other.
+    [Test]
+    public async Task A_Moved_Or_Another_Next_Waypoint_Has_A_New_Label()
+    {
+        var rig = new Rig();
+        rig.Activate(Three(rig));
+        long first = rig.Placed.Single().Key;
+        double[][] twice = rig.Path((200, 400), (500, 300), (500, 300), (800, 400));
+
+        rig.Activate(twice);
+        long moved = rig.Placed.Single().Key;
+        rig.Activate(twice, next: 2);
+
+        await Assert.That(moved).IsNotEqualTo(first);
+        await Assert.That(rig.Placed.Single().Key).IsNotEqualTo(moved);
     }
 
     // The page takes the route off and draws it again to redraw it.
@@ -459,9 +548,46 @@ public class RouteLayerTests
         route.SetActiveRouteStopping(false);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
-        // Another name alone is one: an open popup says it.
-        route.UpdateRoute("a", "Renamed", Three(rig), 4.2, ["Quay", null, null]);
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        // Nor does taking off what is not drawn, or a route that cannot be.
+        route.ClearActiveRoute();
+        rig.Run(60);
+        route.ClearActiveRoute();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse().Because("clear");
+        route.SetActiveOverlayHidden(false);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse().Because("overlay");
+        route.SetActiveRoute([rig.At(1, 1)], 0, "r1", "Passage", 0, false);
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse().Because("short");
+    }
+
+    // What draws it, or what an open popup says.
+    [Test]
+    public async Task Every_Change_Asks_For_A_Frame()
+    {
+        var rig = new Rig();
+        rig.Add("a", Three(rig));
+        rig.Activate(Three(rig));
+        rig.Run(60);
+        var route = rig.Session.Layers.Routes;
+        var path = Three(rig);
+
+        Action[] changes =
+        [
+            () => route.UpdateRoute("a", "Harbour run", rig.Path((200, 500), (500, 500)), 4.2, null),
+            () => route.UpdateRoute("a", "Renamed", rig.Path((200, 500), (500, 500)), 4.2, null),
+            () => route.RemoveRoute("a"),
+            () => route.SetActiveRoute(path, 1, "r1", "Home", 12.3, false),
+            () => route.SetActiveRoute(path, 1, "r1", "Home", 15, false),
+            () => route.SetActiveRoute(path, 2, "r1", "Home", 15, false),
+            () => route.SetActiveRouteWaypointLabels([null, null, new("f", "s", "Buoy A")]),
+            () => route.SetActiveRouteStopping(true),
+        ];
+        for (int i = 0; i < changes.Length; i++)
+        {
+            await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+            changes[i]();
+            await Assert.That(rig.Bridge.FrameRequested).IsTrue().Because($"change {i}");
+            rig.Run(60);
+        }
     }
 
     // --- The label -----------------------------------------------------------------------------
@@ -527,6 +653,8 @@ public class RouteLayerTests
     [Test]
     [Arguments(700, 768)]
     [Arguments(1024, 430)]
+    [Arguments(719, 768)]
+    [Arguments(1024, 440)]
     public async Task A_Compact_Chart_Leaves_The_Forecast_Out_Of_The_Label(double width, double height)
     {
         var rig = new Rig(width: width, height: height);
@@ -548,6 +676,15 @@ public class RouteLayerTests
         rig.Host.OnResize(390, 768, 1);
         rig.Run();
         await Assert.That(rig.LabelText).IsEqualTo("WP 2 · The northern entra…");
+
+        // A height alone can make the chart compact, or not.
+        rig.Bridge.Width = 1024;
+        rig.Host.OnResize(1024, 768, 1);
+        rig.Run();
+        rig.Bridge.Height = 400;
+        rig.Host.OnResize(1024, 400, 1);
+        rig.Run();
+        await Assert.That(rig.LabelText).IsEqualTo("WP 2 · The northern entrance to…");
     }
 
     [Test]
@@ -560,6 +697,7 @@ public class RouteLayerTests
         await Assert.That(RouteTexts.Next(0, new("f", null, ""), 9, false)).IsEqualTo("WP 1");
         await Assert.That(RouteTexts.NextTitle(new("f", "s", "p"))).IsEqualTo("p · f");
         await Assert.That(RouteTexts.NextTitle(new(null, "s", "p"))).IsEqualTo("p");
+        await Assert.That(RouteTexts.NextTitle(new("f", "s", null))).IsEqualTo("f");
         await Assert.That(RouteTexts.NextTitle(null)).IsEqualTo("");
         await Assert.That(RouteTexts.Cut("exactly10c", 10)).IsEqualTo("exactly10c");
         await Assert.That(RouteTexts.Cut("a\nb", 10)).IsEqualTo("a b");
@@ -617,6 +755,65 @@ public class RouteLayerTests
     }
 
     [Test]
+    [TestExecutor<SingleThreadedExecutor>]
+    public async Task A_Skip_Still_On_Its_Way_Goes_With_The_Layer()
+    {
+        var rig = new Rig();
+        rig.Activate(Three(rig));
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 800, 400, PointerKind.Touch);
+        rig.Bridge.StrayFrame();
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 800, 400, PointerKind.Touch, buttons: 0);
+        rig.Bridge.StrayFrame();
+
+        rig.Layer.Dispose();
+        await rig.Layer.Calls.Run;
+
+        await Assert.That(rig.Jumps).IsEmpty();
+    }
+
+    // The next waypoint is its marker, 12 px about it: further along or
+    // beside the line is the line.
+    [Test]
+    [Arguments(485, 400)]
+    [Arguments(500, 415)]
+    public async Task A_Tap_Just_Past_The_Next_Waypoints_Marker_Opens_The_Routes_Popup(int x, int y)
+    {
+        var rig = new Rig();
+        rig.Activate(Three(rig));
+
+        rig.Tap(x, y);
+
+        await Assert.That(rig.Page.Shown.Select(s => s.Content)).Contains(new RoutePopup("r1", "Passage", 3, 12.3, true));
+    }
+
+    // On the line, but on a waypoint's disc: the disc has it.
+    [Test]
+    public async Task A_Tap_On_The_Line_Just_Before_A_Waypoint_Skips_To_It()
+    {
+        var rig = new Rig();
+        rig.Activate(Three(rig));
+
+        rig.Tap(790, 400);
+
+        await Assert.That(rig.Jumps).IsEquivalentTo(["JumpToRouteWaypoint r1 2"]);
+    }
+
+    [Test]
+    public async Task With_A_Route_Active_A_Saved_Line_And_Open_Water_Are_Still_Themselves()
+    {
+        var rig = new Rig();
+        rig.Add("a", rig.Path((200, 600), (500, 600), (800, 600)));
+        rig.Activate(Three(rig), next: 0);
+
+        rig.Tap(350, 600);
+        await Assert.That(((RoutePopup)rig.Page.Last.Content).Id).IsEqualTo("a");
+        rig.Tap(350, 200);
+
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
+        await Assert.That(rig.Jumps).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Pin_On_A_Waypoint_Takes_Its_Tap()
     {
         var rig = new Rig();
@@ -645,8 +842,14 @@ public class RouteLayerTests
         // Zoomed far out it is the dot, never less.
         await Assert.That(rig.Active.DiscRadiusPx(1, scale / 100)).IsEqualTo(5);
 
+        // At an end it is the one leg there is.
+        rig.Activate(rig.Path((100, 400), (130, 400), (500, 400), (870, 400), (900, 400)), next: 2);
+        await Assert.That(rig.Active.DiscRadiusPx(0, scale)).IsEqualTo(10).Within(0.01);
+        await Assert.That(rig.Active.DiscRadiusPx(4, scale)).IsEqualTo(10).Within(0.01);
+
         rig.Activate(rig.Path((400, 400), (412, 400), (424, 400), (436, 400)), next: 0);
         rig.Tap(430, 402);
+        rig.Tap(444, 400);
         await Assert.That(rig.Jumps).IsEmpty();
         await Assert.That(rig.Page.Last.Content).IsTypeOf<RoutePopup>();
     }
@@ -702,6 +905,10 @@ public class RouteLayerTests
         rig.Add("a", Three(rig));
         rig.Tap(200, 400, PointerKind.Mouse);
         await Assert.That(rig.Popups.PopupId).IsNotEqualTo(0);
+
+        // Nor is one that cannot be drawn any more.
+        rig.Add("a", [[double.NaN, 0], [0, 0]]);
+        await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
     }
 
     [Test]
@@ -725,6 +932,9 @@ public class RouteLayerTests
 
         rig.Hover(501, 401);
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteVertexTooltip("Harbour run [2] · Buoy A"));
+        // Moving on it is the same box.
+        rig.Hover(499, 400);
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
         rig.Hover(800, 400);
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteVertexTooltip("Harbour run [3]"));
         int shown = rig.Page.Last.Id;
@@ -741,16 +951,53 @@ public class RouteLayerTests
         // Nothing left out of "WP 2".
         rig.Hover(500, 400);
         await Assert.That(rig.Page.Shown).IsEmpty();
+        await Assert.That(rig.Warnings).IsEmpty();
 
         rig.Labels(null, new("14:20 · 14 kn", "14 kn", "Buoy A"), new("15:00 · 9 kn", "9 kn", "Pier"));
         rig.Hover(501, 400);
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 1, "Buoy A · 14:20 · 14 kn", null, TellsForecast: true));
         rig.Hover(800, 400);
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 2, "3 · Pier", "15:00 · 9 kn"));
+        int shown = rig.Page.Shown.Count;
+        rig.Hover(801, 401);
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
 
         // A new forecast shows at once.
         rig.Labels(null, null, new("15:10 · 30 kn", "30 kn", "Pier"));
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r1", 2, "3 · Pier", "15:10 · 30 kn"));
+    }
+
+    [Test]
+    public async Task The_Same_Vertex_Number_Of_Another_Route_Is_Another_Tooltip()
+    {
+        var rig = new Rig();
+        rig.Add("a", Three(rig), name: "A");
+        rig.Add("b", rig.Path((200, 600), (500, 600), (800, 600)), name: "B");
+        rig.Hover(500, 400);
+        rig.Hover(500, 600);
+        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteVertexTooltip("B [2]"));
+
+        rig.Activate(rig.Path((200, 200), (500, 200), (800, 200)), next: 0);
+        rig.Hover(500, 200);
+        rig.Activate(rig.Path((200, 200), (500, 200), (800, 200)), next: 0, id: "r2");
+        rig.Hover(501, 200);
+        await Assert.That(rig.Page.Last.Content).IsEqualTo(new RouteWaypointTooltip("r2", 1, "2", null));
+    }
+
+    [Test]
+    [Arguments(800, 2, "r1")]
+    [Arguments(200, 1, "r1")]
+    [Arguments(800, 3, "r2")]
+    public async Task A_Waypoints_Tooltip_Goes_With_The_Waypoint(int x, int points, string id)
+    {
+        var rig = new Rig();
+        rig.Activate(Three(rig));
+        rig.Hover(x, 400);
+        int shown = rig.Page.Last.Id;
+
+        rig.Activate(Three(rig)[..points], id: id);
+
+        await Assert.That(rig.Page.Hidden).Contains(shown);
     }
 
     [Test]
@@ -815,6 +1062,7 @@ public class RouteLayerTests
     [Test]
     [Arguments(181.0, -179.0)]
     [Arguments(179.99, 179.99)]
+    [Arguments(180.0, 180.0)]
     public async Task A_Waypoint_Past_The_Date_Line_Is_Given_As_The_Position_It_Is(double lon, double expected)
     {
         var rig = new Rig(lat: 0, lon: lon);
@@ -982,6 +1230,7 @@ public class RouteLayerTests
         var rig = new Rig();
         rig.Add("a", Three(rig));
         rig.Activate(Three(rig));
+        var dot = Dot();
         var red = Rgba.FromPacked(unchecked((int)0xff0000ff));
         rig.Bridge.Colors[RouteLayer.RouteToken] = red.Packed;
         rig.Bridge.Colors[OwnShipColors.BearingToken] = red.Packed;
@@ -991,6 +1240,10 @@ public class RouteLayerTests
 
         await Assert.That(ColorOf(rig.Line(rig.Saved.Lines), LineRecord.Color)).IsEqualTo(red.WithOpacity(0.8));
         await Assert.That(ColorOf(rig.Line(rig.Active.Planned), LineRecord.Color)).IsEqualTo(red.WithOpacity(0.8));
+        // The waypoints' dots are sprites, drawn anew in the colour.
+        await Assert.That(Dot()).IsNotEqualTo(dot);
+
+        (float U, float V) Dot() => (rig.Quad(rig.Active.Dots)[QuadRecord.U0], rig.Quad(rig.Active.Dots)[QuadRecord.V0]);
     }
 
     [Test]
@@ -1029,7 +1282,10 @@ public class RouteLayerTests
         rig.Add("a", Three(rig));
         rig.Activate(Three(rig));
 
+        rig.Run(60);
         rig.Layer.Dispose();
+        // The removals reach the screen.
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Host.Theme.Refresh();
         rig.Run();
 
