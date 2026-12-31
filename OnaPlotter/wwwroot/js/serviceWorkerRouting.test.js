@@ -62,6 +62,7 @@ describe('routeFor under the SignalK webapp subpath', () => {
         assert.equal(r('/signalk-onaplotter/appsettings.json'), 'config');
         assert.equal(r('/signalk-onaplotter/appsettings.Production.json'), 'config');
         assert.equal(r('/signalk-onaplotter/js/appsettings.json'), 'build', 'only at the scope root');
+        assert.equal(r('/signalk-onaplotter/appsettings.json.bak'), 'build');
     });
 
     it('routes page loads anywhere under the scope to the build\'s document', () => {
@@ -84,7 +85,7 @@ describe('routeFor under the SignalK webapp subpath', () => {
                          '/signalk/v1/api/resources/charts/osm/5/16/10.png',
                          '/plugins/signalk-charts-provider-simple/osm/5/16/10.png',
                          '/plugins/charts/seamarks/14/8530/5917.pbf',
-                         '/plugins/x/tiles/3/2/1.jpeg']) {
+                         '/plugins/x/tiles/3/2/1.jpeg', '/plugins/x/tiles/3/2/1.jpg']) {
             assert.equal(r(p), 'tiles', p);
         }
         // Server endpoints that are not tiles keep passing through.
@@ -94,7 +95,7 @@ describe('routeFor under the SignalK webapp subpath', () => {
             assert.equal(r(p), 'passthrough', p);
         }
         // A tile-shaped path of the webapp itself stays in the build.
-        assert.equal(r('/signalk-onaplotter/js/1/2/3.png'), 'build');
+        assert.equal(r('/signalk-onaplotter/plugins/x/1/2/3.png'), 'build');
     });
 
     it('never answers the server\'s own endpoints from a cache', () => {
@@ -113,6 +114,7 @@ describe('routeFor under the SignalK webapp subpath', () => {
 
     it('does not mistake the webapp prefix for the SignalK API', () => {
         assert.equal(r('/signalk-onaplotter/favicon.svg'), 'build');
+        assert.equal(r('/signalk-onaplotter/admin/help.html'), 'build');
         assert.equal(r('/skServerX/a.js'), 'passthrough', 'outside the scope, not a server path');
     });
 
@@ -147,7 +149,7 @@ describe('routeFor at the root scope', () => {
         assert.equal(r('/skServer/loginStatus'), 'passthrough');
         assert.equal(r('/signalk/v1/api/vessels/self'), 'passthrough');
         assert.equal(r('/plugins/anchoralarm/dropAnchor'), 'passthrough');
-        assert.equal(r('/admin/'), 'passthrough');
+        assert.equal(r('/admin'), 'passthrough');
         assert.equal(r('/skServer/loginStatus', 'navigate'), 'passthrough');
         assert.equal(r('/signalk-onaplotter-not-a-server-path.css'), 'build');
     });
@@ -199,6 +201,16 @@ describe('install', () => {
         // Stable names may hold other bytes now: always fetched.
         assert.equal(await w.caches.text(name, `${SUB}_framework/dotnet.js`), 'N1:/signalk-onaplotter/_framework/dotnet.js');
         assert.equal(await w.caches.text(name, `${SUB}js/gl/glInterop.js`), 'N1:/signalk-onaplotter/js/gl/glInterop.js');
+    });
+
+    it('takes only a hash at the end of a published name for one that fixes the bytes', () => {
+        const { isFingerprinted } = loadWorker(SUB).context;
+        for (const [name, expected] of [
+            ['_framework/dotnet.native.l9w6gmu0b1.wasm', true], ['js/glInterop.7HD2KQ1M.js', true],
+            ['_framework/blazor.webassembly.js', false], ['_framework/dotnet.l9w6gmu0b1.js.map', false],
+            ['css/app.l9w6gmu0b1.css', false], ['old/js/glInterop.7HD2KQ1M.js', false],
+            ['js/glInterop.7HD2KQ1M.js.map', false],
+        ]) assert.equal(isFingerprinted(name), expected, name);
     });
 
     it('deletes the partial cache and fails when a file cannot be fetched', async () => {
@@ -255,7 +267,7 @@ describe('install', () => {
         assert.equal(await w.caches.has(PARTIAL), false);
     });
 
-    const signIn = (type = 'text/html; charset=utf-8') => new Response('<!DOCTYPE html><title>Marina Wi-Fi</title>',
+    const signIn = (type = 'text/html; charset=utf-8') => new Response('<!DOCTYPE html><style>body { margin: 0 }</style>Marina Wi-Fi',
         { headers: { 'content-type': type } });
     const redirected = (response) => Object.defineProperty(response, 'redirected', { value: true });
 
@@ -296,7 +308,7 @@ describe('install', () => {
     });
 
     for (const [name, end] of [['\\n', '\n'], ['\\r\\n', '\r\n'], ['\\r', '\r']]) it(`takes a configuration with comments, as .NET does, its lines ending in ${name}`, async () => {
-        const text = `\uFEFF// staging${end}/* the boat's${end} server */ { "SignalK": { "ServerUrl": "auto", } }`;
+        const text = `\uFEFF${end}// staging${end}/** the boat's${end} * server */ { "SignalK": { "ServerUrl": "auto", } }`;
         const w = loadWorker(SUB, {
             publishedAssets: PUBLISHED,
             fetch: async (request) => (request.url.endsWith('appsettings.json') ? new Response(text) : host('N')(request)),
@@ -426,6 +438,15 @@ describe('serving a published build', () => {
         }
     });
 
+    it('takes neither a sign-in page nor a file with everything commented out for a configuration', async () => {
+        const w = await installed('N');
+        for (const text of ['<html>Sign in</html>', '// { "SignalK": {} }']) {
+            w.fetchImpl = async () => new Response(text);
+            const answer = await fetchEvent(w, 'appsettings.Production.json');
+            assert.equal(answer.headers.get('X-Ona-Offline'), '1', text);
+        }
+    });
+
     it('answers the configuration from its cache when the host fails, and an error as it came without a copy', async () => {
         // A proxy while the host restarts; most hosts have no Production file.
         const w = await installed('N');
@@ -435,8 +456,9 @@ describe('serving a published build', () => {
     });
 
     it('does not take over the copy an old worker may have stored a sign-in page in', async () => {
-        const w = await installed('N');
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: host('N') });
         await w.caches.seed('ona-plotter-config-v1', { [`${SUB}appsettings.json`]: '<html>Sign in</html>' });
+        await dispatch(w, 'install');
         w.fetchImpl = () => Promise.reject(new TypeError('offline'));
         assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N"}');
     });
@@ -455,21 +477,46 @@ describe('serving a published build', () => {
         await fetchEvent(w, 'appsettings.json');
         await fetchEvent(w, 'appsettings.Production.json');
         await fetchEvent(w, 'js/version.g.js?_=1');
+        w.browser.clock.now += 29_999;
+        await fetchEvent(w, 'appsettings.json');
         assert.equal(w.fetchCalls.length, 1);
+        w.browser.clock.now++;
+        await fetchEvent(w, 'appsettings.json');
+        assert.equal(w.fetchCalls.length, 2);
+    });
+
+    it('asks a dead host all the same when the page wants to know whether it is back', async () => {
+        const w = await installed('N');
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        await fetchEvent(w, 'appsettings.json');
+        w.fetchImpl = host('N+1');
+        assert.equal((await fetchEvent(w, 'js/version.g.js?_=1', { cache: 'no-store' })).status, 200);
+        // It is: the other requests ask it again too.
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N+1"}');
     });
 
     it('times out a host that stalls after the headers', async () => {
         // The timer runs until the last byte of the body.
+        for (const [file, status, ms] of [['appsettings.json', 200, 2500], ['js/version.g.js?_=1', 504, 30_000]]) {
+            const w = await installed('N');
+            w.fetchImpl = async (request, { signal }) => new Response(new ReadableStream({
+                start: (body) => signal.addEventListener('abort', () => body.error(signal.reason)),
+            }));
+            const pending = fetchEvent(w, file);
+            await new Promise((resolve) => setImmediate(resolve));
+            w.fireTimers(ms);
+            const answer = await pending;
+            assert.equal(answer.status, status, file);
+            assert.equal(await answer.text(), status === 200 ? '{"host":"N"}' : '');
+        }
+    });
+
+    it('asks the host itself for the configuration, not the HTTP cache', async () => {
         const w = await installed('N');
-        w.fetchImpl = async (request, init) => ({
-            status: 200, statusText: 'OK', headers: new Headers(),
-            arrayBuffer: () => new Promise((_, reject) => init.signal.addEventListener('abort',
-                () => reject(new DOMException('aborted', 'AbortError')))),
-        });
-        const pending = fetchEvent(w, 'appsettings.json');
-        await new Promise((resolve) => setImmediate(resolve));
-        w.fireTimers();
-        assert.equal(await (await pending).text(), '{"host":"N"}');
+        w.fetchCalls.length = 0;
+        await fetchEvent(w, 'appsettings.json');
+        assert.deepEqual(w.fetchCalls.map((c) => c.cache), ['no-cache']);
+        assert.ok(w.timers.every((timer) => timer === null), 'the timeout ended with the answer');
     });
 
     it('keeps a plugin-served chart tile for offline use', async () => {
@@ -485,7 +532,7 @@ describe('serving a published build', () => {
     it('leaves what is no GET of its own origin to the browser', async () => {
         const w = await installed('N');
         assert.equal(await fetchEvent(w, 'appsettings.json', { method: 'POST' }), null);
-        assert.equal(await fetchEvent(w, 'https://tile.openstreetmap.org/12/1/2.png'), null);
+        assert.equal(await fetchEvent(w, 'https://charts.example/signalk/chart-tiles/noaa/12/1/2.png'), null);
     });
 
     it('passes on an answer of the host that has no body', async () => {
@@ -586,6 +633,7 @@ describe('updates', () => {
         await dispatch(w, 'message', { data: { type: 'SKIP_WAITING' } });
         assert.equal(w.skipWaitingCalls, 1);
         await dispatch(w, 'message', { data: { type: 'something-else' } });
+        await dispatch(w, 'message', { data: null });
         assert.equal(w.skipWaitingCalls, 1);
     });
 
@@ -642,7 +690,10 @@ describe('updates', () => {
         assert.equal(await has(n1, 'n'), true);
 
         // A window never listed for over a minute is gone.
-        later(browser, 61_000);
+        later(browser, 60_000);
+        await dispatch(n1, 'activate');
+        assert.equal(await has(n1, 'n'), true);
+        later(browser, 1);
         await dispatch(n1, 'activate');
         assert.equal(await has(n1, 'n'), false);
         assert.deepEqual((await meta(n1)).windows, []);
@@ -682,6 +733,45 @@ describe('updates', () => {
         assert.equal(await n1.caches.has('ona-plotter-config-v2'), true);
         assert.equal(await n1.caches.has('ona-plotter-meta-v1'), true);
         assert.deepEqual((await meta(n1)).activated, ['ona-plotter-n1']);
+    });
+
+    /** Build n's window 'old-tab', open while n1 has taken over. */
+    async function openOverAnUpdate() {
+        const browser = newBrowser();
+        const n = await active(browser, 'n');
+        await openWindow(n, 'old-tab');
+        const n1 = await waiting(browser, 'n1');
+        browser.registration.waiting = null;
+        await dispatch(n1, 'activate');
+        const read = async () => (await fetchEvent(n1, 'js/gl/glInterop.js', { clientId: 'old-tab' })).text();
+        return { browser, n1, read };
+    }
+
+    it('keeps an open window\'s build however long it is open', async () => {
+        const { browser, n1, read } = await openOverAnUpdate();
+        later(browser, 24 * 3_600_000);
+        await openWindow(n1, 'new-tab');
+        assert.equal(await read(), 'n:/signalk-onaplotter/js/gl/glInterop.js');
+    });
+
+    it('goes on answering a window from its build when the browser evicts the record', async () => {
+        const { browser, read } = await openOverAnUpdate();
+        await read();
+        await browser.caches.delete('ona-plotter-meta-v1');
+        assert.equal(await read(), 'n:/signalk-onaplotter/js/gl/glInterop.js');
+    });
+
+    it('answers a window offline from the new build when its own was evicted', async () => {
+        const { browser, n1, read } = await openOverAnUpdate();
+        await browser.caches.delete('ona-plotter-n');
+        n1.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal(await read(), 'n1:/signalk-onaplotter/js/gl/glInterop.js');
+    });
+
+    it('records no window in a browser that does not name it', async () => {
+        const n = await active(newBrowser(), 'n');
+        await fetchEvent(n, 'map', { mode: 'navigate' });
+        assert.deepEqual((await meta(n)).windows, []);
     });
 
     it('keeps every old cache while a window of unknown build is open', async () => {
@@ -826,7 +916,7 @@ describe('updates', () => {
     const storeMeta = (w, text) => w.caches.seed('ona-plotter-meta-v1', { [META]: text });
 
     it('deletes no old cache on a page load while the record cannot be read', async () => {
-        for (const record of ['not json', '{}']) {
+        for (const record of ['not json', '{}', '{"activated":5}']) {
             const w = await installed('N');
             await w.caches.seed('ona-plotter-older', { [SUB]: 'old' });
             await storeMeta(w, record);
@@ -837,12 +927,12 @@ describe('updates', () => {
     });
 
     it('records windows though an earlier change of the record failed', async () => {
-        const browser = newBrowser();
-        const w = worker(browser, 'n');
-        await storeMeta(w, '{"activated":5}');
-        await assert.rejects(dispatch(w, 'install'), { name: 'TypeError' });
-        await fetchEvent(w, 'map', { mode: 'navigate', resultingClientId: 'tab1' });
-        assert.deepEqual((await meta(w)).windows.map(([id]) => id), ['tab1']);
+        const w = await installed('N');
+        await storeMeta(w, '{"windows":[["gone",null]]}');
+        for (const id of ['tab1', 'tab2']) {
+            await assert.rejects(fetchEvent(w, 'map', { mode: 'navigate', resultingClientId: id }), { name: 'TypeError' });
+        }
+        assert.deepEqual((await meta(w)).windows.map(([id]) => id), ['gone', 'tab1', 'tab2']);
     });
 
     it('keeps every old cache while a window cannot be recorded', async () => {
@@ -1087,8 +1177,17 @@ describe('which answers become stored tiles', () => {
         const answer = await fetchEvent(w, TILE);
         await settle();
         assert.equal(answer.headers.get('X-Ona-Offline'), '1');
+        assert.equal(answer.statusText, 'Sign-in page');
         assert.equal(await w.caches.text('ona-plotter-tiles-v1', TILE), undefined);
         assert.ok(ended);
+    });
+
+    it('passes on a tile the server does not want kept, and does not store it', async () => {
+        for (const [control, kept] of [['max-age=60, public', 'tile'], ['private, No-Store', undefined]]) {
+            const { answer, stored } = await answered(new Response('tile', { headers: { 'Cache-Control': control } }));
+            assert.equal(await answer.text(), 'tile');
+            assert.equal(stored, kept, control);
+        }
     });
 
     it('passes on what the server says of a tile it has not, which many say in HTML', async () => {
@@ -1151,9 +1250,14 @@ describe('tiles only the browser has', () => {
     it('takes no copy that is not a tile', async () => {
         for (const copy of [new Response('<html>Sign in', { headers: { 'content-type': 'text/html' } }),
                             new Response('', { status: 404 })]) {
-            const w = loadWorker(SUB, { browserCopy: async () => copy });
+            let ended = false;
+            const w = loadWorker(SUB, { browserCopy: async (_, { signal }) => {
+                signal.addEventListener('abort', () => { ended = true; });
+                return copy;
+            } });
             const answer = await fetchEvent(w, TILE);
             await settle();
+            assert.ok(ended, 'its body is not waited for');
             assert.equal(answer.headers.get('X-Ona-Offline'), '1');
             assert.equal(await w.caches.text(TILES, TILE), undefined);
         }
@@ -1241,13 +1345,19 @@ describe('stored tiles that got old', () => {
         const html = { 'content-type': 'text/html' };
         for (const answer of [new Response('', { status: 500 }), new Response(null, { status: 204 }),
                               new Response('<html>Sign in', { headers: html }),
+                              new Response('empty', { headers: { 'Cache-Control': 'no-store' } }),
                               // The server without its charts plugin, and the plugin before it has
                               // loaded its charts, or without the disk they are on.
                               new Response('<html>Cannot GET', { status: 404, headers: html }),
                               new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain' } })]) {
-            w.fetchImpl = async () => answer;
+            let ended = false;
+            w.fetchImpl = async (_, { signal }) => {
+                signal.addEventListener('abort', () => { ended = true; });
+                return answer;
+            };
             await fetchEvent(w, tile(1));
             assert.equal(await stored(w), 'first');
+            assert.ok(ended, 'its body is not waited for');
         }
     });
 
@@ -1316,6 +1426,40 @@ describe('stored tiles that got old', () => {
     });
 });
 
+describe('tile requests that have ended', () => {
+    const TILE = 'http://boat.local:3000/signalk/chart-tiles/noaa/12/1/2.png';
+    const offline = () => Promise.reject(new TypeError('offline'));
+    const tile = async () => new Response('tile');
+    const signIn = async () => new Response('Sign in', { headers: { 'content-type': 'text/html' } });
+
+    it('leave nothing behind in the worker, however they ended', async () => {
+        for (const [how, options, prepare = () => {}] of [
+            ['stored', { fetch: tile }],
+            ['answered from the cache', {}, (w) => w.caches.seed('ona-plotter-tiles-v1', { [TILE]: 'no time' })],
+            ['compared with the server\'s', { fetch: tile }, (w) => w.caches.seed('ona-plotter-tiles-v1', { [TILE]: 'no time' })],
+            ['a sign-in page', { fetch: signIn }],
+            ['offline', { fetch: offline }],
+            ['only the browser\'s copy', { fetch: offline, browserCopy: tile }],
+            ['a copy that is a sign-in page', { fetch: offline, browserCopy: signIn }],
+            ['a failure of the worker', {}, (w) => { w.context.tileCacheFirstInner = offline; }],
+        ]) {
+            const w = loadWorker(SUB, options);
+            await prepare(w);
+            await fetchEvent(w, TILE);
+            await new Promise((r) => { setImmediate(r); });
+            assert.equal(w.constant('tileRequests').size, 0, how);
+            assert.ok(w.timers.every((timer) => timer === null), how);
+        }
+    });
+
+    it('nor do those the worker gave up', async () => {
+        const w = loadWorker(SUB, { fetch: async () => new Response('', { status: 404 }) });
+        await fetchEvent(w, TILE);
+        w.fireTimers();
+        assert.equal(w.constant('tileRequests').size, 0);
+    });
+});
+
 describe('tile cache trim', () => {
     // Cache stand-in that counts full enumerations.
     function fakeCache(n) {
@@ -1353,20 +1497,32 @@ describe('tile cache trim', () => {
         assert.equal(cache.enumerations, 1);
     });
 
+    it('walks it once for tiles stored at the same time', async () => {
+        const w = loadWorker(ROOT);
+        const cache = fakeCache(10);
+        await Promise.all([w.context.maybeTrimTileCache(cache), w.context.maybeTrimTileCache(cache)]);
+        assert.equal(cache.enumerations, 1);
+    });
+
     it('evicts the oldest down to the low-water mark when over the cap', async () => {
         const w = loadWorker(ROOT);
         const max = w.constant('TILE_CACHE_MAX_ENTRIES');
         const cache = fakeCache(max);
+        await w.context.maybeTrimTileCache(cache);
+        assert.equal(cache.size, max, 'full is not over');
         cache.put('new');
         await w.context.maybeTrimTileCache(cache);
         assert.equal(cache.size, max - 250);
         // The next puts stay under the cap without another walk.
         const walks = cache.enumerations;
-        for (let i = 0; i < 200; i++) {
+        for (let i = 0; i < 250; i++) {
             cache.put(`c${i}`);
             await w.context.maybeTrimTileCache(cache);
         }
         assert.equal(cache.enumerations, walks);
+        cache.put('one more');
+        await w.context.maybeTrimTileCache(cache);
+        assert.equal(cache.size, max - 250);
     });
 });
 
