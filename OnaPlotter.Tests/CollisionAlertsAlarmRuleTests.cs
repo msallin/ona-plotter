@@ -306,6 +306,7 @@ public class CollisionAlertsAlarmRuleTests
     [Arguments("Collision risk: ALPHA, CPA 0.42 NM in 6 min", "ALPHA")]
     [Arguments("Collision risk: MMSI 211234567, CPA 0.42 NM in 6 min", "MMSI 211234567")]
     [Arguments("Collision risk: A, B, CPA 1 NM in 1 min", "A, B")]
+    [Arguments("Collision risk: A, CPA B, CPA 1 NM in 1 min", "A, CPA B")]  // the name ends at the last
     [Arguments("Collision risk: , CPA 1 NM in 1 min", null)]
     [Arguments("Something else", null)]
     [Arguments(null, null)]

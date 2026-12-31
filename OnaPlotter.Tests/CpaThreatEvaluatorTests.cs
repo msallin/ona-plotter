@@ -516,6 +516,9 @@ public class CpaThreatEvaluatorTests
         var t1 = T0.AddSeconds(1);
         ev.Assess(SlowerAbeam(t1), Own(), t1);
         await Assert.That(ev.EncounterOf(Ctx, t1)).IsEqualTo(Colregs.Category.Overtaking);
+        var later = t1 + CpaThreatEvaluator.SettleTime + TimeSpan.FromSeconds(1);
+        Settle(ev, SlowerAbeam, later);
+        await Assert.That(ev.EncounterOf(Ctx, later)).IsEqualTo(Colregs.Category.Overtaking);
     }
 
     [Test]
@@ -523,6 +526,7 @@ public class CpaThreatEvaluatorTests
     [Arguments(500, 500, 270, 5, Colregs.Category.CrossingFromStarboard)] // crossing ahead
     [Arguments(500, 0, 180, 5, Colregs.Category.Indeterminate)] // head-on
     [Arguments(5000, 5000, 270, 5, Colregs.Category.Indeterminate)] // in no band yet
+    [Arguments(2000, 0, 0, 2, Colregs.Category.Indeterminate)] // in a band, but over a mile ahead
     public async Task AnEncounterThatBeganOtherwise_IsNoOvertaking(
         int northM, int eastM, int cogDeg, int sogMs, Colregs.Category expected)
     {
@@ -566,6 +570,9 @@ public class CpaThreatEvaluatorTests
         var t1 = T0.AddSeconds(1) + CpaThreatEvaluator.SettleTime;
         Settle(ev, now => Target(300, 0, 0, 5, now), t1);
         await Assert.That(ev.EncounterOf(Ctx, t1)).IsEqualTo(Colregs.Category.Indeterminate);
+        // Nor do the cut limits linger: abeam it is judged fresh.
+        var t2 = t1.AddSeconds(1);
+        await Assert.That(ev.Assess(SlowerAbeam(t2), Own(), t2).Limits).IsEqualTo(CpaLimitSet.Normal);
     }
 
     [Test]

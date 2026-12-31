@@ -1,5 +1,6 @@
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests;
 
@@ -48,10 +49,16 @@ public class SignalKNotificationAcknowledgerTests
     public async Task ThrowingTransport_DoesNotFaultTask()
     {
         var api = new ScriptedApi { Throw = new HttpRequestException("socket reset") };
-        var ack = New(api);
+        var log = new RecordingLogger<NotificationActionMonitor>();
+        var monitor = new NotificationActionMonitor(new FakeToastService(), TestClock.New(), new FakeSignalkClient(), log);
+        var ack = new SignalKNotificationAcknowledger(api, monitor, "id-1", canAcknowledge: true, canSilence: true);
+
         await ack.AcknowledgeAsync();
         await ack.SilenceAsync();
+
         await Assert.That(api.Calls.Count).IsEqualTo(2);
+        // Nobody awaits the task, so the log is the only place it shows.
+        await Assert.That(log.Entries.Select(e => e.Exception!)).IsEquivalentTo(new[] { api.Throw, api.Throw });
     }
 
     [Test]

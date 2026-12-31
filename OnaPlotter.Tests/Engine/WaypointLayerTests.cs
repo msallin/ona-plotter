@@ -279,11 +279,46 @@ public class WaypointLayerTests
         rig.Bridge.Frame();
 
         await Assert.That(rig.QuadPoints(rig.Layer.Batches.Mobs).Length).IsEqualTo(2);
-        await Assert.That(rig.QuadPoints(rig.Layer.Overlay.Pulses).Length).IsEqualTo(2);
+        var pings = rig.QuadPoints(rig.Layer.Overlay.Pulses);
+        await Assert.That(pings.Length).IsEqualTo(2);
+        await IsAt(pings[0], 300, 300);
+        await IsAt(pings[1], 700, 300);
         await Assert.That(rig.Records(rig.Layer.Overlay.Circles).Length).IsEqualTo(2 * MobOverlay.CircleSegments * LineRecord.Floats);
         await Assert.That(rig.Records(rig.Layer.Overlay.Lines).Length).IsEqualTo(2 * LineRecord.Floats);
         await Assert.That(rig.Source.DangerCount).IsEqualTo(4);
         await Assert.That(rig.Placed.Count(p => p.Priority == LabelPriority.Distress)).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task A_Mobs_Alarm_Circle_Is_A_Closed_Ring_Of_Even_Segments()
+    {
+        var rig = new Rig();
+        rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Bridge.Frame();
+
+        var r = rig.Records(rig.Layer.Overlay.Circles);
+        double radius = MobOverlay.AlarmRadiusMeters / Projection.MetersPerWorldUnit(rig.At(400, 300).Lat);
+        double chord = 2 * radius * Math.Sin(Math.PI / MobOverlay.CircleSegments);
+        for (int s = 0; s < MobOverlay.CircleSegments; s++)
+        {
+            int at = s * LineRecord.Floats, next = (s + 1) % MobOverlay.CircleSegments * LineRecord.Floats;
+            await Assert.That(r[at + LineRecord.X1]).IsEqualTo(r[next + LineRecord.X0]);
+            await Assert.That(r[at + LineRecord.Y1]).IsEqualTo(r[next + LineRecord.Y0]);
+            double dx = r[at + LineRecord.X1] - r[at + LineRecord.X0], dy = r[at + LineRecord.Y1] - r[at + LineRecord.Y0];
+            await Assert.That(Math.Sqrt(dx * dx + dy * dy)).IsEqualTo(chord).Within(chord * 1e-2);
+        }
+    }
+
+    [Test]
+    [Arguments(-24, true)]
+    [Arguments(-26, false)]
+    public async Task A_Mob_Off_The_Edge_Pings_While_Its_Largest_Ping_Reaches_The_Screen(int x, bool pings)
+    {
+        var rig = new Rig();
+        rig.Add("mob", x, 300, mob: true, active: true);
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsEqualTo(pings);
     }
 
     [Test]
@@ -497,6 +532,7 @@ public class WaypointLayerTests
             // The sprite is the largest ping, with a clear pixel on each side.
             double width = (WaypointLayer.MobDiameterPx * MobPulse.MaxScale + 2) * scale / MobPulse.MaxScale;
             await Assert.That((double)r[QuadRecord.OffsetW]).IsEqualTo(width).Within(1e-4);
+            await Assert.That((double)r[QuadRecord.OffsetH]).IsEqualTo(width).Within(1e-4);
             int alpha = BitConverter.SingleToInt32Bits(r[QuadRecord.Color]) >>> 24;
             await Assert.That(alpha).IsEqualTo((int)Math.Round(255 * opacity));
         }

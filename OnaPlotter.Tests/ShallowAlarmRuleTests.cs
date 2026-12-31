@@ -228,6 +228,7 @@ public class ShallowAlarmRuleTests
     [Test]
     [Arguments(2.9, 1.5, false)]
     [Arguments(2.9, 1.4, true)]
+    [Arguments(2.8, 1.4, false)]   // half of it is not below half
     [Arguments(0.0, -0.5, false)]  // aground when it was dismissed: nothing worse to tell
     [Arguments(-0.2, -0.5, false)]
     public async Task After_Dismiss_Fires_Again_Below_Half_The_Depth(double dismissedAt, double depth, bool fires)
@@ -327,6 +328,19 @@ public class ShallowAlarmRuleTests
 
         rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddHours(-1)));
         rule.Check(Ctx(NavAtDepth(5.0), 3.0, t0.AddHours(-1).Add(ShallowAlarmRule.RearmClearDuration)));
+
+        await Assert.That(rule.IsWaitingToRearm).IsFalse();
+    }
+
+    [Test]
+    public async Task TheThresholdItself_IsClearWater()
+    {
+        var rule = new ShallowAlarmRule();
+        var t0 = TestClock.FixedUtcNow;
+        rule.OnDismissed(rule.Check(Ctx(NavAtDepth(2.0), 3.0, t0))!, t0);
+
+        await Assert.That(rule.Check(Ctx(NavAtDepth(3.0), 3.0, t0.AddMinutes(1)))).IsNull();
+        rule.Check(Ctx(NavAtDepth(3.0), 3.0, t0.AddMinutes(1) + ShallowAlarmRule.RearmClearDuration));
 
         await Assert.That(rule.IsWaitingToRearm).IsFalse();
     }

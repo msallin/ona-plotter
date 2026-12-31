@@ -1,3 +1,4 @@
+using System.Buffers;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
@@ -166,6 +167,17 @@ public class RelativePlotMobsTests
     }
 
     [Test]
+    public async Task A_Notification_Exactly_The_Same_Place_Distance_From_A_Pin_Is_The_Same_Mob()
+    {
+        const double north = 0.00022483040147968264;
+        await Assert.That(GeoMath.HaversineMeters(0, 0, north, 0)).IsEqualTo(RelativePlotMobs.SamePlaceMeters);
+
+        var plot = Collect([Waypoint("wp", 0, 0)], Store(("notifications.mob.n", "n", north, 0, null)));
+
+        await Assert.That(plot.Mobs.Length).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task One_Pin_Without_An_Id_Stands_For_One_Notification_At_Most()
     {
         // Two people overboard near an older plotter's pin that carries no
@@ -186,15 +198,20 @@ public class RelativePlotMobsTests
     public async Task A_Long_Waypoint_List_Is_Walked_Without_Losing_The_Pin_Rule()
     {
         // More waypoints than fit on the stack: the pooled path behaves the
-        // same.
+        // same, whatever the last one to borrow the array left in it.
         var waypoints = Enumerable.Range(0, 300)
             .Select(i => Waypoint($"w{i}", Lat - 0.5, Lon + i * 0.01, mob: false, active: false)).ToList();
         waypoints.Add(Waypoint("wp", Lat + 0.01, Lon));
         var (aLat, aLon) = Offset(5);
         var (bLat, bLon) = Offset(10);
 
-        var plot = Collect(waypoints, Store(("notifications.mob.a", "a", aLat, aLon, null),
-                                           ("notifications.mob.b", "b", bLat, bLon, null)));
+        var store = Store(("notifications.mob.a", "a", aLat, aLon, null),
+                          ("notifications.mob.b", "b", bLat, bLon, null));
+        bool[] used = ArrayPool<bool>.Shared.Rent(waypoints.Count);
+        Array.Fill(used, true);
+        ArrayPool<bool>.Shared.Return(used);
+
+        var plot = Collect(waypoints, store);
 
         await Assert.That(plot.Mobs.Length).IsEqualTo(2);
     }
