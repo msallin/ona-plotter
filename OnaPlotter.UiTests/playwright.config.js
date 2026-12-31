@@ -34,8 +34,9 @@ export default defineConfig({
     testDir: __dirname,
     testMatch: '**/*.spec.js',
     // screenshots.spec.js rewrites the committed App Store images; it
-    // runs only through playwright.screenshots.config.js.
-    testIgnore: ['**/node_modules/**', '**/screenshots.spec.js'],
+    // runs only through playwright.screenshots.config.js. boot.spec.js
+    // has a config of its own as well, playwright.boot.config.js.
+    testIgnore: ['**/node_modules/**', '**/screenshots.spec.js', '**/boot.spec.js'],
     timeout: 60_000,
     expect: { timeout: 10_000 },
     fullyParallel: false, // one browser, one app - keep deterministic

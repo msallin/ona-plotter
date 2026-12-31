@@ -361,11 +361,13 @@ with the same script.
 
 The other specs run a build, which is not trimmed and has other files than the
 package. On this server `installed` tests what only the package has, and `smoke`
-walks its pages; CI runs both on every package:
+walks its pages; `boot` starts it without a server. CI runs the three on every
+package, and a release runs `boot` before it publishes:
 
 ```bash
 cd OnaPlotter.UiTests
 INSTALLED=1 BASE_URL=http://localhost:3000/signalk-onaplotter/ npx playwright test installed smoke
+WEBAPP=../npm/staging/signalk-onaplotter/public ./in-image.sh xvfb-run -a npm run test:boot
 ```
 
 ## Branching + commits

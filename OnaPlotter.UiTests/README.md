@@ -38,7 +38,8 @@ The `e2e` jobs in `.github/workflows/ci.yml` list the specs CI runs, the
 slowest in Chromium only; a node test fails for a spec they do not list.
 `fuzz.spec.js` runs on demand, with `FUZZ_CLICKS` set. `screenshots.spec.js` is
 no test: `npm run screenshots` renders the SignalK App Store images with it.
-`in-image.sh` runs any
+`boot.spec.js` starts a staged package without a server (`npm run test:boot`);
+CI and the release run it before the package goes out. `in-image.sh` runs any
 of this in Playwright's own image, as CI does, with no browser installed.
 
 Specs import `test` and `expect` from `./fixtures.js`, not from

@@ -323,6 +323,13 @@ jobs:
         working-directory: staging/signalk-onaplotter
         run: npm test
 
+      # The e2e job runs a build, not this publish. A package that does not
+      # start is not handed on, here as in publish.yml.
+      - name: Start the package in each browser
+        uses: ./.github/actions/boot-package
+        with:
+          stage: staging/signalk-onaplotter
+
       # Real tarball for the artifact. Named signalk-onaplotter-*.tgz
       # so a maintainer can `npm publish <tarball>` if they want.
       - name: npm pack

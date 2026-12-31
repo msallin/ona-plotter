@@ -43,7 +43,8 @@ describe('UiTests sources', () => {
 
 describe('CI spec lists', () => {
     // screenshots.spec.js renders the App Store images; it tests nothing.
-    const NOT_LISTED = ['screenshots'];
+    // boot.spec.js runs through a config of its own (below).
+    const NOT_LISTED = ['screenshots', 'boot'];
     const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
     // The words of a folded block, which ends at the first line indented no
@@ -59,6 +60,15 @@ describe('CI spec lists', () => {
         const listed = [...wordsOf('SPECS'), ...wordsOf('CHROMIUM'), ...wordsOf('INSTALLED')];
         const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_LISTED.includes(n));
         assert.deepEqual(listed.sort(), wanted.sort());
+    });
+
+    it('start the package before it is handed on', () => {
+        const START = 'uses: ./.github/actions/boot-package';
+        for (const [workflow, handOver] of [['ci', 'name: Upload webapp bundle'], ['publish', 'npm publish "']]) {
+            const yaml = readFileSync(new URL(`../../.github/workflows/${workflow}.yml`, import.meta.url), 'utf8');
+            const [start, handedOn] = [yaml.indexOf(START), yaml.indexOf(handOver)];
+            assert.ok(start >= 0 && start < handedOn, `${workflow}.yml: '${START}' stands before '${handOver}'`);
+        }
     });
 });
 

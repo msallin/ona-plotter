@@ -1,0 +1,26 @@
+name: Start the npm package
+description: >-
+  Starts the staged Signal K webapp in Chromium, WebKit and Firefox and fails
+  when it does not come up (OnaPlotter.UiTests/boot.spec.js). Run after
+  actions/checkout and the setup of Node.
+
+inputs:
+  stage:
+    description: The folder scripts/stage-webapp.sh staged, relative to the repository
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install Playwright
+      shell: bash
+      working-directory: OnaPlotter.UiTests
+      run: npm ci
+
+    # Firefox gives a page WebGL only with a display.
+    - name: Start the package
+      shell: bash
+      working-directory: OnaPlotter.UiTests
+      env:
+        WEBAPP: ../${{ inputs.stage }}/public
+      run: ./in-image.sh xvfb-run -a npm run test:boot
