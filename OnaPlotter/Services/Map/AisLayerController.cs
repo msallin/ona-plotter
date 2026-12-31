@@ -167,10 +167,13 @@ public sealed class AisLayerController
     }
 
     /// <summary>
-    /// Builds and pushes the current AIS state. A failed push is
-    /// caught and logged so a hot-path bug doesn't take down the Blazor
-    /// render pass; the next tick resends a full snapshot.
+    /// Builds and pushes the current AIS state. A delta the chart refuses is
+    /// answered with a full snapshot at once. Throws when the vessels were not
+    /// drawn, so that the caller's tick tells the helm; the next call sends
+    /// them all.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The chart refused the full
+    /// snapshot.</exception>
     public void Push(NavigationData ownship)
     {
         var inputs = InputsOf(ownship);
@@ -181,30 +184,17 @@ public sealed class AisLayerController
             return;
         }
 
-        try
-        {
-            bool accepted = BuildAndSend(ownship, nowUtc, full: _needsFull);
-            if (!accepted && !_needsFull)
-            {
-                // The chart does not hold the base this delta applies to (it
-                // was rebuilt). Answer with a full snapshot straight away.
-                accepted = BuildAndSend(ownship, nowUtc, full: true);
-            }
-            _needsFull = !accepted;
-            if (!accepted) return;
+        bool full = _needsFull;
+        // After a push that throws, what the chart holds is unknown.
+        _needsFull = true;
+        bool accepted = BuildAndSend(ownship, nowUtc, full);
+        // A refused delta: the chart does not hold its base (it was rebuilt).
+        if (!accepted && !full) accepted = BuildAndSend(ownship, nowUtc, full: true);
+        if (!accepted) throw new InvalidOperationException("The chart did not take the vessels.");
 
-            _lastInputs = inputs;
-            _lastPushedAtUtc = nowUtc;
-        }
-        catch (Exception ex)
-        {
-            // Topmost handler for a per-tick push: a failure in
-            // the renderer must not reach Blazor's error UI and empty
-            // the chart. What the renderer holds is now unknown, so the
-            // next tick resends everything.
-            _needsFull = true;
-            _logger.LogWarning(ex, "[ais] the targets were not drawn; the next tick sends them all");
-        }
+        _needsFull = false;
+        _lastInputs = inputs;
+        _lastPushedAtUtc = nowUtc;
     }
 
     private PushInputs InputsOf(NavigationData own) => new(

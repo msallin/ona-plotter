@@ -229,9 +229,8 @@ public class AisLayerControllerTests
     //
     // Hardening against these failure modes:
     // a) a single bad vessel record blowing up the whole tick
-    // b) the cache committing before the work succeeds, swallowing
-    //    failed pushes and freezing the map on stale data
-    // A failing push must not empty the chart for the rest of the session.
+    // b) the cache committing before the work succeeds, freezing the
+    //    chart on stale data
 
     [Test]
     public async Task A_Target_That_Cannot_Be_Rated_Does_Not_Take_The_Others_Off_The_Chart()
@@ -273,55 +272,28 @@ public class AisLayerControllerTests
         }
     }
 
+    // The page tells the helm of what a push throws.
     [Test]
-    public async Task A_Failed_Push_Does_Not_Commit_The_Cache_And_The_Next_Tick_Retries()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Push_The_Chart_Does_Not_Take_Fails_And_The_Next_One_Sends_Everything(bool isThrown)
     {
-        // Cache-commit ordering: if the skip-when-unchanged cache
-        // is written BEFORE the layer call and
-        // the call throws, the next tick skips (because the cache
-        // says "we already pushed this state") and the map freezes
-        // on stale data until something else changes. Pin: a failed
-        // first push leaves the cache in the
-        // pre-push state so the next tick retries.
         var store = TestAis.Store();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
         var layer = new FakeAisLayer();
-        layer.Answer = _ => layer.Updates.Count > 1 ? true : throw new InvalidOperationException("simulated failure of one push");
         var svc = NewService(store, layer);
-        var nav = new NavigationData(TestClock.New());
-        nav.ApplyPosition(47.0, 8.0);
-        nav.Apply("navigation.courseOverGroundTrue", 0.0);
-        nav.Apply("navigation.speedOverGround", 5.0);
-
-        // First push: throws inside Update. The outer catch swallows.
+        var nav = OwnAt(47.0, 8.0);
         svc.Push(nav);
-        await Assert.That(layer.Updates.Count).IsEqualTo(1);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.1, 8.1);
+        layer.Answer = _ => isThrown ? throw new InvalidOperationException("simulated") : false;
 
-        // Second push: identical inputs. If the cache had committed,
-        // the skip-optimisation would short-circuit to 0 calls. With
-        // the deferred commit, the real push runs.
+        for (int i = 0; i < 2; i++) await Assert.That(() => svc.Push(nav)).Throws<InvalidOperationException>();
+
+        // Nothing has changed since the push that failed.
+        layer.Answer = _ => true;
         svc.Push(nav);
-        await Assert.That(layer.Updates.Count).IsEqualTo(2)
-            .Because("a failed push must NOT poison the skip cache");
-        await Assert.That(layer.Updates[1].IsFull).IsTrue()
-            .Because("after a failure the renderer's state is unknown");
-    }
-
-    [Test]
-    public async Task A_Push_That_Throws_Does_Not_Take_The_Page_Down()
-    {
-        // An exception that left the push would trip Blazor's renderer error
-        // UI and empty the chart.
-        var store = TestAis.Store();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
-        var layer = new FakeAisLayer { Answer = _ => throw new InvalidOperationException("simulated") };
-        var svc = NewService(store, layer);
-
-        // Must not throw out. The handled-and-recovered diagnostic
-        // goes to Console.WriteLine; this assertion just pins the
-        // no-throw contract.
-        svc.Push(new NavigationData(TestClock.New()));
-        await Assert.That(layer.Updates.Count).IsEqualTo(1);
+        await Assert.That(layer.Updates[^1].IsFull).IsTrue();
+        await Assert.That(layer.V(layer.Updates.Count - 1).Length).IsEqualTo(2);
     }
 
     // --- Threat-band integration pins ---------------------------------
@@ -804,23 +776,6 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task RefusedFullSnapshot_RetriesFullNextTick()
-    {
-        // A renderer deferring mid-drag on a slow client refuses even
-        // the full snapshot; the next tick must not fall back to a delta.
-        var store = TestAis.Store();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var layer = new FakeAisLayer();
-        var svc = NewService(store, layer);
-        layer.Refusals = 1;
-        svc.Push(new NavigationData(TestClock.New()));
-        svc.Push(new NavigationData(TestClock.New()));
-
-        await Assert.That(layer.Updates.Count).IsEqualTo(2);
-        await Assert.That(layer.Updates[1].IsFull).IsTrue();
-    }
-
-    [Test]
     public async Task AlarmTarget_ResolvesOverlayTonePulseAndPopupFields()
     {
         // Head-on closer ~0.3 nm ahead: alarm tier.
@@ -1024,7 +979,7 @@ public class AisLayerControllerTests
         time.Advance(TimeSpan.FromSeconds(10));
         SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:222", ownLat, ownLon, aheadM: 50);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:972000001", 47.001, 8.001);
-        svc.Push(OwnAt(ownLat, ownLon));
+        await Assert.That(() => svc.Push(OwnAt(ownLat, ownLon))).Throws<InvalidOperationException>();
 
         await Assert.That(Latest(svc)).IsEquivalentTo(
         [
@@ -1043,7 +998,7 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, time: time);
         layer.Refusals = 1;
-        svc.Push(new NavigationData(TestClock.New()));
+        await Assert.That(() => svc.Push(new NavigationData(TestClock.New()))).Throws<InvalidOperationException>();
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(20);
         time.Advance(TimeSpan.FromSeconds(10));
         svc.Push(new NavigationData(TestClock.New()));
@@ -1070,7 +1025,7 @@ public class AisLayerControllerTests
         layer.Refusals = 2;
         time.Advance(TimeSpan.FromSeconds(10));
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
-        svc.Push(new NavigationData(TestClock.New()));
+        await Assert.That(() => svc.Push(new NavigationData(TestClock.New()))).Throws<InvalidOperationException>();
         await Assert.That(svc.LatestTargets.BuiltAtUtc).IsEqualTo(start.AddSeconds(10));
     }
 }

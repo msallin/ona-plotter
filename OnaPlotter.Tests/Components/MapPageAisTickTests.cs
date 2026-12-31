@@ -19,7 +19,7 @@ public class MapPageAisTickTests
     }
 
     [Test]
-    public async Task Vessels_That_Cannot_Be_Pushed_Are_Told_Once_And_Hold_Back_Neither_Buoys_Nor_Readouts()
+    public async Task Vessels_The_Chart_Refuses_Are_Told_Once_And_Hold_Back_Neither_Buoys_Nor_Readouts()
     {
         await using var page = await new MapPageFixture().RenderAsync();
         await page.ReceiveAsync(Self, ("environment.tide.heightLow", "0.1"),
@@ -29,7 +29,7 @@ public class MapPageAisTickTests
         HashSet<Guid> toasts = [];
         page.Toasts.OnChanged += () =>
             toasts.UnionWith(page.Toasts.Active.Where(t => t.Message == TickFailureReporter.ToastMessage).Select(t => t.Id));
-        page.Settings.AisInactiveFault = new InvalidOperationException("broken");
+        page.Refuse("UpdateAisTargets");
         await page.SendAsync("atons.urn:mrn:imo:mmsi:992111111", ("navigation.position", OnChart));
 
         // The countdown is in minutes.
@@ -39,6 +39,15 @@ public class MapPageAisTickTests
         await Assert.That(((Array)page.LastCall("SetAtons")![0]!).Length).IsEqualTo(1);
         await Assert.That(page.LoggedErrors).IsEquivalentTo(["[data tick] vessels failed"]);
         await Assert.That(toasts.Count).IsEqualTo(1);
+
+        page.Mend("UpdateAisTargets");
+        await TickAsync(page);
+        page.Refuse("UpdateAisTargets");
+        await page.SendAsync("vessels.urn:mrn:imo:mmsi:123456789", ("navigation.position", OnChart));
+        await TickAsync(page);
+
+        await Assert.That(page.LoggedErrors.Count()).IsEqualTo(2);
+        await Assert.That(toasts.Count).IsEqualTo(2);
 
         string Countdown() => page.Cut.Find(".depth-tide-time").TextContent;
     }

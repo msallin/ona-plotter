@@ -101,14 +101,7 @@ internal sealed class FakeSettings : IAppSettings
     public bool ShowDefaultHud { get; set; } = SettingDefaults.ShowDefaultHud;
     public double OwnCogVectorMinutes { get; set; } = SettingDefaults.OwnCogVectorMinutes.Default;
     public double AisCogVectorMinutes { get; set; } = SettingDefaults.AisCogVectorMinutes.Default;
-    /// <summary>Thrown by <see cref="AisInactiveMinutes"/>, which only the
-    /// push of the vessels to the chart reads.</summary>
-    public Exception? AisInactiveFault { get; set; }
-    public double AisInactiveMinutes
-    {
-        get => AisInactiveFault is { } fault ? throw fault : field;
-        set;
-    } = SettingDefaults.AisInactiveMinutes.Default;
+    public double AisInactiveMinutes { get; set; } = SettingDefaults.AisInactiveMinutes.Default;
     public double AisRemoveMinutes { get; set; } = SettingDefaults.AisRemoveMinutes.Default;
     public bool PreferMagneticHeading { get; set; } = SettingDefaults.PreferMagneticHeading;
     public bool PreferMagneticCourse { get; set; } = false;
