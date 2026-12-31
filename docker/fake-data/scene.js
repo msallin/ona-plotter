@@ -155,7 +155,9 @@ const OWN_STATIC_VALUES = [
 // --- AIS targets ---
 // Five named vessels at fixed offsets (degrees from the centre). One
 // crosses near the guard zone on a predictable cadence; one loiters; the
-// rest hold steady courses. They drift without bound.
+// rest hold steady courses. Each turns back NAMED_REACH_M from its start, and
+// again as far on the other side of it, so all stay near the boat however long
+// the stack runs.
 const NAMED_TARGETS = [
     { name: 'SALTY BREEZE', mmsi: '211999001', shipType: 36, callsign: 'DEV01',
         offsetLat: 0.015, offsetLon: 0.010, sog: 2.0, cog: Math.PI * 0.75 },
@@ -168,6 +170,9 @@ const NAMED_TARGETS = [
     { name: 'FISH KING', mmsi: '211999005', shipType: 30, callsign: 'DEV05',
         offsetLat: 0.020, offsetLon: -0.018, sog: 3.0, cog: Math.PI * 1.8 },
 ];
+
+// How far a named target goes from its start before it turns back.
+export const NAMED_REACH_M = NM;
 
 // Fishing, sailing, pleasure, tug, passenger, cargo, tanker.
 const EXTRA_SHIP_TYPES = [30, 36, 37, 52, 60, 70, 80];
@@ -218,11 +223,11 @@ function wrapRadians(a) {
 export function targetStateAt(cfg, v, tSec) {
     const cosLat = Math.cos(cfg.centreLat * Math.PI / 180);
     if (v.kind === 'named') {
-        const d = v.sog * tSec;
+        const { pos, sign } = foldIntoBox(v.sog * tSec, NAMED_REACH_M);
         return {
-            latitude: cfg.centreLat + (v.offsetLat + (Math.cos(v.cog) * d) / METRES_PER_DEG_LAT),
-            longitude: cfg.centreLon + (v.offsetLon + (Math.sin(v.cog) * d) / (METRES_PER_DEG_LAT * cosLat)),
-            cog: v.cog,
+            latitude: cfg.centreLat + (v.offsetLat + (Math.cos(v.cog) * pos) / METRES_PER_DEG_LAT),
+            longitude: cfg.centreLon + (v.offsetLon + (Math.sin(v.cog) * pos) / (METRES_PER_DEG_LAT * cosLat)),
+            cog: sign > 0 ? v.cog : wrapRadians(v.cog + Math.PI),
         };
     }
     const vN = v.sog * Math.cos(v.cog);

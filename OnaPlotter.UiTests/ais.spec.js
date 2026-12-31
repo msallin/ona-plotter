@@ -7,15 +7,13 @@
 // pixels (the marker, over an empty chart: the built-in charts' tiles are
 // refused, so no map shows under the targets) where the target projects.
 //
-// The fake scene's named targets drift away from the boat for as long as the
-// stack runs (docker/fake-data/scene.js), so the spec never assumes where
-// they are: it centres the camera on each target in turn, with follow off
-// so the camera stays there, and it picks the empty point away from
-// everything any target can draw now (emptiestPoint). The CPA alarms and
-// the targets' names are off, and the server's AtoNs and own vessel are kept
-// off the page: the chart draws nothing else, and
-// nothing over a target (the moored one lies by an AtoN, inside the boat's
-// circle).
+// The fake scene's targets move (docker/fake-data/scene.js), so the spec
+// never assumes where they are: it centres the camera on each target in
+// turn, with follow off so the camera stays there, and it picks the empty
+// point away from everything any target can draw now (emptiestPoint). The
+// CPA alarms and the targets' names are off, and the server's AtoNs and own
+// vessel are kept off the page: the chart draws nothing else, and nothing
+// over a target (the moored one lies by an AtoN, inside the boat's circle).
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test ais.spec.js --project chromium
