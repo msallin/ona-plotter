@@ -183,9 +183,8 @@ public class AlarmManagerTests
         var (mgr, _, _, _) = NewMgr();
         var ids = mgr.RegisteredRuleIds;
 
-        await Assert.That(ids).Contains(AlarmRuleId.Shallow);
-        await Assert.That(ids).Contains(AlarmRuleId.Cpa);
-        await Assert.That(ids).Contains(AlarmRuleId.WindShift);
+        // In the order of their priority, whatever the order they were wired in.
+        await Assert.That(string.Join(", ", ids)).IsEqualTo("Shallow, Cpa, WindShift");
     }
 
     [Test]
@@ -482,8 +481,13 @@ public class AlarmManagerTests
         var (mgr, clock, _) = NewMgrWith(new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x"));
         mgr.Evaluate(Nav(), []);
 
+        int changes = 0;
+        mgr.OnAlarmsChanged += () => changes++;
+
         mgr.Clear(mgr.ActiveAlarm!);
         await Assert.That(mgr.ActiveAlarm).IsNull();
+        await Assert.That(changes).IsEqualTo(1);
+        await Assert.That(mgr.DismissedHistory.Single().Reason).IsEqualTo(DismissReason.AutoCleared);
 
         clock.Now = clock.Now.AddSeconds(5);
         mgr.Evaluate(Nav(), []);
@@ -780,7 +784,11 @@ public class AlarmManagerTests
         mgr.Evaluate(Nav(), []);
         await mgr.SnoozeAsync(mgr.ActiveAlarm!);
 
+        int changes = 0;
+        mgr.OnAlarmsChanged += () => changes++;
+
         await mgr.UnsnoozeAsync("vessels.x");
+        await Assert.That(changes).IsEqualTo(1);
         clock.Now = clock.Now.AddSeconds(2);
         mgr.Evaluate(Nav(), []);
 
@@ -878,6 +886,52 @@ public class AlarmManagerTests
 
         await Assert.That(second.IsSnoozed("vessels.x")).IsTrue();
         await Assert.That(second.SnoozeVersion).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task ASnoozeThatHasRunOut_LeavesTheListAtTheNextEvaluation()
+    {
+        var rule = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
+        var (mgr, clock, _) = NewMgrWith(rule);
+        mgr.Evaluate(Nav(), []);
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
+        // The boat has gone: no rule asks about it any more.
+        rule.ShouldFire = false;
+        var version = mgr.SnoozeVersion;
+
+        clock.Now = clock.Now.AddMinutes(mgr.SnoozeDurationMinutes);
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.SnoozedTargets).IsEmpty();
+        await Assert.That(mgr.SnoozeVersion).IsGreaterThan(version);
+    }
+
+    [Test]
+    public async Task AnEvaluationThatChangesNothing_TellsNobody()
+    {
+        var (mgr, clock, _) = NewMgrWith(new StubRule("A", 100, AlarmSeverity.Danger));
+        mgr.Evaluate(Nav(), []);
+        int changes = 0;
+        mgr.OnAlarmsChanged += () => changes++;
+
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(changes).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(AlarmRuleId.Cpa, AlarmSeverity.Warn, false, true)]
+    [Arguments(AlarmRuleId.CollisionAlerts, AlarmSeverity.Warn, false, true)]
+    [Arguments(AlarmRuleId.Cpa, AlarmSeverity.Warn, true, false)]
+    [Arguments(AlarmRuleId.Cpa, AlarmSeverity.Danger, false, false)]
+    [Arguments(AlarmRuleId.Shallow, AlarmSeverity.Warn, false, false)]
+    public async Task ASilentCpaWarning_IsAQuietWarningOfACpaSource(
+        AlarmRuleId id, AlarmSeverity severity, bool audible, bool expected)
+    {
+        var alarm = new AlarmInfo(id, "x", "x", severity, Audible: audible);
+
+        await Assert.That(AlarmManager.IsSilentCpaWarning(alarm)).IsEqualTo(expected);
     }
 
     /// <summary>A CPA alarm on its own target, audible or not.</summary>
@@ -1220,7 +1274,7 @@ public class AlarmManagerTests
     // --- a rule or a listener that throws ------------------------------
 
     /// <summary>Yields one alarm, then throws while <see cref="Fails"/>.</summary>
-    private sealed class FailingRule(string target) : IAlarmRule
+    private sealed class FailingRule(string target, AlarmRuleId raises = AlarmRuleId.Weather) : IAlarmRule
     {
         public bool Fails { get; set; } = true;
         public bool ShouldFire { get; set; } = true;
@@ -1229,7 +1283,7 @@ public class AlarmManagerTests
         public bool AutoClear => true;
         public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
         {
-            if (ShouldFire) yield return new AlarmInfo(Id, "WEATHER", "gale", AlarmSeverity.Warn, target);
+            if (ShouldFire) yield return new AlarmInfo(raises, "WEATHER", "gale", AlarmSeverity.Warn, target);
             if (Fails) throw new InvalidOperationException("bad value");
         }
     }
@@ -1282,13 +1336,18 @@ public class AlarmManagerTests
     }
 
     [Test]
-    public async Task RuleThatThrows_SwitchedOff_LosesItsStandingAlarm()
+    [Arguments(AlarmRuleId.Weather)]
+    [Arguments(AlarmRuleId.Approach)]
+    public async Task SwitchingOffTheRuleOrTheKindOfItsAlarm_TakesAStandingOneAway(AlarmRuleId switchedOff)
     {
-        var rule = new FailingRule("gale-1");
+        // The rule fails, so that only the switch can end its alarm.
+        var rule = new FailingRule("x", raises: AlarmRuleId.Approach) { Fails = false };
         var (mgr, clock, settings) = NewMgrWith(rule);
         mgr.Evaluate(Nav(), []);
+        rule.Fails = true;
+        rule.ShouldFire = false;
 
-        settings.DisabledAlarmRulesSet.Add(rule.Id.PersistedKey()!);
+        settings.DisabledAlarmRulesSet.Add(switchedOff.PersistedKey()!);
         clock.Now = clock.Now.AddSeconds(2);
         mgr.Evaluate(Nav(), []);
 
@@ -1418,7 +1477,10 @@ public class AlarmManagerTests
     [Test]
     public async Task IsWaitingToRearm_NotForARuleThatDoesNotSay()
     {
-        var (mgr, _, _) = NewMgrWith(new AisSartAlarmRule());
+        // One rule of one alarm and one of many, neither with a word on it.
+        var (mgr, _, _) = NewMgrWith(new WindShiftAlarmRule(), new AisSartAlarmRule());
+
+        await Assert.That(mgr.IsWaitingToRearm(AlarmRuleId.WindShift)).IsFalse();
         await Assert.That(mgr.IsWaitingToRearm(AlarmRuleId.Sart)).IsFalse();
     }
 
