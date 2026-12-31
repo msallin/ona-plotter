@@ -16,9 +16,9 @@
 // over a target (the moored one lies by an AtoN, inside the boat's circle).
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test ais.spec.js --project chromium
+//     npx playwright test ais.spec.js
 
-import { test, expect, chromiumOnly, LIVE_LEG } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { waitForMapReady, blockBaseTiles, centreOn, withoutRadar } from './helpers.js';
 import { CANVAS_ONLY, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt } from './chartPixels.js';
 import { STREAM, relayStream, sceneOnly } from './serverModes.js';
@@ -80,8 +80,7 @@ const seenAt = (page, canvas, point) => drawnAround(page, canvas, null, [point],
 test.describe('AIS on the chart', () => {
     test.use({ server: 'live' });
 
-    test('draws a marker in its type colour at every AIS target the server reports', async ({ page, request, browserName }) => {
-        chromiumOnly(browserName, LIVE_LEG);
+    test('draws a marker in its type colour at every AIS target the server reports', async ({ page, request }) => {
         test.setTimeout(180_000);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.

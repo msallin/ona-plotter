@@ -18,11 +18,11 @@
 // again.
 //
 //   RADAR=1 BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     SK_USER=admin SK_PASSWORD=admin npx playwright test radar.spec.js --project chromium
+//     SK_USER=admin SK_PASSWORD=admin npx playwright test radar.spec.js
 // Needs the dev stack with FAKE_RADAR=1 (scripts/dev-sk.sh) and the app
 // talking to it. Without RADAR=1 it skips.
 
-import { test, expect, chromiumOnly, LIVE_LEG } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { serverGet, drawnCamera, fulfillJson, expectTouchTargets } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { destination, drawnAround, freshTargets, serverVessels } from './chartPixels.js';
@@ -150,8 +150,7 @@ async function angleAwayFrom(page, spot) {
 }
 
 test.describe('radar on the chart', () => {
-    test.beforeEach(async ({ page, browserName }) => {
-        chromiumOnly(browserName, LIVE_LEG);
+    test.beforeEach(async ({ page }) => {
         test.setTimeout(300_000);
         await prepareChart(page);
     });

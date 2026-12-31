@@ -130,11 +130,11 @@ export async function recordChip(page) {
     return () => texts.jsonValue();
 }
 
-/** A screenshot of the chart's canvas (base64), the pixel reader ready on the page. */
+/** A screenshot of the chart's canvas (base64, in CSS px), the pixel reader ready on the page. */
 export async function canvasShot(page) {
     await installPixelReader(page);
     const canvas = page.locator('[data-ona-map] canvas').first();
-    return (await canvas.screenshot()).toString('base64');
+    return (await canvas.screenshot({ scale: 'css' })).toString('base64');
 }
 
 /**

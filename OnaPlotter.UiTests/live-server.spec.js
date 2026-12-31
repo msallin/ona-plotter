@@ -2,9 +2,9 @@
 // plotter is seen and cleared on another, and a helm who signs in can write.
 //
 //   BASE_URL=http://localhost:5282/ SK_USER=admin SK_PASSWORD=admin \
-//     npx playwright test live-server.spec.js --project chromium
+//     npx playwright test live-server.spec.js
 
-import { test, expect, chromiumOnly, popup, POPUP } from './fixtures.js';
+import { test, expect, popup, POPUP } from './fixtures.js';
 import { centreOn, scene, stopFollowing, tapUntilOpen, waitForMapReady, withoutRadar } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import { answerDialog, clickAt, dialog, pixelsAt, toast } from './editScene.js';
@@ -13,8 +13,6 @@ import { SK_URL, readState, serveMode } from './serverModes.js';
 import { DISMISSED_HINTS, storageStateOf } from './storage-state.js';
 
 test.use({ server: 'write' });
-
-test.beforeEach(({ browserName }) => chromiumOnly(browserName, 'what is proven here is the server\'s part'));
 
 /** Metres from `a` to `b`, on a flat earth: enough for the scene. */
 const metres = (a, b) => Math.hypot(a.latitude - b.latitude,
