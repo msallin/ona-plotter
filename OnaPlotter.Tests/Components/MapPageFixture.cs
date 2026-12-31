@@ -294,7 +294,12 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public void Fail(string function) =>
         _recorder.Answers[function] = () => throw new InvalidOperationException("chart broke");
 
-    /// <summary>The calls of this function no longer <see cref="Fail"/>.</summary>
+    /// <summary>The chart answers the calls of this function, which returns
+    /// whether it took them, with no.</summary>
+    public void Refuse(string function) => _recorder.Answers[function] = () => false;
+
+    /// <summary>The calls of this function no longer <see cref="Fail"/>, nor
+    /// does the chart <see cref="Refuse"/> them.</summary>
     public void Mend(string function) => _recorder.Answers.Remove(function);
 
     /// <summary>The address the app is at.</summary>
