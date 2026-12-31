@@ -522,7 +522,8 @@ function fetchWithin(ms, request, asked, options) {
 
 /** False for a stand-in the server does not want kept: charts-provider-simple
  *  answers with an empty tile while the chart's own server does not. */
-const mayStore = (response) => !/\bno-store\b/i.test(response.headers.get('Cache-Control') ?? '');
+const mayStore = (response) => !(response.headers.get('Cache-Control') ?? '')
+    .split(',').some((directive) => directive.trim().toLowerCase() === 'no-store');
 
 /** Stores a tile with the time it is from (STORED_HEADER). */
 function putTile(cache, request, response, storedAt) {

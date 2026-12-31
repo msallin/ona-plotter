@@ -367,12 +367,18 @@ public class ChartApiTests
     [Arguments(HttpStatusCode.OK, "<html>", false)]
     public async Task GetAllAsync_Asks_V1_Only_When_V2_Has_No_Charts(HttpStatusCode status, string body, bool asksV1)
     {
+        const string V2 = "GET /signalk/v2/api/resources/charts", V1 = "GET /signalk/v1/api/resources/charts";
+        var asked = new List<string>();
         var api = ApiTestHelpers.ChartApi(ApiTestHelpers.MockClient(request =>
-            request.RequestUri!.AbsolutePath == SignalKUrls.ChartsPath
+        {
+            asked.Add($"{request.Method} {request.RequestUri!.PathAndQuery}{(request.Content is null ? "" : " with a body")}");
+            return asked[^1] == V2
                 ? new HttpResponseMessage(status) { Content = new StringContent(body) }
-                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OldList) }));
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OldList) };
+        }));
 
         await Assert.That(SkOnly(await api.GetAllAsync()).Any(c => c.Identifier == "old")).IsEqualTo(asksV1);
+        await Assert.That(asked).IsEquivalentTo(asksV1 ? [V2, V1] : new[] { V2 }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
