@@ -16,7 +16,7 @@ npm run install:deps    # downloads chromium and webkit; WebKit also needs
 ## Run
 
 ```sh
-# Smoke: every page loads, every control button clicks, no crash banner.
+# Smoke: every page shows the boat, every button of the bar works, no crash banner.
 npm run test:smoke
 
 # Fuzz: 200 random steps on the map page, on demand only (without FUZZ_CLICKS
@@ -108,7 +108,7 @@ specs share `routeScene.js`: a mocked route, saved or active, and where the
 chart draws its waypoints and legs.
 
 `#mapDiv` is the page's own element (Blazor renders it), so specs may measure
-it. Box-relative taps on the chart (`weather`, `actions`, `route-wp-next`)
+it. Box-relative taps on the chart (`weather`, `route-wp-next`)
 assume the chart is north-up, as it is at boot.
 
 Popup kinds:

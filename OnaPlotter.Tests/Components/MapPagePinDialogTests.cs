@@ -156,6 +156,8 @@ public class MapPagePinDialogTests
         await page.ClickAsync("Circle", Dialog);
         await Assert.That((Entered(page, "Region title"), Entered(page, "Region description"))).IsEqualTo(("", ""));
         await Assert.That(page.Cut.Find($"{Dialog} input[type=checkbox]").HasAttribute("checked")).IsFalse();
+        await Assert.That(page.Cut.FindAll($"{Dialog} .region-radius-chips button").Select(b => b.TextContent))
+            .IsEquivalentTo(["100 m", "250 m", "500 m", "1 nm", "2 nm"]);
         await Assert.That(page.Cut.Find($"{Dialog} .region-radius-chips .active").TextContent).IsEqualTo("250 m");
         await Assert.That(page.LastCall("SetCirclePreview")![^1]).IsEqualTo(250.0);
     }

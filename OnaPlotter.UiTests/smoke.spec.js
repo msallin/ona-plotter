@@ -1,69 +1,214 @@
-// Basic smoke test: walk every page, open every top-level panel, and
-// assert the Blazor error UI never shows and no page errors surface.
+// Walks every page with a boat on a stubbed server and looks at what each one
+// shows of it, presses every button of the chart's bar, and checks two pages
+// on a phone. Never the Blazor error UI, never a page error. Details of each
+// page are bUnit's.
 
 import { test, expect } from './fixtures.js';
-import { layoutWired, waitForMapReady, watchNetwork } from './helpers.js';
+import { controllableStream, drawnCamera, fulfillJson, layoutWired, serveResources, waitForMapReady, watchNetwork } from './helpers.js';
 
-// Relative paths so they compose with BASE_URL's subpath
-// (e.g. https://openplotter.local/signalk-onaplotter/). Mirrors every
-// @page in OnaPlotter/Components/Pages - when a page is added or
-// renamed, this list updates so the smoke test exercises it.
+// Relative paths, so they compose with BASE_URL's subpath. One for every @page
+// of OnaPlotter/Components/Pages (scripts/__tests__/uiTests.test.mjs).
 const ROUTES = ['', 'map', 'sailsteer', 'wind', 'history', 'stats', 'resources', 'paths', 'raw', 'settings',
     'help/colregs'];
 
-test('every top-level page renders without crashing', async ({ page, pageErrors }) => {
-    // Each route is waited out until its network is quiet; WebKit needs
-    // more than the 60 s default.
-    test.setTimeout(180_000);
+const BOAT = { latitude: 43.2, longitude: -7.6 };
+const DEPTH = 'environment.depth.belowTransducer';
+const SCENE = [
+    { path: 'navigation.position', value: BOAT },
+    { path: 'navigation.speedOverGround', value: 3 },
+    { path: 'navigation.courseOverGroundTrue', value: 0.8 },
+    { path: 'navigation.headingTrue', value: 0.8 },
+    { path: DEPTH, value: 12 },
+    { path: 'environment.wind.angleApparent', value: 0.61 },
+    { path: 'environment.wind.speedApparent', value: 7 },
+    { path: 'environment.wind.angleTrueWater', value: 0.96 },
+    { path: 'environment.wind.speedTrue', value: 6 },
+];
 
-    // Blazor's <NotFound> template (App.razor) renders this exact phrase
-    // inside a [role=alert] paragraph for any path with no @page binding.
-    // It's a SPA, so a typo in ROUTES would otherwise navigate cleanly
-    // (status 200 from index.html) and the test would pass silently -
-    // exactly how 'gauges' slipped past for several CI runs. Guard
-    // against that by asserting the NotFound paragraph never renders.
+/** Streams SCENE every second, so that nothing of it goes stale. Returns
+ * `send(values)`, which sends others as well. */
+async function streamScene(page) {
+    const send = await controllableStream(page, SCENE);
+    const timer = setInterval(() => send(SCENE), 1_000);
+    page.once('close', () => clearInterval(timer));
+    return send;
+}
+
+/** A quarter of an hour under way, as a History provider answers it. */
+function passage() {
+    const start = Date.now() - 3_600_000;
+    return {
+        context: 'vessels.self',
+        values: [{ path: 'navigation.position', method: 'first' }, { path: 'navigation.speedOverGround', method: 'max' }],
+        data: Array.from({ length: 30 }, (_, i) =>
+            [new Date(start + i * 30_000).toISOString(), [BOAT.longitude, BOAT.latitude + i * 0.001], 3]),
+    };
+}
+
+test('every page shows the boat it is given', async ({ page, pageErrors }) => {
+    // Blazor's <NotFound> (App.razor) renders this for a path no @page binds,
+    // with status 200, so a typo in ROUTES would pass without this.
     const notFound = page.locator('p[role="alert"]:has-text("nothing at this address")');
-
+    await streamScene(page);
+    await serveResources(page, { waypoints: { w1: {
+        name: 'Anchorage',
+        feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [BOAT.longitude, BOAT.latitude] } },
+    } } });
+    await page.route(/\/signalk\/v2\/api\/history\/values/, route => fulfillJson(route, 200, passage()));
     const network = watchNetwork(page);
-    for (const route of ROUTES) {
+    const seen = [];
+
+    /** A deep link, once the page before has nothing under way. */
+    const load = async (route) => {
+        await network.quiet();
         await page.goto(route);
         await waitForMapReady(page);
-        // An error of the page's async start (its REST fetches, module
-        // imports) shows before the next route replaces the page, which
-        // would also fail the imports under way.
         await layoutWired(page);
-        await network.quiet();
-        await pageErrors.expectNone(`on '${route || '/'}'`);
-        expect(await notFound.count(),
-            `route '${route || "/"}' has no matching @page binding`).toBe(0);
-    }
+    };
+    const menu = (name) => page.locator('.sidebar').getByRole('link', { name, exact: true }).click();
+    const shows = async (route, landmark) => {
+        await landmark();
+        await expect(notFound, `route '${route}' has no matching @page`).toHaveCount(0);
+        await pageErrors.expectNone(`on '${route}'`);
+        seen.push(route);
+    };
+
+    await load('map');
+    await shows('map', () => expect(page.locator('.hud-stack-bl .hud-value').first()).toContainText('12.0'));
+
+    await menu('Dashboard');
+    await shows('', () => expect(page.locator('.card', { hasText: 'Depth' }).first()).toContainText('12.0'));
+
+    await menu('SailSteer');
+    await shows('sailsteer', () => expect(page.locator('.sailsteer-dial text', { hasText: '55°' })).toBeVisible());
+
+    await menu('Wind');
+    await shows('wind', () => expect(page.locator('.wind-hero-value')).toHaveText('13.6'));
+
+    await menu('History');
+    await waitForMapReady(page);
+    await shows('history', async () => {
+        await expect(page.locator('[data-ona-map] [data-ona-zoom-out]')).toHaveCount(1);
+        const { zoom } = await drawnCamera(page);
+        await page.locator('[data-ona-map] [data-ona-zoom-in]').click();
+        await expect.poll(async () => (await drawnCamera(page)).zoom).toBeGreaterThan(zoom);
+        await page.getByRole('button', { name: 'Table', exact: true }).click();
+        await expect(page.locator('.history-page tbody tr')).toHaveCount(1);
+    });
+
+    // Stats has the totals of the track, not the paths of the stream.
+    await menu('Stats');
+    await shows('stats', async () => {
+        await page.getByRole('button', { name: 'Compute' }).click();
+        await expect(page.locator('.card', { hasText: 'Peak speed' })).toContainText('5.8');
+    });
+
+    await load('settings');
+    // The page's script finds a setting by the markup, and opens the "More"
+    // that names it (pageHelpers.test.js has its rules).
+    await shows('settings', async () => {
+        await page.getByLabel('Find a setting').fill('mayara');
+        await expect(page.locator('.settings-highlight')).toHaveCount(1);
+        await expect(page.locator('.setting-more[aria-expanded="true"]')).toHaveCount(1);
+    });
+
+    // The tools without a menu entry of their own, from Settings.
+    const tool = async (href) => {
+        await page.getByRole('button', { name: 'Advanced' }).click();
+        await page.locator(`a[href="${href}"]`).click();
+    };
+    await tool('raw');
+    await shows('raw', () => expect(page.locator('.rawstream-row', { hasText: DEPTH }).first()).toContainText('12'));
+
+    await menu('Settings');
+    await tool('paths');
+    await shows('paths', () => expect(page.locator('.paths-row', { has: page.getByText(DEPTH, { exact: true }) }))
+        .toContainText('12.0 m'));
+
+    await load('resources');
+    await shows('resources', async () => {
+        await page.getByRole('tab', { name: /Waypoints/ }).click();
+        await expect(page.getByRole('cell', { name: 'Anchorage' })).toBeVisible();
+    });
+
+    // The app opens it in a tab of its own.
+    await load('help/colregs');
+    await shows('help/colregs', () => expect(page.getByRole('heading', { level: 1, name: /COLREGS/ })).toBeVisible());
+
+    expect(seen.sort()).toEqual([...ROUTES].sort());
 });
 
-test('map control bar buttons all click without crashing', async ({ page, pageErrors }) => {
-
+test('every button of the chart\'s bar does its work', async ({ page, pageErrors }) => {
+    const send = await streamScene(page);
     await page.goto('map');
     await waitForMapReady(page);
 
-    // Re-fetch buttons every iteration; some clicks (e.g. Route) remove
-    // themselves from the control bar when toggled, which invalidates any
-    // captured ElementHandle from .all(). Keep a visited-text set so we
-    // don't infinite-loop on sticky toggles.
-    const clicked = new Set();
-    for (let guard = 0; guard < 30; guard++) {
-        const buttons = await page.locator('.map-controls .ctrl-btn').all();
-        const next = await Promise.all(buttons.map(async (b) => ({
-            handle: b,
-            label: ((await b.textContent()) ?? '').trim()
-        })));
-        const target = next.find(b => !clicked.has(b.label));
-        if (!target) break;
-        clicked.add(target.label);
+    const bar = page.locator('.map-controls');
+    const button = (label) => bar.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: label }) });
+    const menu = bar.locator('.ctrl-more-menu');
+    const atBoat = async () => {
+        const c = await drawnCamera(page);
+        return Math.abs(c.latitude - BOAT.latitude) < 0.01 && Math.abs(c.longitude - BOAT.longitude) < 0.01;
+    };
+    const lookAway = async () => {
+        await page.evaluate(([la, lo]) => window.__onaMap.setView(la + 1, lo + 1, 12), [BOAT.latitude, BOAT.longitude]);
+        await expect.poll(atBoat).toBe(false);
+    };
+    // A button added to the bar needs its step here.
+    await expect(bar.locator(':scope > .ctrl-btn .ctrl-lbl, :scope > .ctrl-more-wrap > .ctrl-btn .ctrl-lbl'))
+        .toHaveText(['More', 'Follow', 'Centre', 'Anchor', 'MOB', 'Fit', 'Add', 'Measure', 'Layers']);
 
-        await target.handle.click({ timeout: 3000 }).catch(() => {});
-        await page.waitForTimeout(200);
-        await pageErrors.expectNone(`after '${target.label}'`);
-    }
-    expect(clicked.size).toBeGreaterThan(5);
+    await button('More').click();
+    await expect(menu).toContainText('Night');
+    await button('More').click();
+    await expect(menu).toHaveCount(0);
+
+    await button('Follow').click();
+    await expect(button('Free')).toBeVisible();
+
+    await lookAway();
+    await button('Centre').click();
+    await expect.poll(atBoat).toBe(true);
+
+    // The boat has moved, so there is a track to fit.
+    send([{ path: 'navigation.position', value: { latitude: BOAT.latitude + 0.002, longitude: BOAT.longitude } }]);
+    await lookAway();
+    await button('Fit').click();
+    await expect.poll(atBoat).toBe(true);
+
+    await button('Free').click();
+    await expect(button('Follow')).toHaveClass(/\bactive\b/);
+
+    const anchorPanel = page.locator('.anchor-edit-bar');
+    await button('Anchor').click();
+    await expect(anchorPanel).toContainText('Drop anchor');
+    await anchorPanel.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(anchorPanel).toHaveCount(0);
+
+    await button('Add').click();
+    await expect(menu).toContainText('Waypoint');
+    await button('Add').click();
+    await expect(menu).toHaveCount(0);
+
+    await button('Measure').click();
+    await expect(button('Measure')).toHaveClass(/\bactive\b/);
+    await button('Measure').click();
+    await expect(button('Measure')).not.toHaveClass(/\bactive\b/);
+
+    await button('Layers').click();
+    await expect(page.locator('.chart-panel')).toBeVisible();
+    await button('Layers').click();
+    await expect(page.locator('.chart-panel')).toHaveCount(0);
+
+    // Raised with one tap, cleared with two.
+    const mob = bar.locator('.ctrl-btn-mob');
+    await mob.click();
+    await expect(mob).toHaveClass(/\bactive\b/);
+    await mob.click();
+    await expect(mob).toContainText('Confirm?');
+    await mob.click();
+    await expect(mob).not.toHaveClass(/\bactive\b/);
+    await pageErrors.expectNone('after the bar');
 });
 
 test.describe('Pages on a phone', () => {

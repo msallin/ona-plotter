@@ -1348,7 +1348,7 @@ the same for the data and the link, once per waking.
   the canvas, under the HUD tier, the controls and the alarm banners, and
   hides with the chart while its context is lost (`app.css`).
 - See `MapPopupLayerTests`, `PopupPlacementTests`, `MapPopupHostTests`,
-  `glPopup.test.mjs`, `popups.spec.js` and `dom-hooks.spec.js`.
+  `glPopup.test.mjs` and `popups.spec.js`.
 
 ### 10.7 Routes (`Engine/Layers/Routes`)
 
