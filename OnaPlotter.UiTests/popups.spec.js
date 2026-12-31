@@ -1,18 +1,16 @@
 // Popups on the chart: the canvas has no element per feature, so the spec
 // finds a feature by where the chart draws it (window.__onaMap.screenPointOf,
-// README "DOM hooks") and taps there. A tap on an AIS target of the dev Signal
-// K stack's fake-data scene opens its popup ([data-ona-popup]) with its name
-// and figures, placed over the target; the popup follows the camera; a tap on
-// open chart closes it. An AtoN's popup, from a stream of the test's own,
-// closes on a second tap on the mark and on Escape (in the popup or on the
-// page). Nothing shows #blazor-error-ui.
+// README "DOM hooks") and taps there. A tap on an AIS target opens its popup
+// ([data-ona-popup]) with its name and figures, placed over the target; the
+// popup follows the target and the camera; a tap on open chart closes it. An
+// AtoN's popup closes on a second tap on the mark and on Escape (in the popup
+// or on the page). On a touch screen every control of a popup takes a finger.
 //
-//   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test popups.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test popups.spec.js
 
-import { test, expect, chromiumOnly, popup, POPUP, LIVE_LEG } from './fixtures.js';
+import { test, expect, popup, POPUP } from './fixtures.js';
 import {
-    waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing, centreOn, controllableStream,
+    waitForMapReady, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, centreOn, controllableStream,
     expectTouchTargets, mockWeatherAbsent, serveResources,
 } from './helpers.js';
 import { startAt } from './chartPixels.js';
@@ -29,50 +27,71 @@ const boxOf = (page, kind) => page.locator(popup(kind)).evaluate((el) => {
     return { x: r.x, y: r.y, w: r.width, h: r.height, below: side.includes('below') };
 });
 
-test.describe('Popups on the chart', () => {
-    test.use({ server: 'live' });
+// The own boat and a vessel ahead of it, from the test.
+const boat = { latitude: 43.2, longitude: -7.6 };
+const ahead = { latitude: 43.206, longitude: -7.6 };
+const NORTH = 0, SOUTH = Math.PI;
 
-    test.beforeEach(async ({ browserName }) => {
-        chromiumOnly(browserName, LIVE_LEG);
+/**
+ * Serves the own boat, on its way north, and an AIS target `ahead` of it on
+ * `course` (radians), each every second. Returns the target, whose position
+ * the test may set. Call before page.goto.
+ */
+async function serveTarget(page, course) {
+    const target = { ...ahead, name: 'NORTHERN LIGHT' };
+    const under = ({ latitude, longitude }, cog) => [
+        { path: 'navigation.position', value: { latitude, longitude } },
+        { path: 'navigation.speedOverGround', value: 4 },
+        { path: 'navigation.courseOverGroundTrue', value: cog },
+        { path: 'navigation.headingTrue', value: cog },
+    ];
+    await page.routeWebSocket(STREAM, (ws) => {
+        const send = (context, values) => ws.send(JSON.stringify({
+            context, updates: [{ $source: 'mock', timestamp: new Date().toISOString(), values }],
+        }));
+        ws.onMessage(() => { /* ignore subscribe messages */ });
+        const sendBoth = () => {
+            send('vessels.self', under(boat, NORTH));
+            send('vessels.urn:mrn:imo:mmsi:211999990',
+                [{ path: '', value: { name: target.name, mmsi: '211999990' } }, ...under(target, course)]);
+        };
+        sendBoth();
+        const repeat = setInterval(sendBoth, 1_000);
+        ws.onClose(() => clearInterval(repeat));
     });
+    return target;
+}
 
-    test('a tap on an AIS target opens its popup over it, the popup follows the camera, a tap on open chart closes it',
-        async ({ page, request }) => {
-            test.setTimeout(180_000);
+test.describe('AIS popup', () => {
+    test('a tap on an AIS target opens its popup over it, the popup follows the target and the camera, a tap on open chart closes it',
+        async ({ page }) => {
+            test.setTimeout(120_000);
             await blockBaseTiles(page);
+            const target = await serveTarget(page, NORTH);
+            await startAt(page, target, ZOOM);
             await page.goto('map');
             await waitForMapReady(page);
-            // Free, so the boat's next fix does not pull the view back.
-            await stopFollowing(page);
-
-            const start = await scene(request);
-            expect(start.targets.length).toBeGreaterThanOrEqual(1);
-            // The target nearest the boat: the one the chart has longest.
-            const near = (t) => Math.hypot(t.latitude - start.self.latitude, t.longitude - start.self.longitude);
-            const target = [...start.targets].sort((a, b) => near(a) - near(b))[0];
-
-            const nowAt = async () => (await scene(request)).targets.find((t) => t.id === target.id) ?? target;
-            await tapUntilOpen(page, POPUP.ais, nowAt, { zoom: ZOOM });
+            await tapUntilOpen(page, POPUP.ais, () => target, { zoom: ZOOM });
 
             const ais = page.locator(popup(POPUP.ais));
-            // The name comes with the static data, which a target repeats every
-            // 60 s: a stack that has just started may not have it yet.
-            let name = null;
-            await expect.poll(async () => (name = (await nowAt()).name),
-                { message: 'the target has a name on the server', timeout: 90_000 }).toBeTruthy();
-            await expect(ais.locator('.ais-popup-title')).toHaveText(name);
+            await expect(ais.locator('.ais-popup-title')).toHaveText(target.name);
             await expect(ais.locator('.popup-table')).toContainText('SOG');
-            // Over its target: centred on it (unless the edge holds it), the
-            // tip's point on it, once placed at the size it settled to (the
-            // flag image comes in after the first render), the chart panned
-            // for it where the HUD left no room.
+            // Over its target: centred on it, the tip's point on it, once
+            // placed at the size it settled to (the flag image comes in after
+            // the first render), the chart panned for it where the HUD left
+            // no room.
             let box = null;
-            await expect.poll(async () => {
-                const at = await screenPointOf(page, await nowAt());
+            const overTarget = async () => {
+                const at = await screenPointOf(page, target);
                 box = await boxOf(page, POPUP.ais);
                 const tipY = box.below ? box.y - TIP_PX : box.y + box.h + TIP_PX;
                 return Math.abs(box.x + box.w / 2 - at.x) < 4 && Math.abs(tipY - at.y) < 6;
-            }, { message: 'the popup over its target' }).toBe(true);
+            };
+            await expect.poll(overTarget, { message: 'the popup over its target' }).toBe(true);
+
+            // The target sails on, about 50 px at this zoom.
+            target.longitude += 0.002;
+            await expect.poll(overTarget, { message: 'the popup followed its target' }).toBe(true);
 
             // The camera moves 80 px left and 40 px up (away from the top
             // band the auto-pan may have left it against): the popup moves the
@@ -83,12 +102,10 @@ test.describe('Popups on the chart', () => {
                 return Math.abs(moved.x - (box.x + 80)) < 6 && Math.abs(moved.y - (box.y + 40)) < 6;
             }, { message: 'the popup followed the pan' }).toBe(true);
 
-            // A tap on open chart: a point the canvas takes, far from every
-            // feature the server reports.
-            const all = await scene(request);
-            const features = [all.self, ...all.targets, ...all.atons];
+            // A tap on open chart: a point the canvas takes, far from both
+            // vessels.
             const map = await page.locator('#mapDiv').boundingBox();
-            const marks = await Promise.all(features.map((f) => screenPointOf(page, f)));
+            const marks = await Promise.all([boat, target].map((f) => screenPointOf(page, f)));
             const popupBox = await boxOf(page, POPUP.ais);
             let empty = null;
             for (let gy = 0.2; gy <= 0.8 && !empty; gy += 0.1) {
@@ -102,8 +119,27 @@ test.describe('Popups on the chart', () => {
             }
             expect(empty, 'an empty chart point').not.toBeNull();
             await page.mouse.click(empty.x, empty.y);
-            await expect(page.locator(popup(POPUP.ais))).toHaveCount(0);
+            await expect(ais).toHaveCount(0);
         });
+
+    test.describe('on a touch screen', () => {
+        test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
+
+        test('every link takes a finger, those of a vessel on a collision course too', async ({ page }) => {
+            test.setTimeout(120_000);
+            await blockBaseTiles(page);
+            const target = await serveTarget(page, SOUTH);
+            await startAt(page, target, ZOOM);
+            await page.goto('map');
+            await waitForMapReady(page);
+            await tapUntilOpen(page, POPUP.ais, () => target, { zoom: ZOOM });
+            const ais = page.locator(popup(POPUP.ais));
+            await expect(ais.locator('.ais-popup-colregs-help')).toBeVisible();
+            await expect(ais.locator('.ais-popup-snooze')).toBeVisible();
+
+            await expectFingerSizedPopup(page, POPUP.ais);
+        });
+    });
 });
 
 // An AtoN the test sends itself.
@@ -154,7 +190,6 @@ test.describe('AtoN popup', () => {
 test.describe('Popup controls on a touch screen', () => {
     test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
-    const boat = { latitude: 43.2, longitude: -7.6 };
     const noteAt = { latitude: 43.1975, longitude: -7.602 };
     const mobAt = { latitude: 43.2015, longitude: -7.597 };
     const mob = {
@@ -191,24 +226,6 @@ test.describe('Popup controls on a touch screen', () => {
             expect((await page.locator(popup(kind)).boundingBox()).width, 'wider than a phone').toBeLessThanOrEqual(360);
         });
     }
-});
-
-test.describe('AIS popup on a touch screen', () => {
-    test.use({ server: 'live', viewport: { width: 1180, height: 820 }, hasTouch: true });
-
-    test('every link takes a finger', async ({ page, request, browserName }) => {
-        chromiumOnly(browserName, LIVE_LEG);
-        test.setTimeout(180_000);
-        await blockBaseTiles(page);
-        await page.goto('map');
-        await waitForMapReady(page);
-        await stopFollowing(page);
-        const { targets: [target] } = await scene(request);
-        const nowAt = async () => (await scene(request)).targets.find((t) => t.id === target.id) ?? target;
-        await tapUntilOpen(page, POPUP.ais, nowAt, { zoom: ZOOM });
-
-        await expectFingerSizedPopup(page, POPUP.ais);
-    });
 });
 
 /** Every button and link of the open popup is touch sized and its cross,

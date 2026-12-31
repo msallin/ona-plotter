@@ -10,9 +10,9 @@
 // again, without a new snapshot.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test aton.spec.js --project chromium
+//     npx playwright test aton.spec.js
 
-import { test, expect, chromiumOnly } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { blockBaseTiles, centreOn, fulfillJson, withoutRadar } from './helpers.js';
 import { drawnAround, serverAtons, startAt, withoutChrome } from './chartPixels.js';
 import { STREAM, relayStream } from './serverModes.js';
@@ -55,10 +55,11 @@ async function onlyAtons(page) {
 }
 
 test.describe('AtoNs on the chart', () => {
-    test.use({ server: 'live' });
+    // One pixel of the picture for each of a symbol: scaled down from more, its
+    // small fills blend.
+    test.use({ server: 'live', deviceScaleFactor: 1 });
 
-    test('draws every AtoN the server reports at its position; the toggle hides them and brings them back', async ({ page, request, browserName }) => {
-        chromiumOnly(browserName, 'a picture scaled down from WebKit\'s two device pixels per CSS pixel blends a symbol\'s small fills');
+    test('draws every AtoN the server reports at its position; the toggle hides them and brings them back', async ({ page, request }) => {
         // The atons tier is subscribed at a 60 s period.
         test.setTimeout(180_000);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their

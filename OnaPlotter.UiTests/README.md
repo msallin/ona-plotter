@@ -35,14 +35,13 @@ look at the dev SignalK stack (`scripts/dev-sk.sh`) say so with `server`
 (below); the radar's need `RADAR=1` as well. `installed.spec.js` needs the
 staged npm package on that stack (`INSTALLED=1`, its header has the command).
 The `e2e` jobs in `.github/workflows/ci.yml` list the specs CI runs; a node test
-fails for a spec they do not list. Only the leg of the `LIVE` specs, in
-Chromium, has the SignalK stack. A shard is made of tests, not of files, so tests
+fails for a spec they do not list. Only the legs of the `LIVE` specs, one in each
+browser, have the SignalK stack. A shard is made of tests, not of files, so tests
 that need their order say `mode: 'serial'`.
 
 WebKit stands for the iPad, a main device on board, so a new test runs there too.
 It says `chromiumOnly` (`fixtures.js`) and why when WebKit cannot do what it
-needs, another test proves the same there, or it looks at the real server, which
-CI gives Chromium alone.
+needs, or another test proves the same there.
 
 `fuzz.spec.js` runs on demand, with `FUZZ_CLICKS` set. `screenshots.spec.js` is
 no test: `npm run screenshots` renders the SignalK App Store images with it.
@@ -90,9 +89,9 @@ charts and regions, `mockWeather`, `mockCurrents`, `mockActiveRoute`;
 In `write` the fixture `serverApi` reads and writes the server's REST API. A
 browser context the test opens itself is closed by the test.
 
-A spec with a `live` or `write` test belongs to `LIVE` in `ci.yml`, and those
-tests to Chromium. A node test (`scripts/__tests__/uiTests.test.mjs`) checks the
-list, and names the two specs that may say `write`.
+A spec with a `live` or `write` test belongs to `LIVE` in `ci.yml`. A node test
+(`scripts/__tests__/uiTests.test.mjs`) checks the list, and names the two specs
+that may say `write`.
 
 ## DOM hooks
 

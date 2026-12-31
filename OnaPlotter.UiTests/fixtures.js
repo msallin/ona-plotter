@@ -70,9 +70,6 @@ export function chromiumOnly(browserName, why) {
     test.skip(browserName !== 'chromium', `Chromium only: ${why}`);
 }
 
-/** Why a test in `live` is Chromium only. */
-export const LIVE_LEG = 'the CI leg with a server runs Chromium alone';
-
 // The popup selector (README "DOM hooks"); the kinds come from
 // domHookKinds.js, the spelling the app uses.
 export { POPUP };

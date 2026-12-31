@@ -316,11 +316,10 @@ BASE_URL=http://localhost:5282 FUZZ_CLICKS=200 npm run test:fuzz
   errors, and find the chart through the `data-ona-*` hooks and the test handle,
   never CSS classes (`OnaPlotter.UiTests/README.md`).
 - A spec sees an empty Signal K server of its own (`server: 'quiet'`), and serves
-  what it needs itself; `live` and `write` reach the real one, which one Chromium
-  leg of CI has (README "The server of a test").
+  what it needs itself; `live` and `write` reach the real one, which one leg of
+  CI has in each browser (README "The server of a test").
 - WebKit stands for the iPad, so a new test runs there too. It is `chromiumOnly`
-  when WebKit cannot do what it needs, another test proves the same there, or it
-  looks at the real server.
+  when WebKit cannot do what it needs, or another test proves the same there.
 - A crash the fuzzer finds becomes a named smoke test, once its root cause is
   fixed.
 

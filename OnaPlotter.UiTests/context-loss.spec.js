@@ -20,9 +20,9 @@
 // alarm and an anchor watch round the scene centre added to it every second.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test context-loss.spec.js --project chromium
+//     npx playwright test context-loss.spec.js
 
-import { test, expect, chromiumOnly } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera, fulfillJson, withoutRadar } from './helpers.js';
 import {
     CANVAS_ONLY, drawnAround, freshTargets, halfPng, loseAndRestoreContext, serverAtons, serverVessels, shareOf, solidPng, startAt,
@@ -61,8 +61,7 @@ const apart = (a, b) => Math.hypot(a.latitude - b.latitude, a.longitude - b.long
 test.describe('context loss on the chart', () => {
     test.use({ server: 'live' });
 
-    test('the fallback stands in, and every layer is back after each of several losses', async ({ page, request, browserName }) => {
-        chromiumOnly(browserName, 'WebKit takes seconds for each picture of the canvas here, and this takes over twenty');
+    test('the fallback stands in, and every layer is back after each of several losses', async ({ page, request }) => {
         // The atons tier is subscribed at a 60 s period, and a look at every
         // layer takes over 10 s on a loaded machine. Past the limit the page
         // loses its routes, so the chart tiles, and that reads as a layer

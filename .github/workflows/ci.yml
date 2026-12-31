@@ -106,9 +106,9 @@ jobs:
   # End-to-end job: drives the app in a browser via Playwright. Separate from
   # the build job so a pure-unit failure still reports quickly.
   #
-  # The specs that look at a real server run on one leg, which starts the dev
-  # Signal K stack (docker/docker-compose.dev.yml). All others answer for the
-  # server themselves; they are split over the legs without one.
+  # The specs that look at a real server run on one leg of each browser, which
+  # starts the dev Signal K stack (docker/docker-compose.dev.yml). All others
+  # answer for the server themselves; they are split over the legs without one.
   #
   # Each leg runs one test at a time: Chromium draws WebGL on the CPU here and
   # takes every core for it, so two tests side by side run into the time limits
@@ -125,6 +125,7 @@ jobs:
           - { leg: chromium-1, browser: chromium, shard: 1/3 }
           - { leg: chromium-2, browser: chromium, shard: 2/3 }
           - { leg: chromium-3, browser: chromium, shard: 3/3 }
+          - { leg: webkit-live, browser: webkit, live: true }
           - { leg: webkit-1, browser: webkit, shard: 1/4 }
           - { leg: webkit-2, browser: webkit, shard: 2/4 }
           - { leg: webkit-3, browser: webkit, shard: 3/4 }
@@ -215,8 +216,6 @@ jobs:
       # skip themselves on WebKit.
       #
       # LIVE are the specs with a test that says `server: 'live'` or 'write'.
-      # Those tests skip themselves on WebKit; the others in these files run
-      # there as well, so the WebKit legs name them too and need no server.
       #
       # A shard is a share of the tests in the order of the file names. They are
       # weighted, in percent of the tests, so that the legs take equally long:
@@ -234,7 +233,7 @@ jobs:
           # writes the tests trigger need a session.
           SK_USER: ${{ matrix.live && 'admin' || '' }}
           SK_PASSWORD: ${{ matrix.live && 'admin' || '' }}
-          FUZZ_CLICKS: ${{ matrix.live && github.event_name == 'workflow_dispatch' && '200' || '' }}
+          FUZZ_CLICKS: ${{ matrix.leg == 'chromium-live' && github.event_name == 'workflow_dispatch' && '200' || '' }}
           # The stack's fake radar is on.
           RADAR: ${{ matrix.live && '1' || '' }}
           SPECS: >-
@@ -242,7 +241,7 @@ jobs:
             first-run search resource-files reconnect
             active-route-nav course-arrival osm-attribution
             reload-probe stored-tiles
-            anchor-incomplete route-popup route-wp-next route-following
+            anchor-incomplete popups route-popup route-wp-next route-following
             first-fix follow measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
             charts anchor notes-regions
@@ -250,16 +249,16 @@ jobs:
             indexed-triangles vector-base vector-names s57-charts chart-theme weather
             hud-layout layout-matrix mouse-touchscreen long-press hung-tiles
           LIVE: >-
-            ais aton popups context-loss radar radar-resume live-server
+            ais aton context-loss radar radar-resume live-server
             isolation fuzz
           LEG: ${{ matrix.leg }}
           BROWSER: ${{ matrix.browser }}
           SHARD: ${{ matrix.shard }}
         run: |
           case "$LEG" in
-            chromium-live) RUN="$LIVE" ;;
-            chromium-*) RUN="$SPECS"; WEIGHTS=29:34:37 ;;
-            webkit-*) RUN="$SPECS $LIVE"; WEIGHTS=24:20:32:24 ;;
+            *-live) RUN="$LIVE" ;;
+            chromium-*) RUN="$SPECS"; WEIGHTS=29:32:39 ;;
+            webkit-*) RUN="$SPECS"; WEIGHTS=23:20:30:27 ;;
           esac
           FILES=$(printf '%s.spec.js ' $RUN)
           # Playwright passes over a name without a file.
