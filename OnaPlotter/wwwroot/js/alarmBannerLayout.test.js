@@ -4,29 +4,7 @@
 
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bannerHeight, observeAlarmBanner, detachAlarmBanner } from './alarmBannerLayout.js';
-
-describe('bannerHeight', () => {
-    it('is zero for an empty stack', () => {
-        assert.equal(bannerHeight(0), 0);
-    });
-
-    it('is zero for negative or missing heights', () => {
-        assert.equal(bannerHeight(-1), 0);
-        assert.equal(bannerHeight(NaN), 0);
-        assert.equal(bannerHeight(undefined), 0);
-    });
-
-    it('rounds fractional layout heights up', () => {
-        assert.equal(bannerHeight(0.2), 1);
-        assert.equal(bannerHeight(167.4), 168);
-    });
-
-    it('keeps whole heights', () => {
-        // Portrait phone: SHALLOW banner (119 px) plus "+1 more" (48 px).
-        assert.equal(bannerHeight(167), 167);
-    });
-});
+import { observeAlarmBanner, detachAlarmBanner } from './alarmBannerLayout.js';
 
 /** Fake banner stack whose height the test can change. */
 function fakeStack(height) {

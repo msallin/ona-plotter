@@ -13,22 +13,25 @@ const SOURCE = readFileSync(SCRIPT, 'utf8');
 
 /** `answers` are the statuses of the posts in turn, 'lost' for a post that
  *  gets no answer; 200 once they are used up. */
-function boot({ answers = [] } = {}) {
+function boot({ answers = [], display = '' } = {}) {
     const posts = [];
     const listeners = {};
     const logged = [];
-    const banner = { style: { display: '' }, innerText: 'An unhandled error has occurred.' };
+    const banner = { style: { display }, innerText: 'An unhandled error has occurred.' };
     const clock = { now: 0 };
     let mutated = null;
     const context = vm.createContext({
         URL,
         performance: { now: () => clock.now },
         console: { error: (...args) => logged.push(args) },
-        document: { baseURI: 'http://boat/signalk-onaplotter/', getElementById: () => banner },
+        document: { baseURI: 'http://boat/signalk-onaplotter/', getElementById: (id) => (id === 'blazor-error-ui' ? banner : null) },
         navigator: { userAgent: 'test browser' },
-        MutationObserver: class { constructor(fn) { mutated = fn; } observe() {} },
+        MutationObserver: class {
+            constructor(fn) { mutated = () => { if (this.style) fn(); }; }
+            observe(el, { attributeFilter }) { this.style = attributeFilter.includes('style'); }
+        },
         fetch: (url, init) => {
-            posts.push({ url, body: JSON.parse(init.body) });
+            posts.push({ url, body: JSON.parse(init.body), init });
             const status = answers.shift() ?? 200;
             if (status === 'lost') return Promise.reject(new TypeError('Failed to fetch'));
             return Promise.resolve({ ok: status < 300, status });
@@ -41,7 +44,8 @@ function boot({ answers = [] } = {}) {
     vm.runInContext(SOURCE, context, { filename: SCRIPT.href });
     return {
         posts, logged, context, listeners, clock,
-        showBanner() { banner.style.display = 'block'; mutated(); },
+        banner,
+        showBanner(display = 'block') { banner.style.display = display; mutated(); },
     };
 }
 
@@ -49,6 +53,10 @@ function onlyPost(app) {
     assert.equal(app.posts.length, 1);
     const { url, body } = app.posts[0];
     assert.equal(url, 'http://boat/signalk-onaplotter/log');
+    // As the server's own route takes it, signed in, and also while the page unloads.
+    const { method, headers, credentials, keepalive } = app.posts[0].init;
+    assert.deepEqual({ method, headers: { ...headers }, credentials, keepalive },
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', keepalive: true });
     return body;
 }
 
@@ -61,9 +69,11 @@ test('an uncaught exception is posted with its message and stack', () => {
 });
 
 test('an unhandled rejection is posted, also one without an Error', () => {
-    const app = boot();
-    app.listeners.unhandledrejection({ reason: 'gone' });
-    assert.deepEqual(onlyPost(app), { message: 'gone', stack: '', ...PAGE });
+    for (const [reason, stack] of [[{ message: 'gone', stack: 'at y' }, 'at y'], ['gone', '']]) {
+        const app = boot();
+        app.listeners.unhandledrejection({ reason });
+        assert.deepEqual(onlyPost(app), { message: 'gone', stack, ...PAGE });
+    }
 });
 
 test('an error without an Error object is posted with its text', () => {
@@ -101,6 +111,25 @@ test('console.error takes what is nothing or has no JSON', () => {
     assert.equal(onlyPost(app).message, 'console.error:  [object Object]');
 });
 
+test('an argument that logs while it is written is posted once', () => {
+    const app = boot();
+    const chatty = { toJSON() { app.clock.now += 1000; app.context.console.error(chatty); return 'chatty'; } };
+    app.context.console.error(chatty);
+    assert.equal(onlyPost(app).message, 'console.error: "chatty"');
+});
+
+test('a long text is cut', () => {
+    const app = boot();
+    app.context.console.error('x'.repeat(10_000));
+    assert.equal(onlyPost(app).message, `console.error: ${'x'.repeat(800)}`);
+    assert.equal(onlyPost(app).stack, 'x'.repeat(8000));
+
+    const shown = boot();
+    shown.banner.innerText = 'y'.repeat(3000);
+    shown.showBanner();
+    assert.equal(onlyPost(shown).stack, 'y'.repeat(2000));
+});
+
 test('an argument that cannot be written is left out of the log, not out of the console', () => {
     const app = boot();
     const bare = Object.create(null);
@@ -131,11 +160,23 @@ test('console.error is posted and still reaches the console', () => {
     app.context.console.error('render', { id: 1 });
     assert.deepEqual(onlyPost(app), { message: 'console.error: render {"id":1}', stack: 'render\n{"id":1}', ...PAGE });
     assert.equal(app.logged.length, 1);
+    assert.equal(app.context.console.error.name, 'console.error', 'what the devtools show in a stack');
 });
 
-test('the error banner is posted once it shows', () => {
+test('the error banner is posted again when it was closed and shows again', () => {
     const app = boot();
     app.showBanner();
+    app.clock.now += 1000;
+    app.showBanner();
+    app.showBanner('none');
+    assert.equal(app.posts.length, 1);
+    app.showBanner();
+    assert.equal(app.posts.length, 2);
+});
+
+for (const early of [false, true]) test(`the error banner is posted once it shows${early ? ', also before this script ran' : ''}`, () => {
+    const app = boot({ display: early ? 'block' : '' });
+    if (!early) app.showBanner();
     assert.deepEqual(onlyPost(app), {
         message: 'blazor-error-ui banner shown (see console.error entries for stack)',
         stack: 'An unhandled error has occurred.', ...PAGE,

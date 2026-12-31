@@ -21,23 +21,21 @@
     };
 
     /** The setting `query` (lower case) means: `name` is the element to mark
-     *  and `details` the closed text to open for it, each null for none.
+     *  and `details` the closed text to open for it, each left out for none.
      *  Names win over the text below them, a name that starts with the query
      *  over one that contains it. From three letters on, the text behind a
      *  "More" counts too ("mayara", "headingTrue"). */
     function bestMatch(names, hints, details, query) {
-        const none = { name: null, details: null };
-        if (!query) return none;
+        if (!query) return {};
         const has = el => el.textContent.toLowerCase().includes(query);
         const name = names.find(el => el.textContent.trim().toLowerCase().startsWith(query))
             ?? names.find(has);
-        if (name) return { name, details: null };
-        if (query.length < 3) return none;
+        if (name) return { name };
+        if (query.length < 3) return {};
         const hint = hints.find(has);
-        const hidden = hint ? null : details.find(has) ?? null;
-        const text = hint ?? hidden;
+        const hidden = hint ? undefined : details.find(has);
         return {
-            name: text?.closest('.setting-field').querySelector('.setting-name') ?? null,
+            name: (hint ?? hidden)?.closest('.setting-field').querySelector('.setting-name'),
             details: hidden,
         };
     }
@@ -53,8 +51,8 @@
             .forEach(el => el.classList.remove('settings-highlight'));
         const all = selector => [...page.querySelectorAll(selector)];
         const { name, details } = bestMatch(all('.form-label, .form-check-label'),
-            all('.setting-hint'), all('.setting-details'), (query || '').trim().toLowerCase());
-        const wanted = details?.closest('.setting-field').querySelector('.setting-more') ?? null;
+            all('.setting-hint'), all('.setting-details'), query.trim().toLowerCase());
+        const wanted = details?.closest('.setting-field').querySelector('.setting-more');
         const isOpen = more => more.getAttribute('aria-expanded') === 'true';
         if (opened && opened !== wanted) {
             if (opened.isConnected && isOpen(opened)) opened.click();
@@ -83,8 +81,7 @@
         if (!el) return;
         if (el.scrollHeight < top + height && frames > 0)
             requestAnimationFrame(() => window.revealInElement(el, top, height, frames - 1));
-        else if (top < el.scrollTop) el.scrollTop = top;
-        else if (top + height > el.scrollTop + el.clientHeight) el.scrollTop = top + height - el.clientHeight;
+        else el.scrollTop = Math.min(Math.max(el.scrollTop, top + height - el.clientHeight), top);
     };
 
     // For the raw stream, which got a new last entry and grows too fast to
@@ -92,7 +89,7 @@
     // Blazor's render.
     window.scrollElementToBottom = function (el) {
         try {
-            if (el) el.scrollTop = el.scrollHeight;
+            el.scrollTop = el.scrollHeight;
         } catch (_) { /* gone */ }
     };
 

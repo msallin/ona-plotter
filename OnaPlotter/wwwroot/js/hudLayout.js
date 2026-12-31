@@ -73,9 +73,7 @@
  * @returns {number} offset in whole px
  */
 export function bottomStackOffset(stackHeight, gap) {
-    if (!(stackHeight > 0)) return 0;
-    const g = gap > 0 ? gap : 0;
-    return Math.ceil(stackHeight + g);
+    return stackHeight > 0 ? Math.ceil(stackHeight + gap) : 0;
 }
 
 /**
@@ -91,8 +89,7 @@ export function bottomStackOffset(stackHeight, gap) {
  * @returns {number} offset in whole px
  */
 export function sideStackOffset(cardWidths, gap) {
-    const widest = Math.max(0, ...cardWidths.filter(w => w > 0));
-    return bottomStackOffset(widest, gap);
+    return bottomStackOffset(Math.max(0, ...cardWidths), gap);
 }
 
 /**
@@ -222,7 +219,7 @@ export function observeBottomStack(mapElementId, doc = globalThis.document) {
     // (the stack's own box stays zero wide) republishes too. The left
     // stacks come and go with the page's settings (the default HUD cards),
     // so the stacks are picked up on every publish as well.
-    const sides = SIDE_STACKS.map(([sel, prop]) => ({ sel, prop, stack: null, cards: [] }));
+    const sides = SIDE_STACKS.map(([sel, prop]) => ({ sel, prop, cards: [] }));
     // Both observers publish; publish is a function declaration so the
     // ResizeObserver can exist before publish starts (un)observing the bar.
     const observer = new ResizeObserver(schedulePublish);
@@ -255,8 +252,9 @@ export function observeBottomStack(mapElementId, doc = globalThis.document) {
     // size watches to the elements there now.
     function measure() {
         const sizes = [];
-        // HUD gap, read off a stack (the edit bar has none of its own).
-        const gap = parseFloat(getComputedStyle(stacks[0][0]).rowGap);
+        // HUD gap, read off a stack (the edit bar has none of its own):
+        // '8px', or 'normal' while the stylesheet is not there.
+        const gap = parseFloat(getComputedStyle(stacks[0][0]).rowGap) || 0;
         for (const [el, prop] of stacks) {
             sizes.push([prop, bottomStackOffset(el.getBoundingClientRect().height, gap)]);
         }
@@ -266,14 +264,14 @@ export function observeBottomStack(mapElementId, doc = globalThis.document) {
         }
         for (const side of sides) {
             const stack = container.querySelector(side.sel);
-            if (stack !== side.stack) {
-                // A corner card swapped for one of the same size resizes
-                // nothing, so the corner's own children are watched as well.
-                // The watch on a stack that left goes with its element.
-                if (stack) mutations.observe(stack, { childList: true });
-                side.stack = stack;
-            }
+            // A corner card swapped for one of the same size resizes
+            // nothing, so the corner's own children are watched as well.
+            // Watching it again changes nothing, and the watch on a stack that
+            // left goes with its element.
+            if (stack) mutations.observe(stack, { childList: true });
             const cards = stack ? [...stack.children] : [];
+            // A size watch started again reports at once, which would publish
+            // again on every frame: only what came or left is touched.
             for (const card of side.cards) if (!cards.includes(card)) observer.unobserve(card);
             for (const card of cards) if (!side.cards.includes(card)) observer.observe(card);
             side.cards = cards;
@@ -363,7 +361,6 @@ export function observeOverlays(mapElementId, listener, doc = globalThis.documen
     let retryMs = RETRY_MS;
     let ended = false;
     let observed = new Set();
-    const stacks = new Set();
     const schedule = () => { frame ||= requestAnimationFrame(report); };
     const sizes = new ResizeObserver(schedule);
     const changes = new MutationObserver(schedule);
@@ -386,26 +383,22 @@ export function observeOverlays(mapElementId, listener, doc = globalThis.documen
                 retryMs = Math.min(2 * retryMs, RETRY_MAX_MS);
             });
     }
-    // Moves the watches to the elements there now. A watch on a stack that
-    // left goes with its element.
+    // Moves the watches to the elements there now. Watching a stack again
+    // changes nothing, and the watch on one that left goes with its element.
     function watch(elements) {
         const now = new Set(elements);
         for (const el of observed) if (!now.has(el)) sizes.unobserve(el);
         for (const el of now) if (!observed.has(el)) sizes.observe(el);
         observed = now;
-        for (const stack of container.querySelectorAll(':scope > .hud-stack')) {
-            if (stacks.has(stack)) continue;
-            stacks.add(stack);
-            changes.observe(stack, { childList: true });
-        }
+        for (const stack of container.querySelectorAll(':scope > .hud-stack')) changes.observe(stack, { childList: true });
     }
 
     sizes.observe(container);
-    changes.observe(container, { childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    changes.observe(container, { childList: true, attributeFilter: ['style', 'class'] });
     hud.endOverlays = () => {
         ended = true;
         clearTimeout(retry);
-        if (frame) cancelAnimationFrame(frame);
+        cancelAnimationFrame(frame);
         sizes.disconnect();
         changes.disconnect();
         hud.endOverlays = null;

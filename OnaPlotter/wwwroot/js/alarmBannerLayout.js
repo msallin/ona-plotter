@@ -12,23 +12,9 @@
 const PROP = '--alarm-banner-h';
 
 let _observer = null;
-// The px currently on the root, -1 while none is: a resize that rounds to
+// The px currently on the root, null while none is: a resize that rounds to
 // the same height writes nothing.
-let _published = -1;
-
-/**
- * Height to publish for the banner stack: whole px, rounded up so a
- * fractional layout height never leaves a 1 px overlap; 0 for an empty
- * stack or a bad reading.
- *
- * Example: 167.4 -> 168; 0 -> 0; NaN -> 0.
- *
- * @param {number} height  rendered height of the stack in px
- * @returns {number}
- */
-export function bannerHeight(height) {
-    return height > 0 ? Math.ceil(height) : 0;
-}
+let _published = null;
 
 /**
  * Start publishing the banner stack's height. Re-attaching (the layout
@@ -41,7 +27,8 @@ export function observeAlarmBanner(stack) {
     if (!stack) return;
     const root = document.documentElement;
     const publish = () => {
-        const px = bannerHeight(stack.getBoundingClientRect().height);
+        // Rounded up, so that a fractional height leaves no overlap of 1 px.
+        const px = Math.ceil(stack.getBoundingClientRect().height);
         if (px === _published) return;
         _published = px;
         root.style.setProperty(PROP, `${px}px`);
@@ -56,6 +43,6 @@ export function detachAlarmBanner() {
     if (!_observer) return;
     _observer.disconnect();
     _observer = null;
-    _published = -1;
+    _published = null;
     document.documentElement.style.removeProperty(PROP);
 }
