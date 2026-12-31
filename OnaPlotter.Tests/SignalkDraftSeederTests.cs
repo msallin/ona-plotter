@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Signalk;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -42,6 +43,17 @@ public class SignalkDraftSeederTests
         await seeder.SeedAsync(CancellationToken.None);
 
         await Assert.That(data.DraftFromSignalK).IsEqualTo(draft);
+    }
+
+    [Test]
+    public async Task SeedAsync_KeepsTheMaximumForWhenTheCurrentDraftGoes()
+    {
+        var (seeder, data, _) = Build(HttpStatusCode.OK, """{"value":{"current":1.5,"maximum":2.0}}""");
+
+        await seeder.SeedAsync(CancellationToken.None);
+        data.Apply(SkPaths.Design.DraftCurrent, default);
+
+        await Assert.That(data.DraftFromSignalK).IsEqualTo(2.0);
     }
 
     [Test]

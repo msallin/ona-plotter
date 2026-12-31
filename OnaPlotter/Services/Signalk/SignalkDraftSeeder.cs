@@ -81,10 +81,11 @@ public sealed class SignalkDraftSeeder
                 source = valueEnvelope;
             }
 
-            // Prefer current over maximum to match Apply's delta-path
-            // precedence. Each may be a bare value or a leaf of its own.
+            // Both, never one for the other: the maximum counts once the
+            // current draft goes, and nothing sends it again. Each may be a
+            // bare value or a leaf of its own.
             bool seeded = TryApply("current", SkPaths.Design.DraftCurrent)
-                || TryApply("maximum", SkPaths.Design.DraftMaximum);
+                | TryApply("maximum", SkPaths.Design.DraftMaximum);
 
             bool TryApply(string leaf, string path)
             {
