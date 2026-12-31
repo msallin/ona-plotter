@@ -904,6 +904,49 @@ public class ChartCatalogTests
     }
 
     [Test]
+    public async Task A_Removal_Whose_Fetches_All_Failed_Is_Settled_After_The_Next_Connect()
+    {
+        var rig = await Holding("sk-a", "sk-b");
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, Failure);
+        int timer = 2;
+        foreach (var wait in ChartCatalog.RetrySchedule) await FetchAfter(rig, timer++, wait, Failure);
+        await Settled(rig);
+
+        rig.Api.Answer(WithServer("sk-b"));
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        await rig.Catalog.Session;
+        await FetchAfter(rig, timer++, ChartCatalog.NewsDelay, WithServer("sk-b"));
+        await FetchAfter(rig, timer, ChartCatalog.ConfirmDelay, WithServer("sk-b"));
+        await Settled(rig);
+
+        await Assert.That(Ids(rig.Catalog.Charts)).IsEquivalentTo(Ids(WithServer("sk-b")));
+    }
+
+    [Test]
+    public async Task A_Slow_Answer_Does_Not_Count_As_A_List_Asked_For_Later()
+    {
+        var rig = await Holding("sk-a", "sk-b");
+        rig.Client.RaiseResourceDelta("charts", "sk-a", "null");
+        await FetchAfter(rig, 1, ChartCatalog.NewsDelay, WithServer("sk-b"));
+        await rig.Time.WaitForTimersCreatedAsync(2);
+
+        rig.Time.Advance(ChartCatalog.ConfirmDelay - TimeSpan.FromSeconds(5));
+        var slow = rig.Api.Hold();
+        rig.Api.Hold();
+        rig.Client.Disconnect();
+        rig.Client.Connect();
+        await rig.Time.AdvanceWhenArmedAsync(3, TimeSpan.FromSeconds(10));
+        await rig.Api.WaitForCallsAsync(4);
+        slow.SetResult(WithServer("sk-b"));
+        await rig.Catalog.Session;
+
+        await Assert.That(Ids(rig.Catalog.Charts)).Contains("sk-a");
+        rig.Catalog.Dispose();
+    }
+
+    [Test]
     public async Task A_Chart_Changed_Back_While_A_List_Is_Out_Is_Fetched_Again()
     {
         var rig = await Holding("sk-a");

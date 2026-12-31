@@ -326,6 +326,18 @@ public class ChartApiTests
         await Assert.That(skCharts[0].GetTileUrl()).IsEqualTo("https://a/{z}/{x}/{y}");
     }
 
+    private const string V2 = "GET /signalk/v2/api/resources/charts", V1 = "GET /signalk/v1/api/resources/charts";
+
+    /// <summary>The API over a server that answers by method and path, and lists in
+    /// <paramref name="asked"/> what it was asked.</summary>
+    private static ChartApi Recorded(List<string> asked, Func<string, (HttpStatusCode Status, string Body)> answer) =>
+        ApiTestHelpers.ChartApi(ApiTestHelpers.MockClient(request =>
+        {
+            asked.Add($"{request.Method} {request.RequestUri!.PathAndQuery}{(request.Content is null ? "" : " with a body")}");
+            var (status, body) = answer(asked[^1]);
+            return new HttpResponseMessage(status) { Content = new StringContent(body) };
+        }));
+
     private const string OldList = """{ "old": { "tilemapUrl": "/signalk/chart-tiles/old/{z}/{x}/{y}" } }""";
 
     [Test]
@@ -367,54 +379,44 @@ public class ChartApiTests
     [Arguments(HttpStatusCode.OK, "<html>", false)]
     public async Task GetAllAsync_Asks_V1_Only_When_V2_Has_No_Charts(HttpStatusCode status, string body, bool asksV1)
     {
-        const string V2 = "GET /signalk/v2/api/resources/charts", V1 = "GET /signalk/v1/api/resources/charts";
         var asked = new List<string>();
-        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.MockClient(request =>
-        {
-            asked.Add($"{request.Method} {request.RequestUri!.PathAndQuery}{(request.Content is null ? "" : " with a body")}");
-            return asked[^1] == V2
-                ? new HttpResponseMessage(status) { Content = new StringContent(body) }
-                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OldList) };
-        }));
+        var api = Recorded(asked, request => request == V2 ? (status, body) : (HttpStatusCode.OK, OldList));
 
         await Assert.That(SkOnly(await api.GetAllAsync()).Any(c => c.Identifier == "old")).IsEqualTo(asksV1);
         await Assert.That(asked).IsEquivalentTo(asksV1 ? [V2, V1] : new[] { V2 }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
-    [Arguments(HttpStatusCode.OK, "{}", false)]
-    [Arguments(HttpStatusCode.InternalServerError, "", true)]
-    [Arguments(HttpStatusCode.OK, "{ not json", true)]
-    public async Task GetAllAsync_Tells_A_Server_Without_Charts_From_One_That_Did_Not_Answer(HttpStatusCode status, string body, bool failed)
+    // The v1 answer counts only where v1 is asked.
+    [Arguments(HttpStatusCode.OK, "{}", HttpStatusCode.OK, false, true)]
+    [Arguments(HttpStatusCode.OK, "{}", HttpStatusCode.NotFound, false, true)]   // no chart plugin
+    [Arguments(HttpStatusCode.NotFound, "", HttpStatusCode.NotFound, false, true)]
+    [Arguments(HttpStatusCode.OK, "{}", HttpStatusCode.InternalServerError, true, true)]
+    [Arguments(HttpStatusCode.InternalServerError, "", HttpStatusCode.OK, true, false)]
+    [Arguments(HttpStatusCode.OK, "{ not json", HttpStatusCode.OK, true, false)]
+    public async Task GetAllAsync_Tells_A_Server_Without_Charts_From_One_That_Did_Not_Answer(
+        HttpStatusCode v2, string body, HttpStatusCode v1, bool failed, bool asksV1)
     {
-        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body, status));
+        var asked = new List<string>();
+        var api = Recorded(asked, request => request == V2 ? (v2, body) : (v1, "{}"));
 
         await Assert.That((await api.GetAllAsync()).Failed).IsEqualTo(failed);
-    }
-
-    [Test]
-    [Arguments(HttpStatusCode.OK, HttpStatusCode.NotFound, false)]   // no chart plugin
-    [Arguments(HttpStatusCode.NotFound, HttpStatusCode.NotFound, false)]
-    [Arguments(HttpStatusCode.OK, HttpStatusCode.InternalServerError, true)]
-    public async Task GetAllAsync_Takes_No_V1_List_For_No_Charts(HttpStatusCode v2, HttpStatusCode v1, bool failed)
-    {
-        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.MockClient(request =>
-            new HttpResponseMessage(request.RequestUri!.AbsolutePath == SignalKUrls.ChartsPath ? v2 : v1) { Content = new StringContent("{}") }));
-
-        await Assert.That((await api.GetAllAsync()).Failed).IsEqualTo(failed);
+        await Assert.That(asked).IsEquivalentTo(asksV1 ? [V2, V1] : new[] { V2 }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Read_Gives_A_Chart_As_The_List_Has_It()
     {
         const string Chart = """{ "name": "Harbour", "type": "tilelayer", "format": "png", "time": "2026", "url": "/tiles/{z}/{x}/{y}" }""";
-        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => $$"""{ "harbour": {{Chart}} }"""));
+        var asked = new List<string>();
+        var api = Recorded(asked, _ => (HttpStatusCode.OK, $$"""{ "harbour": {{Chart}} }"""));
         var listed = SkOnly(await api.GetAllAsync()).Single();
 
         var told = api.Read("harbour", System.Text.Json.JsonElement.Parse(Chart));
 
         await Assert.That(OnaPlotter.Services.Map.ChartListMerge.SameChart(listed, told!)).IsTrue();
         await Assert.That(api.Read("harbour", System.Text.Json.JsonElement.Parse("""{ "name": "Harbour" }"""))).IsNull();
+        await Assert.That(asked).IsEquivalentTo([V2]);   // Read asks for nothing
     }
 
     [Test]
