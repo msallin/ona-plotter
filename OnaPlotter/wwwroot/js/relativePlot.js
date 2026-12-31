@@ -88,15 +88,15 @@ export const CODE = Object.freeze({
 export const PALETTE_TOKENS = Object.freeze({
     background: ['--sk-bg', '#0f1117'],
     ink: ['--sk-text', '#e2e8f0'],
-    ring: ['--map-radar-ring', '#94a3b8'],
+    ring: ['--map-radar-ring', '#e2e8f0'],
     own: ['--map-own', '#ec4899'],
     buddy: ['--map-buddy', '#e9c46a'],
     danger: ['--map-danger', '#c4453e'],
     radar: ['--map-radar', '#b08d5a'],
     warn: ['--sev-warn', '#f59e0b'],
     mob: ['--map-mob', '#ef4444'],
-    anchor: ['--map-anchor-ok', '#22c55e'],
-    leg: ['--map-bearing', '#06b6d4'],
+    anchor: ['--map-anchor-ok', '#4ade80'],
+    leg: ['--map-bearing', '#22d3ee'],
 });
 
 // Sizes in CSS pixels.

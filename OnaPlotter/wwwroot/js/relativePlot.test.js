@@ -9,6 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { appCssText } from '../../../scripts/app-css.mjs';
 import { attachDeadman, detachDeadman } from './deadman.js';
 import {
     LAYOUT, FLAG, CODE, FRAME, INSET, PALETTE_TOKENS, RIM_MARGIN_PX, GAP_PX, BANNER_RESERVE_PX, SIDE_LEGEND_FRACTION,
@@ -563,6 +564,17 @@ test('readPalette takes each token and falls back for one the page lacks', () =>
     assert.equal(s.palette.mob, '#ff0000');
     assert.equal(s.palette.background, PALETTE_TOKENS.background[1]);
     assert.deepEqual(Object.keys(s.palette).sort(), Object.keys(PALETTE_TOKENS).sort());
+});
+
+test('each role falls back to the colour its token has in the dark theme', () => {
+    const tokens = new Map();
+    for (const [, selectors, body] of appCssText().replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)) {
+        if (!selectors.split(',').some((s) => s.trim() === ':root')) continue;
+        for (const [, name, value] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) tokens.set(name, value.trim());
+    }
+    const value = (name) => tokens.get(name).replace(/^var\((--[\w-]+)\)$/, (_, alias) => tokens.get(alias));
+
+    for (const [role, [token, fallback]] of Object.entries(PALETTE_TOKENS)) assert.equal(fallback, value(token), role);
 });
 
 // --- Blazor entry points ---------------------------------------------------------
