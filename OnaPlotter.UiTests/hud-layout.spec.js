@@ -21,9 +21,6 @@
 import { test, expect } from './fixtures.js';
 import { expectTouchTargets, atEachViewport, resizeTo, seedMapView, twoFrames } from './helpers.js';
 
-// Each test has a page and a mocked server of its own.
-test.describe.configure({ mode: 'parallel' });
-
 // Canned SignalK delta. Values picked so every HUD card has something to
 // show - and shows the *interesting* state that takes the most space /
 // widens the card the most. Depth is below the threshold (set via
