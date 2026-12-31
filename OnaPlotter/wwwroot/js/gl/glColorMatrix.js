@@ -85,9 +85,9 @@ export function createSlotMatrices() {
             const stamp = stamps[slot];
             if (program.matrixStamp === stamp) return;
             const u = program.uniforms;
-            if (u.u_colorMatrix !== null) gl.uniformMatrix4fv(u.u_colorMatrix, false, matrices[slot]);
-            if (u.u_colorOffset !== null) gl.uniform4fv(u.u_colorOffset, offsets[slot]);
-            if (u.u_colorStages !== null) gl.uniform1i(u.u_colorStages, counts[slot]);
+            gl.uniformMatrix4fv(u.u_colorMatrix, false, matrices[slot]);
+            gl.uniform4fv(u.u_colorOffset, offsets[slot]);
+            gl.uniform1i(u.u_colorStages, counts[slot]);
             program.matrixStamp = stamp;
         },
     };

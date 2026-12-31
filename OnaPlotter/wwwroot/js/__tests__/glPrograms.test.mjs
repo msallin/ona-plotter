@@ -18,6 +18,7 @@ import {
 } from '../gl/glPrograms.js';
 import { createBatchStore, splitRuns, readRadar, RUN_ATLAS, RUN_MISSING, STAGING_KEEP, STAGING_REVIEW } from '../gl/glBuffers.js';
 import { createTilePool, SLOT_PAGE } from '../gl/glTilePool.js';
+import { SLOT_COUNT } from '../gl/glColorMatrix.js';
 
 function quadFloats(textures) {
     const f = new Float32Array(textures.length * QUAD_FLOATS);
@@ -78,8 +79,18 @@ test('the quad program samples the sprite atlas on unit 0, the tile pages on 1, 
     assert.notEqual(programs.line.uniforms.u_batch, null);
 });
 
-test('a shader that does not compile throws with its log', () => {
-    assert.throws(() => createPrograms(createFakeGl({ failCompile: true })), /did not compile: syntax error/);
+test('a shader that does not compile throws with its log, and nothing of the four programs is left', () => {
+    const gl = createFakeGl({ failCompile: true });
+    assert.throws(() => createPrograms(gl), /did not compile: syntax error/);
+    assert.equal(gl.calls.filter((c) => c[0] === 'deleteProgram').length, 4);
+    assert.equal(gl.calls.filter((c) => c[0] === 'deleteShader').length, 8);
+});
+
+test('programs that link are kept, their shaders let go', () => {
+    const gl = createFakeGl();
+    createPrograms(gl);
+    assert.equal(gl.calls.filter((c) => c[0] === 'deleteProgram').length, 0);
+    assert.equal(gl.calls.filter((c) => c[0] === 'deleteShader').length, 8);
 });
 
 test('a program that does not link throws with its log', () => {
@@ -125,6 +136,30 @@ test('page runs: the layer replaces the tile id; runs split where the page chang
     assert.deepEqual(layers, [pool.slot(7) % SLOT_PAGE, pool.slot(7) % SLOT_PAGE, pool.slot(9) % SLOT_PAGE, pool.slot(8) % SLOT_PAGE, -1]);
     assert.equal(splitRuns(batch, new Int32Array(0), new Float32Array(0), 0, pool), undefined);
     assert.equal(batch.runCount, 0);
+});
+
+test('a batch may change page at every record', () => {
+    const gl = createFakeGl();
+    const pool = createTilePool(gl, 1);
+    pool.add(1, bitmap());
+    pool.add(2, bitmap());
+    const f = quadFloats(Array.from({ length: 50 }, (_, k) => 1 + (k % 2)));
+    const batch = { runs: new Int32Array(0), runCount: 0 };
+
+    splitRuns(batch, new Int32Array(f.buffer), f, 50, pool);
+
+    assert.equal(batch.runCount, 50);
+    const runs = Array.from({ length: 50 }, (_, k) => [...batch.runs.subarray(k * 3, k * 3 + 3)]);
+    assert.deepEqual(runs, runs.map((_, k) => [k, 1, 1 + (k % 2)]));
+});
+
+test('a batch of a slot the scene has not is refused', () => {
+    const { store: s } = store();
+    for (const slot of [-1, SLOT_COUNT, 1.5]) {
+        assert.throws(() => s.upload(1, BATCH_QUADS, slot, -1, 0, 0, quads([-1])), /no scene slot/, String(slot));
+    }
+    s.upload(1, BATCH_QUADS, SLOT_COUNT - 1, -1, 0, 0, quads([-1]));
+    assert.equal(s.size, 1);
 });
 
 test('sprites and labels share one atlas run and keep their texture ids for the shader', () => {
@@ -281,6 +316,28 @@ test('uploads are premultiplied, then the flag goes back', () => {
     assert.equal(upload[3], image);
     assert.equal(upload[4], true, 'UNPACK_PREMULTIPLY_ALPHA on during the upload');
     assert.equal(gl.state.premultiply, false);
+    // Smooth between texels, one level only, and no wrap at the edges.
+    const page = gl.state.units[UNIT_TILES].get(gl.TEXTURE_2D_ARRAY);
+    assert.deepEqual(page.params, {
+        [gl.TEXTURE_MIN_FILTER]: gl.LINEAR, [gl.TEXTURE_MAG_FILTER]: gl.LINEAR,
+        [gl.TEXTURE_WRAP_S]: gl.CLAMP_TO_EDGE, [gl.TEXTURE_WRAP_T]: gl.CLAMP_TO_EDGE,
+    });
+});
+
+test('each tile has a layer of its own, of a page of its own size', () => {
+    const gl = createFakeGl();
+    const pool = createTilePool(gl, 3);
+    const sizes = [[256, 512], [512, 256], [256, 512], [256, 512], [256, 512], [256, 512]];
+    sizes.forEach(([w, h], id) => pool.add(id, bitmap(w, h)));
+    pool.free(0);
+    pool.add(9, bitmap(256, 512));
+
+    const uploads = gl.calls.filter((c) => c[0] === 'texSubImage3D');
+    const at = uploads.map(([, texture, layer]) => `${texture}/${layer}`);
+    assert.equal(new Set(at.slice(0, 6)).size, 6);
+    assert.equal(at[6], at[0], 'the layer that came free');
+    const pages = gl.calls.filter((c) => c[0] === 'texStorage3D').map((c) => c.slice(2));
+    assert.deepEqual(pages, [[256, 512, 3], [512, 256, 3], [256, 512, 3]]);
 });
 
 test('a freed layer is reused, a page that empties is deleted, a layer never moves', () => {
@@ -340,8 +397,13 @@ test('an upload that throws gives its layer back, and a page left empty goes', (
     assert.equal(gl.state.premultiply, false);
     gl.texSubImage3D = upload;
     pool.add(1, bitmap());
+    // Beside another tile the page stays.
+    gl.texSubImage3D = () => { throw new Error('out of memory'); };
+    assert.throws(() => pool.add(2, bitmap()), /out of memory/);
+    gl.texSubImage3D = upload;
     pool.add(2, bitmap());
     assert.equal(gl.calls.filter((c) => c[0] === 'texStorage3D').length, 2);
+    assert.equal(pool.allocatedBytes, 2 * 256 * 256 * 4);
 });
 
 test('a lost context: the pool refuses uploads and forgets its pages without deleting them', () => {
@@ -356,6 +418,16 @@ test('a lost context: the pool refuses uploads and forgets its pages without del
     assert.equal(pool.slot(1), -1);
     assert.equal(pool.allocatedBytes, 0);
     assert.equal(gl.calls.filter((c) => c[0] === 'deleteTexture').length, deletes);
+
+    // Restored: the next tile gets a new page.
+    gl.state.lost = false;
+    assert.equal(pool.add(1, bitmap()).layers, 4);
+    assert.equal(gl.calls.filter((c) => c[0] === 'texStorage3D').length, 2);
+
+    pool.destroy();
+    assert.equal(pool.resident, 0);
+    assert.equal(pool.allocatedBytes, 0);
+    assert.equal(gl.calls.filter((c) => c[0] === 'deleteTexture').length, deletes + 1);
 });
 
 test('the radar program reads its colour table on unit 3, its spoke origins on 4 and its cell parts on 5 to 8, through the slot colour chain', () => {

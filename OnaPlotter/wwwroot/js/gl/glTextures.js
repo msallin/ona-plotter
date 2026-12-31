@@ -104,7 +104,7 @@ export function createTextureStore(gl, maxSize) {
             const entry = textures.get(id);
             if (!entry || gl.isContextLost()) return;
             const length = rowCount * entry.width * entry.bpp;
-            if (!(firstRow >= 0 && rowCount >= 0 && firstRow + rowCount <= entry.height)) {
+            if (!(firstRow >= 0 && firstRow + rowCount <= entry.height)) {
                 throw new Error(`gl: rows ${firstRow} + ${rowCount} outside texture ${id} of ${entry.height}`);
             }
             if (view.byteLength !== length) {

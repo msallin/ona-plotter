@@ -53,10 +53,9 @@ export function wheelPxFactor(platform, userAgent, dpr) {
  * events 0. Positive scrolls up (zooms in).
  */
 export function wheelDelta(e, pxFactor) {
-    if (e.deltaY && e.deltaMode === 0) return -e.deltaY / pxFactor;
-    if (e.deltaY && e.deltaMode === 1) return -e.deltaY * 20;
-    if (e.deltaY && e.deltaMode === 2) return -e.deltaY * 60;
-    return 0;
+    if (e.deltaY === 0) return 0;
+    if (e.deltaMode === 0) return -e.deltaY / pxFactor;
+    return -e.deltaY * (e.deltaMode === 1 ? 20 : 60);
 }
 
 /**
@@ -132,7 +131,7 @@ export function attachInput(canvas, sink, env) {
     // armed on the chart before the banner appeared over the finger does
     // not open the context menu a beat after the helm dismisses the alarm.
     const onDocumentPointerDown = (e) => {
-        if (e.target?.closest?.('.alarm-banner-stack')) sink.cancelAll(e.timeStamp);
+        if (e.target.closest?.('.alarm-banner-stack')) sink.cancelAll(e.timeStamp);
     };
 
     const listeners = [
@@ -147,7 +146,7 @@ export function attachInput(canvas, sink, env) {
         [canvas, 'touchmove', onTouchMove, { passive: false }],
         [canvas, 'contextmenu', onContextMenu],
         [env.window, 'blur', onBlur],
-        [env.window, 'scroll', onScroll, { capture: true, passive: true }],
+        [env.window, 'scroll', onScroll, { capture: true }],
         [env.document, 'visibilitychange', onVisibility],
         [env.document, 'pointerdown', onDocumentPointerDown, { capture: true, passive: true }],
     ];

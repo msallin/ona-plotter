@@ -9,7 +9,7 @@
 // loaded on its own, imports it a second time.
 
 /** A reusable Typed OM translate, or null when `css` (the globals) has
- *  no Typed OM. */
+ *  no Typed OM, or only a part of it. */
 function createTranslate(css) {
     if (typeof css?.CSS?.px !== 'function' || typeof css.CSSTranslate !== 'function'
         || typeof css.CSSTransformValue !== 'function') return null;

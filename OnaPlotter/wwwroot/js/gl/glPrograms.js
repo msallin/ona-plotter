@@ -473,7 +473,6 @@ export function createPrograms(gl) {
     gl.uniform1i(radar.uniforms.u_lut, UNIT_TEXTURES);
     gl.uniform1i(radar.uniforms.u_origins, UNIT_TEXTURES + 1);
     for (let k = 0; k < RADAR_MAX_PARTS; k++) gl.uniform1i(radar.uniforms[`u_part${k}`], UNIT_TEXTURES + 2 + k);
-    gl.useProgram(null);
     // Unit quad as a triangle strip; the line quad spans -1..1 across.
     const quadCorners = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, quadCorners);
@@ -481,7 +480,6 @@ export function createPrograms(gl) {
     const lineCorners = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, lineCorners);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1, 0, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
     return { quad, line, tri, radar, quadCorners, lineCorners };
 }
 

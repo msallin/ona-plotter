@@ -127,10 +127,12 @@ test('a load uploads under the request id and replies once', async () => {
     assert.equal(r.loader.inflight, 0);
 });
 
-test('tiles go out with same-origin credentials: the Ona server\'s login cookie, none for third parties', () => {
+test('tiles go out with same-origin credentials (the Ona server\'s login cookie, none for third parties), and say where from', () => {
     const r = rig();
     r.request([1, 1, 1, 0, 0]);
     assert.equal(r.fetches[0].init.credentials, 'same-origin');
+    // Tile servers refuse a client that hides its origin.
+    assert.equal(r.fetches[0].init.referrerPolicy, 'strict-origin-when-cross-origin');
 });
 
 test('a request for an unknown source fails with status 0 on a later task, never inside the call', () => {
@@ -193,6 +195,27 @@ test('cancel aborts, replies nothing, and drops a decode that completes afterwar
     assert.deepEqual(r.uploaded, []);
     assert.equal(r.closed.length, 1);
     assert.equal(r.timers.size, 0);
+});
+
+test('a decode that ends for a cancelled tile makes room for the next', async () => {
+    const decode = deferred();
+    const r = rig({ decoding: decode.promise });
+    await r.loadTiles(MAX_DECODED + 1);
+    r.loader.cancel(Int32Array.of(1), 1);
+    assert.equal(r.decodes, MAX_DECODED);
+    decode.resolve();
+    await flush();
+    assert.equal(r.decodes, MAX_DECODED + 1);
+});
+
+test('cancel and free take the ids given, not what else the reused array holds', async () => {
+    const r = rig();
+    await r.loadTiles(3);
+    r.loader.cancel(Int32Array.of(1, 2), 1);
+    r.loader.uploadReady(110);
+    assert.deepEqual(r.uploaded.map(([id]) => id), [2, 3]);
+    r.loader.free(Int32Array.of(2, 3), 1);
+    assert.deepEqual(r.released, [2]);
 });
 
 test('a fetch past the timeout is aborted and replies status 0', async () => {
@@ -283,6 +306,14 @@ test('an origin has a bounded number of fetches under way; the next go out in or
     assert.deepEqual(r.fetches.map(xOf), Array.from({ length: MAX_FETCHES + 4 }, (_, i) => i));
 });
 
+test('a tile cancelled after its fetch ended gives no second place away', async () => {
+    const r = rig();
+    await r.loadTiles(1);
+    r.loader.cancel(Int32Array.of(1), 1);
+    r.request(...tiles(MAX_FETCHES + 1, 10));
+    assert.equal(r.fetches.length, 1 + MAX_FETCHES);
+});
+
 test('a queued tile\'s timeout starts when its fetch does', async () => {
     const r = rig();
     r.request(...tiles(MAX_FETCHES + 1));
@@ -315,6 +346,16 @@ test('an origin that hangs keeps no other one waiting; sources of one origin sha
     r.request(...tiles(MAX_FETCHES), ...tiles(3, 100, 2), ...tiles(2, 200, 3));
 
     assert.deepEqual(r.fetches.slice(MAX_FETCHES).map((f) => f.url), ['/charts/9/0/0.png', '/charts/9/1/0.png']);
+});
+
+test('each origin has a bound of its own', () => {
+    const r = rig();
+    const templates = ['https://t.example/', 'https://tiles.example/', '//cdn.example/', '/proxy/https://t.example/'];
+    templates.forEach((base, i) => {
+        r.loader.addSource(10 + i, `${base}{z}/{x}/{y}.png`);
+        r.request(...tiles(MAX_FETCHES + 1, 1000 * (i + 1), 10 + i));
+    });
+    assert.deepEqual(templates.map((base) => r.fetches.filter((f) => f.url.startsWith(base)).length), templates.map(() => MAX_FETCHES));
 });
 
 test('reset and destroy drop the queue without a fetch or a reply; after a reset tiles load again', async () => {
@@ -360,6 +401,8 @@ test('an image that does not decode is no use, not a server out of reach, and th
     await flush();
     r.loader.uploadReady(120);
 
+    // The status C# reads as a tile that is no use.
+    assert.equal(TILE_UNUSABLE, -1);
     assert.deepEqual(r.replies, [
         ...Array.from({ length: n }, (_, i) => ['failed', i + 1, TILE_UNUSABLE, 100]),
         ['loaded', n + 1, 256, 256, PAGE, 120],
@@ -492,8 +535,8 @@ test('destroy releases and aborts; a removed source fetches nothing more', async
 
 const DATA = 2;
 
-function dataRig() {
-    const r = rig();
+function dataRig(options) {
+    const r = rig(options);
     r.loader.addSource(DATA, 'https://v.example/{z}/{x}/{y}.pbf', SOURCE_BYTES);
     return r;
 }
@@ -527,7 +570,8 @@ test('a tile of data is told of with its length, held until it is taken, and is 
 });
 
 test('nothing is handed over for an unknown tile, one still loading, an image, or a view of another length', async () => {
-    const r = dataRig();
+    const decode = deferred();
+    const r = dataRig({ decoding: decode.promise });
     r.request([5, DATA, 8, 0, 0], [6, 1, 8, 0, 0]);
     assert.equal(take(r, 99, 3)[0], false);
     assert.equal(take(r, 5, 3)[0], false);
@@ -535,8 +579,11 @@ test('nothing is handed over for an unknown tile, one still loading, an image, o
     r.fetches[0].resolve(file([1, 2, 3]));
     await flush();
     assert.equal(take(r, 6, 3)[0], false);
+    decode.resolve();
+    await flush();
     r.loader.uploadReady(200);
     assert.ok(r.loader.holds(6), 'the image loads all the same');
+    assert.equal(r.decodes, 1, 'the data is not decoded');
     // C# asks for nothing of a tile it no longer wants: the file goes.
     assert.deepEqual(take(r, 5, 0), [false, []]);
     assert.equal(r.loader.inflight, 0);
@@ -599,7 +646,7 @@ test('a tile of data said to be over the limit is not read', async () => {
     });
     r.request([1, DATA, 8, 0, 0], [2, DATA, 8, 1, 0]);
     r.fetches[0].resolve({ ...answer(MAX_TILE_BYTES + 1), arrayBuffer: () => { throw new Error('read'); } });
-    r.fetches[1].resolve(answer(2));
+    r.fetches[1].resolve(answer(MAX_TILE_BYTES));
     await flush();
     assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 1, TILE_UNUSABLE], ['bytes', 2, 2]]);
     assert.equal(cancelled, 1);

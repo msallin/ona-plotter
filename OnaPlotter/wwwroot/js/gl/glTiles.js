@@ -90,7 +90,6 @@ export function tileUrl(parts, z, x, y) {
             case 'y': url += y; break;
             case '-y': url += (1 << z) - 1 - y; break;
             case 's': url += 'a'; break;
-            default: break;
         }
         url += parts[i + 1];
     }
@@ -101,6 +100,11 @@ export function tileUrl(parts, z, x, y) {
 const ORIGIN = /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*/i;
 
 const ignore = () => {};
+
+// Lets the connection go without reading the rest of the answer.
+function dropBody(response) {
+    response.body?.cancel().catch(ignore);
+}
 
 /**
  * deps: {
@@ -189,8 +193,7 @@ export function createTileLoader(deps) {
             // (offline), not the 504 it carries.
             const offline = response.headers.get(OFFLINE_HEADER) === '1';
             if (offline || !response.ok) {
-                // Let the connection go without reading the error page.
-                response.body?.cancel().catch(ignore);
+                dropBody(response);
                 fail(entry, offline ? 0 : response.status);
                 return;
             }
@@ -198,7 +201,7 @@ export function createTileLoader(deps) {
             // The length on the wire, less than the file's when compressed:
             // the file itself is checked too.
             if (isData && Number(response.headers.get('content-length')) > MAX_TILE_BYTES) {
-                response.body?.cancel().catch(ignore);
+                dropBody(response);
                 fail(entry, TILE_UNUSABLE);
                 return;
             }
@@ -238,7 +241,7 @@ export function createTileLoader(deps) {
             fail(entry, TILE_UNUSABLE);
         }
         entry.file = null;
-        if (bitmap !== null && inflight.get(entry.id) === entry) {
+        if (inflight.get(entry.id) === entry) {
             entry.bitmap = bitmap;
             ready.add(entry);
             deps.onReady();
@@ -341,9 +344,9 @@ export function createTileLoader(deps) {
             const start = deps.now();
             let bytes = 0;
             for (const entry of ready) {
-                if (!all && (bytes >= FRAME_UPLOAD_BYTES || (bytes > 0 && deps.now() - start >= FRAME_UPLOAD_MS))) break;
                 bytes += entry.bitmap.width * entry.bitmap.height * 4;
                 upload(entry, now);
+                if (!all && (bytes >= FRAME_UPLOAD_BYTES || deps.now() - start >= FRAME_UPLOAD_MS)) break;
             }
             decodeNext();
             return ready.size > 0;

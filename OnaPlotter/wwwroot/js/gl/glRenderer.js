@@ -62,9 +62,7 @@ export const CONTEXT_ATTRIBUTES = Object.freeze({
     alpha: false,
     antialias: false,
     depth: true,
-    stencil: false,
     premultipliedAlpha: true,
-    preserveDrawingBuffer: false,
     powerPreference: 'default',
     // A software rasteriser (SwiftShader, llvmpipe) draws a moving chart at
     // a few frames a second, which beats no chart.
@@ -74,15 +72,17 @@ export const CONTEXT_ATTRIBUTES = Object.freeze({
 /** The largest atlas side: 4096, or less where the GPU's textures are smaller. */
 export const ATLAS_MAX_SIZE = 4096;
 
-/** Packs "#rrggbb" / "rgb(a)(...)" (a canvas's normalised fillStyle) as Rgba.Packed. */
+/** Packs a colour as the browser writes it (a computed style, a canvas's
+ *  fillStyle: "#rrggbb", "rgb(1, 2, 3)", "rgba(1, 2, 3, 0.5)") as
+ *  Rgba.Packed; any other is black. */
 export function packCssColor(normalized) {
     let r = 0, g = 0, b = 0, a = 255;
-    const hex = /^#([0-9a-f]{6})$/i.exec(normalized);
+    const hex = /^#([0-9a-f]{6})$/.exec(normalized);
     if (hex) {
         const v = parseInt(hex[1], 16);
         r = v >> 16; g = (v >> 8) & 0xff; b = v & 0xff;
     } else {
-        const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/i.exec(normalized);
+        const m = /^rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)$/.exec(normalized);
         if (m) {
             r = Math.round(Number(m[1])); g = Math.round(Number(m[2])); b = Math.round(Number(m[3]));
             a = m[4] === undefined ? 255 : Math.round(Number(m[4]) * 255);
@@ -161,7 +161,6 @@ export function createGlRenderer(env, net) {
     const colorCanvas = env.createCanvas(1, 1).getContext('2d');
     // Text is measured on a 1 x 1 canvas made once; only its font changes.
     const measureCtx = env.createCanvas(1, 1).getContext('2d');
-    let sizesScratch = new Float64Array(0);
 
     const loader = createTileLoader({
         fetch: env.fetch,
@@ -202,7 +201,7 @@ export function createGlRenderer(env, net) {
     }
 
     function clearWake() {
-        if (wakeId !== 0) env.clearTimeout(wakeId);
+        env.clearTimeout(wakeId);
         wakeId = 0;
     }
 
@@ -218,14 +217,14 @@ export function createGlRenderer(env, net) {
         if (!lost) clearWake();
         lost = true;
         hideCanvas();
-        if (rafId !== 0) env.cancelRaf(rafId);
+        env.cancelRaf(rafId);
         rafId = 0;
         loader.reset();
         pool.reset();
-        // The restore makes new stores (buildGpu), but until then these are
-        // what uploads and frees act on: none may free an object of the
-        // context that is gone. The owners send their content again after the
-        // restore.
+        // The restore makes new stores (buildGpu), but until then, also at
+        // an unmount, these are what uploads and frees act on: none may free
+        // an object of the context that is gone. The owners send their
+        // content again after the restore.
         textures.forgetAll();
         store.forgetAll();
         atlases.forgetAll();
@@ -300,13 +299,19 @@ export function createGlRenderer(env, net) {
         return unpack(casing32, casing) || changedBackground;
     }
 
+    // The chart's colours may have changed: another picture, if one is shown.
+    // Read also while none is: the next draw clears to them.
+    function takeChartColors() {
+        if (host && readChartColors() && shown) draw();
+    }
+
     // A packed colour into 0..1 channels, as many as `into` holds. Whether
     // they changed.
     function unpack(packed, into) {
         let changed = false;
         for (let k = 0; k < into.length; k++) {
             const before = into[k];
-            into[k] = ((packed >>> (8 * k)) & 0xff) / 255;
+            into[k] = ((packed >> (8 * k)) & 0xff) / 255;
             if (into[k] !== before) changed = true;
         }
         return changed;
@@ -317,9 +322,9 @@ export function createGlRenderer(env, net) {
     function paletteKey() {
         let key = 0;
         for (let el = parent; el; el = el.parentElement) {
-            for (let i = 0; i < PALETTE_CLASSES.length; i++) {
-                if (el.classList.contains(PALETTE_CLASSES[i])) key |= 1 << i;
-            }
+            PALETTE_CLASSES.forEach((name, bit) => {
+                if (el.classList.contains(name)) key |= 1 << bit;
+            });
         }
         return key;
     }
@@ -334,11 +339,10 @@ export function createGlRenderer(env, net) {
             const key = paletteKey();
             if (key === paletteBits) return;
             paletteBits = key;
-            // Read also while nothing is shown: the next draw clears to it.
-            if (readChartColors() && shown) draw();
+            takeChartColors();
         });
         for (let el = parent; el; el = el.parentElement) {
-            themeObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
+            themeObserver.observe(el, { attributeFilter: ['class'] });
         }
     }
 
@@ -445,12 +449,11 @@ export function createGlRenderer(env, net) {
         },
 
         unmount() {
-            if (rafId !== 0) env.cancelRaf(rafId);
+            env.cancelRaf(rafId);
             rafId = 0;
             clearWake();
-            if (restoreId !== 0) env.clearTimeout(restoreId);
+            env.clearTimeout(restoreId);
             restoreId = 0;
-            reiniting = false;
             input?.detach();
             observer?.disconnect();
             themeObserver?.disconnect();
@@ -462,18 +465,15 @@ export function createGlRenderer(env, net) {
             canvas.removeEventListener('webglcontextlost', onLost);
             canvas.removeEventListener('webglcontextrestored', onRestored);
             loader.destroy();
-            if (!lost) {
-                store.destroy();
-                pool.destroy();
-                textures.destroy();
-                atlases.destroy();
-            }
+            store.destroy();
+            pool.destroy();
+            textures.destroy();
+            atlases.destroy();
             // Let the drawing buffer go also when the context is lost (no
             // extension call can reach a lost context); the canvas is
             // garbage once dropped.
             canvas.width = 0;
             canvas.height = 0;
-            canvas.remove();
             host?.remove();
             parent = host = input = chrome = observer = themeObserver = ratioQuery = null;
             // Hand the GPU memory back now rather than at garbage collection.
@@ -493,9 +493,9 @@ export function createGlRenderer(env, net) {
         uploadBatch(handleId, kind, slot, group, ox, oy, view) {
             if (!lost) store.upload(handleId, kind, slot, group, ox, oy, view);
         },
-        moveBatch(handleId, ox, oy) { if (!lost) store.move(handleId, ox, oy); },
-        removeBatch(handleId) { if (!lost) store.remove(handleId); },
-        setDrawOrder(view) { if (!lost) store.setOrder(view); },
+        moveBatch(handleId, ox, oy) { store.move(handleId, ox, oy); },
+        removeBatch(handleId) { store.remove(handleId); },
+        setDrawOrder(view) { store.setOrder(view); },
 
         draw,
 
@@ -530,18 +530,18 @@ export function createGlRenderer(env, net) {
             return !lost && textures.create(texture, width, height, format);
         },
         updateTextureRows(texture, firstRow, rowCount, view) {
-            if (!lost) textures.updateRows(texture, firstRow, rowCount, view);
+            textures.updateRows(texture, firstRow, rowCount, view);
         },
-        freeTexture(texture) { if (!lost) textures.free(texture); },
+        freeTexture(texture) { textures.free(texture); },
         /** Kept while lost: a matrix is the renderer's, not the GPU's. */
         setSlotColorMatrix(slot, view, stages, stamp) { matrices.set(slot, view, stages, stamp); },
 
         measureLabels(dpr, family, looksView, texts, lookView, count, outView) {
             const looks = looksView.slice();
             const lookOf = lookView.slice();
-            if (sizesScratch.length < 2 * count) sizesScratch = new Float64Array(2 * count);
-            measureLabels(measureCtx, dpr, family, looks, texts, lookOf, count, sizesScratch);
-            outView.set(sizesScratch.subarray(0, Math.min(2 * count, outView.length)));
+            const sizes = new Float64Array(2 * count);
+            measureLabels(measureCtx, dpr, family, looks, texts, lookOf, count, sizes);
+            outView.set(sizes);
         },
 
         /** Labels into label atlas `id` (glAtlasTextures.js). */
@@ -562,13 +562,13 @@ export function createGlRenderer(env, net) {
         /** The canvas takes this look's colour tokens (app.css). */
         setChartTheme(theme) {
             canvas.setAttribute('data-chart-theme', theme);
-            if (host && readChartColors() && shown) draw();
+            takeChartColors();
         },
 
         setChartRaster(raster) {
             if (raster) canvas.setAttribute('data-chart-raster', '');
             else canvas.removeAttribute('data-chart-raster');
-            if (host && readChartColors() && shown) draw();
+            takeChartColors();
         },
 
         /** Whether the system asks for less motion (app.css's reduced-motion rules). */

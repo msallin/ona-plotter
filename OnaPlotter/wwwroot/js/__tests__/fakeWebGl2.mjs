@@ -8,7 +8,9 @@
 //     another program than the bound one throws (GL_INVALID_OPERATION),
 //     and each program keeps its own values;
 //   - getUniformLocation / getAttribLocation answer null / -1 for a name
-//     the program's shaders do not declare;
+//     the program's shaders do not declare (a driver numbers the attributes
+//     in the order they are declared), and an attribute call for -1 throws;
+//   - only a compiled shader links, and a deleted program cannot be used;
 //   - a draw that would read an enabled attribute past the end of its
 //     buffer throws (the instanced over-read a driver may let through);
 //   - a drawElements reads its indices from the buffer the bound VAO holds,
@@ -26,7 +28,8 @@
 //     webglcontextrestored events, on a later task as browsers do, through
 //     `gl.dispatch` (the test wires it to its canvas) when `flushEvents()`
 //     runs; a lost context gives out no extensions.
-// Draw calls record the state at the moment they are issued (`draws`).
+// Draw calls record the state at the moment they are issued (`draws`), and
+// what the vertex shader reads there: `read(name, vertex, instance)`.
 
 let nextId = 1;
 
@@ -59,6 +62,7 @@ export function createFakeGl({
         program: null, unit: 0, units: Array.from({ length: 16 }, () => new Map()), vao: null,
         vaos: new Map(), depthTest: false, depthMask: true, blend: false, premultiply: false, alignment: 4,
         error: 0, outOfMemory: false,
+        blendFunc: null, viewport: null,
         buffers: new Map(), boundBuffer: null, indexBuffers: new Map(), lost: false, programs: new Map(), depthClears: 0,
     };
     const attributes = () => {
@@ -67,6 +71,7 @@ export function createFakeGl({
         return state.vaos.get(key);
     };
     const attribute = (loc) => {
+        if (!(loc >= 0)) throw new Error(`gl: no attribute ${loc}`);
         const map = attributes();
         if (!map.has(loc)) map.set(loc, { enabled: false, divisor: 0, buffer: null, size: 0, stride: 0, offset: 0 });
         return map.get(loc);
@@ -128,10 +133,10 @@ export function createFakeGl({
         },
         createShader: (type) => ({ kind: 'shader', type, id: nextId++, source: '' }),
         shaderSource: (s, src) => { s.source = src; },
-        compileShader: (s) => calls.push(['compileShader', s.type]),
-        getShaderParameter: () => !failCompile,
+        compileShader: (s) => { s.compiled = !failCompile; },
+        getShaderParameter: (s) => s.compiled === true,
         getShaderInfoLog: () => 'syntax error',
-        deleteShader: () => {},
+        deleteShader: (s) => calls.push(['deleteShader', s.id]),
         createProgram: () => {
             const p = { kind: 'program', id: nextId++, attribs: new Map(), shaders: [], uniforms: new Map() };
             state.programs.set(p.id, p);
@@ -141,15 +146,16 @@ export function createFakeGl({
         linkProgram: (p) => calls.push(['linkProgram', p.id]),
         getProgramParameter: (p) => p.shaders.every((s) => gl.getShaderParameter(s)),
         getProgramInfoLog: () => '',
-        deleteProgram: () => {},
+        deleteProgram: (p) => { p.deleted = true; calls.push(['deleteProgram', p.id]); },
         getUniformLocation: (p, name) => (declares(p, 'uniform', name) ? { program: p.id, name } : null),
         getAttribLocation: (p, name) => {
-            if (!p.shaders.some((s) => s.type === CONSTANTS.VERTEX_SHADER) || !declares(p, 'in', name)) return -1;
-            if (!p.attribs.has(name)) p.attribs.set(name, p.attribs.size);
-            return p.attribs.get(name);
+            const vertex = p.shaders.find((s) => s.type === CONSTANTS.VERTEX_SHADER);
+            const names = [...(vertex?.source ?? '').matchAll(/^in\s+\w+\s+(\w+)\s*;/gm)].map((m) => m[1]);
+            names.forEach((n, k) => p.attribs.set(n, k));
+            return p.attribs.get(name) ?? -1;
         },
         createBuffer: () => ({ kind: 'buffer', id: nextId++ }),
-        deleteBuffer: (b) => calls.push(['deleteBuffer', b.id]),
+        deleteBuffer: (b) => { if (b) calls.push(['deleteBuffer', b.id]); },
         bindBuffer: (target, b) => {
             if (target === CONSTANTS.ELEMENT_ARRAY_BUFFER) state.indexBuffers.set(state.vao?.id ?? 0, b);
             else state.boundBuffer = b;
@@ -162,7 +168,7 @@ export function createFakeGl({
             calls.push(['bufferData', id, n, data]);
         },
         createVertexArray: () => ({ kind: 'vao', id: nextId++ }),
-        deleteVertexArray: (v) => calls.push(['deleteVertexArray', v.id]),
+        deleteVertexArray: (v) => { if (v) calls.push(['deleteVertexArray', v.id]); },
         bindVertexArray: (v) => { state.vao = v; },
         enableVertexAttribArray: (loc) => { attribute(loc).enabled = true; },
         vertexAttribDivisor: (loc, d) => { attribute(loc).divisor = d; },
@@ -173,19 +179,26 @@ export function createFakeGl({
             a.bytes = type === CONSTANTS.UNSIGNED_BYTE ? size : size * 4;
             a.stride = stride || a.bytes;
             a.offset = offset;
+            a.type = type;
+            a.normalized = norm;
             calls.push(['vertexAttribPointer', loc, size, type, norm, stride, offset]);
         },
-        useProgram: (p) => { state.program = p; calls.push(['useProgram', p?.id ?? null]); },
-        uniformMatrix4fv: (loc, t, m) => setUniform(loc, Float64Array.from(m)),
+        useProgram: (p) => {
+            if (p?.deleted) throw new Error(`gl: program ${p.id} is deleted`);
+            state.program = p; calls.push(['useProgram', p?.id ?? null]);
+        },
+        // As GL keeps it: column-major, `t` for a row-major `m`.
+        uniformMatrix4fv: (loc, t, m) => setUniform(loc, Float64Array.from(m, (v, k) => {
+            const e = k % 16;
+            return t ? m[k - e + (e % 4) * 4 + Math.floor(e / 4)] : v;
+        })),
         uniform4fv: (loc, v) => setUniform(loc, Float64Array.from(v)),
         uniform1f: (loc, v) => setUniform(loc, v),
         uniform2f: (loc, a, b) => setUniform(loc, [a, b]),
         uniform1i: (loc, v) => setUniform(loc, v),
-        viewport: (...a) => calls.push(['viewport', ...a]),
+        viewport: (...a) => { state.viewport = a; },
         clearColor: (...rgba) => calls.push(['clearColor', ...rgba]),
-        clearDepth: () => {},
         depthMask: (v) => { state.depthMask = v; },
-        depthFunc: (f) => calls.push(['depthFunc', f]),
         clear: (bits) => {
             const depth = (bits & CONSTANTS.DEPTH_BUFFER_BIT) !== 0 && state.depthMask;
             if (depth) state.depthClears++;
@@ -193,10 +206,10 @@ export function createFakeGl({
         },
         enable: (cap) => { if (cap === CONSTANTS.DEPTH_TEST) state.depthTest = true; if (cap === CONSTANTS.BLEND) state.blend = true; },
         disable: (cap) => { if (cap === CONSTANTS.DEPTH_TEST) state.depthTest = false; },
-        blendFunc: (...a) => calls.push(['blendFunc', ...a]),
+        blendFunc: (...a) => { state.blendFunc = a; },
         activeTexture: (unit) => { state.unit = unit - CONSTANTS.TEXTURE0; },
         createTexture: () => ({ kind: 'texture', id: nextId++ }),
-        deleteTexture: (t) => calls.push(['deleteTexture', t?.id]),
+        deleteTexture: (t) => { if (t) calls.push(['deleteTexture', t.id]); },
         bindTexture: (target, t) => { state.units[state.unit].set(target, t); calls.push(['bindTexture', target, t?.id ?? null]); },
         texParameteri: (target, p, v) => {
             const t = bound(target);
@@ -296,8 +309,22 @@ export function createFakeGl({
         checkReads(first, count, instances);
         const pointers = new Map();
         for (const [loc, a] of attributes()) pointers.set(loc, a.offset);
+        const program = state.program;
+        const sources = new Map([...attributes()].map(([loc, a]) => [loc, { ...a, bytes: state.buffers.get(a.buffer?.id) }]));
+        const read = (name, vertex = 0, instance = 0) => {
+            const a = sources.get(program.attribs.get(name));
+            // What GL answers for an attribute no array feeds.
+            if (!a?.enabled) return [0, 0, 0, 1];
+            const at = a.offset + (a.divisor > 0 ? Math.floor(instance / a.divisor) : vertex) * a.stride;
+            const view = new DataView(a.bytes.buffer, a.bytes.byteOffset, a.bytes.byteLength);
+            return Array.from({ length: a.size }, (_, k) => (a.type === CONSTANTS.UNSIGNED_BYTE
+                ? view.getUint8(at + k) / (a.normalized ? 255 : 1)
+                : view.getFloat32(at + 4 * k, true)));
+        };
         draws.push({
-            type, mode, count, instances,
+            type, mode, count, instances, read,
+            blend: state.blend ? state.blendFunc : null,
+            viewport: state.viewport,
             program: state.program?.id,
             atlas: state.units[0].get(CONSTANTS.TEXTURE_2D) ?? null,
             page: state.units[1].get(CONSTANTS.TEXTURE_2D_ARRAY) ?? null,

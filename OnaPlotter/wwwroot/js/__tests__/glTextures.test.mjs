@@ -64,6 +64,7 @@ test('a side over MAX_TEXTURE_SIZE, an empty or fractional side, an unknown form
     assert.equal(store.create(1, 4097, 16, FORMAT_R8), false);
     assert.equal(store.create(1, 16, 8192, FORMAT_R8), false);
     assert.equal(store.create(1, 0, 16, FORMAT_R8), false);
+    assert.equal(store.create(1, 16, 0, FORMAT_R8), false);
     assert.equal(store.create(1, 1.5, 16, FORMAT_R8), false);
     assert.equal(store.create(1, 16, 16, 9), false);
     gl.state.lost = true;
@@ -75,7 +76,7 @@ test('a side over MAX_TEXTURE_SIZE, an empty or fractional side, an unknown form
     assert.equal(store.create(1, 4096, 4096, FORMAT_R8), true, 'the limit itself fits');
 });
 
-test('storage the GPU has no memory for makes nothing and counts nothing; an earlier error does not count', () => {
+test('storage the GPU has no memory for makes nothing and counts nothing; earlier errors do not count', () => {
     const { gl, store } = rig();
     gl.state.outOfMemory = true;
     assert.equal(store.create(1, 4096, 4096, FORMAT_RGBA8), false);
@@ -83,7 +84,16 @@ test('storage the GPU has no memory for makes nothing and counts nothing; an ear
     assert.equal(named(gl, 'deleteTexture').length, 1, 'the texture object goes');
 
     gl.state.outOfMemory = false;
-    gl.state.error = gl.OUT_OF_MEMORY;
+    const INVALID_OPERATION = 0x0502;
+    for (const earlier of [[gl.OUT_OF_MEMORY], [INVALID_OPERATION, gl.OUT_OF_MEMORY]]) {
+        gl.getError = () => earlier.shift() ?? gl.NO_ERROR;
+        assert.equal(store.create(1, 16, 16, FORMAT_RGBA8), true);
+    }
+});
+
+test('a GPU that never stops telling errors does not hold the page up', () => {
+    const { gl, store } = rig();
+    gl.getError = () => 0x0502;
     assert.equal(store.create(1, 16, 16, FORMAT_RGBA8), true);
 });
 
