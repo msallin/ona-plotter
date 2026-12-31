@@ -116,11 +116,12 @@ public class S57SoundingsTests
             .Concat(marks.Where(m => S57Symbols.ShowsDepth(m.Symbol) && IsUnderASymbol(m.At, m.DepthM)).Select(m => (At: m.At, DepthM: m.DepthM))).ToList();
         // And each hazard's depth, as the soundings'.
         var hazards = marks.Where(m => S57Symbols.ShowsDepth(m.Symbol)).ToList();
-        foreach (var hazard in hazards)
-            await Assert.That(shown.Concat(covered).Any(o => o.DepthM <= hazard.DepthM && IsNear(o.At, hazard.At))).IsTrue();
+        bool HasOneAsShallowNear(WorldPoint at, float depth) => shown.Concat(covered).Any(o => o.DepthM <= depth && IsNear(o.At, at));
+        await Assert.That(hazards.Where(hazard => !HasOneAsShallowNear(hazard.At, hazard.DepthM))).IsEmpty();
 
         var layer = rig.Host.Tiles.Layers[0];
         int leftOut = 0;
+        var unexplained = new List<(WorldPoint At, float DepthM)>();
         // Those of coarser tiles may be left out for a finer one too.
         var draw = layer.Tiles.Selection.Draw.ToArray();
         foreach (var place in draw.Where(t => t.Id.Z == draw.Max(o => o.Id.Z)))
@@ -130,9 +131,10 @@ public class S57SoundingsTests
                 var at = new WorldPoint(place.Origin.X + s.X * place.Size, place.Origin.Y + s.Y * place.Size);
                 if (soundings.Any(o => o.At == at && o.DepthM == s.DepthM)) continue;
                 leftOut++;
-                await Assert.That(shown.Concat(covered).Any(o => o.DepthM <= s.DepthM && IsNear(o.At, at))).IsTrue();
+                if (!HasOneAsShallowNear(at, s.DepthM)) unexplained.Add((at, s.DepthM));
             }
         }
+        await Assert.That(unexplained).IsEmpty();
         await Assert.That(leftOut).IsGreaterThan(0);
     }
 
@@ -342,12 +344,237 @@ public class S57SoundingsTests
 
         bool Meets(WorldPoint at, PxBox box, WorldPoint there, PxBox other) =>
             box.Meets(other, (there.X - at.X) * scale, (there.Y - at.Y) * scale, 0);
-        foreach (var (at, box, mark) in figures)
+        bool IsCovered((WorldPoint At, PxBox Box, int Mark) figure) =>
+            Enumerable.Range(figure.Mark + 1, marks.Length - figure.Mark - 1).Any(i => !rig.Marks.HasFigure(i)
+                && Meets(figure.At, figure.Box, marks[i].At, S57MarkLooks.HitBox(marks[i].Symbol.Shape)));
+        await Assert.That(figures.Where(IsCovered)).IsEmpty();
+        // Each meets itself alone.
+        await Assert.That(figures.Where(figure => figures.Count(f => Meets(figure.At, figure.Box, f.At, f.Box)) != 1)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Soundings_As_Far_Apart_As_The_Least_Distance_Are_Both_Shown()
+    {
+        var rig = Rig([At(0, 0, 2), At(S57FigureList.SpacingPx, 0, 4)]);
+
+        await Assert.That(Depths(rig)).IsEquivalentTo([2f, 4f]);
+    }
+
+    // A sounding as deep as the hazard says nothing the hazard does not.
+    [Test]
+    public async Task A_Hazard_Comes_Before_A_Sounding_Of_Its_Depth()
+    {
+        // Each sounding clear of its wreck's symbol, and too near it for a
+        // second figure.
+        double[] places = [-350, -250, -150, -50, 50, 150, 250, 350];
+        var rig = Rig([.. places.Select(east => At(east + 22, 0, 3))], more: Wrecks([.. places.Select(east => (Px(east, 0), 3.0))]));
+
+        await Assert.That(Figures(rig)).IsEquivalentTo(places.Select(_ => 3f).ToList());
+        await Assert.That(Depths(rig)).IsEmpty();
+        await Assert.That(Enumerable.Range(0, rig.Marks.Chosen.Length).Select(rig.Marks.HiddenSounding).All(float.IsNaN)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Hazard_Does_Not_Hide_A_Sounding_As_Deep_As_Itself()
+    {
+        var rig = Rig([At(5, 0, 3)], more: Wreck(Px(0, 0), 3));
+
+        await Assert.That(float.IsNaN(rig.Marks.HiddenSounding(0))).IsTrue();
+    }
+
+    // Wherever on the screen the pair lies.
+    [Test]
+    public async Task A_Hazard_Just_South_Of_A_Sounding_Hides_It()
+    {
+        var at = Scattered();
+        var rig = Rig([.. at.Select(p => At(p.East, p.South - 10, 1))],
+            more: Wrecks([.. at.Select(p => (Px(p.East, p.South), 3.0))]));
+
+        await Assert.That(Enumerable.Range(0, rig.Marks.Chosen.Length).Select(rig.Marks.HiddenSounding))
+            .IsEquivalentTo(at.Select(_ => 1f).ToList());
+    }
+
+    // A quarter turn puts south of the chart beside it on the screen, where a
+    // wide figure and a wide ring reach farther than a figure is high.
+    [Test]
+    public async Task Turned_No_Ring_Runs_Into_The_Wide_Figure_Of_A_Shallower_Sounding()
+    {
+        var at = Scattered();
+        var rig = Rig([.. at.Select(p => At(p.East, p.South + 30, 1234))],
+            more: Wrecks([.. at.Select(p => (Px(p.East, p.South), 2000.0))]));
+
+        rig.Camera.JumpTo(Center, 12, 90);
+        rig.Settle();
+
+        await Assert.That(Depths(rig).Count).IsEqualTo(at.Count);
+        await Assert.That(Figures(rig)).IsEmpty();
+    }
+
+    // Places far apart, at every distance from the lines of a grid.
+    private static List<(double East, double South)> Scattered() =>
+        [.. Enumerable.Range(0, 16).Select(i => (East: -350.0 + i % 8 * 100, South: -100.0 + i / 8 * 120 + i * 3))];
+
+    // The wreck in the middle is under a buoy, so that it shows no figure, and
+    // the one beside it is as deep.
+    [Test]
+    public async Task A_Hazard_Beside_A_Hazard_Without_Its_Figure_Takes_None_From_It()
+    {
+        var rig = Rig([], more: (t, z, x, y) =>
         {
-            for (int i = mark + 1; i < marks.Length; i++)
-                await Assert.That(!rig.Marks.HasFigure(i) && Meets(at, box, marks[i].At, S57MarkLooks.HitBox(marks[i].Symbol.Shape))).IsFalse();
-            await Assert.That(figures.Count(f => Meets(at, box, f.At, f.Box))).IsEqualTo(1);
+            Buoy(t, z, x, y);
+            Wreck(Px(-12.5, 0), 3)(t, z, x, y);
+            HiddenRock(t, z, x, y);
+        });
+
+        await Assert.That(Figures(rig)).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Sounding_At_A_Hidden_Hazards_Place_Is_Read_By_The_Hazard_Beside_It()
+    {
+        var rig = Rig([At(0, 0, 3)], more: (t, z, x, y) =>
+        {
+            Buoy(t, z, x, y);
+            HiddenRock(t, z, x, y);
+            Wreck(Px(-12.5, 0), 5)(t, z, x, y);
+        });
+
+        await Assert.That(Figures(rig)).IsEquivalentTo([3f]);
+    }
+
+    // A rock under the buoy, small enough to leave its neighbour's figure clear.
+    private static void HiddenRock(MvtWriter tile, int z, int x, int y) =>
+        Point(tile, z, x, y, "UWTROC", Px(0, 0), ("VALSOU", 3.0), ("WATLEV", 3));
+
+    // Both soundings under buoys, the shallower west of the hazard between them.
+    [Test]
+    public async Task A_Hazard_Shows_The_Shallowest_Of_The_Hidden_Soundings_It_Would_Hide()
+    {
+        var rig = Rig([At(-12, 0, 1), At(12, 0, 2)], more: (t, z, x, y) =>
+        {
+            Point(t, z, x, y, "BOYLAT", Px(-12, 5), ("BOYSHP", 2));
+            Point(t, z, x, y, "BOYLAT", Px(12, 5), ("BOYSHP", 2));
+            Wreck(Px(0, 0), 3)(t, z, x, y);
+        });
+
+        await Assert.That(Figures(rig)).IsEquivalentTo([1f]);
+    }
+
+    // Room for the hazards' symbols and the digits, not for the rings.
+    [Test]
+    public async Task Soundings_Without_Hazards_Need_No_Room_For_Rings()
+    {
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, [At(0, 0, 3)]) };
+        CappedPacking.On(rig.Host.Atlas, 34);
+        rig.Add("enc");
+        rig.Settle();
+
+        await Assert.That(Quads(rig)).IsEqualTo(1);
+        await Assert.That(rig.Marks.AreMissing).IsFalse();
+    }
+
+    // The rule followed one figure after the other, each against all before it,
+    // on a view crowded with soundings, wrecks and buoys.
+    [Test]
+    [Arguments(12.0, 0.0, 1)]
+    [Arguments(12.0, 37.0, 2)]
+    [Arguments(12.7, 250.0, 3)]
+    public async Task A_Crowded_View_Has_The_Figures_The_Rule_Gives_It(double zoom, double bearing, int seed)
+    {
+        var rng = new Random(seed);
+        WorldPoint Anywhere() => Px(rng.Next(-420, 420), rng.Next(-320, 320));
+        // No two depths alike.
+        double[] depths = [.. Enumerable.Range(1, 500).Select(i => i / 4.0).OrderBy(_ => rng.Next())];
+        var soundings = depths.Take(300).Select(depth => new Sounding(Anywhere(), depth)).ToArray();
+        var wrecks = depths.Skip(300).Take(80).Select(depth => (Anywhere(), depth)).ToArray();
+        var buoys = Enumerable.Range(0, 30).Select(_ => Anywhere()).ToArray();
+        var rig = new S57Rig(zoom)
+        {
+            Server = (z, x, y) => Tile(z, x, y, 1, soundings, (tile, tz, tx, ty) =>
+            {
+                Wrecks(wrecks)(tile, tz, tx, ty);
+                foreach (var buoy in buoys) Point(tile, tz, tx, ty, "BOYLAT", buoy, ("BOYSHP", 2));
+            }),
+        };
+        rig.Camera.JumpTo(Center, zoom, bearing);
+        rig.Settle();
+
+        var (expected, figures, hidden) = ByTheRule(rig, bearing);
+        var marks = Enumerable.Range(0, rig.Marks.Chosen.Length).ToArray();
+
+        await Assert.That(expected.Count).IsGreaterThan(30);
+        await Assert.That(rig.Marks.Soundings.ToArray().Select(s => (s.At, s.DepthM))).IsEquivalentTo(expected);
+        await Assert.That(marks.Select(i => rig.Marks.HasFigure(i) ? rig.Marks.FigureDepth(i) : -1))
+            .IsEquivalentTo(marks.Select(i => figures.GetValueOrDefault(i, -1)), CollectionOrdering.Matching);
+        await Assert.That(marks.Select(i => float.IsNaN(rig.Marks.HiddenSounding(i)) ? -1 : rig.Marks.HiddenSounding(i)))
+            .IsEquivalentTo(marks.Select(i => hidden.GetValueOrDefault(i, -1)), CollectionOrdering.Matching);
+    }
+
+    // The soundings shown, the figure of each mark that has one, and the sounding
+    // each hazard hides.
+    private static (List<(WorldPoint At, float DepthM)> Soundings, Dictionary<int, float> Figures, Dictionary<int, float> Hidden)
+        ByTheRule(S57Rig rig, double bearing)
+    {
+        double scale = 256 * Math.Pow(2, S57FigureList.StepOf(rig.Camera.Zoom));
+        var (sin, cos) = Math.SinCos(bearing * Math.PI / 180);
+        double slack = 48 * Math.Sin(S57FigureList.TurnStepDeg * Math.PI / 180);
+        bool Meets(PxBox box, WorldPoint at, PxBox other, WorldPoint there)
+        {
+            double x = (there.X - at.X) * scale, y = (there.Y - at.Y) * scale;
+            return box.Meets(other, x * cos + y * sin, y * cos - x * sin, slack);
         }
+        var marks = rig.Marks.Chosen.ToArray();
+        var layer = rig.Host.Tiles.Layers[0];
+        var soundings = layer.Tiles.Selection.Draw.ToArray().SelectMany(place => rig.Host.VectorTiles
+            .FeaturesOf(new TileKey(layer.Tiles.Source, place.Id)).Soundings
+            .Select(s => (At: new WorldPoint(place.Origin.X + s.X * place.Size, place.Origin.Y + s.Y * place.Size), s.DepthM, Mark: -1)))
+            .ToList();
+        var hidden = new Dictionary<int, float>();
+        for (int i = 0; i < marks.Length; i++)
+        {
+            var mark = marks[i];
+            if (!mark.Symbol.IsHazard) continue;
+            foreach (var s in soundings.OrderBy(s => s.DepthM))
+            {
+                if (s.DepthM >= mark.DepthM || !Meets(BoxOf(s.DepthM), s.At, S57MarkLooks.HitBox(mark.Symbol.Shape), mark.At)) continue;
+                hidden[i] = s.DepthM;
+                break;
+            }
+        }
+        var candidates = soundings
+            .Concat(Enumerable.Range(0, marks.Length).Where(i => S57Symbols.ShowsDepth(marks[i].Symbol))
+                .Select(i => (marks[i].At, marks[i].DepthM, Mark: i)))
+            .OrderBy(c => c.DepthM);
+        var entered = new List<(WorldPoint At, float DepthM, int Mark, PxBox Figure, PxBox Ring)>();
+        var shown = new List<(WorldPoint At, float DepthM)>();
+        var figures = new Dictionary<int, float>();
+        foreach (var (at, depthM, mark) in candidates)
+        {
+            var near = entered.Where(e => Math.Pow((e.At.X - at.X) * scale, 2) + Math.Pow((e.At.Y - at.Y) * scale, 2)
+                < S57FigureList.SpacingPx * S57FigureList.SpacingPx).ToList();
+            if (near.Any(e => !e.Figure.IsEmpty)) continue;
+            float depth = depthM;
+            entered.Add((at, depthM, mark, default, default));
+            if (near.Count > 0)
+            {
+                // Only the figure of a sounding the symbol would hide moves here.
+                var other = near.MinBy(e => e.DepthM);
+                if (mark < 0 || other.Mark >= 0 || !Meets(S57MarkLooks.HitBox(marks[mark].Symbol.Shape), at, BoxOf(other.DepthM), other.At))
+                    continue;
+                depth = other.DepthM;
+            }
+            var figure = BoxOf(depth);
+            var ring = mark < 0 ? default
+                : S57MarkLooks.RingBox(marks[mark].Symbol.Shape, S57MarkLooks.IsWide(DepthDigits.Width(Unit.Meters.DepthFigure(depth), true)));
+            // Every mark lies above the soundings, and above the marks before it.
+            if (Enumerable.Range(mark + 1, marks.Length - mark - 1).Any(i => Meets(figure, at, S57MarkLooks.HitBox(marks[i].Symbol.Shape), marks[i].At))
+                || entered.Any(e => !e.Figure.IsEmpty && (Meets(figure, at, e.Figure, e.At) || Meets(figure, at, e.Ring, e.At) || Meets(ring, at, e.Figure, e.At))))
+                continue;
+            entered[^1] = (at, depthM, mark, figure, ring);
+            if (mark < 0) shown.Add((at, depth));
+            else figures[mark] = depth;
+        }
+        return (shown, figures, hidden);
     }
 
     private static PxBox BoxOf(float depth) => DepthDigits.Box(Unit.Meters.DepthFigure(depth), lowersTenths: true);
@@ -397,6 +624,19 @@ public class S57SoundingsTests
         // The finest tiles have depths in their western half only, so that the
         // coarser ones are drawn under them.
         var rig = new S57Rig { Server = (z, x, y) => Tile(z, x, y, z == 12 ? 0.5 : 1, [At(-60, 0, 2, 11), At(60, 0, 4, 11)]) }.Settle();
+
+        await Assert.That(Depths(rig)).IsEquivalentTo([4f]);
+    }
+
+    // And where its area is in the northern half alone.
+    [Test]
+    public async Task A_Coarser_Tiles_Sounding_Stays_Beside_The_Finer_Ones_Area()
+    {
+        var rig = new S57Rig
+        {
+            Server = (z, x, y) => Tile(z, x, y, z == 12 ? 0 : 1, [At(0, -60, 2, 11), At(0, 60, 4, 11)],
+                z == 12 ? (t, _, _, _) => t.Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 2048)], ("DRVAL1", 3.0))) : null),
+        }.Settle();
 
         await Assert.That(Depths(rig)).IsEquivalentTo([4f]);
     }

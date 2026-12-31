@@ -121,7 +121,7 @@ internal sealed class S57FigureList
 
         CollectSoundings(layers, tiles);
         // Before the thinning: a hidden one is told, whatever is shown near it.
-        for (int i = 0; i < _count; i++) NoteHidden(_candidates[i], marks);
+        foreach (ref readonly var sounding in _candidates.AsSpan(0, _count)) NoteHidden(sounding, marks);
         for (int i = 0; i < marks.Length; i++)
             if (S57Symbols.ShowsDepth(marks[i].Symbol)) Add(marks[i].At, marks[i].DepthM, i);
         _keys.AsSpan(0, _count).Sort(_order.AsSpan(0, _count));

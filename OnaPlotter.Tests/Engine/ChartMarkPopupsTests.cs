@@ -65,6 +65,8 @@ public class ChartMarkPopupsTests
 
         await Assert.That(told.Select(m => m.DepthM)).IsEquivalentTo(new double?[] { null, 2.0, 30.0 },
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // No sounding lies under them.
+        await Assert.That(told.All(m => m.SoundingM is null)).IsTrue();
     }
 
     [Test]
@@ -126,6 +128,9 @@ public class ChartMarkPopupsTests
         var rig = Rig(("BOYLAT", Can));
         var box = Tap(rig, 0, -5)!;
         box.Content();
+        // Nothing was chosen anew since the tap.
+        await Assert.That(box.TryAnchor(out _, out bool anew)).IsTrue();
+        await Assert.That(anew).IsFalse();
 
         rig.Look(11.5);
         bool stays = box.TryAnchor(out var at, out bool changed);
@@ -135,6 +140,30 @@ public class ChartMarkPopupsTests
         rig.Charts.RemoveChartLayer("enc");
         rig.Settle();
         await Assert.That(box.TryAnchor(out _, out _)).IsFalse();
+    }
+
+    // The buoy is drawn over the wreck beside it, and so comes after it.
+    [Test]
+    public async Task The_Box_Stays_On_Its_Own_Mark_Among_Others()
+    {
+        var rig = new S57Rig
+        {
+            Server = (z, x, y) =>
+            {
+                var tile = new MvtWriter();
+                int px = (int)Math.Round((Center.X * (1 << z) - x) * 4096), py = (int)Math.Round((Center.Y * (1 << z) - y) * 4096);
+                if (px is >= 0 and < 4096 && py is >= 0 and < 4096)
+                    tile.Layer("BOYLAT", l => l.Points([px, py], Can)).Layer("WRECKS", l => l.Points([px + 600, py], ("WATLEV", 3)));
+                return tile.ToArray();
+            },
+        }.Settle();
+        var box = Tap(rig, 0, -5)!;
+
+        rig.Look(11.5);
+
+        await Assert.That(box.TryAnchor(out var at, out bool changed)).IsTrue();
+        await Assert.That(changed).IsFalse();
+        await Assert.That(Math.Abs(at.X - Center.X)).IsLessThan(1e-6);
     }
 
     [Test]
@@ -246,6 +275,9 @@ public class ChartMarkPopupsTests
 
     [Test]
     [Arguments(0, 0, 2)]
+    // A unit of the tile is still one place.
+    [Arguments(1, 0, 2)]
+    [Arguments(0, 1, 2)]
     [Arguments(0, 40, 1)]
     [Arguments(40, 0, 1)]
     public async Task Only_The_Marks_Of_One_Place_Share_A_Box(int dx, int dy, int told)

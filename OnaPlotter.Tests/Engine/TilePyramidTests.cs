@@ -248,6 +248,8 @@ public class TilePyramidTests
     {
         var cam = Camera(800, 600, new WorldPoint(0.5, 0.5), 2, 0);
         await Assert.That(TilePyramid.CountCovering(cam, 20, 0)).IsEqualTo(-1);
+        // Too fine even to number the tiles.
+        await Assert.That(TilePyramid.CountCovering(cam, TilePyramid.MaxTileZoom, 0)).IsEqualTo(-1);
         await Assert.That(() => TilePyramid.CountCovering(cam, 31, 0)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => TilePyramid.CountCovering(cam, -1, 0)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => TilePyramid.CountCovering(cam, 2, -1)).Throws<ArgumentOutOfRangeException>();
@@ -282,6 +284,54 @@ public class TilePyramidTests
                 throw new InvalidOperationException($"case {i}: count differs from covering ({expected})");
         }
         await Assert.That(TilePyramid.CountCovering(Camera(1024, 768, new WorldPoint(0.5, 0.5), 10, 0), 10, 0)).IsEqualTo(4 * 4); // 1024 px = 4 columns; 768 px centred on a tile edge spans 4 rows
+    }
+
+    [Test]
+    public async Task CountCovering_TakesUpToTheMostTilesOneViewMayHave()
+    {
+        // 256 x 256 tiles, and one column more.
+        await Assert.That(TilePyramid.CountCovering(Camera(65536, 65536, new WorldPoint(0.5, 0.5), 10, 0), 10, 0))
+            .IsEqualTo(TilePyramid.MaxCandidates);
+        await Assert.That(TilePyramid.CountCovering(Camera(65792, 65536, new WorldPoint(0.5, 0.5), 10, 0), 10, 0))
+            .IsEqualTo(-1);
+    }
+
+    [Test]
+    [Arguments(30.0)]
+    [Arguments(45.0)]
+    [Arguments(160.0)]
+    [Arguments(290.0)]
+    public async Task Covering_Turned_HasNoTileWhollyBesideTheScreen(double bearing)
+    {
+        var cam = Camera(IpadW, 500, new WorldPoint(0.5003, 0.4996), 10.2, bearing);
+        foreach (var t in TilePyramid.Covering(cam, 10, 0))
+        {
+            var corners = new[] { (0, 0), (1, 0), (1, 1), (0, 1) }.Select(c =>
+                cam.WorldToScreen(new WorldPoint((t.UnwrappedX + c.Item1) / 1024.0, (t.Id.Y + c.Item2) / 1024.0))).ToList();
+            bool beside = corners.All(p => p.X < 0) || corners.All(p => p.X > IpadW)
+                || corners.All(p => p.Y < 0) || corners.All(p => p.Y > 500);
+            await Assert.That(beside).IsFalse().Because($"{t}");
+        }
+    }
+
+    // A tile whose corner alone comes to a slanting side of the screen. One
+    // that only rounding keeps off it is taken, as a tile left out is a hole.
+    [Test]
+    [Arguments(0, 511, 0.9e-7, true)]
+    [Arguments(0, 511, 4e-7, false)]
+    [Arguments(1024, 512, 0.9e-7, true)]
+    [Arguments(1024, 512, 4e-7, false)]
+    public async Task Covering_TakesATileThatAllButTouchesASlantingEdge(int side, int tile, double tilesAway, bool taken)
+    {
+        var corner = new WorldPoint(512.0 / 1024, 512.0 / 1024);
+        var cam = Camera(1024, 768, corner, 10, 45);
+        double beyond = (side == 0 ? -tilesAway : tilesAway) * 256;
+        var at = cam.ScreenToWorld(new ScreenPoint(side + beyond, 384));
+        cam.JumpTo(new WorldPoint(2 * corner.X - at.X, 2 * corner.Y - at.Y), 10, 45);
+
+        var tiles = TilePyramid.Covering(cam, 10, 0);
+
+        await Assert.That(tiles.Any(t => t.Id == new TileId(10, tile, tile))).IsEqualTo(taken);
     }
 
     // --- Rings ---------------------------------------------------------------
@@ -371,6 +421,29 @@ public class TilePyramidTests
         await Assert.That(lons.All(l => l > 174 && l < 186)).IsTrue();
     }
 
+    // The box's sides are the sides of tiles: the tiles beyond only touch it.
+    [Test]
+    [Arguments(0.0, 40.0, 6, 7)]
+    [Arguments(-40.0, 0.0, 8, 9)]
+    public async Task Covering_ChartBounds_LeavesOutTilesThatOnlyTouchThem(double south, double north, int top, int bottom)
+    {
+        var chart = new ChartTileSource(0, 18, 0, new GeoBounds(south, 0, north, 22.5));
+        var tiles = TilePyramid.Covering(Camera(2048, 2048, new WorldPoint(0.53, 0.5), 4, 0), 4, 0, chart);
+        await Assert.That(tiles.Select(t => (t.Id.X, t.Id.Y))).IsEquivalentTo([(8, top), (8, bottom)]);
+    }
+
+    // Longitudes past the date line: the box lies two worlds east of the one
+    // looked at, or one west.
+    [Test]
+    [Arguments(530.0, 500.0, 0.0)]
+    [Arguments(-540.0, -500.0, 190.0)]
+    public async Task Covering_ChartBounds_InAnotherCopyOfTheWorld_AreFound(double west, double east, double lon)
+    {
+        var chart = new ChartTileSource(0, 18, 0, new GeoBounds(South: -10, west, North: 10, east));
+        var cam = Camera(800, 600, Projection.ToWorld(0, lon), 6, 0);
+        await Assert.That(TilePyramid.Covering(cam, 6, 0, chart).Count).IsGreaterThan(0);
+    }
+
     [Test]
     [Arguments(50.0, 0.0, 40.0, 10.0)]            // south above north
     [Arguments(-91.0, 0.0, 10.0, 10.0)]           // past the pole
@@ -415,6 +488,7 @@ public class TilePyramidTests
         var cam = Camera(IpadW, IpadH, Projection.ToWorld(54.3, 10.1), 13.3, 71);
         var sel = Sel(cam, World, 1, _ => true);
         await Assert.That(sel.Draw.ToArray().ToHashSet().SetEquals(sel.Visible.ToArray())).IsTrue();
+        await Assert.That(sel.Shown).IsEqualTo(sel.Visible.Length);
     }
 
     [Test]
@@ -782,6 +856,7 @@ public class TilePyramidTests
         cam.JumpTo(new WorldPoint(2.0, 0.5), 30, 0);
         var sel = Sel(cam, chart, 0, _ => true);
         await Assert.That(sel.Visible.Length).IsEqualTo(0);
+        await Assert.That(TilePyramid.CountCovering(cam, 30, 0)).IsEqualTo(-1);
     }
 
     // --- One pass ---------------------------------------------------------------

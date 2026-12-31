@@ -433,6 +433,61 @@ public class MapNamesTests
         await Assert.That(rig.Offered).IsEquivalentTo(["Town"]);
     }
 
+    // The names reach past the view, so that a short pan needs no new list.
+    [Test]
+    public async Task A_Short_Pan_Reads_No_New_List()
+    {
+        // On a view 1024 by 768 px they reach 800 px from its middle, and a new
+        // list is due after a pan of 80.
+        var rig = new Rig().With("town", "Far", 0, -780).With("town", "Here").Settle();
+        await Assert.That(rig.Offered).IsEquivalentTo(["Far", "Here"]);
+
+        rig.Look(0, 40);
+        await Assert.That(rig.Offered).IsEquivalentTo(["Far", "Here"]);
+        rig.Look(0, 90);
+        await Assert.That(rig.Offered).IsEquivalentTo(["Here"]);
+    }
+
+    [Test]
+    public async Task A_New_List_Follows_The_Last_No_Sooner_Than_Its_Interval()
+    {
+        var rig = new Rig(15).WithPoi("marina", "Marina").Settle();
+        bool Offered() => rig.Offered.Count > 0;
+        void Frame(double stepMs, bool others)
+        {
+            rig.Others.NamesMarinas = others;
+            rig.Bridge.StrayFrame(stepMs);
+        }
+
+        Frame(10_000, others: true);
+        await Assert.That(Offered()).IsFalse();
+        Frame(MapNames.ListIntervalMs - 1, others: false);
+        await Assert.That(Offered()).IsFalse();
+        Frame(1, others: false);
+        await Assert.That(Offered()).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Wait_For_Tiles_Ends_When_It_Is_Due()
+    {
+        var rig = new Rig(decodesSlowly: true);
+        for (int i = 0; i < 40; i++) rig.With("village", "Village " + i, -480 + i % 5 * 220, -360 + i / 5 * 90);
+        rig.Bridge.Frame();
+        rig.Bridge.LoadAll();
+        var wake = (IWakeSource)rig.Names;
+        for (int i = 0; wake.NextWakeMs != rig.Bridge.Clock + MapNames.LongestWaitMs; i++)
+        {
+            if (i > 20) throw new InvalidOperationException("the names never waited");
+            rig.Bridge.Frame();
+        }
+        await Assert.That(rig.Offered).IsEmpty();
+
+        rig.Bridge.StrayFrame(MapNames.LongestWaitMs);
+
+        await Assert.That(rig.Host.VectorTiles.IsDecodingView).IsTrue();
+        await Assert.That(rig.Offered).IsNotEmpty();
+    }
+
     [Test]
     public async Task At_Rest_Nothing_Is_Sent_And_No_Frame_Asked_For()
     {
@@ -604,6 +659,7 @@ public class MapNamesTests
             await Assert.That(rig.Host.Labels!.Placed.ToArray().Select(p => p.Text)).IsEquivalentTo(["Freya " + i]);
         }
         await Assert.That(rig.Drawn).IsEmpty();
+        await Assert.That(rig.Offered).IsEmpty();
         await Assert.That(rig.Host.Health.HasFailed).IsFalse();
         await Assert.That(rig.Bridge.Batches.Values.Count(b => b.Slot == SceneSlot.BaseCharts)).IsGreaterThan(0);
         await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("names of the map failed", StringComparison.Ordinal))).IsEqualTo(1);

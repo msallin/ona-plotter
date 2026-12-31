@@ -63,7 +63,7 @@ public class OriginLinksTests
         links.IdOf(Local);
         for (int i = 1; i < OriginLinks.OfflineAfterFailures; i++)
             await Assert.That(links.OnZeroFailure(0, A, 100)).IsFalse();
-        await Assert.That(links.OnAnswer(0, A)).IsFalse();
+        await Assert.That(links.OnAnswer(0)).IsFalse();
         for (int i = 1; i < OriginLinks.OfflineAfterFailures; i++) links.OnZeroFailure(0, A, 100);
         await Assert.That(links.IsOffline(0)).IsFalse();
         await Assert.That(links.OnZeroFailure(0, A, 100)).IsTrue();
@@ -96,12 +96,12 @@ public class OriginLinksTests
     {
         var links = Offline();
         Probe(links, 30_000, A);
-        await Assert.That(links.OnAnswer(0, A)).IsTrue();
+        await Assert.That(links.OnAnswer(0)).IsTrue();
         await Assert.That(links.IsOffline(0)).IsFalse();
         await Assert.That(links.WakeFor(0, 5000)).IsEqualTo(5000.0);
         await Assert.That(links.HeldWakeMs()).IsEqualTo(double.PositiveInfinity);
         // A second answer ends nothing.
-        await Assert.That(links.OnAnswer(0, A)).IsFalse();
+        await Assert.That(links.OnAnswer(0)).IsFalse();
         // A new spell owes nothing to the old one's probe: the first probe
         // is the next grid point, not 30 s after the last one sent.
         for (int i = 0; i < OriginLinks.OfflineAfterFailures; i++) links.OnZeroFailure(0, A, 40_000);
@@ -150,6 +150,23 @@ public class OriginLinksTests
     }
 
     [Test]
+    public async Task AProbeTimeFindingNothingPending_DropsTheDemand()
+    {
+        var links = Offline();
+        links.BeginPass();
+        links.Hold(0, A, 0, 4096, neverFailed: true, visible: true);
+        links.EndPass(0, 1_000, out _);
+        await Assert.That(links.HasDemand(0)).IsTrue();
+
+        links.ArmDueProbes(30_000);
+        links.BeginPass();
+        links.EndPass(0, 30_000, out _);
+        links.DisarmUnserved(30_000);
+
+        await Assert.That(links.HasDemand(0)).IsFalse();
+    }
+
+    [Test]
     public async Task NoDemand_FromARingTile_ATileHeldBefore_OrOneThatFailed()
     {
         var links = Offline();
@@ -185,6 +202,56 @@ public class OriginLinksTests
         Probe(links, 60_000, B);
         links.OnZeroFailure(0, B, 60_100);
         await Assert.That(links.WakeFor(0, 0)).IsEqualTo(120_000.0);
+        // The same after a longer backoff, and the demand once served is
+        // not one again.
+        Probe(links, 120_000, A);
+        links.BeginPass();
+        links.Hold(0, C, 1, 4096, neverFailed: true, visible: true);
+        links.EndPass(0, 125_000, out _);
+        await Assert.That(links.OnZeroFailure(0, A, 125_100)).IsFalse();
+        await Assert.That(links.WakeFor(0, 0)).IsEqualTo(150_000.0);
+        Probe(links, 150_000, C);
+        links.OnZeroFailure(0, C, 150_100);
+        await Assert.That(links.WakeFor(0, 0)).IsEqualTo(240_000.0);
+        links.BeginPass();
+        links.Hold(0, A, 0, 4096, neverFailed: false, visible: true);
+        links.EndPass(0, 160_000, out _);
+        await Assert.That(links.WakeFor(0, 0)).IsEqualTo(240_000.0);
+    }
+
+    [Test]
+    public async Task ANewSpell_CarriesNothingOverFromTheLastOne()
+    {
+        var links = Offline();
+        links.ArmDueProbes(30_000);
+        links.BeginPass();
+        links.Hold(0, A, 0, 4096, neverFailed: true, visible: true);
+        links.OnAnswer(0);
+        for (int i = 0; i < OriginLinks.OfflineAfterFailures; i++) links.OnZeroFailure(0, A, 40_000);
+        await Assert.That(links.HasDemand(0)).IsFalse();
+        await Assert.That(links.IsArmed(0)).IsFalse();
+        await Assert.That(links.HeldWakeMs()).IsEqualTo(double.PositiveInfinity);
+        links.BeginPass();
+        await Assert.That(links.EndPass(0, 70_000, out _)).IsFalse();
+        await Assert.That(links.WakeFor(0, 0)).IsEqualTo(60_000.0);
+        links.BeginPass();
+        links.Hold(0, A, 0, 4096, neverFailed: true, visible: true);
+        await Assert.That(links.HasDemand(0)).IsTrue();
+    }
+
+    [Test]
+    public async Task ADemandWhoseTilesLeftTheView_IsDropped()
+    {
+        var links = Offline();
+        links.BeginPass();
+        links.Hold(0, B, 0, 4096, neverFailed: true, visible: true);
+        links.EndPass(0, 1000, out _);
+        links.ArmDueProbes(30_000);
+        links.BeginPass();
+        links.Hold(0, A, 0, 4096, neverFailed: false, visible: true);
+        await Assert.That(links.EndPass(0, 30_000, out var probe)).IsTrue();
+        await Assert.That(probe).IsEqualTo(A);
+        await Assert.That(links.HasDemand(0)).IsFalse();
     }
 
     [Test]
