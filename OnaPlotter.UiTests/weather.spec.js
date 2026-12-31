@@ -1,12 +1,13 @@
 // Weather: the SignalK Weather API surfaces (HUD card, Dashboard
 // section, WEATHER alarm, "Forecast here") against a stubbed Weather API
 // and a stubbed stream that gives the boat a position. No SignalK server
-// needed.
+// needed. WebKit, the iPad's engine, shows the card, Forecast here and the
+// Dashboard; the rest is Chromium's.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test weather.spec.js
 
-import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, expectWeather, mockWeather, mockWeatherAbsent, resizeTo, stubSelfDelta, twoFrames, waitForMapReady } from './helpers.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { atEachViewport, CORS_HEADERS, expectWeather, mockWeather, mockWeatherAbsent, resizeTo, stubSelfDelta, twoFrames, waitForMapReady } from './helpers.js';
 
 const POSITION = [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }];
 
@@ -87,7 +88,8 @@ function warning(type, hoursFromNow = 6) {
     };
 }
 
-test('no provider plugin: no card, no Dashboard section, nothing but the probe', async ({ page }) => {
+test('no provider plugin: no card, no Dashboard section, nothing but the probe', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const unexpected = await mockWeatherAbsent(page);
     await stubSelfDelta(page, POSITION);
     await page.clock.install();
@@ -166,25 +168,34 @@ test('provider: HUD card, Forecast here and Dashboard show the forecast, no WEAT
 
 // "offline" is one more thing in the smallest card: it and the summary keep
 // every word whole on the smallest maps.
-for (const [name, size] of [
-    ['a desktop', { width: 1280, height: 800 }],
-    ['a 320 px phone', { width: 320, height: 568 }],
-    ['a phone in landscape', { width: 568, height: 320 }],
-]) {
-    test(`the provider unreachable: the collapsed card says offline on ${name}`, async ({ page }) => {
-        await page.setViewportSize(size);
-        await openChartWithForecast(page);
-        const card = page.locator('.hud-wx-card');
-        await expect(card.locator('.hud-wx-offline')).toHaveCount(0);
+const OFFLINE_VIEWPORTS = [
+    { name: 'a desktop', width: 1280, height: 800 },
+    { name: 'a 320 px phone', width: 320, height: 568 },
+    { name: 'a phone in landscape', width: 568, height: 320 },
+];
 
-        await page.route(/\/weather\/forecasts\/point/, route => route.fulfill({
-            status: 400, contentType: 'application/json', headers: CORS_HEADERS,
-            body: JSON.stringify({ statusCode: 400, state: 'FAILED', message: 'fetching / parsing weather data!' }),
-        }));
-        await page.clock.fastForward('31:00');
-        // The jump ages the fix too, and that alarm covers the card on a phone.
-        await page.locator('.alarm-banner', { hasText: 'POSITION LOST' }).locator('.alarm-dismiss').click();
+test('the provider unreachable: the collapsed card says offline on a desktop and on the smallest phones', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
+    await page.setViewportSize(OFFLINE_VIEWPORTS[0]);
+    await openChartWithForecast(page);
+    const card = page.locator('.hud-wx-card');
+    await expect(card.locator('.hud-wx-offline')).toHaveCount(0);
 
+    await page.route(/\/weather\/forecasts\/point/, route => route.fulfill({
+        status: 400, contentType: 'application/json', headers: CORS_HEADERS,
+        body: JSON.stringify({ statusCode: 400, state: 'FAILED', message: 'fetching / parsing weather data!' }),
+    }));
+    await page.clock.fastForward('31:00');
+    // The jump ages the fix too, and that alarm covers the card on a phone.
+    await page.locator('.alarm-banner', { hasText: 'POSITION LOST' }).locator('.alarm-dismiss').click();
+
+    // With the provider gone a reload would lose the forecast, so a failed
+    // size only closes the card again.
+    const closeCard = async () => {
+        const open = page.locator('.hud-wx-card[aria-expanded="true"]');
+        if (await open.count()) await open.click();
+    };
+    await atEachViewport(page, OFFLINE_VIEWPORTS, async () => {
         await expect(card.locator('.hud-wx-offline')).toBeVisible();
         const { outer, map, parts } = await card.evaluate(el => {
             const box = e => { const { left, right, top, bottom } = e.getBoundingClientRect(); return { left, right, top, bottom }; };
@@ -203,13 +214,16 @@ for (const [name, size] of [
 
         await card.click();
         await expect(card.locator('.wx-message')).toContainText('Offline, forecast from');
-    });
-}
+        await card.click();
+        await expect(card.locator('.wx-message')).toHaveCount(0);
+    }, closeCard);
+});
 
 test.describe('on a phone', () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 
-    test('Forecast here and the Dashboard table fit without a sideways scroll', async ({ page }) => {
+    test('Forecast here and the Dashboard table fit without a sideways scroll', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
         await openChartWithForecast(page);
 
         await test.step('Forecast here on a 360 px phone', async () => {
@@ -242,7 +256,8 @@ test.describe('on a phone', () => {
     });
 });
 
-test('active warning: WEATHER banner, snoozed per warning', async ({ page }) => {
+test('active warning: WEATHER banner, snoozed per warning', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     await openChartWithForecast(page, { provider: 'OpenWeather', warnings: [warning('Gale warning')] });
 
     const banner = page.locator('.alarm-banner', { hasText: 'WEATHER' });

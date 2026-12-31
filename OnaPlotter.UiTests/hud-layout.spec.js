@@ -12,12 +12,14 @@
 // CI runs it on Chromium only: WebKit takes many minutes for it. Locally
 // both browsers run unless --project picks one.
 //
+// A page start is the dearest part of a case: cases that share the touch, the
+// mobile viewport and the scene take their sizes in turn on one page
+// (atEachViewport), and switch what differs in the app, as the helm would.
+//
 // Run with: BASE_URL=http://localhost:5282 npx playwright test hud-layout.spec.js --project=chromium
-// The planning cases also save screenshots to ./screenshots/, to compare
-// before and after a CSS change.
 
 import { test, expect } from './fixtures.js';
-import { expectTouchTargets, atEachViewport, seedMapView, twoFrames } from './helpers.js';
+import { expectTouchTargets, atEachViewport, resizeTo, seedMapView, twoFrames } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
@@ -252,7 +254,7 @@ async function expectCornerCardsVisible(page, visible) {
 }
 
 test.describe('HUD while editing a route', () => {
-    test('corner cards hide, safety strip stays clear, Cancel restores', async ({ page }) => {
+    test('corner cards hide, safety strip and anchor drag card stay clear, Cancel restores', async ({ page }) => {
         const signalk = await openMap(page, EDIT_VIEWPORTS[0], buildDelta({ depth: 6.4 }));
         const strip = page.locator('.hud-safety-strip');
 
@@ -312,6 +314,21 @@ test.describe('HUD while editing a route', () => {
             await expect(strip).toHaveCount(0);
             await expectCornerCardsVisible(page, true);
         });
+
+        // A dragging anchor keeps its alarm card while editing, lifted above
+        // the edit bar.
+        signalk.send(selfDelta(ANCHOR_DRAGGING));
+        const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+        const anchorViewports = EDIT_VIEWPORTS.map(vp => ({ ...vp, name: `${vp.name}, anchor drag` }));
+        await atEachViewport(page, anchorViewports, async () => {
+            await expect(card).toBeVisible();
+            await startEdit(page);
+            await expect(card).toBeVisible();
+            const cardBox = await card.boundingBox();
+            const barBox = await page.locator('.route-edit-bar').boundingBox();
+            expect(overlaps(cardBox, barBox), 'anchor card overlaps .route-edit-bar').toBe(false);
+            await cancelEmptyEdit(page);
+        });
     });
 
     // The mocked delta has the autopilot in AUTO. An engaged autopilot
@@ -327,108 +344,88 @@ test.describe('HUD while editing a route', () => {
         { name: 'phone-375', width: 375, height: 667 },
         { name: 'phone-390', width: 390, height: 844 },
     ];
-    for (const withAnchor of [false, true]) {
-        const label = withAnchor ? 'with anchor drag card' : 'alone';
-        test(`engaged autopilot card ${label}: Stby tappable, chart clear`, async ({ page }) => {
-            await page.addInitScript(() => {
-                localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-            });
-            await openMap(page, AP_VIEWPORTS[0], buildDelta({
-                depth: 6.4,
-                extra: withAnchor ? ANCHOR_DRAGGING : [],
-            }));
-            const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
-            await expect(ap).toBeVisible();
-
-            await atEachViewport(page, AP_VIEWPORTS, async (vp) => {
-                await startEdit(page);
-                // One waypoint so the list shows as well, placed on open
-                // chart (no marker, card or control in the way).
-                const map = await page.locator('#mapDiv').boundingBox();
-                const spot = await freeChartPoint(page);
-                expect(spot, 'an open chart point to add a waypoint').not.toBeNull();
-                await page.mouse.click(spot.x, spot.y);
-                await expect(page.locator('.route-edit-list')).toBeVisible();
-                await expect(page.locator('.hud-stack-tl > .hud-card').first()).toBeHidden();
-
-                // Compact card: no nudge or mode-engage buttons to hit.
-                await expect(ap.locator('.ap-btn, .ap-engage-btn')).toHaveCount(0);
-                const stby = ap.locator('.ap-mode-btn', { hasText: 'Stby' });
-                await expect(stby).toBeVisible();
-                // Hit test at the button's centre, then a trial click,
-                // which fails when another element would receive the tap.
-                const hit = await stby.evaluate(btn => {
-                    const r = btn.getBoundingClientRect();
-                    const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-                    return btn.contains(el) ? 'stby' : `${el?.tagName}.${el?.className}`;
-                });
-                expect(hit, 'element at the centre of Stby').toBe('stby');
-                await stby.click({ trial: true, timeout: 2000 });
-
-                // Portrait: the map centre and the lower middle, where a
-                // helm plots the next waypoints, still hit the chart, never
-                // the autopilot card. With an anchor drag alarm its card
-                // (lifted to the centre on purpose) may take them instead.
-                // (Landscape has the edit bar across its lower middle.)
-                if (vp.height > 440) {
-                    for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.6], [0.5, 0.65]]) {
-                        const onMap = await page.evaluate(([x, y]) => {
-                            const el = document.elementFromPoint(x, y);
-                            if (document.getElementById('mapDiv').contains(el)) return 'map';
-                            if (el?.closest('.hud-stack-bc > .anchor-alarm')) return 'anchor-alarm';
-                            return `${el?.tagName}.${el?.className}`;
-                        }, [map.x + map.width * fx, map.y + map.height * fy]);
-                        const allowed = withAnchor ? ['map', 'anchor-alarm'] : ['map'];
-                        expect(allowed, `element at (${fx}, ${fy}) of the map: ${onMap}`).toContain(onMap);
-                    }
-                }
-
-                // Phone landscape has no free height on the right above
-                // the edit bar; there the card draws over the waypoint list
-                // by design (app.css), so only the other controls must
-                // stay clear.
-                // A compact map starts the list collapsed: open it, so the
-                // sheet itself is checked, not just its header chip.
-                const list = page.locator('.route-edit-list');
-                if (vp.height > 440 && /\bcollapsed\b/.test(await list.getAttribute('class'))) {
-                    await page.locator('.route-edit-list-header').click();
-                    await expect(page.locator('.route-edit-wp-row')).toHaveCount(1);
-                }
-                // Where the map leaves the open list only its floor (a
-                // small phone with the anchor card and the alarm banner
-                // up too), the card draws over it by design as well.
-                const apBox = await ap.boundingBox();
-                // No hint once a waypoint is down.
-                const mustClear = ['.route-edit-bar', '.hud-safety-strip'];
-                if (vp.height > 440 && !await listAtFloor(page)) mustClear.push('.route-edit-list');
-                if (withAnchor) mustClear.push('.hud-stack-bc > .anchor-alarm');
-                for (const sel of mustClear) {
-                    const box = await page.locator(sel).boundingBox();
-                    expect(overlaps(apBox, box), `autopilot card overlaps ${sel}`).toBe(false);
-                }
-                await discardEdit(page);
-            });
+    test('engaged autopilot card, alone and with anchor drag card: Stby tappable, chart clear', async ({ page }) => {
+        test.setTimeout(120_000);
+        await page.addInitScript(() => {
+            localStorage.setItem('ona.showAutopilotHud.v1', 'true');
         });
-    }
+        const signalk = await openMap(page, AP_VIEWPORTS[0], buildDelta({ depth: 6.4 }));
+        const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+        await expect(ap).toBeVisible();
 
-    // A dragging anchor keeps its alarm card while editing, lifted above
-    // the edit bar.
-    test('anchor drag alarm card clears the edit bar', async ({ page }) => {
-        await openMap(page, EDIT_VIEWPORTS[0], buildDelta({
-            depth: 6.4,
-            extra: ANCHOR_DRAGGING,
-        }));
-        const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
-
-        await atEachViewport(page, EDIT_VIEWPORTS, async () => {
-            await expect(card).toBeVisible();
+        const check = async ({ withAnchor, ...vp }) => {
+            if (withAnchor) await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toBeVisible();
             await startEdit(page);
-            await expect(card).toBeVisible();
-            const cardBox = await card.boundingBox();
-            const barBox = await page.locator('.route-edit-bar').boundingBox();
-            expect(overlaps(cardBox, barBox), 'anchor card overlaps .route-edit-bar').toBe(false);
-            await cancelEmptyEdit(page);
-        });
+            // One waypoint so the list shows as well, placed on open
+            // chart (no marker, card or control in the way).
+            const map = await page.locator('#mapDiv').boundingBox();
+            const spot = await freeChartPoint(page);
+            expect(spot, 'an open chart point to add a waypoint').not.toBeNull();
+            await page.mouse.click(spot.x, spot.y);
+            await expect(page.locator('.route-edit-list')).toBeVisible();
+            await expect(page.locator('.hud-stack-tl > .hud-card').first()).toBeHidden();
+
+            // Compact card: no nudge or mode-engage buttons to hit.
+            await expect(ap.locator('.ap-btn, .ap-engage-btn')).toHaveCount(0);
+            const stby = ap.locator('.ap-mode-btn', { hasText: 'Stby' });
+            await expect(stby).toBeVisible();
+            // Hit test at the button's centre, then a trial click,
+            // which fails when another element would receive the tap.
+            const hit = await stby.evaluate(btn => {
+                const r = btn.getBoundingClientRect();
+                const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return btn.contains(el) ? 'stby' : `${el?.tagName}.${el?.className}`;
+            });
+            expect(hit, 'element at the centre of Stby').toBe('stby');
+            await stby.click({ trial: true, timeout: 2000 });
+
+            // Portrait: the map centre and the lower middle, where a
+            // helm plots the next waypoints, still hit the chart, never
+            // the autopilot card. With an anchor drag alarm its card
+            // (lifted to the centre on purpose) may take them instead.
+            // (Landscape has the edit bar across its lower middle.)
+            if (vp.height > 440) {
+                for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.6], [0.5, 0.65]]) {
+                    const onMap = await page.evaluate(([x, y]) => {
+                        const el = document.elementFromPoint(x, y);
+                        if (document.getElementById('mapDiv').contains(el)) return 'map';
+                        if (el?.closest('.hud-stack-bc > .anchor-alarm')) return 'anchor-alarm';
+                        return `${el?.tagName}.${el?.className}`;
+                    }, [map.x + map.width * fx, map.y + map.height * fy]);
+                    const allowed = withAnchor ? ['map', 'anchor-alarm'] : ['map'];
+                    expect(allowed, `element at (${fx}, ${fy}) of the map: ${onMap}`).toContain(onMap);
+                }
+            }
+
+            // Phone landscape has no free height on the right above
+            // the edit bar; there the card draws over the waypoint list
+            // by design (app.css), so only the other controls must
+            // stay clear.
+            // A compact map starts the list collapsed: open it, so the
+            // sheet itself is checked, not just its header chip.
+            const list = page.locator('.route-edit-list');
+            if (vp.height > 440 && /\bcollapsed\b/.test(await list.getAttribute('class'))) {
+                await page.locator('.route-edit-list-header').click();
+                await expect(page.locator('.route-edit-wp-row')).toHaveCount(1);
+            }
+            // Where the map leaves the open list only its floor (a
+            // small phone with the anchor card and the alarm banner
+            // up too), the card draws over it by design as well.
+            const apBox = await ap.boundingBox();
+            // No hint once a waypoint is down.
+            const mustClear = ['.route-edit-bar', '.hud-safety-strip'];
+            if (vp.height > 440 && !await listAtFloor(page)) mustClear.push('.route-edit-list');
+            if (withAnchor) mustClear.push('.hud-stack-bc > .anchor-alarm');
+            for (const sel of mustClear) {
+                const box = await page.locator(sel).boundingBox();
+                expect(overlaps(apBox, box), `autopilot card overlaps ${sel}`).toBe(false);
+            }
+            await discardEdit(page);
+        };
+        await atEachViewport(page, AP_VIEWPORTS.map(vp => ({ ...vp, withAnchor: false })), check);
+        signalk.send(selfDelta(ANCHOR_DRAGGING));
+        await atEachViewport(page,
+            AP_VIEWPORTS.map(vp => ({ ...vp, name: `${vp.name}, with anchor drag card`, withAnchor: true })), check);
     });
 });
 
@@ -558,7 +555,7 @@ const PLANNING_OVERLAYS = [
 test.describe('Planning on a portrait phone', () => {
     test.use({
         viewport: { width: PLANNING_PHONE.width, height: PLANNING_PHONE.height },
-        // Dark theme, so the screenshots compare with a dark-theme phone.
+        // At night, as the bar and list must be opaque over a dark chart.
         colorScheme: 'dark',
         deviceScaleFactor: 1,
         hasTouch: true,
@@ -652,7 +649,10 @@ test.describe('Planning on a portrait phone', () => {
         });
     });
 
-    test('stored route: the list opens as a sheet of touch-sized rows', async ({ page }) => {
+    // A landscape phone has the least height: with a Harbor chip up the open
+    // waypoint list still stops above the edit bar, so Save and Cancel take
+    // a tap.
+    test('stored route: a sheet of touch-sized rows, and on its side with Harbor mode it stops above the bar', async ({ page }) => {
         await seedQuickBarCharts(page);
         await stubSignalk(page, buildDelta({ depth: 6.4 }));
         await stubStoredRoute(page);
@@ -666,12 +666,6 @@ test.describe('Planning on a portrait phone', () => {
         await expect(list).toHaveClass(/\bcollapsed\b/);
         await expect(page.locator('.route-edit-hint')).toHaveCount(0);
         await expect(page.locator('.chart-quick-bar')).toBeHidden();
-        await twoFrames(page);
-        await page.screenshot({
-            path: `screenshots/${test.info().project.name}/planning-${PLANNING_PHONE.name}-collapsed.png`,
-            animations: 'disabled',
-        });
-
         await page.locator('.route-edit-list-header').click();
         const rows = page.locator('.route-edit-wp-row');
         await expect(rows).toHaveCount(STORED_ROUTE_COORDS.length);
@@ -687,14 +681,26 @@ test.describe('Planning on a portrait phone', () => {
             expect(remove.height, 'remove height').toBeGreaterThanOrEqual(44);
         }
         await expectNoOverlaps(page, PLANNING_OVERLAYS);
-        await twoFrames(page);
-        await page.screenshot({
-            path: `screenshots/${test.info().project.name}/planning-${PLANNING_PHONE.name}-expanded.png`,
-            animations: 'disabled',
-        });
 
         await page.locator('.route-edit-list-header').click();
         await expect(rows).toHaveCount(0);
+
+        await test.step('on its side, with Harbor mode', async () => {
+            await cancelEmptyEdit(page);
+            await resizeTo(page, { width: PLANNING_PHONE.height, height: PLANNING_PHONE.width });
+            await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
+            await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
+            await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible();
+            await editStoredRoute(page);
+
+            await page.locator('.route-edit-list-header').click();
+            await expect(rows).toHaveCount(STORED_ROUTE_COORDS.length);
+            const bar = page.locator('.route-edit-bar');
+            expect(overlaps(await list.boundingBox(), await bar.boundingBox()),
+                'open list overlaps .route-edit-bar').toBe(false);
+            await expectTappable(bar.getByRole('button', { name: 'Save', exact: true }), 'Save');
+            await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
+        });
     });
 
     // The smallest phone with everything lifted above the edit bar: an
@@ -760,38 +766,6 @@ test.describe('Planning on a portrait phone', () => {
             await expectTappable(bar.getByRole('button', { name: 'Save', exact: true }), 'Save');
             await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
         });
-    });
-});
-
-// A landscape phone has the least height: with a Harbor chip up the open
-// waypoint list still stops above the edit bar, so Save and Cancel take
-// a tap.
-test.describe('Planning on a landscape phone', () => {
-    test.use({
-        viewport: { width: PLANNING_PHONE.height, height: PLANNING_PHONE.width },
-        deviceScaleFactor: 1,
-        hasTouch: true,
-        isMobile: true,
-    });
-
-    test('Harbor mode: the open list stops above the edit bar', async ({ page }) => {
-        await seedQuickBarCharts(page);
-        await stubSignalk(page, buildDelta({ depth: 6.4 }));
-        await stubStoredRoute(page);
-        await page.goto('/map');
-        await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
-        await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
-        await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
-        await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible();
-        await editStoredRoute(page);
-
-        await page.locator('.route-edit-list-header').click();
-        await expect(page.locator('.route-edit-wp-row')).toHaveCount(STORED_ROUTE_COORDS.length);
-        const bar = page.locator('.route-edit-bar');
-        expect(overlaps(await page.locator('.route-edit-list').boundingBox(), await bar.boundingBox()),
-            'open list overlaps .route-edit-bar').toBe(false);
-        await expectTappable(bar.getByRole('button', { name: 'Save', exact: true }), 'Save');
-        await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
     });
 });
 
@@ -896,6 +870,16 @@ async function sidebarSettled(page) {
         Promise.allSettled(el.getAnimations({ subtree: true }).map(a => a.finished)));
 }
 
+/** Switches a HUD option in the Layers panel: the chart takes it at once. */
+async function setHudOption(page, name, on) {
+    await layersButton(page).click();
+    const panel = page.locator('.chart-panel');
+    await panel.locator('.section-toggle', { hasText: 'HUDs' }).click();
+    await panel.getByRole('checkbox', { name: new RegExp(`^${name}`) }).setChecked(on);
+    await layersButton(page).click();
+    await expect(panel).toHaveCount(0);
+}
+
 /** Every visible control in the alarm banner stack takes a tap. */
 async function expectBannerTappable(page) {
     const controls = page.locator('.alarm-banner-stack').locator('button, [role="button"]');
@@ -948,15 +932,17 @@ test.describe('Alarm banner while editing a route or region', () => {
             const [{ width, height }] = viewports;
             test.use({ viewport: { width, height }, hasTouch: true, isMobile: compact });
 
-            // SHALLOW (1.5 m under the 3.0 m threshold) with the
+            // First SHALLOW (1.5 m under the 3.0 m threshold) with the
             // autopilot engaged in AUTO, drawing a route and a region
             // (which shares the edit bar). Save needs 2 route waypoints,
-            // 3 region vertices.
-            test('SHALLOW banner, edit bar and autopilot Stby all take a tap', async ({ page }) => {
-                await page.addInitScript(() => {
-                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                });
-                await openMap(page, viewports[0], buildDelta({ depth: 1.5 }));
+            // 3 region vertices. Then, without the autopilot card, a
+            // dragging anchor: its alarm in the banner and its card lifted
+            // above the edit bar, alone and with SHALLOW on top (dragging
+            // into the shallows), which adds the "+1 more" row.
+            test('SHALLOW and anchor drag: banner, edit bar, anchor card and autopilot Stby', async ({ page }) => {
+                test.setTimeout(120_000);
+                const signalk = await openMap(page, viewports[0], buildDelta({ depth: 1.5 }));
+                await setHudOption(page, 'Autopilot card', true);
                 const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
                 const cases = viewports.flatMap(vp => [
                     { ...vp, name: `${vp.name}, Route`, kind: 'Route', points: 2 },
@@ -996,17 +982,14 @@ test.describe('Alarm banner while editing a route or region', () => {
                     await discardEdit(page, kind);
                     expect(await bannerAtBottom(page, vp), 'banner at the bottom after editing').toBe(vp.compact);
                 });
-            });
 
-            // A dragging anchor: its alarm in the banner and its card
-            // lifted above the edit bar. Alone, and with SHALLOW on top
-            // (dragging into the shallows), which adds the "+1 more" row.
-            test('anchor drag, alone and with SHALLOW: banner clears the anchor card and the edit bar', async ({ page }) => {
-                const signalk = await openMap(page, viewports[0], buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
+                await setHudOption(page, 'Autopilot card', false);
+                signalk.send(selfDelta([...ANCHOR_DRAGGING, { path: 'environment.depth.belowTransducer', value: 6.4 }]));
                 const stack = page.locator('.alarm-banner-stack');
                 const bannerClears = async ({ depth, ...vp }) => {
                     await expect(stack).toContainText('ANCHOR DRAG');
                     if (depth < 3) await expect(stack).toContainText('SHALLOW');
+                    else await expect(stack).not.toContainText('SHALLOW');
 
                     await startEdit(page);
                     const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
@@ -1247,83 +1230,81 @@ test.describe('Anchor drag beside the autopilot card', () => {
     const [{ width, height }] = ANCHOR_BESIDE_AUTOPILOT;
     test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-    for (const { type, bigType, viewports } of [
-        { type: 'normal type', bigType: false, viewports: ANCHOR_BESIDE_AUTOPILOT },
-        { type: 'big type', bigType: true, viewports: BIG_ANCHOR_BESIDE_AUTOPILOT },
-    ]) {
-        test(`anchor card and every autopilot control take a tap (${type})`, async ({ page }) => {
-            await page.addInitScript((bigType) => {
-                localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
-            }, bigType);
-            await openMap(page, viewports[0], buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
-            const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
-            const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
-            const depth = page.locator('.hud-stack-bl > .hud-card').first();
-            if (bigType) await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
+    test('anchor card and every autopilot control take a tap, in normal and big type', async ({ page }) => {
+        test.setTimeout(120_000);
+        await page.addInitScript(() => {
+            localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+        });
+        await openMap(page, ANCHOR_BESIDE_AUTOPILOT[0], buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
+        const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+        const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+        const depth = page.locator('.hud-stack-bl > .hud-card').first();
 
-            await atEachViewport(page, viewports, async (vp) => {
-                await expect(card).toBeVisible();
-                await expect(ap).toBeVisible();
-                if (vp.expandDepth) {
-                    await depth.click();
-                    await expect(depth).toHaveClass(/\bhud-panel-expanded\b/);
-                }
+        const check = async (vp) => {
+            await expect(card).toBeVisible();
+            await expect(ap).toBeVisible();
+            if (vp.expandDepth) {
+                await depth.click();
+                await expect(depth).toHaveClass(/\bhud-panel-expanded\b/);
+            }
 
-                const map = await page.locator('.map-container').boundingBox();
-                for (const [what, locator] of [['anchor card', card], ['autopilot card', ap]]) {
-                    const box = await locator.boundingBox();
-                    expect(box.x >= map.x - 1 && box.y >= map.y - 1
-                        && box.x + box.width <= map.x + map.width + 1
-                        && box.y + box.height <= map.y + map.height + 1,
-                        `${what} lies inside the map`).toBe(true);
-                }
-                const cardBox = await card.boundingBox();
-                expect(overlaps(cardBox, await ap.boundingBox()),
-                    'anchor card overlaps the autopilot card').toBe(false);
-                if (vp.clearsLeft) {
-                    for (const corner of ['bl', 'tl']) {
-                        for (const other of await page.locator(`.hud-stack-${corner} > *`).all()) {
-                            const box = await other.boundingBox();
-                            if (!box || box.width < 1) continue;
-                            expect(overlaps(cardBox, box), `anchor card overlaps a .hud-stack-${corner} card`).toBe(false);
-                        }
+            const map = await page.locator('.map-container').boundingBox();
+            for (const [what, locator] of [['anchor card', card], ['autopilot card', ap]]) {
+                const box = await locator.boundingBox();
+                expect(box.x >= map.x - 1 && box.y >= map.y - 1
+                    && box.x + box.width <= map.x + map.width + 1
+                    && box.y + box.height <= map.y + map.height + 1,
+                    `${what} lies inside the map`).toBe(true);
+            }
+            const cardBox = await card.boundingBox();
+            expect(overlaps(cardBox, await ap.boundingBox()),
+                'anchor card overlaps the autopilot card').toBe(false);
+            if (vp.clearsLeft) {
+                for (const corner of ['bl', 'tl']) {
+                    for (const other of await page.locator(`.hud-stack-${corner} > *`).all()) {
+                        const box = await other.boundingBox();
+                        if (!box || box.width < 1) continue;
+                        expect(overlaps(cardBox, box), `anchor card overlaps a .hud-stack-${corner} card`).toBe(false);
                     }
                 }
+            }
 
-                // The whole card shows: its corners (inset past the
-                // rounding) and centre hit the card, not a card over it.
-                // A corner card the helm expanded draws over everything
-                // until tapped closed (app.css), so it may cover a corner
-                // of the anchor card, never its centre.
-                const covered = await card.evaluate(el => {
-                    const r = el.getBoundingClientRect();
-                    const points = [[8, 8], [r.width - 8, 8], [8, r.height - 8],
-                        [r.width - 8, r.height - 8], [r.width / 2, r.height / 2]];
-                    return points
-                        .map(([x, y], i) => [x, y, document.elementFromPoint(r.x + x, r.y + y), i === points.length - 1])
-                        .filter(([, , at, centre]) => !el.contains(at)
-                            && (centre || !at?.closest('.hud-panel-expanded')))
-                        .map(([x, y, at]) => `(${Math.round(x)}, ${Math.round(y)}): ${at?.tagName}.${at?.className}`);
-                });
-                expect(covered, 'points of the anchor card covered by another element').toEqual([]);
-
-                await expectTappable(ap.locator('.ap-mode-btn', { hasText: 'Stby' }), 'autopilot Stby');
-                for (const mode of ['Auto', 'Wind', 'Route']) {
-                    await expectTappable(ap.locator('.ap-engage-btn', { hasText: mode }), `autopilot ${mode}`);
-                }
-                for (const nudge of await ap.locator('.ap-btn').all()) {
-                    await expectTappable(nudge, `autopilot nudge "${(await nudge.textContent()).trim()}"`);
-                }
-                await expectTappable(card, 'anchor alarm card');
-
-                if (vp.expandDepth) {
-                    await depth.click();
-                    await expect(depth).not.toHaveClass(/\bhud-panel-expanded\b/);
-                }
+            // The whole card shows: its corners (inset past the
+            // rounding) and centre hit the card, not a card over it.
+            // A corner card the helm expanded draws over everything
+            // until tapped closed (app.css), so it may cover a corner
+            // of the anchor card, never its centre.
+            const covered = await card.evaluate(el => {
+                const r = el.getBoundingClientRect();
+                const points = [[8, 8], [r.width - 8, 8], [8, r.height - 8],
+                    [r.width - 8, r.height - 8], [r.width / 2, r.height / 2]];
+                return points
+                    .map(([x, y], i) => [x, y, document.elementFromPoint(r.x + x, r.y + y), i === points.length - 1])
+                    .filter(([, , at, centre]) => !el.contains(at)
+                        && (centre || !at?.closest('.hud-panel-expanded')))
+                    .map(([x, y, at]) => `(${Math.round(x)}, ${Math.round(y)}): ${at?.tagName}.${at?.className}`);
             });
-        });
-    }
+            expect(covered, 'points of the anchor card covered by another element').toEqual([]);
+
+            await expectTappable(ap.locator('.ap-mode-btn', { hasText: 'Stby' }), 'autopilot Stby');
+            for (const mode of ['Auto', 'Wind', 'Route']) {
+                await expectTappable(ap.locator('.ap-engage-btn', { hasText: mode }), `autopilot ${mode}`);
+            }
+            for (const nudge of await ap.locator('.ap-btn').all()) {
+                await expectTappable(nudge, `autopilot nudge "${(await nudge.textContent()).trim()}"`);
+            }
+            await expectTappable(card, 'anchor alarm card');
+
+            if (vp.expandDepth) {
+                await depth.click();
+                await expect(depth).not.toHaveClass(/\bhud-panel-expanded\b/);
+            }
+        };
+        await atEachViewport(page, ANCHOR_BESIDE_AUTOPILOT, check);
+        await setHudOption(page, 'Big screen mode', true);
+        await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
+        await atEachViewport(page, BIG_ANCHOR_BESIDE_AUTOPILOT, check);
+    });
 });
 
 // The Layers panel opens from the control bar's Layers button, not from
@@ -1428,13 +1409,33 @@ test.describe('Layers panel opens from its button', () => {
                 test.afterEach(({ page }) => expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/));
             }
 
-            test('with anchor watch on it opens from the button', async ({ page }) => {
+            test('it opens from the button with anchor watch on, and an alarm draws over it', async ({ page }) => {
+                test.setTimeout(120_000);
+                const signalk = await openMap(page, viewports[0], buildDelta({ depth: 8 }));
+                const sendDepth = value => signalk.send(selfDelta([{ path: 'environment.depth.belowTransducer', value }]));
+                const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
+
+                await atEachViewport(page, viewports.map(vp => ({ ...vp, name: `${vp.name}, alarm` })), async () => {
+                    // Under the 3.0 m threshold.
+                    sendDepth(2.0);
+                    await expect(banner).toContainText('SHALLOW');
+                    await openLayers(page);
+
+                    await expectBannerTappable(page);
+                    await banner.locator('.alarm-mute').click();
+                    await expect(banner.locator('.alarm-muted')).toBeVisible();
+                    await expect(page.locator('.chart-panel')).toBeVisible();
+
+                    // Mute ends with the alarm.
+                    await closeLayers(page);
+                    sendDepth(8);
+                    await expect(banner).toHaveCount(0);
+                });
+
                 // The full autopilot card widens the bottom-right corner,
                 // so on a 1024 px iPad the bar reaches under it too.
-                await page.addInitScript((phone) => {
-                    if (!phone) localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                }, phone);
-                await openMap(page, viewports[0], buildDelta({ depth: 8, extra: ANCHOR_HOLDING }));
+                if (!phone) await setHudOption(page, 'Autopilot card', true);
+                signalk.send(selfDelta(ANCHOR_HOLDING));
                 const anchorCard = page.locator('.hud-stack-bc > .anchor-panel');
 
                 await atEachViewport(page, viewports, async (vp) => {
@@ -1511,29 +1512,6 @@ test.describe('Layers panel opens from its button', () => {
                         expect(leftInset, 'sheet spans the map').toBeLessThanOrEqual(16);
                     }
                     await closeLayers(page);
-                });
-            });
-
-            test('an alarm draws over the open panel and takes a tap', async ({ page }) => {
-                const signalk = await openMap(page, viewports[0], buildDelta());
-                const sendDepth = value => signalk.send(selfDelta([{ path: 'environment.depth.belowTransducer', value }]));
-                const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
-
-                await atEachViewport(page, viewports, async () => {
-                    // Under the 3.0 m threshold.
-                    sendDepth(2.0);
-                    await expect(banner).toContainText('SHALLOW');
-                    await openLayers(page);
-
-                    await expectBannerTappable(page);
-                    await banner.locator('.alarm-mute').click();
-                    await expect(banner.locator('.alarm-muted')).toBeVisible();
-                    await expect(page.locator('.chart-panel')).toBeVisible();
-
-                    // Mute ends with the alarm.
-                    await closeLayers(page);
-                    sendDepth(8);
-                    await expect(banner).toHaveCount(0);
                 });
             });
         });

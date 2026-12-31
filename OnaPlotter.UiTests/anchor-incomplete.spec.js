@@ -4,12 +4,13 @@
 // state a reload during the gap between Drop and Set radius lands in.
 // What the panel, the button and the card say and do is in the unit tests
 // (MapPageAnchorTests, MapControlsTests, HudAnchorCardTests, MapHudTests).
-// No SignalK server needed; CI runs it on Chromium and WebKit.
+// No SignalK server needed; CI runs it on Chromium and WebKit, the menus
+// case alone on WebKit.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
 
-import { test, expect } from './fixtures.js';
-import { controllableStream, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { atEachViewport, controllableStream, stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const POSITION = { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } };
 const PIN = { path: 'navigation.anchor.position', value: { latitude: 43.2001, longitude: -7.6 } };
@@ -32,7 +33,8 @@ async function coveredMenuItems(page) {
         .map(el => el.textContent.trim()));
 }
 
-test('data before the dropped position leaves the Set-radius panel open, and the radius can be set at once', async ({ page }) => {
+test('data before the dropped position leaves the Set-radius panel open, and the radius can be set at once', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     await page.setViewportSize({ width: 1280, height: 800 });
     // A source's first reading is not live yet, so the depth starts here.
     const depthOf = value => ({ path: 'environment.depth.belowTransducer', value });
@@ -73,17 +75,21 @@ test('data before the dropped position leaves the Set-radius panel open, and the
     await expect(page.locator('.toast-message', { hasText: 'panel closed' })).toHaveCount(0);
 });
 
-for (const [width, height] of [[1280, 800], [390, 844], [1920, 1080]]) {
-    test(`${width}x${height}: the bottom-bar menus open above the edit strip`, async ({ page }) => {
-        await page.setViewportSize({ width, height });
-        await stubSelfDelta(page, HALF_ARMED);
+const MENU_VIEWPORTS = [[1280, 800], [390, 844], [1920, 1080]]
+    .map(([width, height]) => ({ name: `${width}x${height}`, width, height }));
 
-        await page.goto('map');
-        await waitForMapReady(page);
-        // A reload in the gap opens the panel again.
-        await expect(page.locator(PANEL + ' .anchor-edit-set')).toBeVisible();
-        await expect(page.locator('.anchor-panel.anchor-incomplete')).toContainText('NOT active');
+test('the bottom-bar menus open above the edit strip', async ({ page }) => {
+    await page.setViewportSize(MENU_VIEWPORTS[0]);
+    await stubSelfDelta(page, HALF_ARMED);
 
+    await page.goto('map');
+    await waitForMapReady(page);
+    const panel = page.locator(PANEL + ' .anchor-edit-set');
+    // A reload in the gap opens the panel again.
+    await expect(panel).toBeVisible();
+    await expect(page.locator('.anchor-panel.anchor-incomplete')).toContainText('NOT active');
+
+    await atEachViewport(page, MENU_VIEWPORTS, async () => {
         await page.getByRole('button', { name: 'More', exact: true }).click();
         await expect(page.locator('.ctrl-more-menu')).toBeVisible();
         expect(await coveredMenuItems(page)).toEqual([]);
@@ -107,5 +113,12 @@ for (const [width, height] of [[1280, 800], [390, 844], [1920, 1080]]) {
         await page.getByRole('button', { name: 'More', exact: true }).click();
         await expect(page.locator('.ctrl-more-menu')).toBeVisible();
         expect(await coveredMenuItems(page)).toEqual([]);
+
+        // Back to the anchor panel, for the next size.
+        await page.getByRole('button', { name: 'More', exact: true }).click();
+        await page.locator('.route-edit-bar:not(.anchor-edit-bar) .map-btn', { hasText: 'Cancel' }).click();
+        await expect(page.locator('.route-edit-bar:not(.anchor-edit-bar)')).toHaveCount(0);
+        await page.locator('.anchor-panel.anchor-incomplete').click();
+        await expect(panel).toBeVisible();
     });
-}
+});

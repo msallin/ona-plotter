@@ -1,16 +1,17 @@
 // Every limit on the Settings page can be read whole, with its unit beside it,
 // on the narrowest phone, on a phone held sideways and in the two columns of an
-// upright tablet. So can the anchor's radius on the chart.
+// upright tablet. So can the anchor's radius on the chart. WebKit reads the
+// Settings page; the chart's chips are Chromium's.
 
-import { expect, test } from './fixtures.js';
-import { stubSelfDelta, waitForMapReady } from './helpers.js';
+import { chromiumOnly, expect, SHORT_RUN, test } from './fixtures.js';
+import { atEachViewport, controllableStream, waitForMapReady } from './helpers.js';
 
 const VIEWPORTS = [
     { width: 320, height: 568 },
     { width: 390, height: 844 },
     { width: 820, height: 1180 },
     { width: 844, height: 390 },
-];
+].map(v => ({ ...v, name: `${v.width}x${v.height}` }));
 
 /** Limits of many digits, in the longest units: a hint in feet beside the
  * alarm distance, five digits for the warning's. */
@@ -51,44 +52,44 @@ function unreadable() {
     return { count: fields.length, found };
 }
 
-for (const viewport of VIEWPORTS) {
-    test(`every limit is read whole, with its unit, at ${viewport.width}x${viewport.height}, in big type too`, async ({ page }) => {
-        await page.setViewportSize(viewport);
-        await page.addInitScript(stored => {
-            for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
-        }, STORED);
-        await page.goto('settings');
+test('every limit is read whole, with its unit, at every size, in big type too', async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS[0]);
+    await page.addInitScript(stored => {
+        for (const [key, value] of Object.entries(stored)) localStorage.setItem(key, value);
+    }, STORED);
+    await page.goto('settings');
+    const check = async () => {
         await expect(page.locator('#cpa-warn-nm')).toHaveValue('22.873');
         const { count, found } = await page.evaluate(unreadable);
         expect(count).toBeGreaterThan(8);
         expect(found).toEqual([]);
+    };
+    // Settings has no map for the default reopen to wait for.
+    const reopen = () => page.reload();
+    await atEachViewport(page, VIEWPORTS, check, reopen);
 
-        await page.getByRole('switch', { name: 'Big screen mode' }).check();
-        expect((await page.evaluate(unreadable)).found, 'in big type').toEqual([]);
-    });
-}
+    await page.getByRole('switch', { name: 'Big screen mode' }).check();
+    await atEachViewport(page, VIEWPORTS.map(v => ({ ...v, name: `${v.name}, big type` })), check, reopen);
+});
 
-for (const bigType of [false, true]) {
-    test(`an anchor radius that is no round number has its chip in the row at 320 px${bigType ? ', in big type' : ''}`, async ({ page }) => {
-        await page.setViewportSize({ width: 320, height: 568 });
-        await page.addInitScript(big => {
-            localStorage.setItem('ona.units.v1', 'nautical-imperial-us');
-            localStorage.setItem('ona.bigType.v1', String(big));
-        }, bigType);
-        const anchor = { latitude: 43.2001, longitude: -7.6 };
-        await stubSelfDelta(page, [
-            { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } },
-            { path: 'navigation.anchor.position', value: anchor },
-            { path: 'navigation.anchor.maxRadius', value: 50 },
-        ]);
-        await page.goto('map');
-        await waitForMapReady(page);
+test('an anchor radius that is no round number has its chip in the row at 320 px, in big type too', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.addInitScript(() => localStorage.setItem('ona.units.v1', 'nautical-imperial-us'));
+    await controllableStream(page, [
+        { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } },
+        { path: 'navigation.anchor.position', value: { latitude: 43.2001, longitude: -7.6 } },
+        { path: 'navigation.anchor.maxRadius', value: 50 },
+    ]);
+    await page.goto('map');
+    await waitForMapReady(page);
+
+    const panel = page.locator('.anchor-edit-bar[role=dialog]');
+    const chipsFit = async (type) => {
         await page.locator('.anchor-panel-tappable').click();
-
-        const panel = page.locator('.anchor-edit-bar[role=dialog]');
-        const chips = panel.locator('.anchor-edit-chips > .map-btn');
-        await expect(chips).toHaveText([/Auto/, '75ft', '100ft', '150ft', '164ft', '250ft', '350ft']);
-        await expect(panel.locator('[aria-checked=true]')).toHaveText('164ft');
+        await expect(panel.locator('.anchor-edit-chips > .map-btn'), type)
+            .toHaveText([/Auto/, '75ft', '100ft', '150ft', '164ft', '250ft', '350ft']);
+        await expect(panel.locator('[aria-checked=true]'), type).toHaveText('164ft');
         for (const button of await panel.locator('button, input').all()) {
             const name = (await button.textContent()).trim() || 'chain';
             const { cut, covered } = await button.evaluate(b => {
@@ -98,7 +99,15 @@ for (const bigType of [false, true]) {
                     covered: !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
                 };
             });
-            expect({ name, cut, covered }).toEqual({ name, cut: false, covered: false });
+            expect({ type, name, cut, covered }).toEqual({ type, name, cut: false, covered: false });
         }
-    });
-}
+    };
+    await chipsFit('normal type');
+
+    await page.evaluate(() => window.Blazor.navigateTo('settings'));
+    await page.getByRole('switch', { name: 'Big screen mode' }).check();
+    await page.evaluate(() => window.Blazor.navigateTo('map'));
+    await waitForMapReady(page);
+    await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
+    await chipsFit('big type');
+});
