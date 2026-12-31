@@ -1,6 +1,7 @@
 // Guards for OnaPlotter.UiTests that need no browser: where the specs
 // take `test` from, which of them reach the server, that CI runs each of them,
-// and the README's DOM hook contract against domHookKinds.js. Run via:
+// that the page walk knows every page, and the README's DOM hook contract
+// against domHookKinds.js. Run via:
 //   node --test scripts/__tests__/uiTests.test.mjs
 
 import { describe, it } from 'node:test';
@@ -58,6 +59,21 @@ describe('CI spec lists', () => {
         const listed = [...wordsOf('SPECS'), ...wordsOf('CHROMIUM')];
         const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_IN_CI.includes(n));
         assert.deepEqual(listed.sort(), wanted.sort());
+    });
+});
+
+describe('the page walk of smoke.spec.js', () => {
+    // The routes: a page's `@page "/wind"` is the walk's 'wind', `@page "/"`
+    // its ''.
+    const pages = fileURLToPath(new URL('../../OnaPlotter/Components/Pages/', import.meta.url));
+    const declared = readdirSync(pages).filter(n => n.endsWith('.razor'))
+        .flatMap(n => [...readFileSync(join(pages, n), 'utf8').matchAll(/^@page "\/([^"]*)"/gm)].map(m => m[1]));
+
+    it('lists every page', () => {
+        const list = /^const ROUTES = \[([^\]]*)\]/m.exec(read('smoke.spec.js'));
+        assert.ok(list, 'smoke.spec.js has no `const ROUTES = [...]`');
+        const listed = [...list[1].matchAll(/'([^']*)'/g)].map(m => m[1]);
+        assert.deepEqual(listed.sort(), declared.sort());
     });
 });
 
