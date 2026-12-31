@@ -58,6 +58,30 @@ public class LookAheadTests
     }
 
     [Test]
+    public async Task It_Looks_Ahead_From_The_Start_Speed_On()
+    {
+        var look = new LookAhead { Fraction = 0.25 };
+        look.Update(Rad(90), Rad(90), LookAhead.StartMps, aheadIsUp: false);
+        await At(look.Place(W, H, default), -250, 0);
+    }
+
+    [Test]
+    public async Task A_Chart_Turned_To_The_Course_Puts_The_Boat_Below_However_Little_It_Was_Off()
+    {
+        var look = New(20);
+        look.Update(Rad(20), Rad(20), 5 * Knot, aheadIsUp: true);
+        await At(look.Place(W, H, default), 0, 150);
+    }
+
+    [Test]
+    public async Task A_Course_Exactly_The_Limit_Off_Leaves_The_Boat()
+    {
+        var look = New(0);
+        look.Update(Rad(30), Rad(30), 5 * Knot, aheadIsUp: false);
+        await At(look.Place(W, H, default), 0, 150);
+    }
+
+    [Test]
     public async Task A_Speed_About_The_Limit_Does_Not_Move_The_Boat_To_And_Fro()
     {
         var look = New(90, knots: 1.6);

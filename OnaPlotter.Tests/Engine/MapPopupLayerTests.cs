@@ -362,6 +362,31 @@ public class MapPopupLayerTests
         await Assert.That(own.Fix.SogMs).IsEqualTo(3.1);
         await Assert.That(own.Mmsi).IsEqualTo("230000000");
         await Assert.That(own.Callsign).IsEqualTo("OH1234");
+
+        // A tap on the boat again closes it.
+        int id = rig.Page.Last.Id;
+        int shown = rig.Page.Shown.Count;
+        rig.Tap(rig.ScreenOf(Lat, Lon));
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
+    }
+
+    [Test]
+    public async Task The_Own_Boats_Popup_Goes_With_The_Boat_And_Is_News_Only_When_Opened()
+    {
+        var rig = new Rig();
+        rig.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(Lat, Lon));
+        rig.Bridge.Settle();
+        var source = new OwnBoatPopups(rig.OwnShip, rig.Ais);
+        var feature = source.Popup(rig.Host.HitTest(rig.ScreenOf(Lat, Lon), PointerKind.Touch), default)!;
+
+        foreach (var (lat, lon) in new[] { (Lat, Lon), (Lat + 0.001, Lon), (Lat + 0.001, Lon + 0.001) })
+        {
+            rig.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(lat, lon));
+            await Assert.That(feature.TryAnchor(out var world, out bool changed)).IsTrue();
+            await Assert.That((world, changed)).IsEqualTo((Projection.ToWorld(lat, lon), false));
+        }
     }
 
     [Test]
@@ -437,8 +462,12 @@ public class MapPopupLayerTests
         await Assert.That(mob.RaisedAt).IsEqualTo(DateTimeOffset.Parse("2026-12-21T11:59:00Z"));
         await Assert.That(mob.OwnMmsi).IsEqualTo("230000000");
 
-        // The own MMSI may come after the alarm.
+        // The own MMSI may come after the alarm; until then nothing is news.
         int id = rig.Page.Last.Id;
+        int shown = rig.Page.Shown.Count;
+        rig.Run();
+        await rig.Calls();
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
         rig.Session.Layers.OwnShip.SetOwnMmsi("230000001");
         rig.Run();
         await rig.Calls();

@@ -61,7 +61,7 @@ public sealed class PlacedLabelBatch : IDisposable
     private float[] _leaderRecords = [];
     private Rgba _leaderColor;
     private WorldPoint _origin;
-    private bool _dirty = true;
+    private bool _dirty;
     private long _placedVersion = -1;
     private long _glyphVersion = -1;
     private long _leaderCameraVersion = -1;

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Map.Labels;
@@ -32,8 +33,13 @@ public class GlyphAtlasRoomTests
         return (rig, source, names);
     }
 
-    // The most names "Vessel 0".. the atlas holds with none left out.
-    private static int Capacity(int maxAtlasSize)
+    // The most names "Vessel 0".. the atlas holds with none left out; counted
+    // once per size, as it takes a rig per name.
+    private static readonly ConcurrentDictionary<int, int> Capacities = new();
+
+    private static int Capacity(int maxAtlasSize) => Capacities.GetOrAdd(maxAtlasSize, CountCapacity);
+
+    private static int CountCapacity(int maxAtlasSize)
     {
         for (int n = 1; ; n++)
         {
@@ -681,6 +687,9 @@ public class GlyphAtlasRoomTests
         names[3] = Grown(names[3]);
         var warn = Name(rig.Host, 9000, "W" + new string('w', 70)) with { Priority = LabelPriority.Warn };
         rig.Offer(source, [.. names, warn]);
+        rig.Bridge.Frame(16);
+        // Taken in with one still out: a repack in the new order is due.
+        await Assert.That(rig.DueAt).IsNotNull();
         rig.Rest();
 
         await Assert.That(rig.Held(warn)).IsFalse();
@@ -731,6 +740,11 @@ public class GlyphAtlasRoomTests
         rig.Rest();
 
         await Assert.That(rig.Bridge.LabelResets > resets).IsEqualTo(withCompaction);
+        await Assert.That(asked).IsEqualTo(1 + GlyphAtlas.EmptyMeasureRetries);
+
+        // Left out now: a new version of its source asks no more.
+        rig.Offer(source, [.. names, Name(rig.Host, 9000, "Late")]);
+        rig.Rest();
         await Assert.That(asked).IsEqualTo(1 + GlyphAtlas.EmptyMeasureRetries);
     }
 
@@ -843,24 +857,6 @@ public class GlyphAtlasRoomTests
         await Assert.That(few.Length).IsEqualTo(5);
         await Assert.That(first).IsLessThan(GlyphAtlas.FullRecoveredMs);
         await Assert.That(rig.Warnings).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task No_Wake_Is_Armed_Once_The_Labels_That_Waited_Are_Gone()
-    {
-        // A name grown in a full atlas is taken in; within the hold of that
-        // trial names leave: no label waits, nothing is due.
-        int cap = Capacity(512);
-        var (rig, source, names) = Holding(512, cap);
-        rig.Bridge.Clock += 2 * AtlasRoomSchedule.OverflowRoomCompactionIntervalMs;
-        names[3] = Grown(names[3]);
-        rig.Offer(source, names);
-        rig.Bridge.Frame(16);
-        rig.Offer(source, names[..(cap - 5)]);
-        rig.Bridge.Frame(16);
-
-        await Assert.That(rig.Glyphs.LeftOutCount).IsEqualTo(0);
-        await Assert.That(rig.DueAt).IsNull();
     }
 
     [Test]
@@ -990,7 +986,7 @@ public class GlyphAtlasRoomTests
         // More Danger labels than the atlas holds. One that holds a slot as
         // wide as the first waiting one needs falls to Warn: fewer wait after
         // that frame, it or others in its place.
-        int cases = 0;
+        int cases = 0, inPlace = 0;
         for (int seed = 0; seed < 15; seed++)
         {
             var rnd = new Random(seed);
@@ -1007,13 +1003,17 @@ public class GlyphAtlasRoomTests
             if (at < 0) continue;
             cases++;
             int before = rig.Glyphs.LeftOutDangerCount;
+            long version = rig.Glyphs.Version;
             alarms[at] = alarms[at] with { Priority = LabelPriority.Warn };
             rig.Offer(source, alarms.ToArray());
             rig.Bridge.Frame(16);
             await Assert.That(rig.Glyphs.LeftOutDangerCount).IsLessThan(before).Because($"seed {seed}");
+            if (rig.Glyphs.Version == version) inPlace++;
         }
 
         await Assert.That(cases).IsGreaterThan(5);
+        // Where the slot fits it is taken as it is, without a rebuild.
+        await Assert.That(inPlace).IsGreaterThan(cases / 4);
     }
 
     [Test]
@@ -1114,5 +1114,74 @@ public class GlyphAtlasRoomTests
         await Assert.That(rig.Held(alarm)).IsTrue();
         await Assert.That(rig.Held(moved)).IsTrue();
         await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
+    }
+
+    // Time passing: the wake that falls due brings its frame.
+    private static void Pass(Rig rig, double ms)
+    {
+        rig.Bridge.Clock += ms;
+        if (rig.Bridge.WakeDueAt is { } due && due <= rig.Bridge.Clock) rig.Bridge.FireWake();
+        rig.Bridge.Settle(max: 10);
+    }
+
+    // A full atlas that just took a grown name in, then has another grown
+    // one and more new names than fit: its compaction is due in seconds.
+    private static (Rig Rig, FakeLabelSource Source, LabelCandidate[] Names, LabelCandidate[] Extra) Overflowing()
+    {
+        int cap = Capacity(512);
+        var (rig, source, names) = Holding(512, cap);
+        rig.Bridge.Clock += 2 * AtlasRoomSchedule.OverflowRoomCompactionIntervalMs;
+        names[3] = Grown(names[3]);
+        rig.Offer(source, names);
+        rig.Bridge.Frame(16);
+        names[4] = Grown(names[4]);
+        var extra = Enumerable.Range(9000, 8).Select(i => Name(rig.Host, i, "Vessel " + i.ToString(CultureInfo.InvariantCulture))).ToArray();
+        rig.Offer(source, [.. names, .. extra]);
+        rig.Bridge.Frame(16);
+        for (int i = 0; i < 12; i++) Pass(rig, 100);
+        return (rig, source, names, extra);
+    }
+
+    [Test]
+    public async Task Waiting_Labels_That_Go_Bring_The_Compaction_Forward()
+    {
+        var (rig, source, names, extra) = Overflowing();
+        await Assert.That(rig.Held(names[4])).IsFalse();
+        await Assert.That(rig.DueAt!.Value - rig.Bridge.Clock).IsGreaterThan(AtlasRoomSchedule.RoomTrialHoldMs);
+
+        rig.Offer(source, names);
+        for (int i = 0; i < 12; i++) Pass(rig, 100);
+
+        await Assert.That(rig.Held(names[4])).IsTrue();
+    }
+
+    [Test]
+    public async Task With_Every_Waiting_Label_Gone_Nothing_Is_Due()
+    {
+        var (rig, source, names, _) = Overflowing();
+        await Assert.That(rig.DueAt).IsNotNull();
+
+        rig.Offer(source, [.. names.Where((_, i) => i != 4)]);
+        rig.Bridge.Frame(16);
+
+        await Assert.That(rig.Glyphs.LeftOutCount).IsEqualTo(0);
+        await Assert.That(rig.DueAt).IsNull();
+    }
+
+    [Test]
+    public async Task A_Stale_Share_Takes_A_Wide_Name_In_Despite_The_Hold()
+    {
+        int cap = Capacity(512);
+        var (rig, source, names) = Holding(512, cap);
+        var wide = Name(rig.Host, 9000, "W" + new string('w', 40));
+        rig.Offer(source, [.. names, wide]);
+        rig.Bridge.Frame(16);
+        await Assert.That(rig.Held(wide)).IsFalse();
+
+        // A quarter of the names leave: no one slot takes the wide one.
+        rig.Offer(source, [.. names.Skip(cap / 4), wide]);
+        rig.Bridge.Frame(16);
+
+        await Assert.That(rig.Held(wide)).IsTrue();
     }
 }

@@ -151,18 +151,13 @@ internal sealed class GlyphSlots
     private GlyphEntry? StaleVictim(int slotW, int slotH)
     {
         GlyphEntry? best = null;
-        int bestRank = int.MaxValue;
+        (bool Urgent, int Width, long LastSeen) least = default;
         foreach (var e in _stale)
         {
             // Taken or freed in this frame: no longer resident.
             if (!e.Resident || e.SlotW < slotW || !GlyphShelves.Fits(e.SlotH, slotH)) continue;
-            int rank = e.Priority.IsNeverDropped() ? 1 : 0;
-            if (best is null || rank < bestRank
-                || (rank == bestRank && (e.SlotW < best.SlotW || (e.SlotW == best.SlotW && e.LastSeen < best.LastSeen))))
-            {
-                best = e;
-                bestRank = rank;
-            }
+            var order = (e.Priority.IsNeverDropped(), e.SlotW, e.LastSeen);
+            if (best is null || order.CompareTo(least) < 0) (best, least) = (e, order);
         }
         return best;
     }
@@ -178,7 +173,7 @@ internal sealed class GlyphSlots
             // Pills rank as Distress, so none is ever below `below`.
             if (!e.Resident || e.Queued || !IsLive(e) || e.Priority >= below
                 || e.SlotW < slotW || !GlyphShelves.Fits(e.SlotH, slotH)) continue;
-            if (best is null || e.Priority < best.Priority || (e.Priority == best.Priority && e.SlotW < best.SlotW)) best = e;
+            if (best is null || ((int)e.Priority, e.SlotW).CompareTo(((int)best.Priority, best.SlotW)) < 0) best = e;
         }
         return best;
     }

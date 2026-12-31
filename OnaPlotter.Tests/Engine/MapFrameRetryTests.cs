@@ -583,6 +583,9 @@ public class MapFrameRetryTests
         r.Tick();
         await Assert.That(r.Chart(Osm).Selection.IsVisible(ringTile)).IsTrue();
         await Assert.That(r.Sink.WasRequested(key)).IsTrue();
+        // Its old answer is no more: a failure now is trouble.
+        r.Frame.OnTileFailed(r.Sink.IdOf(key), 500, r.Now);
+        await Assert.That(r.Frame.HasTrouble(key)).IsTrue();
     }
 
     [Test]

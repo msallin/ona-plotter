@@ -57,8 +57,10 @@ public class MapFrameSwapTests
         // The last one: swap, in one frame.
         int residentOld = r.Chart(Osm).Selection.Visible.Length;
         r.Load(new TileKey(OsmV2, visible[^1].Id));
+        await Assert.That(r.Frame.SwapOutcomes).IsEqualTo(0);
         r.Tick();
         await Assert.That(r.Sink.Swaps).IsEquivalentTo([(Osm, OsmV2)], CollectionOrdering.Matching);
+        await Assert.That(r.Frame.SwapOutcomes).IsEqualTo(1);
         // A swap is not a removal: the chart's layer stays, under the new handle.
         await Assert.That(r.Sink.SourcesRemoved.Count).IsEqualTo(0);
         await Assert.That(r.Sink.Draws).IsEquivalentTo([OsmV2], CollectionOrdering.Matching);

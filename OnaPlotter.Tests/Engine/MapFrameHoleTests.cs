@@ -364,4 +364,102 @@ public class MapFrameHoleTests
         r.Tick();
         await Assert.That(r.Drawn).IsEquivalentTo([.. Up(r.Visible, 14), .. r.Visible]);
     }
+
+    [Test]
+    public async Task An_Unusable_Coarser_Tile_Asks_For_The_Next_One()
+    {
+        // The view's own tiles are missing, the coarser ones asked with them.
+        var r = new Rig(_ => true);
+        r.Tick();
+        var asked = r.Asked();
+        var unusable = asked.First(q => q.Key.Tile.Z == 15);
+        foreach (var (id, key) in asked)
+        {
+            if (key.Tile.Z == 16) r.Frame.OnTileFailed(id, Missing, r.Now);
+            else if (id != unusable.Id) r.Frame.OnTileLoaded(id, 1000, r.Now);
+        }
+        r.Tick();
+        r.Frame.OnTileFailed(unusable.Id, TileReply.Unusable, r.Now);
+        r.Tick();
+        await Assert.That(r.Asked().Select(q => q.Key.Tile)).IsEquivalentTo([unusable.Key.Tile.Parent()]);
+    }
+
+    [Test]
+    public async Task A_Coarser_Tile_That_Fails_Once_Redraws_Nothing()
+    {
+        var r = new Rig(_ => true);
+        r.Tick();
+        var coarser = r.Asked().First(q => q.Key.Tile.Z == 15);
+        r.Sink.Clear();
+        r.Frame.OnTileFailed(coarser.Id, Broken, r.Now);
+        r.Tick();
+        await Assert.That(r.Sink.Draws).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Coarser_Tiles_Are_Asked_For_Nearest_The_Centre_First()
+    {
+        var r = new Rig(_ => true);
+        r.Tick();
+        var centre = r.Cam.Center;
+        double Distance(TileId t) => Math.Pow((t.X + 0.5) / (1 << t.Z) - centre.X, 2) + Math.Pow((t.Y + 0.5) / (1 << t.Z) - centre.Y, 2);
+        var coarser = r.Asked().Select(q => q.Key.Tile).Where(t => t.Z == 15).Select(Distance).ToList();
+        await Assert.That(coarser.Count).IsGreaterThan(3);
+        await Assert.That(coarser).IsInOrder();
+    }
+
+    [Test]
+    public async Task A_Restored_Tile_Forgets_The_Failure_Before_It()
+    {
+        var r = new Rig(_ => true);
+        r.Tick();
+        var key = r.Asked()[0].Key;
+        r.Frame.OnTileFailed(r.Sink.IdOf(key), Broken, r.Now);
+        r.Tick(TileRetryPolicy.RetryBaseMs);
+        r.Frame.OnTileArrived(r.Sink.IdOf(key), out _, r.Now);
+        await Assert.That(r.Frame.HasTrouble(key)).IsTrue();
+        r.Frame.Invalidate();
+        r.Frame.Restore(key, null, out _);
+        await Assert.That(r.Frame.HasTrouble(key)).IsFalse();
+    }
+
+    [Test]
+    public async Task Offline_A_Coarser_Tile_The_View_Comes_To_Want_Is_A_Demand()
+    {
+        // The ring tiles right of the view have no tile, and no coarser one
+        // was asked for them when the link dies.
+        var r = new Rig(t => t.Z <= 15, rings: 1);
+        r.Tick();
+        foreach (var (id, key) in r.Asked()) r.Answer(id, key);
+        r.Tick();
+        foreach (var (id, key) in r.Asked()) r.Answer(id, key);
+        var parents = r.Visible.Select(t => t.Parent()).ToHashSet();
+        int right = r.Visible.Max(t => t.X) + 1;
+        r.Tick(MapFrame.RingSettleMs);
+        bool Beside(TileId t) => t.X == right && r.Visible.Any(v => v.Y == t.Y);
+        foreach (var (id, key) in r.Asked().OrderByDescending(q => Beside(q.Key.Tile)))
+            r.Frame.OnTileFailed(id, Beside(key.Tile) ? Missing : 0, r.Now);
+        r.Tick();
+        await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
+        await Assert.That(r.Frame.Links.HasDemand(0)).IsFalse();
+
+        r.Cam.PanByScreen(-256, 0);
+        r.Tick();
+        await Assert.That(r.Visible.Select(t => t.Parent()).Any(p => !parents.Contains(p))).IsTrue();
+        await Assert.That(r.Frame.Links.HasDemand(0)).IsTrue();
+    }
+
+    [Test]
+    public async Task Offline_A_Context_Loss_Brings_No_Demand_For_A_Coarser_Tile_That_Was_Asked_For()
+    {
+        // The coarser tiles are unanswered when the link dies.
+        var r = new Rig(_ => true);
+        r.Tick();
+        foreach (var (id, key) in r.Asked().Where(q => q.Key.Tile.Z == 16)) r.Frame.OnTileFailed(id, 0, r.Now);
+        r.Tick();
+        await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
+        r.Frame.Invalidate();
+        r.Tick();
+        await Assert.That(r.Frame.Links.HasDemand(0)).IsFalse();
+    }
 }

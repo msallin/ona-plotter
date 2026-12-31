@@ -5,6 +5,7 @@ using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Tests.Engine.Map;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -18,8 +19,13 @@ public class PlacedLabelBatchTests
     private sealed class CountingStyle : IPlacedLabelStyle
     {
         public int Calls;
+        public bool Fails;
 
-        public void Style(in PlacedLabel label, ref WorldPoint anchor, ref Rgba tint) => Calls++;
+        public void Style(in PlacedLabel label, ref WorldPoint anchor, ref Rgba tint)
+        {
+            if (Fails) throw new InvalidOperationException("style failed");
+            Calls++;
+        }
     }
 
     /// <summary>One source's labels in an engine at rest, drawn by a batch.</summary>
@@ -39,10 +45,11 @@ public class PlacedLabelBatchTests
             Host.AddLabelSource(Source);
             Batch = new PlacedLabelBatch(Host, Glyphs, Source, 0, 1.5f, new Rgba(240, 60, 60, 255), Style);
             // A fixed origin near the camera, as a layer's CameraOrigin keeps it.
-            var origin = Host.Camera.Center;
+            var origin = Origin = Host.Camera.Center;
             Host.AddStage(FramePhase.Labels, new ActionStage(_ => Batch.Write(origin)));
         }
 
+        public WorldPoint Origin { get; }
         public FakeGlBridge Bridge { get; } = new();
         public GlyphAtlas Glyphs { get; }
         public GlEngineHost Host { get; }
@@ -63,10 +70,14 @@ public class PlacedLabelBatchTests
         public AtlasRect RectOf(string text) =>
             Glyphs.TryGetRect(text, LabelLook.CpaDanger, out var rect) ? rect : throw new InvalidOperationException($"'{text}' is not in the atlas");
 
+        /// <summary>The batch's records; none while it draws nothing.</summary>
+        public float[] Records(BatchHandle batch) =>
+            Bridge.Batches.TryGetValue(batch.Value, out var held) ? held.Records : [];
+
         /// <summary>What the batch draws: per label its place in the texture
         /// and its size.</summary>
         public AtlasRect[] Drawn() =>
-            Bridge.Batches[Batch.Labels.Value].Records.Chunk(QuadRecord.Floats)
+            Records(Batch.Labels).Chunk(QuadRecord.Floats)
                 .Select(r => new AtlasRect(r[QuadRecord.U0], r[QuadRecord.V0], r[QuadRecord.U1], r[QuadRecord.V1],
                     r[QuadRecord.OffsetW], r[QuadRecord.OffsetH])).ToArray();
 
@@ -151,5 +162,95 @@ public class PlacedLabelBatchTests
         await Assert.That(pill.IsEmpty).IsFalse();
         await Assert.That(rig.InPlacedBox(pill)).IsNotEqualTo(pill);
         await Assert.That(rig.Drawn()).IsEquivalentTo([rig.InPlacedBox(pill)]);
+    }
+
+    [Test]
+    public async Task Each_Quad_Lies_On_Its_Box_And_Each_Leader_Runs_From_Its_Anchor_To_It()
+    {
+        var rig = new Rig();
+        rig.Offer(rig.Chip(1, "Freya\n0.2nm"), rig.Chip(2, "Tern\n0.3nm"), rig.Chip(3, "Skua\n0.4nm"));
+        rig.Bridge.Settle(stepMs: 250);
+        var (camera, origin) = (rig.Host.Camera, rig.Origin);
+        var placed = rig.Host.Labels!.Placed.ToArray();
+
+        await Assert.That(rig.Records(rig.Batch.Labels).Chunk(QuadRecord.Floats).Select(r => (r[QuadRecord.OffsetX], r[QuadRecord.OffsetY])))
+            .IsEquivalentTo(placed.Select(p => (p.OffsetX, p.OffsetY)), CollectionOrdering.Matching);
+        var leaders = placed.Where(p => p.HasLeader).Select(p =>
+        {
+            var end = camera.ScreenToWorld(camera.WorldToScreen(p.Anchor) + p.LeaderEnd);
+            return ((float)(p.Anchor.X - origin.X), (float)(p.Anchor.Y - origin.Y),
+                (float)(end.X - origin.X), (float)(end.Y - origin.Y));
+        }).ToArray();
+        await Assert.That(leaders.Length).IsEqualTo(2);
+        await Assert.That(rig.Records(rig.Batch.Leaders).Chunk(LineRecord.Floats)
+                .Select(r => (r[LineRecord.X0], r[LineRecord.Y0], r[LineRecord.X1], r[LineRecord.Y1])))
+            .IsEquivalentTo(leaders, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Invalidate_Writes_The_Labels_Again()
+    {
+        var rig = new Rig();
+        rig.Offer(rig.Chip(1, "Freya\n0.2nm"));
+        rig.Bridge.Settle(stepMs: 250);
+        rig.Style.Calls = 0;
+
+        rig.Batch.Invalidate();
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Style.Calls).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task An_Alarm_Back_After_Two_Writes_Without_It_Does_Not_Draw_Its_Old_Text()
+    {
+        var rig = new Rig();
+        rig.Offer(rig.Chip(1, "Freya\n0.2nm"));
+        rig.Bridge.Settle(stepMs: 250);
+        rig.Offer();
+        rig.Bridge.Frame();
+        rig.Batch.Invalidate();
+        rig.Bridge.Frame();
+        rig.Bridge.MeasuresAsNothing = text => !string.IsNullOrWhiteSpace(text);
+
+        rig.Offer(rig.Chip(1, "Freya\n0.1nm"));
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Drawn()).IsEquivalentTo([rig.InPlacedBox(rig.Glyphs.EmptyPill(LabelLook.CpaDanger))]);
+    }
+
+    [Test]
+    public async Task With_No_Text_And_No_Pill_In_The_Atlas_Nothing_Is_Drawn()
+    {
+        var rig = new Rig();
+        rig.Bridge.MeasuresAsNothing = _ => true;
+
+        rig.Offer(rig.Chip(1, "Freya\n0.2nm"));
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Drawn()).IsEmpty();
+    }
+
+    [Test]
+    public async Task Without_A_Leader_Width_There_Is_No_Leader_Batch()
+    {
+        var rig = new Rig();
+        using var batch = new PlacedLabelBatch(rig.Host, rig.Glyphs, rig.Source, 0, 0, Rgba.White);
+
+        await Assert.That(batch.Leaders).IsEqualTo(BatchHandle.None);
+    }
+
+    [Test]
+    public async Task A_Write_That_Failed_Is_Made_Again_In_The_Next_Frame()
+    {
+        var rig = new Rig();
+        rig.Offer(rig.Chip(1, "Freya\n0.2nm"));
+        rig.Style.Fails = true;
+        await Assert.That(() => rig.Bridge.Settle(stepMs: 250)).Throws<InvalidOperationException>();
+        rig.Style.Fails = false;
+
+        rig.Bridge.Settle(stepMs: 250);
+
+        await Assert.That(rig.Drawn().Length).IsEqualTo(1);
     }
 }

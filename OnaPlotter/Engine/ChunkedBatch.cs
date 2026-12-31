@@ -149,7 +149,8 @@ public sealed class ChunkedBatch
         {
             long lo = Math.Max(c * RecordsPerChunk, first);
             long hi = Math.Min((c + 1) * RecordsPerChunk, end);
-            bool unchanged = sameFrame && c >= _chunk0 && c < _chunk1 && hi <= changedFrom
+            // A chunk new to the window had another range before, or none.
+            bool unchanged = sameFrame && hi <= changedFrom
                 && lo == Math.Max(c * RecordsPerChunk, _first) && hi == Math.Min((c + 1) * RecordsPerChunk, _end);
             if (unchanged) continue;
             _scene.Set(_chunks[c - chunk0], origin,
@@ -207,7 +208,6 @@ public sealed class ChunkedBatch
             _scene.Show(next[c - chunk0], _shown);
         }
         while (leaving > 0) Spare(_leaving[--leaving], keepStorage: true);
-        next.AsSpan(count).Clear();
         _chunks = next;
     }
 
@@ -237,7 +237,6 @@ public sealed class ChunkedBatch
         // The spares the window slid off give back the storage they kept.
         for (int i = 0; i < _spareCount; i++) _scene.Remove(_spare[i]);
         for (long c = _chunk0; c < _chunk1; c++) Spare(_chunks[c - _chunk0], keepStorage: false);
-        _chunks.AsSpan().Clear();
         _first = _end = _chunk0 = _chunk1 = 0;
     }
 

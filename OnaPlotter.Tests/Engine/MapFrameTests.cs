@@ -431,9 +431,14 @@ public class MapFrameTests
         await Assert.That(ringInFlight.Count).IsGreaterThan(0);
         await Assert.That(otherInFlight).IsGreaterThan(0);
         r.Sink.Clear();
+        r.Frame.SetActiveChart(Osm);
+        r.Tick();
+        r.Sink.Clear();
         long retains = r.Frame.RetainCount;
         await Assert.That(r.Frame.RemoveChart(Seamark)).IsTrue();
         await Assert.That(r.Frame.RemoveChart(Seamark)).IsFalse();
+        await Assert.That(r.Frame.InFlightTiles).IsEqualTo(otherInFlight);
+        await Assert.That(r.Frame.ActiveSource).IsEqualTo(Osm);
         await Assert.That(r.Sink.Freed.Count).IsEqualTo(resident);
         await Assert.That(r.Sink.Cancelled).IsEquivalentTo(ringInFlight);
         await Assert.That(r.Sink.SourcesRemoved).IsEquivalentTo([Seamark], CollectionOrdering.Matching);
@@ -467,6 +472,74 @@ public class MapFrameTests
         r.Now = 11_016 - 16;
         r.Tick();
         await Assert.That(r.Sink.WasRequested(key)).IsTrue();
+        // A reply later than the last frame moves it on.
+        r.Frame.OnTileLoaded(r.Sink.IdOf(r.Visible(Osm, 1)), 256, 256, 20_000);
+        r.Frame.OnTileFailed(r.Sink.IdOf(r.Visible(Osm, 2)), 0, 3000);
+        r.Frame.OnTileLoaded(r.Sink.IdOf(key), 256, 256, 3000);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(20_000 + TileRetryPolicy.RetryBaseMs);
+    }
+
+    [Test]
+    public async Task FrameClock_AFilesArrivalMovesItOn()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.Frame.OnTileArrived(r.Sink.IdOf(r.Visible(Osm)), out _, 20_000);
+        r.Frame.OnTileFailed(r.Sink.IdOf(r.Visible(Osm, 1)), 0, 3000);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(20_000 + TileRetryPolicy.RetryBaseMs);
+    }
+
+    [Test]
+    public async Task Rings_GoOnceTheViewHasSettled_WithNothingElseToDo()
+    {
+        var r = new FrameRig();
+        // A gesture, which the rings wait out.
+        r.Frame.Tick(r.Now, cameraBusy: true);
+        r.LoadVisible(Osm);
+        r.LoadVisible(Seamark);
+        r.Tick();
+        int visible = r.Sink.Requests.Count;
+
+        r.Now += MapFrame.RingSettleMs;
+        r.Tick();
+
+        await Assert.That(r.Sink.Requests.Count).IsGreaterThan(visible);
+    }
+
+    [Test]
+    public async Task Frees_And_Cancels_Name_Each_Request_Once()
+    {
+        // The lists handed to JS are reused: nothing of one call may stay for
+        // the next. A request is freed or cancelled once, as its id is retired.
+        var r = new FrameRig();
+        r.Cam.SetViewport(2048, 1536, 1);
+        r.Tick();
+        r.Frame.OnTileLoaded(999_999, 256, 256, r.Now);
+        r.Cam.PanByScreen(20_000, 0);
+        r.Tick();
+        var sent = r.Sink.Requests.Where(q => r.Frame.TryGetRequested(q.Id, out _)).ToList();
+        for (int i = 0; i < OriginLinks.OfflineAfterFailures; i++) r.Frame.OnTileFailed(sent[i].Id, 0, r.Now);
+        r.Frame.OnNetworkOnline(r.Now);
+        r.Tick();
+        var again = r.Sink.Requests.Where(q => r.Frame.TryGetRequested(q.Id, out _)).ToList();
+        r.Frame.OnTileLoaded(again[0].Id, 256, 256, r.Now);
+        r.Frame.OnTileLoaded(888_888, 256, 256, r.Now);
+        r.Frame.RemoveChart(Seamark);
+
+        await Assert.That(r.Sink.Cancelled.Count).IsGreaterThan(MapFrame.FetchesPerOrigin);
+        await Assert.That(r.Sink.Cancelled.Distinct().Count()).IsEqualTo(r.Sink.Cancelled.Count);
+        await Assert.That(r.Sink.Freed.Distinct().Count()).IsEqualTo(r.Sink.Freed.Count);
+    }
+
+    [Test]
+    public async Task Requests_EquallyFarFromTheCentre_GoByRowThenColumn()
+    {
+        // The camera on a tile corner.
+        var r = new FrameRig();
+        r.Cam.JumpTo(new WorldPoint(2000.0 / 4096, 1500.0 / 4096), 12, 0);
+        r.Tick();
+        await Assert.That(r.Sink.Requests.Take(4).Select(q => (q.Key.Tile.X, q.Key.Tile.Y)))
+            .IsEquivalentTo([(1999, 1499), (2000, 1499), (1999, 1500), (2000, 1500)], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -519,15 +592,47 @@ public class MapFrameTests
     {
         var r = new FrameRig();
         MapFrame frame = r.Frame;
-        r.Sink.During = () => frame.Tick(0);
-        await Assert.That(() => frame.Tick(0)).Throws<InvalidOperationException>();
-        r.Sink.During = () => frame.OnTileLoaded(1, 256, 256, 16);
-        await Assert.That(() => frame.Invalidate()).ThrowsNothing();
-        await Assert.That(() => frame.Tick(0)).Throws<InvalidOperationException>();
+        r.Tick();
+        var key = r.Visible(Osm);
+        int id = r.Sink.IdOf(key);
+        Action[] entries =
+        [
+            () => frame.Tick(r.Now),
+            () => frame.OnTileLoaded(id, 256, 256, r.Now),
+            () => frame.OnTileArrived(id, out _, r.Now),
+            () => frame.OnTileFailed(id, 404, r.Now),
+            () => frame.OnNetworkOnline(r.Now),
+            () => frame.AddChart(100, new ChartTileSource(1, 18, 0), 0, "other"),
+            () => frame.RemoveChart(Osm),
+            () => frame.ReplaceSource(Osm, OsmV3, "v3", r.Now),
+            () => frame.CancelReplacement(Osm),
+            () => frame.SetActiveChart(Osm),
+            () => frame.Restore(key, 1000, out _),
+            () => frame.Invalidate(),
+        ];
+        var accepted = new List<int>();
+        int refused = 0;
+        r.Sink.During = () =>
+        {
+            for (int i = 0; i < entries.Length; i++)
+            {
+                try
+                {
+                    entries[i]();
+                    accepted.Add(i);
+                }
+                catch (InvalidOperationException) { refused++; }
+            }
+        };
+        // After a restore, so that Restore is refused for the callback alone.
+        frame.Invalidate();
+        frame.AddChart(OsmV2, new ChartTileSource(1, 18, 0), 0, "v2");
+        await Assert.That(accepted).IsEmpty();
+        await Assert.That(refused).IsEqualTo(entries.Length);
         // Reading during a callback is fine, and the guard resets.
         r.Sink.During = () => frame.StateOf(new TileKey(Osm, new TileId(12, 0, 0)));
         frame.Invalidate();
-        await Assert.That(() => frame.Tick(0)).ThrowsNothing();
+        await Assert.That(() => r.Tick()).ThrowsNothing();
     }
 
     [Test]
