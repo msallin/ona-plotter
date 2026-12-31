@@ -231,7 +231,7 @@ internal static class SignalkSubscriptions
         "*",
     ];
 
-    /// <summary>resources.{routes,waypoints,notes,regions}.* with no
+    /// <summary>resources.{routes,waypoints,notes,regions,charts}.* with no
     /// vessel context. The signalk-server's resources API broadcasts
     /// PUT/POST/DELETE on these paths automatically (see
     /// <c>buildDeltaMsg</c> in <c>signalk-server/packages/server-api/
@@ -240,10 +240,11 @@ internal static class SignalkSubscriptions
     /// without REST polling. Value field carries the full resource
     /// document on create / update; <c>null</c> on delete. Routed via
     /// <see cref="SignalkClient.OnResourceDelta"/> to <c>ResourceStore</c> which
-    /// owns the in-memory cache + typed change events.
-    /// <para>The four subpaths listed explicitly (instead of a single
-    /// <c>resources.*</c> wildcard) so a future <c>resources.charts.*</c>
-    /// or other resource type isn't accidentally pulled into the helm-
+    /// owns the in-memory cache + typed change events. The charts, which their
+    /// plugin sends and not the server, go to <c>ChartCatalog</c>.
+    /// <para>The subpaths are listed explicitly (instead of a single
+    /// <c>resources.*</c> wildcard) so another
+    /// resource type isn't accidentally pulled into the helm-
     /// route + waypoint + note + region working set, where it'd add
     /// dead code paths in the resource dispatch.</para></summary>
     private static readonly string[] ResourcesTierPaths =
@@ -252,6 +253,7 @@ internal static class SignalkSubscriptions
         "resources.waypoints.*",
         "resources.notes.*",
         "resources.regions.*",
+        "resources.charts.*",
     ];
 
     /// <summary>

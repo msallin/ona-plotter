@@ -1,3 +1,4 @@
+using OnaPlotter.Services.Api;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -110,7 +111,7 @@ public class MapPageLayersPanelTests
     public async Task The_Chart_Theme_Reaches_Its_Setting_And_The_Chart()
     {
         await using var page = new MapPageFixture();
-        page.ChartsHook = () => Task.FromResult<List<SignalkChart>>([.. BuiltInCharts.All]);
+        page.ChartsHook = () => Task.FromResult<ChartAnswer>([.. BuiltInCharts.All]);
         await page.RenderAsync();
         await OpenChartsAsync(page);
 
@@ -126,7 +127,7 @@ public class MapPageLayersPanelTests
     public async Task The_Chart_Filter_Is_Previewed_On_The_Chart_And_Saved_On_Release()
     {
         await using var page = new MapPageFixture();
-        page.ChartsHook = () => Task.FromResult<List<SignalkChart>>([.. BuiltInCharts.All]);
+        page.ChartsHook = () => Task.FromResult<ChartAnswer>([.. BuiltInCharts.All]);
         await page.RenderAsync();
         await OpenChartsAsync(page);
         var contrast = () => page.Cut.Find("input[aria-label='Chart contrast']");
@@ -154,7 +155,7 @@ public class MapPageLayersPanelTests
     public async Task A_Step_Of_A_Slider_Drag_Does_Not_Render_The_Page(string slider)
     {
         await using var page = new MapPageFixture();
-        page.ChartsHook = () => Task.FromResult<List<SignalkChart>>([.. BuiltInCharts.All]);
+        page.ChartsHook = () => Task.FromResult<ChartAnswer>([.. BuiltInCharts.All]);
         await page.RenderAsync();
         await OpenChartsAsync(page);
         await page.ToggleLayerAsync("Weather", "Rain radar", true);

@@ -75,7 +75,7 @@ internal sealed class SignalkDeltaDispatcher
     /// <summary>
     /// Raised for every <c>resources.&lt;type&gt;.&lt;id&gt;</c> value. Args
     /// are (type, id, value): type is "routes" / "waypoints" / "notes" /
-    /// "regions"; id is everything after the type segment (urn-form ids
+    /// "regions" / "charts"; id is everything after the type segment (urn-form ids
     /// keep their colons and dots); value is the full resource document
     /// on create / update and a <c>ValueKind == Null</c> element on
     /// delete.

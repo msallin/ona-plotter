@@ -382,6 +382,42 @@ public class ChartApiTests
     }
 
     [Test]
+    [Arguments(HttpStatusCode.OK, "{}", false)]
+    [Arguments(HttpStatusCode.InternalServerError, "", true)]
+    [Arguments(HttpStatusCode.OK, "{ not json", true)]
+    public async Task GetAllAsync_Tells_A_Server_Without_Charts_From_One_That_Did_Not_Answer(HttpStatusCode status, string body, bool failed)
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body, status));
+
+        await Assert.That((await api.GetAllAsync()).Failed).IsEqualTo(failed);
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.OK, HttpStatusCode.NotFound, false)]   // no chart plugin
+    [Arguments(HttpStatusCode.NotFound, HttpStatusCode.NotFound, false)]
+    [Arguments(HttpStatusCode.OK, HttpStatusCode.InternalServerError, true)]
+    public async Task GetAllAsync_Takes_No_V1_List_For_No_Charts(HttpStatusCode v2, HttpStatusCode v1, bool failed)
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.MockClient(request =>
+            new HttpResponseMessage(request.RequestUri!.AbsolutePath == SignalKUrls.ChartsPath ? v2 : v1) { Content = new StringContent("{}") }));
+
+        await Assert.That((await api.GetAllAsync()).Failed).IsEqualTo(failed);
+    }
+
+    [Test]
+    public async Task Read_Gives_A_Chart_As_The_List_Has_It()
+    {
+        const string Chart = """{ "name": "Harbour", "type": "tilelayer", "format": "png", "time": "2026", "url": "/tiles/{z}/{x}/{y}" }""";
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => $$"""{ "harbour": {{Chart}} }"""));
+        var listed = SkOnly(await api.GetAllAsync()).Single();
+
+        var told = api.Read("harbour", System.Text.Json.JsonElement.Parse(Chart));
+
+        await Assert.That(OnaPlotter.Services.Map.ChartListMerge.SameChart(listed, told!)).IsTrue();
+        await Assert.That(api.Read("harbour", System.Text.Json.JsonElement.Parse("""{ "name": "Harbour" }"""))).IsNull();
+    }
+
+    [Test]
     public async Task The_Vector_Base_Map_Is_Always_Listed_With_The_Address_Known()
     {
         const string Saved = "https://tiles.example/{z}/{x}/{y}.pbf";

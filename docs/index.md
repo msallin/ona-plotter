@@ -243,9 +243,11 @@ that come as image tiles. Weather radar and other WMS or WMTS layers that the pl
 does not turn into tiles, and style charts, are listed but cannot be switched on. The
 same goes for its S-100 charts.
 
-A chart you delete on the server stays in OnaPlotter until the page is loaded again:
-the server's list does not tell a deleted chart from one whose plugin is still
-starting.
+A chart you add or change in the webapp of signalk-charts-provider-simple shows in
+OnaPlotter within seconds, and one you delete there goes after about a minute. After
+copying a file into that plugin's folder yourself, restart the plugin, then load the
+OnaPlotter page again. @signalk/charts-plugin does not tell of its changes: a new chart
+comes with the next connection, and a deleted one stays until the page is loaded again.
 
 OnaPlotter keeps the parts of a chart you have looked at on the device. After you
 replace a chart's file with a newer edition, those parts can show the old one for

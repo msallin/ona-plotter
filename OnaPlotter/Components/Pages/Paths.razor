@@ -589,6 +589,9 @@
                     "Saved regions / hazard zones - multi-plotter live polygon sync; HazardousRegionAlarmRule",
                     "<code>signalk-server</code> core (resources API)",
                     GetValue: _ => CachedCount(ResourceStore.Regions.Count)),
+                new("resources.charts.*",
+                    "Charts added, changed or removed while the map is open",
+                    "<code>signalk-charts-provider-simple</code>"),
             ]),
             // History + Radar are first-class APIs but ride REST, not
             // the delta stream, so they go in their own group rather
