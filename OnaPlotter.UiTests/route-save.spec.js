@@ -7,7 +7,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test route-save.spec.js
 
-import { test, expect, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { controllableStream, fulfillJson, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import { watchPageErrors } from './pageErrors.js';
@@ -104,60 +104,56 @@ test.describe('Saving a route', () => {
     const draftsKept = page => page.evaluate(() =>
         Object.keys(localStorage).filter(k => k.includes('route.draft')).length);
 
-    test.describe('on Chromium', () => {
-        test.skip(({ browserName }) => browserName !== 'chromium', `Chromium only: ${SHORT_RUN}`);
+    test('a route that was not stored is offered again, also after another one was edited', async ({ page }) => {
+        await rename(page, 'Harbour run', 'Night run');
+        refuse = true;
+        await press(page, 'Save');
+        await expect(toast(page, 'Failed to save route')).toBeVisible();
+        await leaveChart(page, 'offered again with the chart');
+        refuse = false;
 
-        test('a route that was not stored is offered again, also after another one was edited', async ({ page }) => {
-            await rename(page, 'Harbour run', 'Night run');
-            refuse = true;
-            await press(page, 'Save');
-            await expect(toast(page, 'Failed to save route')).toBeVisible();
-            await leaveChart(page, 'offered again with the chart');
-            refuse = false;
+        await page.locator('a[href="map"]').first().click();
+        await expect(dialog(page)).toContainText('Restore unsaved route \'Night run\'');
+        await answerDialog(page, 'Cancel');
+        await rename(page, 'North leg', 'South leg');
+        await press(page, 'Save');
+        await expect(editBar(page)).toHaveCount(0);
 
-            await page.locator('a[href="map"]').first().click();
-            await expect(dialog(page)).toContainText('Restore unsaved route \'Night run\'');
-            await answerDialog(page, 'Cancel');
-            await rename(page, 'North leg', 'South leg');
-            await press(page, 'Save');
-            await expect(editBar(page)).toHaveCount(0);
+        await page.goto('map');
+        await started(page);
+        await expect(dialog(page)).toContainText('Restore unsaved route \'Night run\'');
+        await answerDialog(page, 'Restore');
+        await expect(nameInput(page)).toHaveValue('Night run');
+        await press(page, 'Save');
 
-            await page.goto('map');
-            await started(page);
-            await expect(dialog(page)).toContainText('Restore unsaved route \'Night run\'');
-            await answerDialog(page, 'Restore');
-            await expect(nameInput(page)).toHaveValue('Night run');
-            await press(page, 'Save');
+        await expect(editBar(page)).toHaveCount(0);
+        expect(writes.map(w => [w.id, w.name])).toEqual([['r1', 'Night run'], ['r2', 'South leg'], ['r1', 'Night run']]);
+        expect(await draftsKept(page)).toBe(0);
+    });
 
-            await expect(editBar(page)).toHaveCount(0);
-            expect(writes.map(w => [w.id, w.name])).toEqual([['r1', 'Night run'], ['r2', 'South leg'], ['r1', 'Night run']]);
-            expect(await draftsKept(page)).toBe(0);
-        });
+    test('a new route whose answer is lost is there once, also when it is saved again after a reload', async ({ page }) => {
+        // Its own route is gone, so the drawing is saved as a new one.
+        await rename(page, 'Harbour run', 'Night run');
+        delete stored.r1;
+        await press(page, 'Save');
+        await expect(toast(page, 'not on the server any more')).toBeVisible();
+        answers = false;
+        await press(page, 'Save');
+        await expect(toast(page, 'The same save again writes over it')).toBeVisible();
+        await written(1);
 
-        test('a new route whose answer is lost is there once, also when it is saved again after a reload', async ({ page }) => {
-            // Its own route is gone, so the drawing is saved as a new one.
-            await rename(page, 'Harbour run', 'Night run');
-            delete stored.r1;
-            await press(page, 'Save');
-            await expect(toast(page, 'not on the server any more')).toBeVisible();
-            answers = false;
-            await press(page, 'Save');
-            await expect(toast(page, 'The same save again writes over it')).toBeVisible();
-            await written(1);
+        page.on('dialog', d => d.accept());
+        await page.reload();
+        await started(page);
+        await answerDialog(page, 'Restore');
+        await expect(nameInput(page)).toHaveValue('Night run');
+        answers = true;
+        await press(page, 'Save & Go');
 
-            page.on('dialog', d => d.accept());
-            await page.reload();
-            await started(page);
-            await answerDialog(page, 'Restore');
-            await expect(nameInput(page)).toHaveValue('Night run');
-            answers = true;
-            await press(page, 'Save & Go');
-
-            await expect(toast(page, 'Navigating route')).toBeVisible();
-            expect(writes.map(w => w.id)).toEqual([NEW_ID, NEW_ID]);
-            expect(newIds.size).toBe(1);
-            expect(courses).toEqual([`/resources/routes/${[...newIds][0]}`]);
-        });
+        await expect(toast(page, 'Navigating route')).toBeVisible();
+        expect(writes.map(w => w.id)).toEqual([NEW_ID, NEW_ID]);
+        expect(newIds.size).toBe(1);
+        expect(courses).toEqual([`/resources/routes/${[...newIds][0]}`]);
     });
 
     test('a tab does not offer the draft of an edit that is open in another one', async ({ page, context }) => {

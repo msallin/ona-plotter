@@ -6,7 +6,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test pin-edit.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { centreOn, controllableStream, fulfillJson, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import { clickAt, darkChart, openLayersAt, toggleLayers } from './editScene.js';
@@ -88,8 +88,7 @@ test.describe('Waypoints, notes and circles', () => {
         await page.keyboard.press('ControlOrMeta+v');
     }
 
-    test('a waypoint is stored where its position was pasted or typed', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('a waypoint is stored where its position was pasted or typed', async ({ page }) => {
         const dialog = await createWaypoint(page);
         await paste(page, dialog.getByLabel('Latitude'), '47.6375, -3.5');
         await expect(dialog.getByLabel('Latitude')).toHaveValue('47°38.250\'N');
@@ -168,8 +167,7 @@ test.describe('Waypoints, notes and circles', () => {
         await expect(name).toHaveValue('Cove');
     });
 
-    test('an edit moves a waypoint', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('an edit moves a waypoint', async ({ page }) => {
         stored.waypoints.w1 = {
             name: 'Dock',
             feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [7.846, 48.003] } },

@@ -1,9 +1,8 @@
 // Every limit on the Settings page can be read whole, with its unit beside it,
 // on the narrowest phone, on a phone held sideways and in the two columns of an
-// upright tablet. So can the anchor's radius on the chart. WebKit reads the
-// Settings page; the chart's chips are Chromium's.
+// upright tablet. So can the anchor's radius on the chart.
 
-import { chromiumOnly, expect, SHORT_RUN, test } from './fixtures.js';
+import { expect, test } from './fixtures.js';
 import { atEachViewport, controllableStream, waitForMapReady } from './helpers.js';
 
 const VIEWPORTS = [
@@ -72,8 +71,7 @@ test('every limit is read whole, with its unit, at every size, in big type too',
     await atEachViewport(page, VIEWPORTS.map(v => ({ ...v, name: `${v.name}, big type` })), check, reopen);
 });
 
-test('an anchor radius that is no round number has its chip in the row at 320 px, in big type too', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('an anchor radius that is no round number has its chip in the row at 320 px, in big type too', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await page.addInitScript(() => localStorage.setItem('ona.units.v1', 'nautical-imperial-us'));
     await controllableStream(page, [

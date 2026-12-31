@@ -4,12 +4,11 @@
 // state a reload during the gap between Drop and Set radius lands in.
 // What the panel, the button and the card say and do is in the unit tests
 // (MapPageAnchorTests, MapControlsTests, HudAnchorCardTests, MapHudTests).
-// No SignalK server needed; CI runs it on Chromium and WebKit, the menus
-// case alone on WebKit.
+// No SignalK server needed.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { atEachViewport, controllableStream, stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const POSITION = { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } };
@@ -33,8 +32,7 @@ async function coveredMenuItems(page) {
         .map(el => el.textContent.trim()));
 }
 
-test('data before the dropped position leaves the Set-radius panel open, and the radius can be set at once', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('data before the dropped position leaves the Set-radius panel open, and the radius can be set at once', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     // A source's first reading is not live yet, so the depth starts here.
     const depthOf = value => ({ path: 'environment.depth.belowTransducer', value });

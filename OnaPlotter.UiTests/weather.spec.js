@@ -1,12 +1,11 @@
 // Weather: the SignalK Weather API surfaces (HUD card, Dashboard
 // section, WEATHER alarm, "Forecast here") against a stubbed Weather API
 // and a stubbed stream that gives the boat a position. No SignalK server
-// needed. WebKit, the iPad's engine, shows the card, Forecast here and the
-// Dashboard; the rest is Chromium's.
+// needed.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test weather.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { atEachViewport, CORS_HEADERS, expectWeather, mockWeather, mockWeatherAbsent, resizeTo, stubSelfDelta, twoFrames, waitForMapReady } from './helpers.js';
 
 const POSITION = [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }];
@@ -88,8 +87,7 @@ function warning(type, hoursFromNow = 6) {
     };
 }
 
-test('no provider plugin: no card, no Dashboard section, nothing but the probe', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('no provider plugin: no card, no Dashboard section, nothing but the probe', async ({ page }) => {
     const unexpected = await mockWeatherAbsent(page);
     await stubSelfDelta(page, POSITION);
     await page.clock.install();
@@ -174,8 +172,7 @@ const OFFLINE_VIEWPORTS = [
     { name: 'a phone in landscape', width: 568, height: 320 },
 ];
 
-test('the provider unreachable: the collapsed card says offline on a desktop and on the smallest phones', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('the provider unreachable: the collapsed card says offline on a desktop and on the smallest phones', async ({ page }) => {
     await page.setViewportSize(OFFLINE_VIEWPORTS[0]);
     await openChartWithForecast(page);
     const card = page.locator('.hud-wx-card');
@@ -222,8 +219,7 @@ test('the provider unreachable: the collapsed card says offline on a desktop and
 test.describe('on a phone', () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 
-    test('Forecast here and the Dashboard table fit without a sideways scroll', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('Forecast here and the Dashboard table fit without a sideways scroll', async ({ page }) => {
         await openChartWithForecast(page);
 
         await test.step('Forecast here on a 360 px phone', async () => {
@@ -256,8 +252,7 @@ test.describe('on a phone', () => {
     });
 });
 
-test('active warning: WEATHER banner, snoozed per warning', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_RUN);
+test('active warning: WEATHER banner, snoozed per warning', async ({ page }) => {
     await openChartWithForecast(page, { provider: 'OpenWeather', warnings: [warning('Gale warning')] });
 
     const banner = page.locator('.alarm-banner', { hasText: 'WEATHER' });

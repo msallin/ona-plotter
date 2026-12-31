@@ -9,15 +9,13 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test route-fit.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { waitForMapReady } from './helpers.js';
 import { ROUTE, mockRoute, waypointAt } from './routeScene.js';
 
 // A desktop, and a phone on its side: little is free above the control bar.
 for (const [width, height] of [[1280, 800], [852, 393]]) {
-    test(`a focused route lies clear of the HUD at ${width}x${height}`, async ({ page, browserName }) => {
-        // WebKit looks at the tighter of the two.
-        if (width > 852) chromiumOnly(browserName, SHORT_RUN);
+    test(`a focused route lies clear of the HUD at ${width}x${height}`, async ({ page }) => {
         await page.setViewportSize({ width, height });
         await mockRoute(page, { active: false });
         await page.goto(`map?focus=route:${ROUTE.id}`);

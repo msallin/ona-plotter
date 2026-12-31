@@ -20,7 +20,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test s57-charts.spec.js
 
 import { readFile } from 'node:fs/promises';
-import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
+import { test, expect, popup, POPUP } from './fixtures.js';
 import { CORS_HEADERS, centreOn, fulfillJson, openChartWith, screenPointOf, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
@@ -173,165 +173,161 @@ test.describe('An S-57 chart', () => {
         await expect(page.locator(popup(POPUP.region))).toBeVisible();
     });
 
-    test.describe('beyond what WebKit looks at', () => {
-        test.beforeEach(({ browserName }) => chromiumOnly(browserName, SHORT_RUN));
+    test('shows the shallower of two charts in a tile, though the deeper comes after it', async ({ page }) => {
+        await open(page, () => chartTile([{ depth: 0, east: 0.5 }, { depth: 20 }]));
+        await expectColors(page, [LIGHT.veryShallow, LIGHT.deep], [0.25, 0.75].map(dx => pointIn(ZOOM, tile.x, tile.y, dx)));
+    });
 
-        test('shows the shallower of two charts in a tile, though the deeper comes after it', async ({ page }) => {
-            await open(page, () => chartTile([{ depth: 0, east: 0.5 }, { depth: 20 }]));
-            await expectColors(page, [LIGHT.veryShallow, LIGHT.deep], [0.25, 0.75].map(dx => pointIn(ZOOM, tile.x, tile.y, dx)));
-        });
+    test('shows its marks where it has them and writes its depths in the helm\'s unit', async ({ page }) => {
+        const red = [0.5, 0.5], green = [0.3, 0.5], beacon = [0.7, 0.5], hull = [0.5, 0.25];
+        const low = [0.3, 0.75], sunk = [0.7, 0.75];
+        const marks = marksTile(DEEP, [redCan(red), greenCone(green), redTower(beacon), redLight(beacon), wreck(hull),
+            sounding(low, 3.4), wreck(sunk, 2.1)]);
+        let preference = {};
+        await page.route(/\/signalk\/v1\/applicationData\/user\/unitpreferences\//, route => fulfillJson(route, 200, {}));
+        await page.route(/\/signalk\/v1\/unitpreferences\/active$/, route => fulfillJson(route, 200, preference));
+        await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
+        const credit = page.locator('[data-ona-attribution]');
+        await expect(credit, 'the credit in meters')
+            .toContainText('S-57 depths in meters, at chart datum; not an official chart');
 
-        test('shows its marks where it has them and writes its depths in the helm\'s unit', async ({ page }) => {
-            const red = [0.5, 0.5], green = [0.3, 0.5], beacon = [0.7, 0.5], hull = [0.5, 0.25];
-            const low = [0.3, 0.75], sunk = [0.7, 0.75];
-            const marks = marksTile(DEEP, [redCan(red), greenCone(green), redTower(beacon), redLight(beacon), wreck(hull),
-                sounding(low, 3.4), wreck(sunk, 2.1)]);
-            let preference = {};
-            await page.route(/\/signalk\/v1\/applicationData\/user\/unitpreferences\//, route => fulfillJson(route, 200, {}));
-            await page.route(/\/signalk\/v1\/unitpreferences\/active$/, route => fulfillJson(route, 200, preference));
+        // The pixels of a figure's box on a position, and how many are ink on a ground.
+        const box = at => Array.from({ length: 19 * 11 }, (_, i) => beside(at, i % 19 - 9, Math.floor(i / 19) - 5));
+        const pixels = async at => colorsAt(page, map(page), box(at));
+        const inkOn = (seen, ground) => seen.filter(c => !near(c, ground, 40)).length;
+        await expect.poll(async () => [inkOn(await pixels(low), LIGHT.deep) > 15, inkOn(await pixels(sunk), MARK.hazard) > 15],
+            { timeout: 30_000, message: 'a figure on the water and one on the ring' }).toEqual([true, true]);
+        // The ring of the dangerous wreck, above its figure.
+        await expectColors(page, [MARK.hazard], [beside(sunk, 0, -6)], 6, 'the ring of the wreck with a depth');
+        const inMeters = JSON.stringify([await pixels(low), await pixels(sunk)]);
+
+        // Above each position, the flare to the lower right of its beacon, and
+        // the wreck between the ribs of its hull.
+        const inside = [beside(red, 0, -7), beside(green, 0, -7), beside(beacon, 0, -7), beside(beacon, 12, 4), beside(hull, 4.5, -2.5)];
+        const colors = [MARK.red, MARK.green, MARK.red, MARK.red, MARK.hazard];
+        await expectColors(page, colors, inside, 6, 'the buoys, the beacon, its light and the wreck');
+        await centreOn(page, beside(red, 30, 20), ZOOM);
+        await expectColors(page, colors, inside, 6, 'the marks after a pan');
+
+        // Turned, a mark stands upright over its position still.
+        await centreOn(page, pointIn(ZOOM, tile.x, tile.y, ...red), ZOOM);
+        await page.evaluate(([at, zoom]) => {
+            window.__onaMap.setCamera(at.latitude, at.longitude, zoom, 90);
+            window.__onaMap.endCamera();
+        }, [pointIn(ZOOM, tile.x, tile.y, ...red), ZOOM]);
+        await expectColors(page, [MARK.red, LIGHT.deep], [beside(red, 0, -7), beside(red, 0, 0 - 40)], 6, 'the buoy upright on a turned chart');
+
+        // Not held back instead: the app gives a request up after some seconds.
+        preference = IN_FEET;
+        await page.reload();
+        await waitForMapReady(page);
+        await centreOn(page, middle, ZOOM);
+        await expect(credit, 'the credit in feet').toContainText('S-57 depths in feet');
+        await expect.poll(async () => {
+            const [water, ring] = [await pixels(low), await pixels(sunk)];
+            return [inkOn(water, LIGHT.deep) > 15, inkOn(ring, MARK.hazard) > 15, JSON.stringify([water, ring]) !== inMeters];
+        }, { timeout: 30_000, message: 'other figures' }).toEqual([true, true, true]);
+
+        await openLayersAt(page, 'Charts', 'NOAA ENC');
+        await expect(page.locator('.chart-depth-legend'), 'the legend in feet').toContainText('from 5.9 ft');
+    });
+
+    test.describe('with a finger', () => {
+        test.use({ hasTouch: true });
+
+        test('opens the popup of a mark beside it', async ({ page }) => {
+            const marks = marksTile(DEEP, [wreck([0.5, 0.5], 2.1)]);
             await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
-            const credit = page.locator('[data-ona-attribution]');
-            await expect(credit, 'the credit in meters')
-                .toContainText('S-57 depths in meters, at chart datum; not an official chart');
+            await expectColors(page, [MARK.hazard], [beside([0.5, 0.5], 0, -6)], 6);
+            const at = await screenPointOf(page, beside([0.5, 0.5], 20, 8));
 
-            // The pixels of a figure's box on a position, and how many are ink on a ground.
-            const box = at => Array.from({ length: 19 * 11 }, (_, i) => beside(at, i % 19 - 9, Math.floor(i / 19) - 5));
-            const pixels = async at => colorsAt(page, map(page), box(at));
-            const inkOn = (seen, ground) => seen.filter(c => !near(c, ground, 40)).length;
-            await expect.poll(async () => [inkOn(await pixels(low), LIGHT.deep) > 15, inkOn(await pixels(sunk), MARK.hazard) > 15],
-                { timeout: 30_000, message: 'a figure on the water and one on the ring' }).toEqual([true, true]);
-            // The ring of the dangerous wreck, above its figure.
-            await expectColors(page, [MARK.hazard], [beside(sunk, 0, -6)], 6, 'the ring of the wreck with a depth');
-            const inMeters = JSON.stringify([await pixels(low), await pixels(sunk)]);
+            await page.touchscreen.tap(at.x, at.y);
 
-            // Above each position, the flare to the lower right of its beacon, and
-            // the wreck between the ribs of its hull.
-            const inside = [beside(red, 0, -7), beside(green, 0, -7), beside(beacon, 0, -7), beside(beacon, 12, 4), beside(hull, 4.5, -2.5)];
-            const colors = [MARK.red, MARK.green, MARK.red, MARK.red, MARK.hazard];
-            await expectColors(page, colors, inside, 6, 'the buoys, the beacon, its light and the wreck');
-            await centreOn(page, beside(red, 30, 20), ZOOM);
-            await expectColors(page, colors, inside, 6, 'the marks after a pan');
-
-            // Turned, a mark stands upright over its position still.
-            await centreOn(page, pointIn(ZOOM, tile.x, tile.y, ...red), ZOOM);
-            await page.evaluate(([at, zoom]) => {
-                window.__onaMap.setCamera(at.latitude, at.longitude, zoom, 90);
-                window.__onaMap.endCamera();
-            }, [pointIn(ZOOM, tile.x, tile.y, ...red), ZOOM]);
-            await expectColors(page, [MARK.red, LIGHT.deep], [beside(red, 0, -7), beside(red, 0, 0 - 40)], 6, 'the buoy upright on a turned chart');
-
-            // Not held back instead: the app gives a request up after some seconds.
-            preference = IN_FEET;
-            await page.reload();
-            await waitForMapReady(page);
-            await centreOn(page, middle, ZOOM);
-            await expect(credit, 'the credit in feet').toContainText('S-57 depths in feet');
-            await expect.poll(async () => {
-                const [water, ring] = [await pixels(low), await pixels(sunk)];
-                return [inkOn(water, LIGHT.deep) > 15, inkOn(ring, MARK.hazard) > 15, JSON.stringify([water, ring]) !== inMeters];
-            }, { timeout: 30_000, message: 'other figures' }).toEqual([true, true, true]);
-
-            await openLayersAt(page, 'Charts', 'NOAA ENC');
-            await expect(page.locator('.chart-depth-legend'), 'the legend in feet').toContainText('from 5.9 ft');
+            await expect(page.locator(popup(POPUP.chartMark)).locator('.popup-table')).toContainText('2.1 m');
         });
+    });
 
-        test.describe('with a finger', () => {
-            test.use({ hasTouch: true });
+    test('keeps a hazard only the coarser chart has when zoomed in, and leaves out its buoys', async ({ page }) => {
+        // The finer tiles have depths in their western halves, where both are.
+        const coarse = marksTile(DEEP, [wreck([0.1, 0.25]), redCan([0.18, 0.25])]);
+        await open(page, z => z > ZOOM ? chartTile([{ depth: 20, east: 0.5 }]) : coarse, { zoom: ZOOM + 1 });
+        await centreOn(page, pointIn(ZOOM, tile.x, tile.y, 0.14, 0.25), ZOOM + 1);
+        // At this zoom a share of the tile is twice as many pixels.
+        const at = (x, dx, dy) => pointIn(ZOOM, tile.x, tile.y, x + dx / 512, 0.25 + dy / 512);
+        await expectColors(page, [MARK.hazard, LIGHT.deep], [at(0.1, 4.5, -2.5), at(0.18, 0, -7)], 6);
+    });
 
-            test('opens the popup of a mark beside it', async ({ page }) => {
-                const marks = marksTile(DEEP, [wreck([0.5, 0.5], 2.1)]);
-                await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
-                await expectColors(page, [MARK.hazard], [beside([0.5, 0.5], 0, -6)], 6);
-                const at = await screenPointOf(page, beside([0.5, 0.5], 20, 8));
+    test('goes from the dark deep to the bright land at night, a red buoy still told from a green one', async ({ page }) => {
+        const red = [0.4, 0.25], green = [0.6, 0.25];
+        await open(page, () => marksTile(BANDS, [redCan(red), greenCone(green)]));
+        const inside = [beside(red, 0, -7), beside(green, 0, -7)];
+        await expectColors(page, byDay, places, 2, 'the shades by day');
+        await expectColors(page, [MARK.red, MARK.green], inside, 6, 'the buoys by day');
+        await page.locator('.topbar-night-btn').click();
+        await expectColors(page, [NIGHT_MARK.red, NIGHT_MARK.green], inside, 6, 'the buoys at night');
+        await expect.poll(async () => {
+            const bright = (await colorsAt(page, map(page), places)).map(([r, g, b]) => r + g + b);
+            const isRight = Math.max(...bright) < 250 && bright.every((b, i) => i === 0 || b >= bright[i - 1] + 4);
+            return isRight ? 'as expected' : JSON.stringify(bright);
+        }, { timeout: 30_000, message: 'each step brighter than the one before, and all dim' }).toBe('as expected');
+    });
 
-                await page.touchscreen.tap(at.x, at.y);
-
-                await expect(page.locator(popup(POPUP.chartMark)).locator('.popup-table')).toContainText('2.1 m');
-            });
+    test('stays opaque on top of a chart of images', async ({ page }) => {
+        await page.route(/\/signalk\/chart-tiles\/harbour\//, route =>
+            route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng([90, 40, 120]) }));
+        await open(page, () => SHADES, {
+            on: ['osm', 'harbour', 'enc'],
+            charts: { harbour: { identifier: 'harbour', name: 'Harbour', type: 'tilelayer', format: 'png', minzoom: 1, maxzoom: 18, tilemapUrl: '/signalk/chart-tiles/harbour/{z}/{x}/{y}' } },
         });
+        await expectColors(page, byDay);
+    });
 
-        test('keeps a hazard only the coarser chart has when zoomed in, and leaves out its buoys', async ({ page }) => {
-            // The finer tiles have depths in their western halves, where both are.
-            const coarse = marksTile(DEEP, [wreck([0.1, 0.25]), redCan([0.18, 0.25])]);
-            await open(page, z => z > ZOOM ? chartTile([{ depth: 20, east: 0.5 }]) : coarse, { zoom: ZOOM + 1 });
-            await centreOn(page, pointIn(ZOOM, tile.x, tile.y, 0.14, 0.25), ZOOM + 1);
-            // At this zoom a share of the tile is twice as many pixels.
-            const at = (x, dx, dy) => pointIn(ZOOM, tile.x, tile.y, x + dx / 512, 0.25 + dy / 512);
-            await expectColors(page, [MARK.hazard, LIGHT.deep], [at(0.1, 4.5, -2.5), at(0.18, 0, -7)], 6);
-        });
+    test('fills a hole from the coarser tile, with lines and a notice', async ({ page }) => {
+        // The tile in the middle is not there; the one above it is all drying.
+        await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? 404 : z < ZOOM ? chartTile([{ depth: -1 }]) : SHADES);
+        await expectColors(page, [LIGHT.drying], [pointIn(ZOOM, tile.x, tile.y, 0.5)]);
+        await expect(notice(page)).toContainText('Chart enlarged ×2');
+        await expectColors(page, byDay, STRIPES.map((_, i) => pointIn(ZOOM, tile.x + 1, tile.y, (i + 0.5) / 6)));
 
-        test('goes from the dark deep to the bright land at night, a red buoy still told from a green one', async ({ page }) => {
-            const red = [0.4, 0.25], green = [0.6, 0.25];
-            await open(page, () => marksTile(BANDS, [redCan(red), greenCone(green)]));
-            const inside = [beside(red, 0, -7), beside(green, 0, -7)];
-            await expectColors(page, byDay, places, 2, 'the shades by day');
-            await expectColors(page, [MARK.red, MARK.green], inside, 6, 'the buoys by day');
-            await page.locator('.topbar-night-btn').click();
-            await expectColors(page, [NIGHT_MARK.red, NIGHT_MARK.green], inside, 6, 'the buoys at night');
-            await expect.poll(async () => {
-                const bright = (await colorsAt(page, map(page), places)).map(([r, g, b]) => r + g + b);
-                const isRight = Math.max(...bright) < 250 && bright.every((b, i) => i === 0 || b >= bright[i - 1] + 4);
-                return isRight ? 'as expected' : JSON.stringify(bright);
-            }, { timeout: 30_000, message: 'each step brighter than the one before, and all dim' }).toBe('as expected');
-        });
+        // Eight upright lines across it; its first and last pixels may be its neighbours'.
+        const across = Array.from({ length: 252 }, (_, i) => pointIn(ZOOM, tile.x, tile.y, (i + 2.5) / 256, 0.6));
+        const isLine = (await colorsAt(page, map(page), across)).map(c => !near(c, LIGHT.drying, 12));
+        expect(isLine.filter((line, i) => line && !isLine[i - 1]).length).toBe(8);
 
-        test('stays opaque on top of a chart of images', async ({ page }) => {
-            await page.route(/\/signalk\/chart-tiles\/harbour\//, route =>
-                route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng([90, 40, 120]) }));
-            await open(page, () => SHADES, {
-                on: ['osm', 'harbour', 'enc'],
-                charts: { harbour: { identifier: 'harbour', name: 'Harbour', type: 'tilelayer', format: 'png', minzoom: 1, maxzoom: 18, tilemapUrl: '/signalk/chart-tiles/harbour/{z}/{x}/{y}' } },
-            });
-            await expectColors(page, byDay);
-        });
+        // Beside it the chart is as it was made.
+        await centreOn(page, pointIn(ZOOM, tile.x + 40, tile.y, 0.5), ZOOM);
+        await expect(notice(page)).toHaveCount(0);
+    });
 
-        test('fills a hole from the coarser tile, with lines and a notice', async ({ page }) => {
-            // The tile in the middle is not there; the one above it is all drying.
-            await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? 404 : z < ZOOM ? chartTile([{ depth: -1 }]) : SHADES);
-            await expectColors(page, [LIGHT.drying], [pointIn(ZOOM, tile.x, tile.y, 0.5)]);
-            await expect(notice(page)).toContainText('Chart enlarged ×2');
-            await expectColors(page, byDay, STRIPES.map((_, i) => pointIn(ZOOM, tile.x + 1, tile.y, (i + 0.5) / 6)));
+    test('says that parts are missing until the server sends them', async ({ page, pageErrors }) => {
+        pageErrors.allow(/status of 500 .*\/chart-tiles\//);
+        let isBroken = true;
+        await open(page, (z, x, y) => isBroken && z === ZOOM && x === tile.x && y === tile.y ? 500 : SHADES);
+        await expect(notice(page)).toContainText('Parts missing');
+        isBroken = false;
+        await expect(notice(page)).toHaveCount(0, { timeout: 40_000 });
+        await expectColors(page, byDay);
+    });
 
-            // Eight upright lines across it; its first and last pixels may be its neighbours'.
-            const across = Array.from({ length: 252 }, (_, i) => pointIn(ZOOM, tile.x, tile.y, (i + 2.5) / 256, 0.6));
-            const isLine = (await colorsAt(page, map(page), across)).map(c => !near(c, LIGHT.drying, 12));
-            expect(isLine.filter((line, i) => line && !isLine[i - 1]).length).toBe(8);
+    test('says to zoom in where it is not drawn yet', async ({ page }) => {
+        await open(page, () => SHADES, { zoom: FIRST_ZOOM - 1 });
+        await expect(notice(page)).toContainText('Zoom in');
+        await expectColors(page, [OSM], [middle]);
+        await centreOn(page, middle, FIRST_ZOOM);
+        await expect(notice(page)).toHaveCount(0);
+    });
 
-            // Beside it the chart is as it was made.
-            await centreOn(page, pointIn(ZOOM, tile.x + 40, tile.y, 0.5), ZOOM);
-            await expect(notice(page)).toHaveCount(0);
-        });
-
-        test('says that parts are missing until the server sends them', async ({ page, pageErrors }) => {
-            pageErrors.allow(/status of 500 .*\/chart-tiles\//);
-            let isBroken = true;
-            await open(page, (z, x, y) => isBroken && z === ZOOM && x === tile.x && y === tile.y ? 500 : SHADES);
-            await expect(notice(page)).toContainText('Parts missing');
-            isBroken = false;
-            await expect(notice(page)).toHaveCount(0, { timeout: 40_000 });
-            await expectColors(page, byDay);
-        });
-
-        test('says to zoom in where it is not drawn yet', async ({ page }) => {
-            await open(page, () => SHADES, { zoom: FIRST_ZOOM - 1 });
-            await expect(notice(page)).toContainText('Zoom in');
-            await expectColors(page, [OSM], [middle]);
-            await centreOn(page, middle, FIRST_ZOOM);
-            await expect(notice(page)).toHaveCount(0);
-        });
-
-        test('draws a tile of NOAA\'s', async ({ page }) => {
-            const file = await readFile(new URL('../OnaPlotter.Tests/fixtures/mvt/14-4719-6385.pbf', import.meta.url));
-            await open(page, (z, x, y) => z === 14 && x === 4719 && y === 6385 ? file : chartTile([{ depth: 20 }]));
-            await centreOn(page, pointIn(14, 4719, 6385, 0.5), 14);
-            // Norfolk and the Elizabeth River.
-            const across = [];
-            for (let y = 1; y < 24; y++) for (let x = 1; x < 24; x++) across.push(pointIn(14, 4719, 6385, x / 24, y / 24));
-            await expect.poll(async () => {
-                const seen = await colorsAt(page, map(page), across);
-                const count = color => seen.filter(c => near(c, color, 2)).length;
-                return [count(LIGHT.veryShallow) > 120, count(LIGHT.land) > 220, count(LIGHT.deep) === 0];
-            }, { timeout: 30_000 }).toEqual([true, true, true]);
-        });
+    test('draws a tile of NOAA\'s', async ({ page }) => {
+        const file = await readFile(new URL('../OnaPlotter.Tests/fixtures/mvt/14-4719-6385.pbf', import.meta.url));
+        await open(page, (z, x, y) => z === 14 && x === 4719 && y === 6385 ? file : chartTile([{ depth: 20 }]));
+        await centreOn(page, pointIn(14, 4719, 6385, 0.5), 14);
+        // Norfolk and the Elizabeth River.
+        const across = [];
+        for (let y = 1; y < 24; y++) for (let x = 1; x < 24; x++) across.push(pointIn(14, 4719, 6385, x / 24, y / 24));
+        await expect.poll(async () => {
+            const seen = await colorsAt(page, map(page), across);
+            const count = color => seen.filter(c => near(c, color, 2)).length;
+            return [count(LIGHT.veryShallow) > 120, count(LIGHT.land) > 220, count(LIGHT.deep) === 0];
+        }, { timeout: 30_000 }).toEqual([true, true, true]);
     });
 });

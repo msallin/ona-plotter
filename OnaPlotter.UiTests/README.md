@@ -40,9 +40,9 @@ Chromium, has the SignalK stack. The `CHROMIUM` specs, the slowest, do not run o
 WebKit. A shard is made of tests, not of files, so tests that need their order
 say `mode: 'serial'`.
 
-WebKit gets, per feature, one test that draws it, one of its input and one of
-its layout. Any other test says `chromiumOnly` (`fixtures.js`) and why, unless its
-spec is in `CHROMIUM`.
+WebKit stands for the iPad, a main device on board, so a new test runs there too.
+It says `chromiumOnly` (`fixtures.js`) and why when WebKit cannot do what it
+needs, or another test proves the same there.
 
 `fuzz.spec.js` runs on demand, with `FUZZ_CLICKS` set. `screenshots.spec.js` is
 no test: `npm run screenshots` renders the SignalK App Store images with it.
