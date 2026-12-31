@@ -28,15 +28,6 @@ public class ConfirmationServiceTests
     }
 
     [Test]
-    public async Task ConfirmAsync_Resolve_False()
-    {
-        var svc = new ConfirmationService();
-        var task = svc.ConfirmAsync("Discard?");
-        svc.Resolve(false);
-        await Assert.That(await task).IsFalse();
-    }
-
-    [Test]
     public async Task PromptAsync_OK_ReturnsTrimmedText()
     {
         var svc = new ConfirmationService();
@@ -52,13 +43,23 @@ public class ConfirmationServiceTests
     }
 
     [Test]
-    public async Task PromptAsync_Cancel_ReturnsNull()
+    public async Task ACancel_AnswersNo_OrNothing()
     {
         var svc = new ConfirmationService();
-        var task = svc.PromptAsync("Rename to?", "old");
-        ((TextQuestion)svc.Pending!).Text = "anything";
+
+        var yesNo = svc.ConfirmAsync("Discard?");
         svc.Resolve(false);
-        await Assert.That(await task).IsNull();
+        var text = svc.PromptAsync("Rename to?", "old");
+        svc.Resolve(false);
+        var choice = svc.ChooseAsync("Export as:", ["GPX", "GeoJSON"]);
+        svc.Resolve(false);
+        var set = svc.MultiChooseAsync("Pick", ["A", "B"], defaults: ["A"]);
+        svc.Resolve(false);
+
+        await Assert.That(await yesNo).IsFalse();
+        await Assert.That(await text).IsNull();
+        await Assert.That(await choice).IsNull();
+        await Assert.That(await set).IsNull();
     }
 
     [Test]
@@ -78,61 +79,32 @@ public class ConfirmationServiceTests
         await Assert.That(await task).IsNull();
     }
 
+    // Nobody is left waiting, and nobody gets the answer to another question.
     [Test]
-    public async Task NewPrompt_While_Confirm_Pending_Cancels_Confirm()
-    {
-        // Cross-flavour cancellation contract: starting a new prompt
-        // while a different one is pending must resolve the prior
-        // task with the safer answer (false / null), never leave it
-        // dangling and never deliver someone else's value.
-        var svc = new ConfirmationService();
-        var firstTask = svc.ConfirmAsync("first?");
-        var secondTask = svc.PromptAsync("second?", "x");
-
-        // First confirm should now have resolved to false.
-        await Assert.That(firstTask.IsCompleted).IsTrue();
-        await Assert.That(await firstTask).IsFalse();
-
-        ((TextQuestion)svc.Pending!).Text = "y";
-        svc.Resolve(true);
-        await Assert.That(await secondTask).IsEqualTo("y");
-    }
-
-    [Test]
-    public async Task NewConfirm_While_Prompt_Pending_Cancels_Prompt()
+    public async Task ANewQuestion_EndsThePendingOne_AsCancelled()
     {
         var svc = new ConfirmationService();
-        var firstTask = svc.PromptAsync("rename?", "x");
-        var secondTask = svc.ConfirmAsync("delete?");
 
-        await Assert.That(firstTask.IsCompleted).IsTrue();
-        await Assert.That(await firstTask).IsNull();
-
-        svc.Resolve(true);
-        await Assert.That(await secondTask).IsTrue();
-    }
-
-    [Test]
-    public async Task A_Second_Question_Of_The_Same_Kind_Cancels_The_First()
-    {
-        var svc = new ConfirmationService();
         var yesNo = svc.ConfirmAsync("a?");
-        _ = svc.ConfirmAsync("a?");
-        await Assert.That(await yesNo).IsFalse();
+        var text = svc.PromptAsync("b?", "x");
+        await Assert.That((yesNo.IsCompleted, await yesNo)).IsEqualTo((true, false));
 
-        var text = svc.PromptAsync("a?", "x");
-        _ = svc.PromptAsync("a?", "x");
+        var choice = svc.ChooseAsync("c?", ["A"]);
         await Assert.That(await text).IsNull();
 
-        var choice = svc.ChooseAsync("a?", ["A"]);
-        _ = svc.ChooseAsync("a?", ["A"]);
+        var set = svc.MultiChooseAsync("d?", ["A"], ["A"]);
         await Assert.That(await choice).IsNull();
 
-        var multi = svc.MultiChooseAsync("a?", ["A"], ["A"]);
-        _ = svc.MultiChooseAsync("a?", ["A"], ["A"]);
-        await Assert.That(await multi).IsNull();
+        var last = svc.ConfirmAsync("e?");
+        await Assert.That(await set).IsNull();
+
+        var again = svc.ConfirmAsync("e?");
+        await Assert.That(await last).IsFalse();
+        svc.Resolve(true);
+        await Assert.That(await again).IsTrue();
     }
 
+    // No empty dialog: the caller goes on at once.
     [Test]
     [Arguments(false)]
     [Arguments(true)]
@@ -143,8 +115,8 @@ public class ConfirmationServiceTests
         int changes = 0;
         svc.OnChanged += () => changes++;
 
-        if (multi) await svc.MultiChooseAsync("none", [], []);
-        else await svc.ChooseAsync("none", []);
+        if (multi) await Assert.That((await svc.MultiChooseAsync("none", [], []))!).IsEmpty();
+        else await Assert.That(await svc.ChooseAsync("none", [])).IsNull();
 
         await Assert.That(await first).IsFalse();
         await Assert.That((svc.IsPending, changes)).IsEqualTo((false, 1));
@@ -190,7 +162,7 @@ public class ConfirmationServiceTests
         var svc = new ConfirmationService();
         _ = svc.PromptAsync("rename?", "x");
         var question = (TextQuestion)svc.Pending!;
-        await Assert.That((question.Destructive, question.ConfirmLabel)).IsEqualTo((false, "OK"));
+        await Assert.That((question.Destructive, question.ConfirmLabel, question.CancelLabel)).IsEqualTo((false, "OK", "Cancel"));
     }
 
     [Test]
@@ -217,59 +189,6 @@ public class ConfirmationServiceTests
 
         await Assert.That(await task).IsEqualTo("GeoJSON");
         await Assert.That(svc.IsPending).IsFalse();
-    }
-
-    [Test]
-    public async Task ChooseAsync_Resolve_False_Returns_Null()
-    {
-        // Cancel button + Esc both go through Resolve(false). Helm
-        // gets a null return so the caller can `is null` short-circuit
-        // out, same convention as PromptAsync.
-        var svc = new ConfirmationService();
-        var task = svc.ChooseAsync("Export as:", ["GPX", "GeoJSON"]);
-        svc.Resolve(false);
-        await Assert.That(await task).IsNull();
-    }
-
-    [Test]
-    public async Task ChooseAsync_EmptyOptions_Returns_Null_Synchronously()
-    {
-        // Degenerate caller: opens a chooser with zero options. The
-        // service refuses rather than show an empty dialog the helm
-        // has to dismiss. Returns null synchronously so the awaiting
-        // call site continues straight through.
-        var svc = new ConfirmationService();
-        var result = await svc.ChooseAsync("?", []);
-        await Assert.That(result).IsNull();
-        await Assert.That(svc.IsPending).IsFalse();
-    }
-
-    [Test]
-    public async Task NewChoose_While_Confirm_Pending_Cancels_Confirm()
-    {
-        var svc = new ConfirmationService();
-        var firstTask = svc.ConfirmAsync("delete?");
-        var secondTask = svc.ChooseAsync("export as:", ["GPX", "GeoJSON"]);
-
-        await Assert.That(firstTask.IsCompleted).IsTrue();
-        await Assert.That(await firstTask).IsFalse();
-
-        svc.Pick("GPX");
-        await Assert.That(await secondTask).IsEqualTo("GPX");
-    }
-
-    [Test]
-    public async Task NewConfirm_While_Choose_Pending_Cancels_Choose()
-    {
-        var svc = new ConfirmationService();
-        var firstTask = svc.ChooseAsync("export as:", ["GPX", "GeoJSON"]);
-        var secondTask = svc.ConfirmAsync("delete?");
-
-        await Assert.That(firstTask.IsCompleted).IsTrue();
-        await Assert.That(await firstTask).IsNull();
-
-        svc.Resolve(true);
-        await Assert.That(await secondTask).IsTrue();
     }
 
     [Test]
@@ -301,7 +220,7 @@ public class ConfirmationServiceTests
 
         var question = (MultiChoiceQuestion)svc.Pending!;
         await Assert.That(question.Selected.Count).IsEqualTo(3);
-        await Assert.That(question.ConfirmLabel).IsEqualTo("Export");
+        await Assert.That((question.ConfirmLabel, question.CancelLabel)).IsEqualTo(("Export", "Cancel"));
 
         svc.Resolve(true);
         var result = await task;
@@ -311,16 +230,6 @@ public class ConfirmationServiceTests
         await Assert.That(result.Contains("Course")).IsTrue();
         await Assert.That(result.Contains("Depth")).IsTrue();
         await Assert.That(svc.IsPending).IsFalse();
-    }
-
-    [Test]
-    public async Task MultiChooseAsync_Resolve_False_Returns_Null()
-    {
-        var svc = new ConfirmationService();
-        var task = svc.MultiChooseAsync(
-            "Pick", ["A", "B"], defaults: ["A"]);
-        svc.Resolve(false);
-        await Assert.That(await task).IsNull();
     }
 
     [Test]
@@ -385,30 +294,4 @@ public class ConfirmationServiceTests
         await Assert.That(result!.Count).IsEqualTo(0);
     }
 
-    [Test]
-    public async Task MultiChooseAsync_EmptyOptions_Returns_Empty_Set_Synchronously()
-    {
-        // Degenerate caller: no options to pick from. Don't open an
-        // empty dialog that the helm has to dismiss; resolve to the
-        // empty set so the awaiting code short-circuits cleanly.
-        var svc = new ConfirmationService();
-        var result = await svc.MultiChooseAsync(
-            "Pick", [], defaults: []);
-        await Assert.That(result).IsNotNull();
-        await Assert.That(result!.Count).IsEqualTo(0);
-        await Assert.That(svc.IsPending).IsFalse();
-    }
-
-    [Test]
-    public async Task MultiChooseAsync_Cancels_Other_Pending_Prompts()
-    {
-        var svc = new ConfirmationService();
-        var first = svc.ConfirmAsync("Old?");
-        var second = svc.MultiChooseAsync(
-            "New", ["A"], defaults: ["A"]);
-        await Assert.That(first.IsCompleted).IsTrue();
-        await Assert.That(await first).IsFalse();
-        svc.Resolve(true);
-        await Assert.That((await second)!.Count).IsEqualTo(1);
-    }
 }

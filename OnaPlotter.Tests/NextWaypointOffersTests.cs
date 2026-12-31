@@ -89,7 +89,8 @@ public class NextWaypointOffersTests
 
         await f.Offers.NextWaypointAsync(f.Alarms.ActiveAlarm!);
 
-        await Assert.That(f.Toasts.Active.Single().Message).StartsWith("Next waypoint failed");
+        if (throws) await Assert.That(f.Toasts.Active.Single().Message).StartsWith("Next waypoint failed");
+        else await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("Next waypoint failed: server rejected");
         await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
     }
 
@@ -178,6 +179,23 @@ public class NextWaypointOffersTests
         await Tick(f);
 
         await Assert.That(f.Offers.CanMoveOn(banner)).IsEqualTo(offered);
+    }
+
+    /// <summary>A second notification can come between the course and the data
+    /// change that tells of it: the first one still takes that leg.</summary>
+    [Test]
+    public async Task ASecondNotification_LeavesTheFirstTheCourseThatCameBefore()
+    {
+        var f = NewFixture();
+        f.Signalk.RaiseConnectionChanged();
+        var banner = ServerBanner(f);
+        f.Data.ApplyString("navigation.course.activeRoute.href", RouteA);
+        ActiveLeg(f.Data, index: 3, total: 9);
+
+        f.Notifications.Apply("notifications.navigation.perpendicularPassed", "alert", "passed");
+        await Tick(f);
+
+        await Assert.That(f.Offers.CanMoveOn(banner)).IsTrue();
     }
 
     [Test]

@@ -1,4 +1,5 @@
 using Bunit;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
@@ -41,7 +42,10 @@ public class HoldsChartTests
         await using var page = new Overlay();
         var cut = page.Open();
         await Assert.That(page.Chart.IsHeld).IsTrue();
-        await Assert.That(page.JSInterop.Invocations["watchShown"].Count).IsEqualTo(1);
+        // The script watches this element, which the style sheet keeps unseen.
+        await Assert.That(cut.Find("span.holds-chart").GetAttribute("aria-hidden")).IsEqualTo("true");
+        var watched = (ElementReference)page.JSInterop.Invocations["watchShown"].Single().Arguments[0]!;
+        await Assert.That(watched.Id).IsNotNull().And.IsNotEmpty();
 
         await cut.InvokeAsync(() => cut.Instance.OnShown(false));
         await Assert.That((page.Chart.IsHeld, page.Closed)).IsEqualTo((false, 1));

@@ -83,6 +83,9 @@ public class RawDeltaTests
     [Arguments("""{"path":"a","value":{"b":1,"c":2,"d":3,"e":4,"f":5}}""", "a", "{b, c, d, e, …}")]
     [Arguments("""{"path":"a","value":"0123456789012345678901234567890123456789012345678901234567890"}""", "a",
         "\"01234567890123456789012345678901234567890123456789012345678…\"")]
+    // As long as a line may be: whole.
+    [Arguments("""{"path":"a","value":"012345678901234567890123456789012345678901234567890123456789"}""", "a",
+        "\"012345678901234567890123456789012345678901234567890123456789\"")]
     [Arguments("""{"path":"a","value":"Bad \ud83d"}""", "a", "\"Bad \\ud83d\"")]
     [Arguments("""{"path":"\ud800","value":1}""", "(no path)", "1")]
     [Arguments("""{"path":"a","value":{"b":1,"\ud800":2}}""", "a", "{b, ?}")]
@@ -102,6 +105,7 @@ public class RawDeltaTests
     [Arguments("radars.*.controls.power", "radars.nav1.controls.power", true)]
     [Arguments("radars.*.controls.power", "radars.nav1.controls.range", false)]
     [Arguments("radars.*.controls.power", "x.controls.power.radars.nav1", false)]
+    [Arguments("radars.*.x", ".x radars.", false)]
     public async Task A_Message_Is_Found_By_The_Path_It_Was_Subscribed_With(string subscribed, string path, bool isFound)
     {
         string json = $$"""{"context":"vessels.self","updates":[{"values":[{"path":"{{path}}","value":1}]}]}""";

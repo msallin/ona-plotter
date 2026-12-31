@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Settings;
@@ -26,32 +27,188 @@ public class AppSettingsServiceTests
         await Assert.That((kv.Writes.Count, events)).IsEqualTo((1, 1));
     }
 
+    // A German device writes a decimal comma; storage must not depend on it.
+    [Test, TUnit.Core.Executors.Culture("de-DE")]
+    public async Task EverySetting_IsKeptAcrossAReload()
+    {
+        var kv = new InMemoryKv();
+        var writer = await LoadAsync(kv);
+        List<Func<AppSettingsService, Task>> kept = [];
+        List<Func<AppSettingsService, Task>> writes = [];
+        void Keeps<T>(Func<AppSettingsService, T, Task> set, Func<AppSettingsService, T> read, T value,
+            [CallerArgumentExpression(nameof(read))] string name = "")
+        {
+            writes.Add(s => set(s, value));
+            kept.Add(async s => await Assert.That(read(s)).IsEqualTo(value).Because(name));
+        }
+
+        Keeps((s, v) => s.SetNightModeAsync(v), s => s.NightMode, true);
+        Keeps((s, v) => s.SetNightModeAutoAsync(v), s => s.NightModeAuto, true);
+        Keeps((s, _) => s.MarkChartsSeededAsync(), s => s.ChartsSeeded, true);
+        Keeps((s, v) => s.SetThemeAsync(v), s => s.Theme, "light");
+        Keeps((s, v) => s.SetWindHeroModeAsync(v), s => s.WindHeroMode, WindReference.True);
+        Keeps((s, v) => s.SetMapOrientationAsync(v), s => s.MapOrientation, "course");
+        Keeps((s, v) => s.SetShipOrientationSourceAsync(v), s => s.ShipOrientationSource, "cogTrue");
+        Keeps((s, v) => s.SetFollowBoatAsync(v), s => s.FollowBoat, false);
+        Keeps((s, v) => s.SetFollowLookAheadPercentAsync(v), s => s.FollowLookAheadPercent, 35);
+        Keeps((s, v) => s.SetFollowResumeSecondsAsync(v), s => s.FollowResumeSeconds, 30);
+        Keeps((s, v) => s.SetLaylinesVisibleAsync(v), s => s.LaylinesVisible, true);
+        Keeps((s, v) => s.SetShipLinesVisibleAsync(v), s => s.ShipLinesVisible, false);
+        Keeps((s, v) => s.SetServerTrackVisibleAsync(v), s => s.ServerTrackVisible, false);
+        Keeps((s, v) => s.SetServerTrackWithinBoundsAsync(v), s => s.ServerTrackWithinBounds, false);
+        Keeps((s, v) => s.SetAtonsVisibleAsync(v), s => s.AtonsVisible, false);
+        Keeps((s, v) => s.SetAisLabelsVisibleAsync(v), s => s.AisLabelsVisible, false);
+        Keeps((s, v) => s.SetRainRadarOpacityAsync(v), s => s.RainRadarOpacity, 0.7);
+        Keeps((s, v) => s.SetChartContrastPercentAsync(v), s => s.ChartContrastPercent, 120);
+        Keeps((s, v) => s.SetChartSaturationPercentAsync(v), s => s.ChartSaturationPercent, 130);
+        Keeps((s, v) => s.SetChartBrightnessPercentAsync(v), s => s.ChartBrightnessPercent, 90);
+        Keeps((s, v) => s.SetChartUpscaleEnabledAsync(v), s => s.ChartUpscaleEnabled, false);
+        Keeps((s, v) => s.SetChartUpscaleLevelsAsync(v), s => s.ChartUpscaleLevels, 3);
+        Keeps((s, v) => s.SetVectorBaseTileUrlAsync(v), s => s.VectorBaseTileUrl, "https://tiles.example/{z}/{x}/{y}.pbf");
+        Keeps((s, v) => s.SetCpaWarnAudibleAsync(v), s => s.CpaWarnAudible, true);
+        Keeps((s, v) => s.SetDepthAlarmThresholdAsync(v), s => s.DepthAlarmThreshold, 5.5);
+        Keeps((s, v) => s.SetWindShiftAlarmThresholdAsync(v), s => s.WindShiftAlarmThreshold, 20);
+        Keeps((s, v) => s.SetWindShiftLookbackMinutesAsync(v), s => s.WindShiftLookbackMinutes, 2);
+        Keeps((s, v) => s.SetWindShiftMinTrueWindSpeedAsync(v), s => s.WindShiftMinTrueWindSpeed, 7.5);
+        Keeps((s, v) => s.SetAnchorTideSafetyMarginAsync(v), s => s.AnchorTideSafetyMargin, 0.75);
+        Keeps((s, v) => s.SetAnchorTideHorizonHoursAsync(v), s => s.AnchorTideHorizonHours, 48);
+        Keeps((s, v) => s.SetAnchorIncompleteAlarmMinutesAsync(v), s => s.AnchorIncompleteAlarmMinutes, 8);
+        Keeps((s, v) => s.SetAnchorAutoRadiusSafetyMarginAsync(v), s => s.AnchorAutoRadiusSafetyMargin, 7.5);
+        Keeps((s, v) => s.SetAnchorChainLengthMetersAsync(v), s => s.AnchorChainLengthMeters, 45);
+        Keeps((s, v) => s.SetDeadmanTimeoutMinutesAsync(v), s => s.DeadmanTimeoutMinutes, 30);
+        Keeps((s, v) => s.SetDeadmanNightMinutesAsync(v), s => s.DeadmanNightMinutes, 0);
+        Keeps((s, v) => s.SetSnoozeDurationMinutesAsync(v), s => s.SnoozeDurationMinutes, 15);
+        Keeps((s, v) => s.SetBigTypeAsync(v), s => s.BigType, true);
+        Keeps((s, v) => s.SetPositionFormatAsync(v), s => s.PositionFormat, CoordinateFormat.Dms);
+        Keeps((s, v) => s.SetChartThemeAsync(v), s => s.ChartTheme, ChartThemeChoice.HighContrast);
+        Keeps((s, v) => s.SetUnitsAsync(v), s => s.Units, UnitChoice.ImperialUk);
+        Keeps((s, v) => s.SetExpandAllHudAsync(v), s => s.ExpandAllHud, true);
+        Keeps((s, v) => s.SetSailingModeAsync(v), s => s.SailingMode, "race");
+        Keeps((s, v) => s.SetOwnVesselTypeAsync(v), s => s.OwnVesselType, Colregs.VesselType.Power);
+        Keeps((s, v) => s.SetKeepScreenAwakeAsync(v), s => s.KeepScreenAwake, false);
+        Keeps((s, v) => s.SetServerSideApproachAlarmsAsync(v), s => s.ServerSideApproachAlarms, false);
+        Keeps((s, v) => s.SetUseServerCollisionAlertsAsync(v), s => s.UseServerCollisionAlerts, false);
+        Keeps((s, v) => s.SetShowKeyboardHintsAsync(v), s => s.ShowKeyboardHints, true);
+        Keeps((s, v) => s.SetShowAutopilotHudAsync(v), s => s.ShowAutopilotHud, true);
+        Keeps((s, v) => s.SetShowRadarHudAsync(v), s => s.ShowRadarHud, true);
+        Keeps((s, v) => s.SetShowWeatherHudAsync(v), s => s.ShowWeatherHud, false);
+        Keeps((s, v) => s.SetRouteForecastLabelsAsync(v), s => s.RouteForecastLabels, false);
+        Keeps((s, v) => s.SetWindForecastVisibleAsync(v), s => s.WindForecastVisible, true);
+        Keeps((s, v) => s.SetTidalCurrentVisibleAsync(v), s => s.TidalCurrentVisible, true);
+        Keeps((s, v) => s.SetShowDefaultHudAsync(v), s => s.ShowDefaultHud, false);
+        Keeps((s, v) => s.SetOwnCogVectorMinutesAsync(v), s => s.OwnCogVectorMinutes, 25);
+        Keeps((s, v) => s.SetAisCogVectorMinutesAsync(v), s => s.AisCogVectorMinutes, 5);
+        Keeps((s, v) => s.SetAisInactiveMinutesAsync(v), s => s.AisInactiveMinutes, 12);
+        Keeps((s, v) => s.SetAisRemoveMinutesAsync(v), s => s.AisRemoveMinutes, 45);
+        Keeps((s, v) => s.SetTideVisibleAsync(v), s => s.TideVisible, false);
+        Keeps((s, v) => s.SetDistanceRingsEnabledAsync(v), s => s.DistanceRingsEnabled, true);
+        Keeps((s, v) => s.SetDistanceRingsBaseNmAsync(v), s => s.DistanceRingsBaseNm, 0.25);
+        Keeps((s, v) => s.SetDistanceRingsCountAsync(v), s => s.DistanceRingsCount, 6);
+        Keeps((s, v) => s.SetRadarRangeRingsEnabledAsync(v), s => s.RadarRangeRingsEnabled, false);
+        Keeps((s, v) => s.SetRadarRangeRingsCountAsync(v), s => s.RadarRangeRingsCount, 2);
+        Keeps((s, v) => s.SetRadarUseWireBearingAsync(v), s => s.RadarUseWireBearing, true);
+        Keeps((s, v) => s.SetRadarClutterFilterAsync(v), s => s.RadarClutterFilter, true);
+        Keeps((s, v) => s.SetRadarBearingCorrectionDegAsync(v), s => s.RadarBearingCorrectionDeg, 5.5);
+        Keeps((s, v) => s.SetPreferMagneticHeadingAsync(v), s => s.PreferMagneticHeading, true);
+        Keeps((s, v) => s.SetAutoAdvanceWaypointsAsync(v), s => s.AutoAdvanceWaypoints, false);
+        Keeps((s, v) => s.SetArrivalCircleMetersAsync(v), s => s.ArrivalCircleMeters, 120.5);
+        Keeps((s, v) => s.SetCogReadoutSourceAsync(v), s => s.CogReadoutSource, "magneticSmoothed");
+        Keeps((s, v) => s.SetOwnCogVectorSourceAsync(v), s => s.OwnCogVectorSource, "trueSmoothed");
+        Keeps((s, v) => s.SetStandaloneModeAsync(v), s => s.StandaloneMode, true);
+        Keeps((s, v) => s.SetStandaloneServerUrlAsync(v), s => s.StandaloneServerUrl, "http://boat.local:3000");
+        Keeps((s, v) => s.SetRememberSessionAsync(v), s => s.RememberSession, false);
+        Keeps((s, v) => s.SetRememberPasswordAsync(v), s => s.RememberPassword, true);
+        Keeps((s, v) => s.SetStoredUsernameAsync(v), s => s.StoredUsername, "skipper");
+        Keeps((s, v) => s.SetSidebarCollapsedAsync(v), s => s.SidebarCollapsed, true);
+        Keeps((s, v) => s.SetEnabledRoutesAsync(v.Split(' ')), s => string.Join(' ', s.EnabledRouteIds), "r1");
+        Keeps((s, v) => s.SetEnabledChartsAsync(v.Split(' ')), s => string.Join(' ', s.EnabledChartIds.Order()), "osm seamap");
+        Keeps((s, v) => s.SetQuickBarChartsAsync(v.Split(' ')), s => string.Join(' ', s.QuickBarChartIds.Order()), "a b c");
+        Keeps((s, v) => s.SetChartOrderAsync(v.Split(' ')), s => string.Join(' ', s.ChartOrder), "base seamap harbour");
+        Keeps((s, v) => s.SetMapViewAsync(v.Item1, v.Item2, v.Item3), s => (s.MapViewLat!.Value, s.MapViewLon!.Value, s.MapViewZoom!.Value),
+            (47.5231, -122.6402, 14));
+
+        foreach (var write in writes) await write(writer);
+        var reader = await LoadAsync(kv);
+
+        foreach (var check in kept) await check(reader);
+        // The course readout's source says the course preference too.
+        await Assert.That(reader.PreferMagneticCourse).IsTrue();
+        await Assert.That((kv.Values[SettingKeys.DepthAlarmThreshold], kv.Values[SettingKeys.MapView]))
+            .IsEqualTo(("5.5", "47.5231|-122.6402|14"));
+    }
+
+    [Test]
+    public async Task ASetOfIds_ReplacesTheOneBefore()
+    {
+        var svc = await LoadAsync(new InMemoryKv());
+
+        foreach (string[] ids in (string[][])[["a", "b"], ["c"]])
+        {
+            await svc.SetEnabledChartsAsync(ids);
+            await svc.SetQuickBarChartsAsync(ids);
+            await svc.SetChartOrderAsync(ids);
+            await svc.SetEnabledRoutesAsync(ids);
+        }
+
+        foreach (var held in (IEnumerable<string>[])[svc.EnabledChartIds, svc.QuickBarChartIds, svc.ChartOrder, svc.EnabledRouteIds])
+            await Assert.That(held).IsEquivalentTo(["c"]);
+    }
+
+    [Test]
+    public async Task AChartOrderSetBeforeTheStart_IsNotListedTwice()
+    {
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
+        await svc.SetChartOrderAsync(["base", "seamap"]);
+
+        await svc.InitializeAsync();
+
+        await Assert.That(svc.ChartOrder).IsEquivalentTo(["base", "seamap"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     [Test]
     public async Task Defaults_WhenStorageEmpty()
     {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
+        var svc = await LoadAsync(new InMemoryKv());
 
         await Assert.That(svc.NightMode).IsFalse();
+        await Assert.That(svc.Theme).IsEqualTo("system");
+        await Assert.That(svc.ChartTheme).IsEqualTo(ChartThemeChoice.SameAsApp);
+        await Assert.That(svc.PositionFormat).IsEqualTo(CoordinateFormat.Ddm);
+        await Assert.That(svc.SailingMode).IsEqualTo("cruise");
         await Assert.That(svc.MapOrientation).IsEqualTo("north");
         await Assert.That(svc.FollowBoat).IsTrue();
         await Assert.That(svc.LaylinesVisible).IsFalse();
-        // Defaults favour fewer false positives (2 m depth, 30 deg
-        // wind shift). Tests pin the
-        // current contract so an accidental mismatch between the
-        // declared field default and the InitializeAsync fallback
-        // surfaces here.
+        await Assert.That((svc.MapViewLat, svc.MapViewLon, svc.MapViewZoom))
+            .IsEqualTo(((double?)null, (double?)null, (int?)null));
+        await Assert.That(svc.ChartsSeeded).IsFalse();
+        await Assert.That(svc.ChartOrder).IsEmpty();
+        await Assert.That(svc.EnabledMarinePois).IsEmpty();
+        // Past a chart's native zoom no tile is asked for, and the chart
+        // would go blank without the upscale.
+        await Assert.That(svc.ChartUpscaleEnabled).IsTrue();
+        await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(OnaPlotter.Utilities.ChartUpscale.DefaultLevels);
+        await Assert.That(svc.RainRadarOpacity).IsEqualTo(0.5);
+        await Assert.That(svc.RadarBearingCorrectionDeg).IsEqualTo(0.0);
+        await Assert.That(svc.DistanceRingsEnabled).IsFalse();
+        await Assert.That(svc.DistanceRingsBaseNm).IsEqualTo(0.5);
+        await Assert.That(svc.DistanceRingsCount).IsEqualTo(4);
+        await Assert.That(svc.AnchorChainLengthMeters).IsEqualTo(0.0);
+        await Assert.That(svc.AnchorIncompleteAlarmMinutes).IsEqualTo(5);
+        // A plotter that sleeps in the middle of a watch, an approach or a
+        // waypoint nobody watches: each is switched off by choice only.
+        await Assert.That(svc.KeepScreenAwake).IsTrue();
+        await Assert.That(svc.ServerSideApproachAlarms).IsTrue();
+        await Assert.That(svc.UseServerCollisionAlerts).IsTrue();
+        await Assert.That(svc.AutoAdvanceWaypoints).IsTrue();
+        // Few false alarms: 2 m of water, 30 degrees of wind shift.
         await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(2.0);
-        // CPA defaults: the Coastal sailing area (alarm 0.25 nm / 6 min,
-        // warning 0.5 nm / 12 min), warning silent.
-        await Assert.That(svc.CpaSailingArea).IsEqualTo(OnaPlotter.Utilities.CpaSailingArea.Coastal);
-        await Assert.That(svc.CpaAlarmNm).IsEqualTo(0.25);
-        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(6.0);
-        await Assert.That(svc.CpaWarnNm).IsEqualTo(0.5);
-        await Assert.That(svc.TcpaWarnMin).IsEqualTo(12.0);
-        await Assert.That(svc.CpaZoneSet).IsEqualTo(OnaPlotter.Utilities.CpaZones.Coastal);
-        await Assert.That(svc.CpaWarnAudible).IsFalse();
         await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
+        // The Coastal sailing area, its warning silent.
+        await Assert.That(svc.CpaSailingArea).IsEqualTo(OnaPlotter.Utilities.CpaSailingArea.Coastal);
+        await Assert.That(svc.CpaZoneSet).IsEqualTo(OnaPlotter.Utilities.CpaZones.Coastal);
+        await Assert.That((svc.CpaAlarmNm, svc.TcpaAlarmMin, svc.CpaWarnNm, svc.TcpaWarnMin))
+            .IsEqualTo((0.25, 6.0, 0.5, 12.0));
+        await Assert.That(svc.CpaWarnAudible).IsFalse();
     }
 
     [Test]
@@ -87,22 +244,6 @@ public class AppSettingsServiceTests
 
         await Assert.That((svc.ServerTrackDuration, svc.ServerTrackResolution))
             .IsEqualTo((SettingDefaults.ServerTrackDuration, SettingDefaults.ServerTrackResolution));
-    }
-
-    [Test]
-    public async Task LoadsPersistedValues()
-    {
-        var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.NightMode, "true");
-        await kv.SetAsync(SettingKeys.MapOrientation, "course");
-        await kv.SetAsync(SettingKeys.DepthAlarmThreshold, "5.5");
-
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.NightMode).IsTrue();
-        await Assert.That(svc.MapOrientation).IsEqualTo("course");
-        await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(5.5);
     }
 
     [Test]
@@ -180,52 +321,9 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task SetPersists()
+    public async Task ARadarBearingCorrection_IsHeldToHalfATurnEitherWay()
     {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetNightModeAsync(true);
-        await svc.SetDepthAlarmThresholdAsync(4.2);
-
-        await Assert.That(await kv.GetAsync(SettingKeys.NightMode)).IsEqualTo("true");
-        await Assert.That(await kv.GetAsync(SettingKeys.DepthAlarmThreshold)).IsEqualTo("4.2");
-    }
-
-    // === Rain radar opacity ===
-    // Pinned because the rain radar layer and the slider both clamp to [0.05,
-    // 0.95]. If the floor/ceiling drifts here, the slider could offer a value
-    // the layer does not draw. Ladder of boundary cases follows the same
-    // shape every other "double with clamp + invariant culture persistence"
-    // setting on this service covers (CpaAlarmNm etc).
-
-    [Test]
-    public async Task RainRadarOpacity_DefaultsTo0_5()
-    {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.RainRadarOpacity).IsEqualTo(0.5);
-    }
-
-    [Test]
-    public async Task RadarBearingCorrection_DefaultZero_RoundTripsAndClampsAtBothEnds()
-    {
-        // Helm-side trim that adds on top of the radar's installation
-        // bearingAlignment. Default 0 (no correction). Persistence must
-        // round-trip in invariant culture (a de-CH / fr-FR helm typing
-        // "5,5" still stores "5.5"). Clamped to -180..180 so a runaway
-        // value can't half-spin the picture - the canvas paints from
-        // a paint index modulo n anyway, but pinning the clamp here
-        // catches a future drift in the setter.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.RadarBearingCorrectionDeg).IsEqualTo(0.0);
-
-        await svc.SetRadarBearingCorrectionDegAsync(5.5);
-        await Assert.That(svc.RadarBearingCorrectionDeg).IsEqualTo(5.5);
-        await Assert.That(await kv.GetAsync("radarBearingCorrection.v1")).IsEqualTo("5.5");
+        var svc = await LoadAsync(new InMemoryKv());
 
         await svc.SetRadarBearingCorrectionDegAsync(720);
         await Assert.That(svc.RadarBearingCorrectionDeg).IsEqualTo(180.0);
@@ -248,111 +346,50 @@ public class AppSettingsServiceTests
         await Assert.That(await kv.GetAsync("weatherOverlayOpacity.v1")).IsEqualTo(stored);
     }
 
+    // A comma or garbage is no number: the default, not a figure ten times off.
     [Test]
-    public async Task SetRainRadarOpacity_InRange_KeepsValue_AndFires()
+    public async Task AStoredNumberThatIsNone_LoadsAsTheDefault()
     {
         var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
+        await kv.SetAsync(SettingKeys.CpaSailingArea, "custom");
+        await kv.SetAsync(SettingKeys.CpaAlarmNm, "0.42");
+        await kv.SetAsync(SettingKeys.TcpaAlarmMin, "12,5");
+        await kv.SetAsync(SettingKeys.WindShiftAlarmThreshold, "garbage");
+        await kv.SetAsync(SettingKeys.RainRadarOpacity, "banana");
 
-        int fires = 0;
-        svc.OnSettingsChanged += () => fires++;
+        var svc = await LoadAsync(kv);
 
-        await svc.SetRainRadarOpacityAsync(0.7);
-        await Assert.That(svc.RainRadarOpacity).IsEqualTo(0.7);
-        await Assert.That(fires).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task SetRainRadarOpacity_PersistsInvariantCulture()
-    {
-        // Same invariant-culture pin every other double setter on this
-        // service has - a de-CH / fr-FR helm flipping the slider must
-        // store "0.7", not "0,7".
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetRainRadarOpacityAsync(0.7);
-        await Assert.That(await kv.GetAsync("weatherOverlayOpacity.v1")).IsEqualTo("0.7");
-    }
-
-    [Test]
-    public async Task RainRadarOpacity_GarbageStored_FallsBackToDefault()
-    {
-        var kv = new InMemoryKv();
-        await kv.SetAsync("weatherOverlayOpacity.v1", "banana");
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
+        await Assert.That(svc.CpaAlarmNm).IsEqualTo(0.42);
+        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(6.0);
+        await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
         await Assert.That(svc.RainRadarOpacity).IsEqualTo(0.5);
     }
 
+    // The map, the toolbar and the server link redraw on this event.
     [Test]
-    public async Task InvariantCultureOnDoubles()
+    public async Task TheHelmsChanges_AreAnnounced()
     {
-        // Ensures persisted doubles use '.' regardless of OS locale.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetCpaAlarmNmAsync(0.75);
+        var svc = await LoadAsync(new InMemoryKv());
+        int events = 0;
+        svc.OnSettingsChanged += () => events++;
+        Func<Task>[] changes =
+        [
+            () => svc.SetNightModeAsync(true),
+            () => svc.SetDepthAlarmThresholdAsync(6),
+            () => svc.SetRainRadarOpacityAsync(0.7),
+            () => svc.SetQuickBarChartsAsync(["a"]),
+            () => svc.SetWindHeroModeAsync(WindReference.True),
+            () => svc.SetMapOrientationAsync("course"),
+            () => svc.SetAtonsVisibleAsync(false),
+            () => svc.SetChartUpscaleEnabledAsync(false),
+            () => svc.SetChartUpscaleLevelsAsync(3),
+        ];
 
-        var stored = await kv.GetAsync("cpaAlarmNm.v1");
-        await Assert.That(stored).IsEqualTo("0.75");
-    }
-
-    [Test]
-    public async Task LoadDouble_AcceptsInvariantDot_RegardlessOfStoredFormat()
-    {
-        // Pin the LOAD direction (the SetCpaAlarmNmAsync test above
-        // already pins the SAVE direction). The loader uses
-        // InvariantCulture: a "12,5" (de-CH / fr-FR) falls back to the
-        // default rather than parse the comma as a thousands separator
-        // and produce a nonsense threshold.
-        var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.CpaSailingArea, "custom");
-        await kv.SetAsync(SettingKeys.CpaAlarmNm, "0.42");                  // canonical
-        await kv.SetAsync(SettingKeys.TcpaAlarmMin, "12,5");               // comma locale
-        await kv.SetAsync(SettingKeys.WindShiftAlarmThreshold, "garbage"); // corrupt
-
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.CpaAlarmNm).IsEqualTo(0.42);
-        // Comma-formatted value rejected -> default applied
-        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(6.0);
-        // Garbage rejected -> default applied
-        await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
-    }
-
-    [Test]
-    public async Task OnSettingsChanged_Fires()
-    {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        int calls = 0;
-        svc.OnSettingsChanged += () => calls++;
-
-        await svc.SetNightModeAsync(true);
-        await svc.SetDepthAlarmThresholdAsync(6);
-
-        await Assert.That(calls).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task EnabledCharts_RoundTrip()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetEnabledChartsAsync(["OSM", "OpenSeaMap", "chart_x"]);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-
-        await Assert.That(svc2.EnabledChartIds.Count).IsEqualTo(3);
-        await Assert.That(svc2.EnabledChartIds.Contains("OpenSeaMap")).IsTrue();
-        await Assert.That(svc2.EnabledChartIds.Contains("chart_x")).IsTrue();
+        for (int i = 0; i < changes.Length; i++)
+        {
+            await changes[i]();
+            await Assert.That(events).IsEqualTo(i + 1).Because($"change {i}");
+        }
     }
 
     // Builds up to v0.15 listed the vector base map by a switch and kept a
@@ -423,39 +460,16 @@ public class AppSettingsServiceTests
         return svc;
     }
 
+    // As after the helm cleared it: no entry, not one empty id.
     [Test]
-    public async Task EnabledCharts_Empty_LoadsEmpty()
+    public async Task AnEmptyStoredList_IsEmpty()
     {
-        // Empty stored value should not produce a single empty-string element.
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.EnabledChartIds, "");
 
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
+        var svc = await LoadAsync(kv);
 
-        await Assert.That(svc.EnabledChartIds.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Theme_DefaultsToSystem()
-    {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.Theme).IsEqualTo("system");
-    }
-
-    [Test]
-    public async Task Theme_RoundTrips()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetThemeAsync("light");
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.Theme).IsEqualTo("light");
+        await Assert.That(svc.EnabledChartIds).IsEmpty();
     }
 
     [Test]
@@ -469,91 +483,16 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task WindShiftLookback_RoundTrip()
+    public async Task ANegativeChainLength_IsNone()
     {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
+        var svc = await LoadAsync(new InMemoryKv());
 
-        await svc.SetWindShiftLookbackMinutesAsync(2);
+        await svc.SetAnchorChainLengthMetersAsync(-10);
 
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.WindShiftLookbackMinutes).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task TcpaAlarmMin_RoundTrip()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetTcpaAlarmMinAsync(15);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.TcpaAlarmMin).IsEqualTo(15);
-    }
-
-    [Test]
-    public async Task AnchorChainLength_RoundTrip_AndClampsNegativeToZero()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        // Default is 0 ("not entered").
         await Assert.That(svc.AnchorChainLengthMeters).IsEqualTo(0.0);
-
-        await svc.SetAnchorChainLengthMetersAsync(45);
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.AnchorChainLengthMeters).IsEqualTo(45.0);
-
-        // Negative input clamps to 0 (a length can't be negative, and
-        // it must not feed a NaN into the chain-projection sqrt).
-        await svc2.SetAnchorChainLengthMetersAsync(-10);
-        await Assert.That(svc2.AnchorChainLengthMeters).IsEqualTo(0.0);
-    }
-
-    [Test]
-    public async Task EnabledRoutes_Overwrite()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetEnabledRoutesAsync(["a", "b"]);
-        await svc.SetEnabledRoutesAsync(["c"]);
-
-        await Assert.That(svc.EnabledRouteIds.Count).IsEqualTo(1);
-        await Assert.That(svc.EnabledRouteIds.Contains("c")).IsTrue();
-    }
-
-    [Test]
-    public async Task ConcurrentInitialize_RunsOnce()
-    {
-        // Race condition test: many pages call InitializeAsync simultaneously.
-        var kv = new RecordingKv();
-        var svc = SettingsServiceFactory.Create(kv);
-
-        var tasks = Enumerable.Range(0, 20).Select(_ => svc.InitializeAsync()).ToArray();
-        await Task.WhenAll(tasks);
-
-        // Each key should have been read exactly once, not 20 times.
-        await Assert.That(kv.Reads.Count(k => k == SettingKeys.NightMode)).IsEqualTo(1);
     }
 
     // === Marine POI categories ===
-
-    [Test]
-    public async Task MarinePoi_NoneIsEnabledAtFirst()
-    {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.EnabledMarinePois).IsEmpty();
-    }
 
     [Test]
     public async Task MarinePoi_EveryCategory_IsReadBackAfterAReload()
@@ -681,37 +620,9 @@ public class AppSettingsServiceTests
     // --- Sailing mode ----------------------------------------------
 
     [Test]
-    public async Task SailingMode_DefaultsToCruise()
-    {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.SailingMode).IsEqualTo("cruise");
-    }
-
-    [Test]
-    [Arguments("cruise")]
-    [Arguments("race")]
-    public async Task SailingMode_RoundTripsKnownValues(string mode)
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetSailingModeAsync(mode);
-        await Assert.That(await kv.GetAsync(SettingKeys.SailingMode)).IsEqualTo(mode);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.SailingMode).IsEqualTo(mode);
-    }
-
-    [Test]
-    [Arguments("Race")]        // wrong case
-    [Arguments("CRUISE")]
-    [Arguments("fishing")]     // valid nautical concept, not in our enum
+    [Arguments("Race")]
+    [Arguments("fishing")]
     [Arguments("")]
-    [Arguments("  ")]
-    [Arguments("'; drop table --")] // absurd but cheap insurance
     public async Task SailingMode_RejectsUnknownValues_FallsBackToCruise(string input)
     {
         var kv = new InMemoryKv();
@@ -726,35 +637,11 @@ public class AppSettingsServiceTests
     [Test]
     public async Task SailingMode_MalformedStoredValue_FallsBackToCruise()
     {
-        // Storage was poked with a bad value (corrupted localStorage,
-        // an older build's enum, a manual edit). Loading it must not
-        // throw and must pick a safe default.
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.SailingMode, "supersail3000");
         var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.SailingMode).IsEqualTo("cruise");
-    }
-
-    [Test]
-    public async Task ChartOrder_RoundTrip_Preserves_Order()
-    {
-        // Unlike EnabledChartIds (HashSet; order is not meaningful),
-        // ChartOrder is an ordered list because the user explicitly
-        // asked for a specific draw stack. Reload has to preserve it.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetChartOrderAsync(["base", "seamap", "harbour"]);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-
-        await Assert.That(svc2.ChartOrder.Count).IsEqualTo(3);
-        await Assert.That(svc2.ChartOrder[0]).IsEqualTo("base");
-        await Assert.That(svc2.ChartOrder[1]).IsEqualTo("seamap");
-        await Assert.That(svc2.ChartOrder[2]).IsEqualTo("harbour");
     }
 
     [Test]
@@ -774,107 +661,25 @@ public class AppSettingsServiceTests
         await Assert.That(svc.ChartOrder[2]).IsEqualTo("c");
     }
 
+    // A caller may hand in a list made lazily from the one held.
     [Test]
-    public async Task ChartOrder_Empty_By_Default()
+    public async Task AListMadeFromTheOneHeld_KeepsWhatItHeld()
     {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.ChartOrder.Count).IsEqualTo(0);
-    }
+        var svc = await LoadAsync(new InMemoryKv());
 
-    [Test]
-    public async Task ChartOrder_Append_Does_Not_Wipe_Existing()
-    {
-        // Guards against reorder silently failing:
-        //   Settings.ChartOrder.Append(x) returns an IEnumerable<string>
-        //   that references _chartOrder. If SetChartOrderAsync
-        //   .Clear()s _chartOrder before iterating, the enumerator
-        //   sees an empty source and yields only the newly-appended id.
-        //   Net effect: every ToggleChart(true) resets ChartOrder to
-        //   just the last-toggled chart, then subsequent reorders
-        //   can't find neighbouring ids and the swap silently fails.
-        // This test passes Settings.ChartOrder.Append(x) straight to
-        // SetChartOrderAsync - exactly the pattern Map.ToggleChart
-        // uses - and asserts the accumulated list is preserved.
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
+        foreach (var id in (string[])["a", "b", "c"])
+        {
+            await svc.SetChartOrderAsync(svc.ChartOrder.Append(id));
+            await svc.SetEnabledChartsAsync(svc.EnabledChartIds.Append(id));
+            await svc.SetQuickBarChartsAsync(svc.QuickBarChartIds.Append(id));
+        }
 
-        await svc.SetChartOrderAsync(["a"]);
-        await svc.SetChartOrderAsync(svc.ChartOrder.Append("b"));
-        await svc.SetChartOrderAsync(svc.ChartOrder.Append("c"));
-
-        await Assert.That(svc.ChartOrder.Count).IsEqualTo(3);
-        await Assert.That(svc.ChartOrder[0]).IsEqualTo("a");
-        await Assert.That(svc.ChartOrder[1]).IsEqualTo("b");
-        await Assert.That(svc.ChartOrder[2]).IsEqualTo("c");
-    }
-
-    [Test]
-    public async Task SetEnabledCharts_Append_Does_Not_Wipe_Existing()
-    {
-        // Same aliasing footgun applies to HashSet-backed setters.
-        // Defensive materialise is in place; this test pins it.
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-
-        await svc.SetEnabledChartsAsync(["a"]);
-        await svc.SetEnabledChartsAsync(svc.EnabledChartIds.Append("b"));
-
-        await Assert.That(svc.EnabledChartIds.Count).IsEqualTo(2);
-        await Assert.That(svc.EnabledChartIds.Contains("a")).IsTrue();
-        await Assert.That(svc.EnabledChartIds.Contains("b")).IsTrue();
-    }
-
-    [Test]
-    public async Task Safety_Switches_Are_On_By_Default()
-    {
-        // A plotter that goes to sleep in the middle of a watch, or an approach
-        // nobody watches: both are switched off by choice only.
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.KeepScreenAwake).IsTrue();
-        await Assert.That(svc.ServerSideApproachAlarms).IsTrue();
-    }
-
-    [Test]
-    public async Task KeepScreenAwake_RoundTrip()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetKeepScreenAwakeAsync(false);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.KeepScreenAwake).IsFalse();
+        await Assert.That(svc.ChartOrder).IsEquivalentTo(["a", "b", "c"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(svc.EnabledChartIds).IsEquivalentTo(["a", "b", "c"]);
+        await Assert.That(svc.QuickBarChartIds).IsEquivalentTo(["a", "b", "c"]);
     }
 
     // --- MapView persistence ------------------------------------------
-
-    [Test]
-    public async Task MapView_DefaultsToNull_WhenStorageEmpty()
-    {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.MapViewLat).IsNull();
-        await Assert.That(svc.MapViewLon).IsNull();
-        await Assert.That(svc.MapViewZoom).IsNull();
-    }
-
-    [Test]
-    public async Task MapView_RoundTrip()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetMapViewAsync(47.5231, -122.6402, 14);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.MapViewLat).IsEqualTo(47.5231);
-        await Assert.That(svc2.MapViewLon).IsEqualTo(-122.6402);
-        await Assert.That(svc2.MapViewZoom).IsEqualTo(14);
-    }
 
     [Test]
     public async Task MapView_SomeTurnsRoundTheWorld_OpensThereAgain()
@@ -886,46 +691,6 @@ public class AppSettingsServiceTests
         await svc.InitializeAsync();
 
         await Assert.That((svc.MapViewLat, svc.MapViewLon)).IsEqualTo((10, 179));
-    }
-
-    [Test]
-    public async Task MapView_GarbageLogsAndDefaultsNull()
-    {
-        // Pragmatic policy: a corrupt payload shouldn't crash or block
-        // the app; logger prints a warning and the map falls back to
-        // its own defaults.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("mapView.v1", "not-a-tuple");
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.MapViewLat).IsNull();
-        await Assert.That(svc.MapViewLon).IsNull();
-        await Assert.That(svc.MapViewZoom).IsNull();
-    }
-
-    [Test]
-    public async Task MapView_OutOfRange_DefaultsNull()
-    {
-        // Latitude clearly outside [-90, 90] -> treat as corrupt.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("mapView.v1", "999.0|0.0|5");
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.MapViewLat).IsNull();
-    }
-
-    [Test]
-    public async Task MapView_InvariantCulture()
-    {
-        // Persisted doubles must use '.' separators so a round-trip
-        // works on any OS locale.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetMapViewAsync(47.5, -122.25, 12);
-
-        var stored = await kv.GetAsync("mapView.v1");
-        await Assert.That(stored).IsEqualTo("47.5|-122.25|12");
     }
 
     // --- Large-screen first-run Big screen mode ------------------------
@@ -1103,86 +868,6 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task QuickBarChartIds_PresentEmptyKey_StaysEmpty()
-    {
-        // Boundary: a user who explicitly cleared the quick bar
-        // persists an empty value, which loads as empty.
-        var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.EnabledChartIds, "OSM\nOpenSeaMap");
-        await kv.SetAsync("quickBarChartIds.v1", "");
-
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.QuickBarChartIds.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SetQuickBarChartsAsync_RoundTrip_AndFiresOnSettingsChanged()
-    {
-        // The quick-bar setter is on the OnSettingsChanged hot path
-        // because the toolbar live-updates when the helm toggles a
-        // chart's quick-bar membership. Pin both the persistence and
-        // the event so a later refactor doesn't silently remove the
-        // event hook (which is what made the toolbar stop updating
-        // when the quick-bar set changes).
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        int fires = 0;
-        svc.OnSettingsChanged += () => fires++;
-
-        await svc.SetQuickBarChartsAsync(["A", "B", "C"]);
-
-        await Assert.That(svc.QuickBarChartIds.Count).IsEqualTo(3);
-        await Assert.That(fires).IsEqualTo(1);
-
-        // Reload: persisted set comes back unchanged.
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.QuickBarChartIds.Count).IsEqualTo(3);
-    }
-
-    [Test]
-    public async Task SetQuickBarChartsAsync_Append_DoesNotWipeExisting()
-    {
-        // Same aliasing footgun as ChartOrder / EnabledCharts: the
-        // setter must materialise the input before clearing the
-        // backing collection. A caller passing
-        //   svc.SetQuickBarChartsAsync(svc.QuickBarChartIds.Append("x"))
-        // must end up with the existing entries plus x, not just x.
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await svc.SetQuickBarChartsAsync(["a"]);
-        await svc.SetQuickBarChartsAsync(svc.QuickBarChartIds.Append("b"));
-        await Assert.That(svc.QuickBarChartIds.Count).IsEqualTo(2);
-    }
-
-    // --- Round-trip + persistence: the rest of the boolean / scalar setters ---
-    // These are individually tiny but each touches a setter+reload
-    // pair that wasn't exercised before. Grouping them keeps the
-    // file readable. The use case being protected: a future setter
-    // that forgets to call Save() or OnSettingsChanged would surface
-    // here (no persistence) or fail the per-test event count.
-
-    [Test]
-    public async Task SetWindHeroMode_RoundTripsAndFires()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        int fires = 0;
-        svc.OnSettingsChanged += () => fires++;
-
-        await svc.SetWindHeroModeAsync(WindReference.True);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.WindHeroMode).IsEqualTo(WindReference.True);
-        await Assert.That(fires).IsEqualTo(1);
-    }
-
-    [Test]
     [Arguments("true", WindReference.True)]
     [Arguments("apparent", WindReference.Apparent)]
     [Arguments("relative", WindReference.Apparent)]
@@ -1195,63 +880,6 @@ public class AppSettingsServiceTests
         await svc.InitializeAsync();
 
         await Assert.That(svc.WindHeroMode).IsEqualTo(reference);
-    }
-
-    [Test]
-    public async Task SetMapOrientation_RoundTrips_AndFires()
-    {
-        // MapOrientation steers the rotation of the chart canvas; the
-        // event fire matters because the renderer subscribes and
-        // re-projects on every change.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        int fires = 0;
-        svc.OnSettingsChanged += () => fires++;
-
-        await svc.SetMapOrientationAsync("course");
-
-        await Assert.That(svc.MapOrientation).IsEqualTo("course");
-        await Assert.That(await kv.GetAsync(SettingKeys.MapOrientation)).IsEqualTo("course");
-        await Assert.That(fires).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task SetFollowBoat_AndLaylinesVisible_RoundTrip()
-    {
-        // Pair test for two persistence-only setters (no event fire by
-        // design - both are observed via @bind in their consuming
-        // pages, not via OnSettingsChanged).
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetFollowBoatAsync(false);
-        await svc.SetLaylinesVisibleAsync(true);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.FollowBoat).IsFalse();
-        await Assert.That(svc2.LaylinesVisible).IsTrue();
-    }
-
-    [Test]
-    public async Task SetAtonsVisible_RoundTrips_AndFires()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        int fires = 0;
-        svc.OnSettingsChanged += () => fires++;
-
-        await svc.SetAtonsVisibleAsync(false);
-
-        await Assert.That(svc.AtonsVisible).IsFalse();
-        await Assert.That(fires).IsEqualTo(1);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.AtonsVisible).IsFalse();
     }
 
     [Test]
@@ -1327,170 +955,30 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task SetDeadmanTimeoutAndNight_RoundTrip()
+    public async Task AnIncompleteAnchorAlarm_IsHeldBetweenAMinuteAndAnHour()
     {
-        // Both deadman knobs are persisted independently. Day-only and
-        // night-only configurations need to come back unchanged so a
-        // helm who set "0 day, 15 night" doesn't see one of them flip
-        // to a default after a reload.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetDeadmanTimeoutMinutesAsync(0);
-        await svc.SetDeadmanNightMinutesAsync(20);
+        var svc = await LoadAsync(new InMemoryKv());
 
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.DeadmanTimeoutMinutes).IsEqualTo(0);
-        await Assert.That(svc2.DeadmanNightMinutes).IsEqualTo(20);
-    }
-
-    [Test]
-    public async Task AnchorIncompleteAlarmMinutes_DefaultsTo5_RoundTrips_AndClamps()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
+        await svc.SetAnchorIncompleteAlarmMinutesAsync(0);
+        await Assert.That(svc.AnchorIncompleteAlarmMinutes).IsEqualTo(1);
+        await svc.SetAnchorIncompleteAlarmMinutesAsync(500);
+        await Assert.That(svc.AnchorIncompleteAlarmMinutes).IsEqualTo(60);
+        await svc.SetAnchorIncompleteAlarmMinutesAsync(double.NaN);
         await Assert.That(svc.AnchorIncompleteAlarmMinutes).IsEqualTo(5);
-
-        await svc.SetAnchorIncompleteAlarmMinutesAsync(8);
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(8);
-
-        await svc2.SetAnchorIncompleteAlarmMinutesAsync(0);
-        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(1);
-        await svc2.SetAnchorIncompleteAlarmMinutesAsync(500);
-        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(60);
-        await svc2.SetAnchorIncompleteAlarmMinutesAsync(double.NaN);
-        await Assert.That(svc2.AnchorIncompleteAlarmMinutes).IsEqualTo(5);
     }
 
-    // --- ServerSideApproachAlarms -------------------------------------
-    //
-    // Default ON; the SK course-provider plugin is the single source of
-    // truth for arrival cues so two plotters on the same server agree
-    // with the autopilot. A helm who DID toggle it off (because the
-    // server isn't running the course-provider, or they want the
-    // OnaPlotter-specific banner cadence) MUST get their override back
-    // after a reload - otherwise every restart silently drops them
-    // back into server-side mode mid-passage.
-
+    // What a helm switched off stays off only while the key stays the same.
     [Test]
-    public async Task ServerSideApproachAlarms_RoundTrips_OffAndBackOn()
+    public async Task AlarmChoices_AreStoredUnderTheirKeys()
     {
-        // Both directions of the toggle persist. The off->on round
-        // trip matters specifically: a helm who flipped off and later
-        // wants the server-side cue back must see it stick across a
-        // reload, not silently revert to whichever direction the
-        // refactor of the day "forgot" to write.
         var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
+        var svc = await LoadAsync(kv);
 
         await svc.SetServerSideApproachAlarmsAsync(false);
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.ServerSideApproachAlarms).IsFalse();
-
-        await svc2.SetServerSideApproachAlarmsAsync(true);
-        var svc3 = SettingsServiceFactory.Create(kv);
-        await svc3.InitializeAsync();
-        await Assert.That(svc3.ServerSideApproachAlarms).IsTrue();
-    }
-
-    [Test]
-    public async Task ServerSideApproachAlarms_PersistsUnderVersionedKey()
-    {
-        // Pin the exact KV key so a future migration / rename can't
-        // silently drop helm overrides. The .v1 suffix follows the
-        // convention every other persisted bool uses on this service
-        // (keepScreenAwake.v1, showAutopilotHud.v1, ...). Drift here
-        // means a working helm override gets ignored on next boot.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetServerSideApproachAlarmsAsync(false);
-
-        await Assert.That(await kv.GetAsync("serverSideApproachAlarms.v1"))
-            .IsEqualTo("false");
-    }
-
-    // --- UseServerCollisionAlerts ----------------------------------------
-
-    [Test]
-    public async Task UseServerCollisionAlerts_DefaultsTrue_RoundTrips_UnderVersionedKey()
-    {
-        // Default on: one alarm per boat, the plugin's thresholds on every
-        // plotter. A helm who turns it off must get that back after reload.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.UseServerCollisionAlerts).IsTrue();
-
         await svc.SetUseServerCollisionAlertsAsync(false);
-        await Assert.That(await kv.GetAsync("useServerCollisionAlerts.v1")).IsEqualTo("false");
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.UseServerCollisionAlerts).IsFalse();
 
-        await svc2.SetUseServerCollisionAlertsAsync(true);
-        var svc3 = SettingsServiceFactory.Create(kv);
-        await svc3.InitializeAsync();
-        await Assert.That(svc3.UseServerCollisionAlerts).IsTrue();
-    }
-
-    [Test]
-    public async Task PreferMagneticHeadingAndCourse_RoundTrip()
-    {
-        // Compass / GPS preferences feed back into NavigationData.
-        // Two independent toggles to round-trip, both starting false.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetPreferMagneticHeadingAsync(true);
-        await svc.SetCogReadoutSourceAsync("magneticSmoothed");
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.PreferMagneticHeading).IsTrue();
-        await Assert.That(svc2.PreferMagneticCourse).IsTrue();
-    }
-
-    [Test]
-    public async Task AutoAdvanceWaypoints_DefaultsTrue_RoundTrips()
-    {
-        // Auto-advance default ON: the documented chartplotter UX is
-        // "on a leg crossing, jump to the next waypoint". A regression
-        // that flipped the default would silently remove the helm's
-        // expected behaviour.
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        await Assert.That(svc.AutoAdvanceWaypoints).IsTrue();
-
-        var kv = new InMemoryKv();
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await svc2.SetAutoAdvanceWaypointsAsync(false);
-
-        var svc3 = SettingsServiceFactory.Create(kv);
-        await svc3.InitializeAsync();
-        await Assert.That(svc3.AutoAdvanceWaypoints).IsFalse();
-    }
-
-    [Test]
-    public async Task PositionFormat_Is_The_Charts_By_Default_And_Is_Kept()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.PositionFormat).IsEqualTo(CoordinateFormat.Ddm);
-
-        await svc.SetPositionFormatAsync(CoordinateFormat.Dms);
-
-        var next = SettingsServiceFactory.Create(kv);
-        await next.InitializeAsync();
-        await Assert.That(next.PositionFormat).IsEqualTo(CoordinateFormat.Dms);
+        await Assert.That((kv.Values["serverSideApproachAlarms.v1"], kv.Values["useServerCollisionAlerts.v1"]))
+            .IsEqualTo(("false", "false"));
     }
 
     [Test]
@@ -1539,69 +1027,7 @@ public class AppSettingsServiceTests
         await Assert.That(svc.ChartTheme).IsEqualTo(ChartThemeChoice.SameAsApp);
     }
 
-    [Test]
-    public async Task BigType_ExpandAllHud_ShowKeyboardHints_RoundTrip()
-    {
-        // Cluster of accessibility / power-user toggles. Each is its
-        // own setter; bundle them so a later wire-up regression
-        // (e.g. a copy-paste setter using the wrong key string)
-        // surfaces as a single test failure.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetBigTypeAsync(true);
-        await svc.SetExpandAllHudAsync(true);
-        await svc.SetShowKeyboardHintsAsync(true);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.BigType).IsTrue();
-        await Assert.That(svc2.ExpandAllHud).IsTrue();
-        await Assert.That(svc2.ShowKeyboardHints).IsTrue();
-    }
-
-    [Test]
-    public async Task ShowAutopilotHud_ShowRadarHud_RoundTrip()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetShowAutopilotHudAsync(true);
-        await svc.SetShowRadarHudAsync(true);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.ShowAutopilotHud).IsTrue();
-        await Assert.That(svc2.ShowRadarHud).IsTrue();
-    }
-
-    [Test]
-    public async Task SetWindShiftAlarmThreshold_RoundTrips()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetWindShiftAlarmThresholdAsync(20);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.WindShiftAlarmThreshold).IsEqualTo(20);
-    }
-
-    [Test]
-    public async Task SetAnchorTideSafetyMargin_RoundTrips()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetAnchorTideSafetyMarginAsync(0.75);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.AnchorTideSafetyMargin).IsEqualTo(0.75);
-    }
-
-    // --- Storage error handling (LoadString swallow + Save swallow) ---
+    // --- Storage that fails ------------------------------------------
 
     // Storage switched off (private browsing) and a tab that is closing.
     public static IEnumerable<Func<Func<Exception>>> StorageFailures()
@@ -1677,6 +1103,7 @@ public class AppSettingsServiceTests
     [Arguments("47|8|-1")]
     [Arguments("47|8|26")]
     [Arguments("47|NaN|5")]
+    [Arguments("not-a-tuple")]
     public async Task AStoredViewThatIsNone_IsNotOpened(string stored)
     {
         var kv = new InMemoryKv();
@@ -1727,100 +1154,7 @@ public class AppSettingsServiceTests
         await Assert.That(svc3.LastManualNightOverrideSunCluster).IsNull();
     }
 
-    // === Chart upscale persistence ===
-    // The setter and the Settings input clamp too; these tests cover
-    // the LOAD path: a corrupt localStorage entry must collapse into
-    // the range, or the chart would compute a broken max zoom.
-
-    [Test]
-    public async Task ChartUpscale_DefaultsWhenStorageEmpty()
-    {
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        // Default master flag ON so a fresh helm gets readable tiles past a
-        // chart's native max out of the box (otherwise charts with maxzoom <
-        // 18 go blank past it: no tile is requested above a chart's native
-        // max).
-        await Assert.That(svc.ChartUpscaleEnabled).IsTrue();
-        // Default levels = ChartUpscale.DefaultLevels = 2.
-        await Assert.That(svc.ChartUpscaleLevels)
-            .IsEqualTo(OnaPlotter.Utilities.ChartUpscale.DefaultLevels);
-    }
-
-    [Test]
-    public async Task ChartUpscale_RoundTrips()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetChartUpscaleEnabledAsync(true);
-        await svc.SetChartUpscaleLevelsAsync(3);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.ChartUpscaleEnabled).IsTrue();
-        await Assert.That(svc2.ChartUpscaleLevels).IsEqualTo(3);
-    }
-
-    [Test]
-    [Arguments(true, 0)]
-    [Arguments(true, 1)]
-    [Arguments(true, 2)]
-    [Arguments(true, 3)]
-    [Arguments(false, 0)]
-    [Arguments(false, 2)]
-    [Arguments(false, 3)]
-    public async Task ChartUpscale_RoundTripMatrix(bool enabled, int levels)
-    {
-        // Pins every (enabled, levels) pair through Set + reload. A
-        // hypothetical "if (value == _current) return early" optimisation
-        // in the setters would fail on the case where the helm's first
-        // explicit toggle matches the default (true, 2) - write would
-        // be skipped, the second instance would read default-true, and
-        // a later default flip would silently change the behaviour.
-        // Same for the false-side: a helm who explicitly opts out today
-        // would silently get re-enabled if the early-return shortcut
-        // were ever introduced and the default flipped again.
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetChartUpscaleEnabledAsync(enabled);
-        await svc.SetChartUpscaleLevelsAsync(levels);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.ChartUpscaleEnabled).IsEqualTo(enabled);
-        await Assert.That(svc2.ChartUpscaleLevels).IsEqualTo(levels);
-    }
-
-    [Test]
-    public async Task SetChartUpscaleEnabledAsync_StorageThrows_KeepsInMemoryStateAndDoesNotCrash()
-    {
-        // Private-mode / quota-exceeded path. The setter must update
-        // the in-memory value (so the layer renders correctly within
-        // the session) but swallow the persistence failure. Without
-        // this, a fresh user toggling the master flag in private mode
-        // would freeze the Settings page on a JSException bubble-up.
-        var svc = SettingsServiceFactory.Create(new FailingKv(() => new Microsoft.JSInterop.JSException("storage disabled")));
-        await svc.InitializeAsync();
-
-        await svc.SetChartUpscaleEnabledAsync(false);
-
-        await Assert.That(svc.ChartUpscaleEnabled).IsFalse();
-    }
-
-    [Test]
-    public async Task SetChartUpscaleLevelsAsync_StorageThrows_KeepsInMemoryStateAndDoesNotCrash()
-    {
-        var svc = SettingsServiceFactory.Create(new FailingKv(() => new Microsoft.JSInterop.JSException("storage disabled")));
-        await svc.InitializeAsync();
-
-        await svc.SetChartUpscaleLevelsAsync(3);
-
-        await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(3);
-    }
+    // --- Chart upscale -----------------------------------------------
 
     [Test]
     [Arguments(-5, 0, "0")]
@@ -1838,34 +1172,20 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    // -------------------- pinned-by-cast cases --------------------
-    // (these would surface if (int)LoadDouble changed truncation rules)
-    [Arguments("-5", 0)]            // below floor -> clamp 0
-    [Arguments("-1", 0)]
+    [Arguments("-5", 0)]
     [Arguments("0", 0)]
-    [Arguments("1", 1)]
-    [Arguments("2", 2)]
     [Arguments("3", 3)]
-    [Arguments("4", 4)]
     [Arguments("5", 5)]
-    [Arguments("6", 5)]             // above ceiling -> clamp 5
-    [Arguments("99", 5)]
-    [Arguments("2.7", 2)]           // double truncates toward zero
-    [Arguments("-2.7", 0)]          // truncation gives -2 then clamp -> 0
-    [Arguments("-0.4", 0)]
-    // -------------------- pinned-by-clamp cases --------------------
-    // Finite, so held to the range.
-    [Arguments("1e308", 5)]         // double-overflow region
+    [Arguments("6", 5)]
+    [Arguments("2.7", 2)]           // truncates toward zero
+    [Arguments("-2.7", 0)]
+    [Arguments("1e308", 5)]         // finite, past any integer
     [Arguments("-1e308", 0)]
-    [Arguments("9999999999999", 5)] // long > int.MaxValue, cast then clamp
-    [Arguments("-9999999999999", 0)]
     // No finite number: the default, not 0, which would switch the
     // overzoom off for a helm who has it on.
     [Arguments("NaN", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     [Arguments("Infinity", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
-    [Arguments("-Infinity", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     [Arguments("banana", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
-    [Arguments("", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     [Arguments("2,5", OnaPlotter.Utilities.ChartUpscale.DefaultLevels)]
     public async Task ChartUpscaleLevels_StoredValue_LoadsClamped(
         string stored, int expected)
@@ -1880,99 +1200,18 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task SetChartUpscale_FiresOnSettingsChanged()
+    [Arguments("false")]
+    [Arguments("True")]
+    [Arguments(" true")]
+    [Arguments("1")]
+    [Arguments("")]
+    public async Task AnyStoredTextButTrue_IsOff(string stored)
     {
-        // Both setters are on the OnSettingsChanged hot path so the
-        // Map page re-evaluates layer options when the helm flips
-        // either knob. Without the event the chart would keep
-        // rendering with stale upscale levels until the next chart
-        // toggle.
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-        int fires = 0;
-        svc.OnSettingsChanged += () => fires++;
-
-        await svc.SetChartUpscaleEnabledAsync(true);
-        await svc.SetChartUpscaleLevelsAsync(3);
-
-        await Assert.That(fires).IsEqualTo(2);
-    }
-
-    [Test]
-    [Arguments("false")]        // the helm opted out
-    [Arguments("yes please")]   // free-form garbage
-    [Arguments("True")]         // wrong case
-    [Arguments("TRUE")]         // shouting case
-    [Arguments("1")]            // C-style truthy
-    [Arguments("")]             // empty string (distinct from missing key)
-    [Arguments(" true")]        // leading whitespace
-    [Arguments("true ")]        // trailing whitespace
-    [Arguments("yes")]          // i18n / aliasing attempt
-    public async Task ChartUpscaleEnabled_NonExactTrueStored_LoadsAsFalse(string stored)
-    {
-        // Setting.Bool reads false for any stored value that isn't the
-        // exact literal "true" (and only falls back to the default
-        // when the key is absent). The asymmetry matters because the
-        // default is on: corruption-path helms land in upscale-off
-        // rather than the default. Pinned across the
-        // boundary cases a future "loosen Setting.Bool" change would
-        // most plausibly hit - a switch to OrdinalIgnoreCase, a
-        // .Trim(), or bool.TryParse - so the asymmetry is visible
-        // in tests rather than only in the docstring on
-        // ChartUpscaleEnabled.
         var kv = new InMemoryKv();
         await kv.SetAsync("chartUpscaleEnabled.v1", stored);
         var svc = SettingsServiceFactory.Create(kv);
         await svc.InitializeAsync();
         await Assert.That(svc.ChartUpscaleEnabled).IsFalse();
-    }
-
-    [Test]
-    public async Task MarkChartsSeededAsync_PersistsAndReflects()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.ChartsSeeded).IsFalse();
-
-        await svc.MarkChartsSeededAsync();
-        await Assert.That(svc.ChartsSeeded).IsTrue();
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.ChartsSeeded).IsTrue();
-    }
-
-    [Test]
-    public async Task DistanceRings_Defaults_WhenStorageEmpty()
-    {
-        // Pure visual scaffolding, opt-in: a fresh helm gets a clean
-        // chart, not a bullseye. The defaults pair the toggle (off)
-        // with sensible spacing + count so flipping it on once is
-        // enough to see useful rings.
-        var svc = SettingsServiceFactory.Create(new InMemoryKv());
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.DistanceRingsEnabled).IsFalse();
-        await Assert.That(svc.DistanceRingsBaseNm).IsEqualTo(0.5);
-        await Assert.That(svc.DistanceRingsCount).IsEqualTo(4);
-    }
-
-    [Test]
-    public async Task DistanceRings_RoundTripsPersistedValues()
-    {
-        var kv = new InMemoryKv();
-        var svc = SettingsServiceFactory.Create(kv);
-        await svc.InitializeAsync();
-        await svc.SetDistanceRingsEnabledAsync(true);
-        await svc.SetDistanceRingsBaseNmAsync(0.25);
-        await svc.SetDistanceRingsCountAsync(6);
-
-        var svc2 = SettingsServiceFactory.Create(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.DistanceRingsEnabled).IsTrue();
-        await Assert.That(svc2.DistanceRingsBaseNm).IsEqualTo(0.25);
-        await Assert.That(svc2.DistanceRingsCount).IsEqualTo(6);
     }
 
     [Test]

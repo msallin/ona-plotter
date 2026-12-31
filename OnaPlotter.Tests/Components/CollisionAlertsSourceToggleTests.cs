@@ -206,23 +206,15 @@ public class CollisionAlertsSourceToggleTests
             .EndsWith($" Sailing area: {name}.");
     }
 
+    // Off, no plugin, or a plugin that sends no status (0.10.1).
     [Test]
-    public async Task StatusText_NoPreset_NoSailingArea()
+    [Arguments(false, CollisionAlertsPresence.Active, CollisionAlertsPreset.Coastal)]
+    [Arguments(true, CollisionAlertsPresence.Absent, CollisionAlertsPreset.Coastal)]
+    [Arguments(true, CollisionAlertsPresence.Active, null)]
+    public async Task StatusText_NoSailingArea_WhereNoneApplies(
+        bool enabled, CollisionAlertsPresence presence, CollisionAlertsPreset? preset)
     {
-        // Plugin 0.10.1 sends no status heartbeat.
-        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Active,
-                CollisionAlertsQuiet.None, NoneOff))
-            .DoesNotContain("Sailing area");
-    }
-
-    [Test]
-    public async Task StatusText_OffOrAbsent_NoSailingArea()
-    {
-        await Assert.That(CollisionAlertsSourceToggle.StatusText(false, CollisionAlertsPresence.Active,
-                CollisionAlertsQuiet.None, NoneOff, CollisionAlertsPreset.Coastal))
-            .DoesNotContain("Sailing area");
-        await Assert.That(CollisionAlertsSourceToggle.StatusText(true, CollisionAlertsPresence.Absent,
-                CollisionAlertsQuiet.None, NoneOff, CollisionAlertsPreset.Coastal))
+        await Assert.That(CollisionAlertsSourceToggle.StatusText(enabled, presence, CollisionAlertsQuiet.None, NoneOff, preset))
             .DoesNotContain("Sailing area");
     }
 

@@ -41,7 +41,8 @@ internal sealed class DayRows
     /// day its share.</summary>
     public void AddStep(DateTime fromUtc, DateTime toUtc, double metres, bool isStationary)
     {
-        double metresPerSecond = toUtc > fromUtc ? metres / (toUtc - fromUtc).TotalSeconds : 0;
+        // Read only when a day starts within the step, which then takes time.
+        double metresPerSecond = metres / (toUtc - fromUtc).TotalSeconds;
         while (_nextStart < toUtc)
         {
             double before = (_nextStart - fromUtc).TotalSeconds * metresPerSecond;

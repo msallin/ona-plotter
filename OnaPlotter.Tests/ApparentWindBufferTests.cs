@@ -42,6 +42,8 @@ public sealed class ApparentWindBufferTests
         Sample(4);
         await Assert.That(Drawn(TimeSpan.FromSeconds(15)).SequenceEqual([5, 10, 15])).IsTrue();
         await Assert.That(Drawn(TimeSpan.FromSeconds(4))).IsEmpty();
+        // As many as may be drawn are all drawn.
+        await Assert.That(Drawn(Always, maxDots: 4).SequenceEqual([0, 5, 10, 15])).IsTrue();
     }
 
     [Test]
@@ -54,6 +56,11 @@ public sealed class ApparentWindBufferTests
         await Assert.That(_buffer[before.First].SpeedMs).IsEqualTo(719 * 5);
         await Assert.That(Drawn(Always).SequenceEqual(Enumerable.Range(700, 720).Select(i => i * 5.0))).IsTrue();
         await Assert.That(_buffer.Visible(Always, 1000).Edition).IsEqualTo(before.Edition);
+        // Also once the expired ones are shifted out of the list.
+        var newest = _buffer.Visible(TimeSpan.FromSeconds(5), 1000);
+        Sample(100);
+        await Assert.That(_buffer[newest.First].SpeedMs).IsEqualTo(1419 * 5);
+        await Assert.That(Drawn(Always).SequenceEqual(Enumerable.Range(800, 720).Select(i => i * 5.0))).IsTrue();
     }
 
     [Test]

@@ -5,25 +5,6 @@ namespace OnaPlotter.Tests;
 public class FormatTests
 {
     [Test]
-    public async Task Degrees_Null_ReturnsDashes()
-    {
-        await Assert.That(Format.Degrees(null)).IsEqualTo("--");
-    }
-
-    [Test]
-    public async Task Degrees_ConvertsAndWrapsNegative()
-    {
-        // -PI/2 rad = -90 deg -> wraps to 270
-        await Assert.That(Format.Degrees(-Math.PI / 2)).IsEqualTo("270");
-    }
-
-    [Test]
-    public async Task Degrees_RoundsToInteger()
-    {
-        await Assert.That(Format.Degrees(Math.PI)).IsEqualTo("180");
-    }
-
-    [Test]
     [Arguments(359.6, "0")]
     [Arguments(359.4, "359")]
     [Arguments(0.4, "0")]
@@ -32,6 +13,8 @@ public class FormatTests
     [Arguments(-0.0573, "0")]
     [Arguments(-359.6, "0")]
     [Arguments(-0.6, "359")]
+    [Arguments(-90.0, "270")]
+    [Arguments(180.0, "180")]
     public async Task Degrees_RoundsBeforeWrapping_NeverShows360(double degrees, string expected)
     {
         // A COG just under north must read 0, not 360, matching the AIS path.
@@ -42,7 +25,8 @@ public class FormatTests
     [Arguments(double.NaN)]
     [Arguments(double.PositiveInfinity)]
     [Arguments(double.NegativeInfinity)]
-    public async Task Degrees_NonFinite_ReturnsDashes(double rad)
+    [Arguments(null)]
+    public async Task Degrees_MissingOrNonFinite_ReturnsDashes(double? rad)
     {
         await Assert.That(Format.Degrees(rad)).IsEqualTo("--");
     }
@@ -68,22 +52,12 @@ public class FormatTests
     }
 
     [Test]
-    public async Task TimeToGo_Unknown_IsADash() =>
-        await Assert.That(Format.TimeToGo(null)).IsEqualTo("--");
-
-    [Test]
-    public async Task TimeToGo_UnderHour_MinutesSeconds()
-    {
-        // 5m30s = 330s
-        await Assert.That(Format.TimeToGo(330)).IsEqualTo("5m30s");
-    }
-
-    [Test]
-    public async Task TimeToGo_OverHour_HoursMinutes()
-    {
-        // 1h 30m 45s = 5445s
-        await Assert.That(Format.TimeToGo(5445)).IsEqualTo("1h30m");
-    }
+    [Arguments(null, "--")]
+    [Arguments(330.0, "5m30s")]
+    [Arguments(5445.0, "1h30m")]
+    [Arguments(3600.0, "1h00m")]
+    public async Task TimeToGo_IsInMinutes_ThenInHours(double? seconds, string expected) =>
+        await Assert.That(Format.TimeToGo(seconds)).IsEqualTo(expected);
 
     [Test]
     [Arguments(0.0, "xte-ok")]
@@ -108,22 +82,12 @@ public class FormatTests
     }
 
     [Test]
-    public async Task DepthClass_Under3_Danger()
-    {
-        await Assert.That(Format.DepthClass(2.5)).IsEqualTo("depth-danger");
-    }
-
-    [Test]
-    public async Task DepthClass_3to8_Warn()
-    {
-        await Assert.That(Format.DepthClass(5)).IsEqualTo("depth-warn");
-    }
-
-    [Test]
-    public async Task DepthClass_Over8_Ok()
-    {
-        await Assert.That(Format.DepthClass(20)).IsEqualTo("depth-ok");
-    }
+    [Arguments(null, "")]
+    [Arguments(2.5, "depth-danger")]
+    [Arguments(5.0, "depth-warn")]
+    [Arguments(20.0, "depth-ok")]
+    public async Task DepthClass_Bands(double? depth, string expected) =>
+        await Assert.That(Format.DepthClass(depth)).IsEqualTo(expected);
 
     [Test]
     [Arguments(null, false)]
@@ -162,18 +126,12 @@ public class FormatTests
     // - DateTimeLocalInput ---------------------------------------
 
     [Test]
-    public async Task DateTimeLocalInput_UsesInputFormatToTheMinute()
-    {
-        var t = new DateTime(2024, 6, 5, 7, 8, 59, DateTimeKind.Unspecified);
-        await Assert.That(Format.DateTimeLocalInput(t)).IsEqualTo("2024-06-05T07:08");
-    }
-
-    [Test]
-    public async Task DateTimeLocalInput_Boundaries()
-    {
-        await Assert.That(Format.DateTimeLocalInput(DateTime.MinValue)).IsEqualTo("0001-01-01T00:00");
-        await Assert.That(Format.DateTimeLocalInput(DateTime.MaxValue)).IsEqualTo("9999-12-31T23:59");
-    }
+    [Arguments("2024-06-05T07:08:59", "2024-06-05T07:08")]
+    [Arguments("0001-01-01T00:00:00", "0001-01-01T00:00")]
+    [Arguments("9999-12-31T23:59:59.9999999", "9999-12-31T23:59")]
+    public async Task DateTimeLocalInput_UsesInputFormatToTheMinute(string time, string expected) =>
+        await Assert.That(Format.DateTimeLocalInput(DateTime.Parse(time, System.Globalization.CultureInfo.InvariantCulture)))
+            .IsEqualTo(expected);
 
     // ETA is wall-clock local time: a helm reading "ETA 23:00" at 22:00
     // expects the same evening; past midnight the date prefix appears.

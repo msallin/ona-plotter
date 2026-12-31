@@ -39,6 +39,8 @@ public class ImportTextTests
     [Arguments("<?xml version=\"1.0\"?><gpx encoding=\"latin1\"/>")]
     [Arguments("<gpx><desc> encoding=\"latin1\"</desc></gpx>")]
     [Arguments("")]
+    // A control character of UTF-8 is no punctuation of windows-1252.
+    [Arguments("<gpx><desc>\u0085</desc></gpx>")]
     public async Task AnyOtherFile_IsReadAsUtf8(string head) =>
         await Assert.That(await ReadAsync(Encoding.UTF8.GetBytes(head + "Sète"))).IsEqualTo(head + "Sète");
 

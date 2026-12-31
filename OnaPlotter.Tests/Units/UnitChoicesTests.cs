@@ -16,6 +16,12 @@ public class UnitChoicesTests
     }
 
     [Test]
+    public async Task TheList_NamesEachChoice() =>
+        await Assert.That(UnitChoices.All.Select(c => c.Label)).IsEquivalentTo(
+            ["As the server", "Nautical, metric", "Nautical, feet (US)", "Nautical, feet (UK)", "Metric", "Imperial (US)", "Imperial (UK)"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
+    [Test]
     [Arguments(null)]
     [Arguments("")]
     [Arguments("furlongs")]

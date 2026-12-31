@@ -221,6 +221,64 @@ public class SailSteerLayoutTests
         await Assert.That(p.Left).IsGreaterThan(HdgPill.Right);
     }
 
+    /// <summary>A layline tick as it is drawn, round caps and all.</summary>
+    private static Box Tick(double screenDeg) => RayBox(Cx, Cy, screenDeg,
+        LaylineTickInnerR - LaylineTickWidth / 2, LaylineTickOuterR + LaylineTickWidth / 2, LaylineTickWidth / 2);
+
+    private static List<RingLabel> Downwind(double twd, double twa) => Place(new Angles(0, twd, twa, null, null), [], null);
+
+    /// <summary>Head to wind and dead downwind the marks crowd each other,
+    /// wherever on the dial that is.</summary>
+    [Test]
+    [Arguments(-180.0)]
+    [Arguments(-3.0)]
+    public async Task LaylineAndWindLabels_KeepOffTheDrawnTicks(double twa)
+    {
+        var failures = new List<string>();
+        for (int twd = 0; twd < 360; twd++)
+        {
+            var tacks = new Angles(0, twd, twa, null, null).Tacks!.Value;
+            foreach (var label in Downwind(twd, twa))
+            {
+                Box[] others = label.Face.Kind switch
+                {
+                    LabelKind.Starboard => [Tick(tacks.Port)],
+                    LabelKind.Port => [Tick(tacks.Starboard)],
+                    LabelKind.Twd => [Tick(tacks.Starboard), Tick(tacks.Port)],
+                    _ => [],
+                };
+                if (others.Any(o => label.Box.Intersects(o, ClearanceGap))) failures.Add($"TWD {twd}: {label.Face.Text}");
+            }
+        }
+
+        await Assert.That(failures).IsEmpty();
+    }
+
+    /// <summary>Dead downwind both tacks are on one tick, here down and to
+    /// the left: S stands beside it, no further than it takes, and P beside
+    /// S.</summary>
+    [Test]
+    public async Task DeadDownwind_SAndP_StandJustBesideTheSharedTick()
+    {
+        var labels = Downwind(37, -180);
+        var s = labels.Single(l => l.Face.Kind == LabelKind.Starboard).Box;
+        var p = labels.Single(l => l.Face.Kind == LabelKind.Port).Box;
+
+        await Assert.That(Tick(217).Left - s.Right).IsBetween(ClearanceGap, ClearanceGap + 0.02);
+        await Assert.That(p.Left - s.Right).IsBetween(ClearanceGap, ClearanceGap + 0.02);
+    }
+
+    /// <summary>The same up and to the right, where the labels end up above
+    /// the tick's outer end.</summary>
+    [Test]
+    public async Task DeadDownwind_SAndP_StandJustPastTheTicksEnd()
+    {
+        var labels = Downwind(224, -180);
+
+        await Assert.That(labels.Single(l => l.Face.Kind == LabelKind.Starboard).Y).IsEqualTo(98.15).Within(0.01);
+        await Assert.That(labels.Single(l => l.Face.Kind == LabelKind.Port).Y).IsEqualTo(99.59).Within(0.01);
+    }
+
     /// <summary>A wind direction that is off from heading + TWA, as two
     /// instruments give it. Besides every 15° of TWA it samples the two that
     /// put TWD on screen at ±40°, where it meets the top corner

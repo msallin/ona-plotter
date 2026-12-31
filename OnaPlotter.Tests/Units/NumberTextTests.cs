@@ -37,10 +37,19 @@ public class NumberTextTests
     [Arguments("Infinity")]
     // One and a half, or fifteen hundred.
     [Arguments("1,500")]
+    [Arguments("100,500")]
     [Arguments("-12,000")]
     [Arguments("1,234.5")]
     [Arguments("1,234,567")]
     [Arguments("1.234,5")]
     public async Task Refuses(string? text) =>
         await Assert.That(NumberText.TryParse(text, out _)).IsFalse();
+
+    [Test]
+    [Arguments("12,5", true)]
+    [Arguments(" -80,63417 ", true)]
+    [Arguments("x,5", false)]
+    [Arguments("5,x", false)]
+    public async Task ADecimalComma_HasDigitsOnBothSides(string text, bool isOne) =>
+        await Assert.That(NumberText.IsDecimalComma(text)).IsEqualTo(isOne);
 }

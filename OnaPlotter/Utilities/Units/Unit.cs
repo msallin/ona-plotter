@@ -38,7 +38,7 @@ public sealed class Unit
     public static readonly Unit InchesOfMercury = new("inHg", "inches of mercury", 3386.389, 2);
     public static readonly Unit MillimetersOfMercury = new("mmHg", "millimeters of mercury", 133.322387415, 0);
 
-    private static readonly string[] Fixed = ["F0", "F1", "F2", "F3"];
+    private static readonly string[] Fixed = ["F0", "F1", "F2"];
     private static readonly string[] Trimmed = ["0", "0.#", "0.##"];
 
     private readonly double _si;
@@ -86,7 +86,7 @@ public sealed class Unit
         return shown.ToString(Fixed[shown < 10 ? _decimalsBelowTen : _decimals], CultureInfo.InvariantCulture);
     }
 
-    /// <summary>The same with <paramref name="decimals"/> decimals, 0 to 3.</summary>
+    /// <summary>The same with <paramref name="decimals"/> decimals, 0 to 2.</summary>
     public string Text(double? si, int decimals) =>
         si is double v && double.IsFinite(v)
             ? FromSi(v).ToString(Fixed[decimals], CultureInfo.InvariantCulture)

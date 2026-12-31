@@ -69,6 +69,20 @@ public class UnitPreferencesTests
         rig.Client.Connect();
         await Assert.That(rig.Sut.Current).IsEqualTo(UnitSystem.NauticalMetric);
         await Assert.That(rig.Sut.State).IsEqualTo(ServerUnitsState.NotOffered);
+        // The units stay, what is known of the server changed.
+        await Assert.That(rig.Changes).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ConnectedAlreadyAtTheStart_ItAsks()
+    {
+        var rig = new Rig();
+        rig.Client.Connect();
+        int asked = rig.Asked;
+
+        await rig.Sut.StartAsync(default);
+
+        await Assert.That(rig.Asked).IsEqualTo(asked + 1);
     }
 
     [Test]

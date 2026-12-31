@@ -11,6 +11,7 @@ public class UnitDepthTests
     [Arguments(9.1f, "9.1", "29.8", "4.9")]
     [Arguments(3.048f, "3.0", "10.0", "1.6")]
     [Arguments(30.9f, "30.9", "101", "16.8")]
+    [Arguments(31f, "31", "101", "16.9")]
     [Arguments(31.4f, "31", "103", "17.1")]
     [Arguments(-0.3f, "-0.3", "-1.0", "-0.2")]
     [Arguments(0f, "0.0", "0.0", "0.0")]

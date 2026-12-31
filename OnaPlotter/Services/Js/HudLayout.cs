@@ -44,7 +44,7 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger, Action onBoxes, Tim
     // attached), for DisposeAsync.
     private IJSObjectReference? _module;
     private int _attachment;
-    private string _mapElementId = "";
+    private string _mapElementId = null!;
     private DotNetObjectReference<HudLayout>? _self;
     private bool _disposed;
     private readonly CancellationTokenSource _left = new();
