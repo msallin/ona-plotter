@@ -345,6 +345,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
             if (!had.TilesEqual(want)) StageTiles(chart, want);
             SetDescriptor(chart, want);
         }
+        // The same tiles are the drawn edition, with its newest credit.
+        if (chart.Drawn.TilesEqual(want)) chart.Drawn = want;
         // What was asked for last is what counts; only now: a call that threw
         // leaves the stalled edition waiting.
         chart.Stalled = null;
