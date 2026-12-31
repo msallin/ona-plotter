@@ -47,6 +47,9 @@ public class NameReaderTests
     [Arguments("Καματερό", null, null, "Kamatero", "Kamatero")]
     [Arguments("Κεντρικός Λιμένας", null, null, null, "Κεντρικός Λιμένας")]
     [Arguments("Local", " ", null, null, "Local")]
+    [Arguments("A / B / C", null, null, null, "A")]
+    // Nothing before the slash to take.
+    [Arguments(" / Kilo", null, null, null, " / Kilo")]
     public async Task A_Name_Is_The_Places_Own_In_Latin_Letters(string local, string? latin, string? english, string? international, string shown)
     {
         List<(string, object)> tags = [("class", "town"), ("name", local)];
@@ -239,6 +242,18 @@ public class NameReaderTests
         await Assert.That(InTile(names[1], Id)).IsEqualTo((500d, 50d));
     }
 
+    // The tile's side is the tile's; the margin past it is not.
+    [Test]
+    public async Task A_River_Along_A_Side_Of_The_Tile_Is_Named()
+    {
+        var names = Read(t => t.Layer("waterway", l => l
+            .Line([[0, 0, 0, 1000]], Named("West", "river"))
+            .Line([[4096, 0, 4096, 1000]], Named("East", "river"))
+            .Line([[-50, 0, -50, 1000]], Named("Beside", "river"))));
+
+        await Assert.That(names.Select(n => n.Text)).IsEquivalentTo(["West", "East"]);
+    }
+
     [Test]
     public async Task A_River_Without_Banks_On_The_Map_Is_A_Brook()
     {
@@ -417,6 +432,8 @@ public class NameReaderTests
         var child = Read(Town(2050, 6, "Kiel"), new TileId(9, 200, 161))[0];
         var other = Read(Town(1025, 2051, "Laboe"), new TileId(8, 100, 80))[0];
         var elsewhere = Read(Town(3000, 2051, "Kiel"), new TileId(8, 100, 80))[0];
+        var south = Read(Town(1025, 4000, "Kiel"), new TileId(8, 100, 80))[0];
+        await Assert.That(south.Key).IsNotEqualTo(parent.Key);
         await Assert.That(child.Key).IsEqualTo(parent.Key);
         await Assert.That(other.Key).IsNotEqualTo(parent.Key);
         await Assert.That(elsewhere.Key).IsNotEqualTo(parent.Key);
@@ -440,6 +457,72 @@ public class NameReaderTests
                 l.Points([1, 1], Named("Too many keys", "town"));
             }));
         await Assert.That(names.Select(n => n.Text)).IsEquivalentTo([longest, "Short", "Bay"]);
+    }
+
+    [Test]
+    public async Task The_Largest_Feature_And_Key_Table_There_May_Be_Are_Read()
+    {
+        static ProtoWriter Town() => new ProtoWriter().Packed(2, [0u, 0, 1, 1]).Varint(3, 1)
+            .Packed(4, [MvtWriter.Command(1, 1), 2, 2]);
+        // Padded with a field no reader knows.
+        byte[] feature = Town().Bytes(9, new byte[NameReader.MaxFeatureBytes - Town().Length - 3]).ToArray();
+        await Assert.That(feature.Length).IsEqualTo(NameReader.MaxFeatureBytes);
+
+        var names = Read(t => t
+            .Layer("place", l => l.Tag("class", "town").Tag("name", "Large").Message(feature))
+            .Layer("place", l =>
+            {
+                for (int i = 0; i < NameReader.MaxKeys - 2; i++) l.Tag("name:" + i, "x");
+                l.Points([1, 1], Named("Many keys", "town"));
+            }));
+
+        await Assert.That(names.Select(n => n.Text)).IsEquivalentTo(["Large", "Many keys"]);
+    }
+
+    // A key has its own meaning in each layer.
+    [Test]
+    public async Task The_Keys_Of_One_Layer_Mean_Nothing_In_The_Next()
+    {
+        var names = Read(t => t
+            .Layer("place", l => l.Points([1, 1], Named("First", "town", ("rank", 3))))
+            .Layer("place", l => l.Points([2, 2], Named("Second", "town", ("height", 500)))));
+
+        await Assert.That(names.Select(n => (n.Text, (int)n.Rank))).IsEquivalentTo([("First", 3), ("Second", 0)]);
+    }
+
+    // How many calls a tile takes at so much work a call.
+    private static int Steps(byte[] tile, int quantum)
+    {
+        var index = new MvtTileIndex();
+        MvtReader.Index(tile, index);
+        var reader = new NameReader();
+        reader.Start(Id);
+        int calls = 1;
+        while (!reader.Continue(tile, index, quantum) && calls < 1000) calls++;
+        return calls;
+    }
+
+    [Test]
+    public async Task A_Step_Reads_No_More_Than_Its_Share()
+    {
+        // A layer costs 8 and one for each key.
+        var layers = new MvtWriter();
+        for (int i = 0; i < 6; i++)
+            layers.Layer("building", l =>
+            {
+                for (int key = 0; key < 100; key++) l.Tag($"k{key}", 1);
+            });
+        await Assert.That(Steps(layers.ToArray(), 2 * 108)).IsEqualTo(3);
+
+        // A feature costs 8 and one for each 4 bytes of it.
+        int[] points = [.. Enumerable.Range(0, 2000)];
+        byte[] tile = new MvtWriter().Layer("place", l =>
+        {
+            for (int i = 0; i < 10; i++) l.Points(points, Named("Town", "town"));
+        }).ToArray();
+        var index = new MvtTileIndex();
+        MvtReader.Index(tile, index);
+        await Assert.That(Steps(tile, 2 * (8 + index.Feature(0, 0).Length / 4))).IsEqualTo(5);
     }
 
     [Test]
@@ -474,6 +557,7 @@ public class NameReaderTests
             .Message(new ProtoWriter().Packed(2, [0, 0]).Varint(3, 9).ToArray())
             .Message(new ProtoWriter().Varint(2, 1).ToArray())
             .Points([2, 2], Named("After", "town"))
+            .Feature(MvtGeometryType.Point, [], Named("Nowhere", "town"))
             // The class reads, the geometry does not.
             .Feature(MvtGeometryType.Point, [MvtWriter.Command(1, 5), 2, 2], Named("Damaged", "town"))
             .Polygon([TestRings.Rect(0, 0, 9, 9)], Named("An area", "town"))));

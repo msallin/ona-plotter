@@ -104,12 +104,8 @@ public static class TilePyramid
         visible.Clear();
         ring.Clear();
         int? z = camera.IsVisible ? TileZoomFor(camera.Zoom, source) : null;
-        if (z is { } zz && Cover(camera, zz, rings, source, visible, ring) < 0)
-        {
-            z = null;
-            visible.Clear();
-            ring.Clear();
-        }
+        // Too many tiles leave the lists as empty as they are.
+        if (z is { } zz && Cover(camera, zz, rings, source, visible, ring) < 0) z = null;
         if (keepIfSameTiles && into.NextEqualsCurrent(z)) return false;
         into.CommitNext(z, source.FallbackLevels);
         if (z is not null) BuildDrawList(into, source, stateOf);
@@ -265,14 +261,15 @@ public static class TilePyramid
         : a.UnwrappedX.CompareTo(b.UnwrappedX);
 
     // The viewport rectangle (grown by `growPx` on every side) in tile
-    // units, with its four separating axes precomputed once per covering.
+    // units, with the separating axes of its sides precomputed once per
+    // covering: opposite sides share one.
     // Rounding errs towards keeping a tile: a tile that only touches a
     // rotated edge costs one request, a tile dropped by rounding is a hole
     // in the chart.
     private readonly struct SatQuad
     {
         public readonly double MinX, MaxX, MinY, MaxY;
-        private readonly Axis _a0, _a1, _a2, _a3;
+        private readonly Axis _a0, _a1;
 
         private SatQuad(WorldPoint p0, WorldPoint p1, WorldPoint p2, WorldPoint p3)
         {
@@ -282,8 +279,6 @@ public static class TilePyramid
             MaxY = Math.Max(Math.Max(p0.Y, p1.Y), Math.Max(p2.Y, p3.Y));
             _a0 = new Axis(p0, p1, p0, p1, p2, p3);
             _a1 = new Axis(p1, p2, p0, p1, p2, p3);
-            _a2 = new Axis(p2, p3, p0, p1, p2, p3);
-            _a3 = new Axis(p3, p0, p0, p1, p2, p3);
         }
 
         public static SatQuad Of(MapCamera camera, int dim, double growPx)
@@ -306,7 +301,7 @@ public static class TilePyramid
         // bounding-box loop already satisfies, so only the polygon's edge
         // normals remain.
         public bool Intersects(int x, int y) =>
-            !_a0.Separates(x, y) && !_a1.Separates(x, y) && !_a2.Separates(x, y) && !_a3.Separates(x, y);
+            !_a0.Separates(x, y) && !_a1.Separates(x, y);
     }
 
     // One edge normal of the quad with the quad's projection interval on
@@ -352,9 +347,9 @@ public static class TilePyramid
         public bool Intersects(int wrappedX, int y, int dim)
         {
             if (!(y + 1 > _y0 && y < _y1)) return false;
-            // The box may sit up to a world and a half off 0..dim (|lon| <= 540),
-            // so test the tile in the neighbouring world copies too.
-            for (int k = -2; k <= 2; k++)
+            // Longitudes within 540, and a world more across the date line, put
+            // the box from one copy of the world west of 0..dim to two east.
+            for (int k = -1; k <= 2; k++)
             {
                 double tx = wrappedX + (double)k * dim;
                 if (tx + 1 > _x0 && tx < _x1) return true;

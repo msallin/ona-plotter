@@ -124,13 +124,12 @@ internal sealed class OriginLinks
         return true;
     }
 
-    /// <summary>A load or an HTTP answer for <paramref name="key"/>: the
+    /// <summary>A load or an HTTP answer from the origin: the
     /// link works. True when that ended the origin's offline spell.</summary>
-    public bool OnAnswer(int origin, TileKey key)
+    public bool OnAnswer(int origin)
     {
         var link = _links[origin];
         link.ZeroFailures = 0;
-        if (link.Probe == key) link.Probe = null;
         if (!link.Offline) return false;
         EndOffline(link);
         return true;
@@ -138,14 +137,7 @@ internal sealed class OriginLinks
 
     /// <summary>The browser reports the network back: the origin's count
     /// restarts and its spell ends. True when it was offline.</summary>
-    public bool OnNetworkOnline(int origin)
-    {
-        var link = _links[origin];
-        link.ZeroFailures = 0;
-        if (!link.Offline) return false;
-        EndOffline(link);
-        return true;
-    }
+    public bool OnNetworkOnline(int origin) => OnAnswer(origin);
 
     /// <summary>No source uses the origin any more: its spell ends, as
     /// nothing would probe it. The next source of it asks, and finds out
@@ -311,7 +303,7 @@ internal sealed class OriginLinks
     public void ForgetUnretained(Predicate<TileKey> notRetained)
     {
         foreach (var link in _links)
-            if (link.HeldInView.Count > 0) link.HeldInView.RemoveWhere(notRetained);
+            link.HeldInView.RemoveWhere(notRetained);
     }
 
     // The spell is over: what the origin held goes out on the frame's

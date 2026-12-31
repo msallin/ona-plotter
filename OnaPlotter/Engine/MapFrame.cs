@@ -623,7 +623,7 @@ public sealed class MapFrame
         _arrived.Remove(key);
         var chart = ChartOf(key.Source)!;
         // Decoded data says nothing about the link: its file did, when it came.
-        if (chart.Kind == TileSourceKind.Texture) LinkAnswered(chart.Origin, key);
+        if (chart.Kind == TileSourceKind.Texture) LinkAnswered(chart.Origin);
         else _links.ForgetProbe(key, _nowMs);
         _retries.OnLoaded(key);
         foreach (var evicted in _cache.Add(key, bytes, page, pageLayers, hasGaps)) Retire(evicted, _frees);
@@ -646,7 +646,7 @@ public sealed class MapFrame
         ThrowIfInSink();
         Advance(nowMs);
         if (!_ids.TryGetKey(id, out key) || !_inFlight.Contains(key)) return false;
-        if (_arrived.Add(key)) LinkAnswered(ChartOf(key.Source)!.Origin, key);
+        if (_arrived.Add(key)) LinkAnswered(ChartOf(key.Source)!.Origin);
         _retryWakeMs = null;
         return true;
     }
@@ -698,7 +698,7 @@ public sealed class MapFrame
 
     private void TellLink(int origin, TileKey key, int httpStatus)
     {
-        if (httpStatus != 0) LinkAnswered(origin, key);
+        if (httpStatus != 0) LinkAnswered(origin);
         else if (_links.OnZeroFailure(origin, key, _nowMs))
         {
             CancelQueued(origin);
@@ -707,9 +707,9 @@ public sealed class MapFrame
     }
 
     // A load or an HTTP answer from an origin: its link works.
-    private void LinkAnswered(int origin, TileKey key)
+    private void LinkAnswered(int origin)
     {
-        if (_links.OnAnswer(origin, key)) LinkChanged(origin);
+        if (_links.OnAnswer(origin)) LinkChanged(origin);
     }
 
     // An origin went offline or came back: its charts take a request pass

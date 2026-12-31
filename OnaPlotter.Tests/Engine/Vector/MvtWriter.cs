@@ -179,6 +179,8 @@ internal sealed class MvtLayerWriter
             // An int is written as the zigzag type.
             case int number: return message.Varint(6, MvtWriter.Zigzag(number)).ToArray();
             case bool flag: return message.Varint(7, flag ? 1UL : 0).ToArray();
+            // A text of any bytes.
+            case byte[] raw: return message.Bytes(1, raw).ToArray();
             default: throw new ArgumentException($"no MVT value: {value}");
         }
     }

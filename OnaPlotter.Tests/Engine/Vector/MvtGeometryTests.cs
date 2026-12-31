@@ -115,6 +115,7 @@ public class MvtGeometryTests
 
         var lines = Decoded(l => l.Line([[4, 4, 4, 4], [1, 1, 1, 1, 2, 2]]));
         await Assert.That(Parts(lines)).IsEqualTo("1,1 2,2");
+        await Assert.That(Parts(Decoded(l => l.Line([[1, 1, 2, 2], [4, 4, 4, 4]])))).IsEqualTo("1,1 2,2");
 
         await Assert.That(Decoded(l => l.Polygon([[5, 5, 6, 6]])).PartCount).IsEqualTo(0);
         await Assert.That(Decoded(l => l.Feature(MvtGeometryType.Polygon, [])).PartCount).IsEqualTo(0);
@@ -137,6 +138,23 @@ public class MvtGeometryTests
         // A sliver along the diagonal: large products, a small sum.
         await Assert.That(MvtGeometry.ShoelaceTwiceArea([-far, -far, far, far, far - 1, far])).IsEqualTo(2L * far);
         await Assert.That(MvtGeometry.ShoelaceTwiceArea([])).IsEqualTo(0);
+        // A diamond, one coordinate of each corner 0; and a square whose sides
+        // end in zeros.
+        await Assert.That(MvtGeometry.ShoelaceTwiceArea([far, 0, 0, far, -far, 0, 0, -far])).IsEqualTo(long.MaxValue);
+        const int round = far & ~4095, past = -(round + 1);
+        await Assert.That(MvtGeometry.ShoelaceTwiceArea([past, past, round, past, round, round, past, round])).IsEqualTo(long.MaxValue);
+    }
+
+    // Thin rectangles wound round many times: the coordinates of one direction
+    // alone are large, and together the terms pass a long.
+    [Test]
+    public async Task The_Area_Of_A_Ring_Large_In_One_Direction_Stays_At_Its_End()
+    {
+        const int far = int.MaxValue, thin = 1 << 19;
+        static int[] Wound(params int[] ring) => [.. Enumerable.Repeat(ring, 5000).SelectMany(r => r)];
+
+        await Assert.That(MvtGeometry.ShoelaceTwiceArea(Wound(0, 0, far, 0, far, thin, 0, thin))).IsEqualTo(long.MaxValue);
+        await Assert.That(MvtGeometry.ShoelaceTwiceArea(Wound(0, 0, 0, far, thin, far, thin, 0))).IsEqualTo(long.MinValue);
     }
 
     // Up to 2^20 the sum is taken in 64 bits, past it in 128: both are the same
@@ -192,6 +210,7 @@ public class MvtGeometryTests
         yield return () => ("LineTo in points", point, [C(MoveTo, 1), 0, 0, C(LineTo, 1), 2, 2]);
         yield return () => ("points in two commands", point, [C(MoveTo, 1), 0, 0, C(MoveTo, 1), 0, 0]);
         yield return () => ("a count of 0", line, [C(MoveTo, 0)]);
+        yield return () => ("a LineTo of no points", line, [C(MoveTo, 1), 0, 0, C(LineTo, 0), C(LineTo, 1), 2, 2]);
         yield return () => ("command 3", line, [C(3, 1), 0, 0]);
         yield return () => ("a coordinate past 32 bits", line, [C(MoveTo, 1), big, 0, C(LineTo, 1), 2, 0]);
         yield return () => ("a coordinate past 32 bits south", line, [C(MoveTo, 1), 0, big, C(LineTo, 1), 0, 2]);
@@ -228,6 +247,13 @@ public class MvtGeometryTests
             .Packed(4, [C(MoveTo, 1), 0, 0, C(LineTo, 100), 2, 2]).ToArray(), DecodeFailure.Truncated);
         yield return () => ("more than 250 000 points", new ProtoWriter().Varint(3, 1)
             .Packed(4, [C(MoveTo, DecodeLimits.MaxFeaturePoints + 1), 0, 0]).ToArray(), DecodeFailure.FeatureTooLarge);
+        yield return () => ("more points than are left of the 250 000", new ProtoWriter().Varint(3, 2)
+            .Packed(4, [C(MoveTo, 1), 0, 0, C(LineTo, 2), 2, 2, 2, 2, C(LineTo, DecodeLimits.MaxFeaturePoints - 2), 2, 2]).ToArray(),
+            DecodeFailure.FeatureTooLarge);
+        // One of the two deltas is past them, the other 0.
+        yield return () => ("a delta just past 32 bits", new ProtoWriter().Varint(3, 2)
+            .Bytes(4, new ProtoWriter().Varint(9).Varint(uint.MaxValue).Varint(0).Varint(10).Varint((1UL << 32) + 20).Varint(0).ToArray())
+            .ToArray(), DecodeFailure.BadGeometry);
         yield return () => ("an id that is text", new ProtoWriter().Text(1, "x").ToArray(), DecodeFailure.BadWireType);
         yield return () => ("a type that is text", new ProtoWriter().Text(3, "x").ToArray(), DecodeFailure.BadWireType);
     }
@@ -236,6 +262,53 @@ public class MvtGeometryTests
     [MethodDataSource(nameof(BadFeatures))]
     public async Task A_Damaged_Feature_Is_Refused(string what, byte[] feature, DecodeFailure expected) =>
         await Assert.That(Refusal(feature)).IsEqualTo(expected).Because(what);
+
+    // Reads the tags of a feature of a layer with one key, which is wanted.
+    private static (bool Read, int Value) SomeTags(byte[] feature)
+    {
+        byte[] tile = new MvtWriter().Layer("l", l => l.Tag("k", "v").Message(feature)).ToArray();
+        var index = new MvtTileIndex();
+        MvtReader.Index(tile, index);
+        Span<int> values = stackalloc int[1];
+        bool read = MvtGeometry.DecodeSomeTags(tile, index, 0, 0, [0], values, new MvtFeatureBuffer());
+        return (read, values[0]);
+    }
+
+    private static byte[] Tags(params byte[] tags) => new ProtoWriter().Bytes(2, tags).Varint(3, 1).ToArray();
+
+    [Test]
+    public async Task Some_Tags_Are_Read_Also_Past_A_Field_Nothing_Knows()
+    {
+        await Assert.That(SomeTags(Tags(0, 0))).IsEqualTo((true, 0));
+        // A number of as many bytes as any table needs.
+        await Assert.That(SomeTags(Tags(0x80, 0x80, 0x80, 0x00, 0x00))).IsEqualTo((true, 0));
+        await Assert.That(SomeTags(new ProtoWriter().Varint(9, 1).Packed(2, [0u, 0]).Varint(3, 1).ToArray()))
+            .IsEqualTo((true, 0));
+    }
+
+    public static IEnumerable<Func<(string What, byte[] Feature)>> BadTags()
+    {
+        yield return () => ("a number of a byte more", Tags(0x80, 0x80, 0x80, 0x80, 0x00, 0x00));
+        yield return () => ("a key past the table", Tags(1, 0));
+        yield return () => ("a value past the table", Tags(0, 1));
+        yield return () => ("a key without a value", Tags(0));
+        yield return () => ("a number cut short", Tags(0, 0, 0x80));
+        yield return () => ("a type nothing knows", new ProtoWriter().Varint(3, 9).ToArray());
+        yield return () => ("a field cut short", new ProtoWriter().Varint(3, 1).Key(2, 2).Varint(1).ToArray());
+    }
+
+    [Test]
+    [MethodDataSource(nameof(BadTags))]
+    public async Task Some_Tags_That_Do_Not_Read_Are_Told(string what, byte[] feature) =>
+        await Assert.That(SomeTags(feature).Read).IsFalse().Because(what);
+
+    [Test]
+    public async Task The_Whole_Range_Of_A_Delta_Reads()
+    {
+        var point = Decoded(l => l.Feature(MvtGeometryType.Point, [C(MoveTo, 1), uint.MaxValue, 0]));
+
+        await Assert.That(Parts(point)).IsEqualTo($"{int.MinValue},0");
+    }
 
     [Test]
     public async Task A_Buffer_Is_Empty_After_A_Failure()
@@ -248,5 +321,10 @@ public class MvtGeometryTests
         await Assert.That(Decode(tile, buffer, feature: 1)).IsEqualTo(DecodeFailure.BadGeometry);
         await Assert.That(buffer is { Type: MvtGeometryType.Unknown, PointCount: 0, PartCount: 0 }).IsTrue();
         await Assert.That(buffer.Tags.Length).IsEqualTo(0);
+
+        // Refused in its tags, after its type was read.
+        await Assert.That(Decode(new MvtWriter().Layer("l", l => l
+            .Message(new ProtoWriter().Packed(2, [1u, 0]).Varint(3, 1).ToArray())).ToArray(), buffer)).IsEqualTo(DecodeFailure.BadTags);
+        await Assert.That(buffer.Type).IsEqualTo(MvtGeometryType.Unknown);
     }
 }

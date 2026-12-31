@@ -108,6 +108,23 @@ public class S57MarksTests
         await Assert.That(rig.Marks.HasFigure(0)).IsTrue();
         await Assert.That(HitAt(rig, Center, 14, 0)).IsEqualTo(S57Shape.WreckDanger);
         await Assert.That(HitAt(rig, Center, 18, 0)).IsNull();
+        await Assert.That(HitAt(rig, Center, 0, 8)).IsEqualTo(S57Shape.WreckDanger);
+        await Assert.That(HitAt(rig, Center, 0, -18)).IsNull();
+        await Assert.That(rig.Log.Entries.Any(e => e.Exception is not null)).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Hit_On_Something_Else_Is_No_Mark()
+    {
+        var rig = Rig([RedCan(Center)]);
+        var at = rig.Camera.WorldToScreen(Center);
+        var hit = rig.Host.HitTest(new ScreenPoint(at.X, at.Y - 5), PointerKind.Mouse);
+        await Assert.That(rig.Marks.TryResolveHit(hit, out _)).IsTrue();
+
+        var other = hit with { Target = hit.Target with { Batch = BatchHandle.None } };
+        await Assert.That(rig.Marks.TryResolveHit(other, out _)).IsFalse();
+        var past = hit with { Target = hit.Target with { Key = rig.Marks.Chosen.Length } };
+        await Assert.That(rig.Marks.TryResolveHit(past, out _)).IsFalse();
     }
 
     // Round a figure of three digits the ring is wider.
@@ -118,6 +135,9 @@ public class S57MarksTests
 
         await Assert.That(HitAt(rig, Center, 18, 0)).IsEqualTo(S57Shape.WreckDeep);
         await Assert.That(rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, 0))[1]).IsEqualTo(S57MarkLooks.WideRingPx);
+
+        var narrow = Rig([Hazard(Center, 3)]);
+        await Assert.That(narrow.SpriteSpecOf(narrow.Quad(narrow.Marks.Batch, 0))[1]).IsLessThan(S57MarkLooks.WideRingPx);
     }
 
     [Test]
@@ -310,7 +330,11 @@ public class S57MarksTests
         var rig = Rig([Hazard(at, 1.8, "UWTROC")]);
 
         await Assert.That(Rings(rig)).IsEquivalentTo([(SpriteShape.ChartRockDepth, "18")]);
+        // The tenths stand lower than the metres.
+        float Down(int quad) => rig.Quad(rig.Marks.Batch, quad) is var q ? q[QuadRecord.OffsetY] + q[QuadRecord.OffsetH] / 2 : 0;
+        await Assert.That(Down(2)).IsGreaterThan(Down(1));
         rig.Marks.SetUnits(UnitSystem.ImperialUs);
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Settle();
         await Assert.That(Rings(rig)).IsEquivalentTo([(SpriteShape.ChartRockDepth, "59")]);
         // Centred on the rock.
@@ -358,6 +382,134 @@ public class S57MarksTests
         await Assert.That(rig.Marks.Chosen.ToArray()[^1].DepthM).IsEqualTo(float.NaN);
     }
 
+    // Its own depth is no warning: the ring stays an open one.
+    [Test]
+    public async Task A_Deep_Hazard_Has_An_Open_Ring()
+    {
+        var rig = Rig([DeepRock(Center)]);
+
+        var ring = rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, 0));
+        await Assert.That((int)ring[3]).IsEqualTo(S57MarkLooks.Ring(S57Shape.RockDeep, wide: false, rig.Host.Theme.Kind).Fill.Packed);
+        await Assert.That(rig.Marks.AreMissing).IsFalse();
+        await Assert.That(await rig.Told()).IsEmpty();
+    }
+
+    // The atlas has room for the hazards' symbols and the digits, not for the
+    // rings.
+    [Test]
+    public async Task Without_Its_Ring_A_Hazard_Keeps_Its_Symbol()
+    {
+        Sighted[] marks = [Hazard(At(0.1, 0), 3, "UWTROC")];
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        CappedPacking.On(rig.Host.Atlas, 34);
+        rig.Add("enc");
+        rig.Settle();
+
+        await Assert.That(Drawn(rig).Select(d => (int)d.Shape)).IsEquivalentTo([(int)SpriteShape.ChartRockDanger]);
+        await Assert.That(rig.Marks.AreMissing).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Hazard_Of_Unknown_Depth_Without_Room_For_Its_Symbol_Is_Told()
+    {
+        Sighted[] marks = [Wreck(At(0.1, 0))];
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        CappedPacking.On(rig.Host.Atlas, 0);
+        rig.Add("enc");
+        rig.Settle();
+
+        await Assert.That(rig.Marks.AreMissing).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Hazard_Whose_Symbol_Comes_Is_Not_Told_As_Missing()
+    {
+        var rig = Rig([Wreck(At(0.1, 0))]);
+
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+        await Assert.That(await rig.Told()).IsEmpty();
+    }
+
+    [Test]
+    public async Task Another_Theme_Draws_The_Marks_Anew_Without_Choosing_Them_Anew()
+    {
+        var rig = Rig([RedCan(At(0.1, 0))]);
+        long version = rig.Marks.ChoiceVersion;
+        (int, int) Colours()
+        {
+            var drawn = rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, 0));
+            return ((int)drawn[3], (int)drawn[4]);
+        }
+        var before = Colours();
+
+        rig.Host.Theme.SetChoice(ChartThemeChoice.HighContrast);
+        rig.Settle();
+
+        var can = S57MarkLooks.Of(S57Symbol.Of(S57Shape.BuoyCan, c1: 3), ChartThemeKind.HighContrast);
+        await Assert.That(Colours()).IsEqualTo((can.Fill.Packed, can.Stroke.Packed));
+        await Assert.That(rig.Marks.ChoiceVersion).IsEqualTo(version);
+
+        // Back, to sprites the atlas has already.
+        rig.Host.Theme.SetChoice(ChartThemeChoice.SameAsApp);
+        rig.Settle();
+
+        await Assert.That(before).IsNotEqualTo((can.Fill.Packed, can.Stroke.Packed));
+        await Assert.That(Colours()).IsEqualTo(before);
+    }
+
+    // It is the hazards and the depths that must not go unsaid.
+    [Test]
+    public async Task A_Buoy_Without_Room_For_Its_Symbol_Is_Not_Told()
+    {
+        Sighted[] marks = [RedCan(At(0.1, 0))];
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        CappedPacking.On(rig.Host.Atlas, 0);
+        rig.Add("enc");
+        rig.Settle();
+
+        await Assert.That(rig.Marks.AreMissing).IsFalse();
+        await Assert.That(await rig.Told()).IsEmpty();
+    }
+
+    // A turn within the step the figures allow for chooses nothing again.
+    [Test]
+    public async Task A_Small_Turn_Chooses_No_New_Figures()
+    {
+        // So close that one tile fills the view, turned or not.
+        var rig = Rig([Hazard(Center, 3)], zoom: 16);
+        long version = rig.Marks.ChoiceVersion;
+        void Turn(double bearing)
+        {
+            rig.Host.MoveCamera(static (camera, to) => camera.JumpTo(Center, camera.Zoom, to), bearing);
+            rig.Settle();
+        }
+
+        Turn(S57FigureList.TurnStepDeg);
+        await Assert.That(rig.Marks.ChoiceVersion).IsEqualTo(version);
+        Turn(S57FigureList.TurnStepDeg + 0.5);
+        await Assert.That(rig.Marks.ChoiceVersion).IsGreaterThan(version);
+    }
+
+    // Records far from their origin would jitter close up: it follows the view,
+    // also when the zoom alone calls for it and nothing is chosen again.
+    [Test]
+    public async Task Close_Up_The_Marks_Are_Written_From_A_Near_Origin()
+    {
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, [RedCan(Center)]) };
+        rig.Host.MoveCamera(static (camera, _) => camera.JumpTo(Center with { X = Center.X - 0.1 }, 12, 0), 0);
+        rig.Add("enc");
+        rig.Settle();
+        rig.Look(12).Look(17.1);
+        WorldPoint Origin() => rig.Bridge.Batches[rig.Marks.Batch.Value].Origin;
+        await Assert.That(Origin()).IsNotEqualTo(Center);
+        long version = rig.Marks.ChoiceVersion;
+
+        rig.Look(17.45);
+
+        await Assert.That(Origin()).IsEqualTo(Center);
+        await Assert.That(rig.Marks.ChoiceVersion).IsEqualTo(version);
+    }
+
     [Test]
     public async Task Without_Digits_A_Hazard_Keeps_Its_Symbol()
     {
@@ -397,12 +549,10 @@ public class S57MarksTests
         var drawn = Drawn(rig).Where(d => !IsDigit(d.Shape)).ToList();
         var hazards = rig.Marks.Chosen.ToArray().Where(m => m.Symbol.IsHazard).ToList();
         await Assert.That(hazards.Count).IsGreaterThan(0);
-        foreach (var hazard in hazards)
-        {
-            var at = rig.Camera.WorldToScreen(hazard.At);
-            if (at.X < 0 || at.Y < 0 || at.X > rig.Camera.ViewportWidth || at.Y > rig.Camera.ViewportHeight) continue;
-            await Assert.That(drawn.Any(d => Math.Abs(d.At.X - at.X) < 0.1 && Math.Abs(d.At.Y - at.Y) < 0.1)).IsTrue();
-        }
+        var missing = hazards.Select(hazard => rig.Camera.WorldToScreen(hazard.At))
+            .Where(at => at.X >= 0 && at.Y >= 0 && at.X <= rig.Camera.ViewportWidth && at.Y <= rig.Camera.ViewportHeight)
+            .Where(at => !drawn.Any(d => Math.Abs(d.At.X - at.X) < 0.1 && Math.Abs(d.At.Y - at.Y) < 0.1));
+        await Assert.That(missing).IsEmpty();
     }
 
     // What the marks' ink is read on: the fills of hazards, which no filter
@@ -461,8 +611,10 @@ public class S57MarksTests
     public async Task Switched_Off_The_Marks_Go_And_Come_Again()
     {
         var rig = Rig([RedCan(At(0.1, 0))]);
+        long version = rig.Marks.ChoiceVersion;
         rig.Charts.RemoveChartLayer("enc");
         rig.Settle();
+        await Assert.That(rig.Marks.ChoiceVersion).IsGreaterThan(version);
         await Assert.That(rig.Marks.Batch).IsEqualTo(BatchHandle.None);
         await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(0);
 
@@ -705,6 +857,8 @@ public class S57MarksTests
         labels.Reset(rig.Camera.ViewportWidth, rig.Camera.ViewportHeight);
         ((ILabelObstacles)rig.Marks).AddObstaclesTo(labels);
         await Assert.That(labels.Obstacles.Length).IsEqualTo(1);
+        var rock = rig.Camera.WorldToScreen(At(0.1, 0));
+        await Assert.That(rock.Y).IsBetween(labels.Obstacles[0].Top, labels.Obstacles[0].Bottom);
         // Said once, however often the marks are written.
         rig.Look(12.5);
         await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("no room"))).IsEqualTo(1);

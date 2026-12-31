@@ -11,52 +11,27 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class BuiltInChartsTests
 {
+    // OSM stays at 19 and is not upscaled, so it goes blank past its tiles
+    // rather than blur under the chart. ODbL (OSM) and CC-BY-SA (OpenSeaMap)
+    // require visible credit.
     [Test]
-    public async Task Osm_Has_Stable_Identifier_And_InternetTileUrl()
+    [Arguments("osm", "Worldwide road / coastline basemap.", "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+        1.0, "openstreetmap.org/copyright", "&copy; OpenStreetMap")]
+    // 0.8 blends the seamarks over the base map.
+    [Arguments("openseamap", "Seamark / nav-aid overlay (buoys, lights, harbours).", "https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png",
+        0.8, "openseamap.org", "&copy; OpenSeaMap")]
+    public async Task A_Built_In_Chart_Comes_From_The_Internet_With_Its_Credit(
+        string id, string description, string url, double opacity, string link, string credit)
     {
-        var osm = BuiltInCharts.All.First(c => c.Identifier == BuiltInCharts.OsmIdentifier);
-        await Assert.That(osm.Identifier).IsEqualTo("osm");
-        await Assert.That(osm.GetTileUrl())
-            .IsEqualTo("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
-            .Because("OSM tiles fetch directly from openstreetmap.org, NOT from the SK server");
-        // Native tile cap. The map zooms to 19 + ChartUpscale.MaxLevels;
-        // OSM stays at 19 so it goes blank past native (helm-tested
-        // preference: no blurry basemap competing with the chart).
-        await Assert.That(osm.MaxZoom).IsEqualTo(19);
-        await Assert.That(osm.AllowUpscale)
-            .IsFalse()
-            .Because("OSM upscale would compete visually with the chart's GPU upscale");
-        await Assert.That(osm.Opacity)
-            .IsEqualTo(1.0)
-            .Because("OSM is the basemap; opacity-stacking dimming would hurt readability");
-    }
+        var chart = BuiltInCharts.All.Single(c => c.Identifier == id);
 
-    [Test]
-    public async Task OpenSeaMap_Has_Stable_Identifier_And_InternetTileUrl()
-    {
-        var sea = BuiltInCharts.All.First(c => c.Identifier == BuiltInCharts.OpenSeaMapIdentifier);
-        await Assert.That(sea.Identifier).IsEqualTo("openseamap");
-        await Assert.That(sea.GetTileUrl())
-            .IsEqualTo("https://tiles.openseamap.org/seamark/{z}/{x}/{y}.png");
-        await Assert.That(sea.MaxZoom).IsEqualTo(19);
-        await Assert.That(sea.AllowUpscale).IsFalse();
-        await Assert.That(sea.Opacity)
-            .IsEqualTo(0.8)
-            .Because("OpenSeaMap is a transparent seamark overlay; 0.8 opacity blends over the basemap");
-    }
-
-    [Test]
-    public async Task BothCarryAttributionLinks()
-    {
-        // ODbL (OSM) and CC-BY-SA (OpenSeaMap) both require visible
-        // credit. The strings here are the chart's credit line, bottom right.
-        var osm = BuiltInCharts.All.First(c => c.Identifier == BuiltInCharts.OsmIdentifier);
-        var sea = BuiltInCharts.All.First(c => c.Identifier == BuiltInCharts.OpenSeaMapIdentifier);
-
-        await Assert.That(osm.Attribution).Contains("openstreetmap.org/copyright");
-        await Assert.That(osm.Attribution).Contains("&copy; OpenStreetMap");
-        await Assert.That(sea.Attribution).Contains("openseamap.org");
-        await Assert.That(sea.Attribution).Contains("&copy; OpenSeaMap");
+        await Assert.That(chart.Description).IsEqualTo(description);
+        await Assert.That(chart.GetTileUrl()).IsEqualTo(url);
+        await Assert.That(chart.MaxZoom).IsEqualTo(19);
+        await Assert.That(chart.AllowUpscale).IsFalse();
+        await Assert.That(chart.Opacity).IsEqualTo(opacity);
+        await Assert.That(chart.Attribution).Contains(link).And.Contains(credit);
+        await Assert.That(chart.IsTrustedAttribution).IsTrue();
     }
 
     [Test]
@@ -83,19 +58,11 @@ public class BuiltInChartsTests
         await Assert.That(OnaPlotter.Models.ChartRenderKindText.Badge(chart, chart.RenderKind)).IsEqualTo("Vector");
         await Assert.That(chart.IsRenderable).IsTrue();
         await Assert.That(chart.IsOverlay).IsFalse();
+        await Assert.That(chart.AllowUpscale).IsFalse();
+        await Assert.That(chart.IsTrustedAttribution).IsTrue();
         await Assert.That(chart.Description).Contains("Reference map")
             .And.Contains("Not a nautical chart: no depths, buoys or lights");
         foreach (var source in new[] { "openfreemap.org", "openmaptiles.org", "openstreetmap.org/copyright" })
             await Assert.That(chart.Attribution).Contains(source);
-    }
-
-    [Test]
-    public async Task All_IsImmutable_ReadOnlyList()
-    {
-        // Tests + production code can iterate but must not mutate the
-        // shared list. Pin via the IReadOnlyList contract; a refactor
-        // that switched to List<SignalkChart> would surface here.
-        await Assert.That(BuiltInCharts.All).IsTypeOf<IReadOnlyList<OnaPlotter.Models.SignalkChart>>();
-        await Assert.That(BuiltInCharts.All.Count).IsEqualTo(2);
     }
 }

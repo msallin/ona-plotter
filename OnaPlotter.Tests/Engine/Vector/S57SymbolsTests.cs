@@ -176,6 +176,7 @@ public class S57SymbolsTests
     [Arguments("x", "", S57Pattern.Horizontal, S57Symbol.UnknownColor, 0, 0)]
     [Arguments("99", "", S57Pattern.Horizontal, S57Symbol.UnknownColor, 0, 0)]
     [Arguments("3,x", "1", S57Pattern.Horizontal, 3, S57Symbol.UnknownColor, 0)]
+    [Arguments(",3", "", S57Pattern.Horizontal, S57Symbol.UnknownColor, 3, 0)]
     public async Task Colours_And_Pattern(string colours, string patterns, S57Pattern pattern, int c1, int c2, int c3)
     {
         var symbol = Of(S57Layer.Buoy, 2, colours, patterns)!.Value;

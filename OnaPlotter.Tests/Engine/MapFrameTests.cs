@@ -600,6 +600,10 @@ public class MapFrameTests
             visible.X >> (TilePyramid.MaxFallbackLevels + 1), visible.Y >> (TilePyramid.MaxFallbackLevels + 1)))).IsFalse();
         await Assert.That(sel.DependsOn(new TileId(12, visible.X * 4, visible.Y * 4))).IsFalse();
         await Assert.That(sel.DependsOn(new TileId(9, 0, 0))).IsFalse();
+        // Beside a visible tile's ancestor, in its column or its row.
+        await Assert.That(sel.DependsOn(new TileId(9, visible.X >> 1, (visible.Y >> 1) + 20))).IsFalse();
+        await Assert.That(sel.DependsOn(new TileId(9, (visible.X >> 1) + 20, visible.Y >> 1))).IsFalse();
+        await Assert.That(sel.IsWanted(new TileId(0, 0, 0))).IsFalse();
         // A hidden chart depends on nothing.
         cam.SetViewport(0, 0, 1);
         TilePyramid.Select(cam, new ChartTileSource(1, 18, 0), 1, _ => TileState.Pending, sel);

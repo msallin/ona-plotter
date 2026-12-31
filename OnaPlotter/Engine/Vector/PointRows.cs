@@ -94,7 +94,8 @@ internal static class PointRows
             // A shift by 64 is none.
             if (from >= Side || bits >> from == 0) return false;
             from += BitOperations.TrailingZeroCount(bits >> from);
-            Current = new PointRun(from, Math.Min(BitOperations.TrailingZeroCount(~(bits >> from)), Side - from));
+            // The shift fills with zeros from the east: a run ends there at the latest.
+            Current = new PointRun(from, BitOperations.TrailingZeroCount(~(bits >> from)));
             return true;
         }
     }

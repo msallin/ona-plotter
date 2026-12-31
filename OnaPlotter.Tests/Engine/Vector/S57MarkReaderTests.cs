@@ -105,6 +105,17 @@ public class S57MarkReaderTests
         if (mark) await Assert.That(Units(marks)).IsEquivalentTo([(1000 + px * UnitsPerPx / 2.0, 2008.0)]);
     }
 
+    // The last corner alone is the area's north or south end.
+    [Test]
+    [Arguments(1000, 1000, 1100, 1000, 1050, 1100)]
+    [Arguments(1100, 1100, 1000, 1100, 1050, 1000)]
+    public async Task The_Middle_Is_That_Of_The_Whole_Area(int x0, int y0, int x1, int y1, int x2, int y2)
+    {
+        var marks = Read(t => t.Layer("OBSTRN", l => l.Polygon([[x0, y0, x1, y1, x2, y2]])));
+
+        await Assert.That(Units(marks)).IsEquivalentTo([(1050.0, 1050.0)]);
+    }
+
     [Test]
     public async Task An_Area_Of_A_Buoy_Layer_And_A_Line_Are_No_Marks()
     {
@@ -153,6 +164,12 @@ public class S57MarkReaderTests
         var (marks, lacks) = Read(tile);
 
         await Assert.That((marks.Length, lacks)).IsEqualTo((1, true));
+
+        // An odd number of tags.
+        var tags = new ProtoWriter().Packed(2, [0u]).Varint(3, (ulong)MvtGeometryType.Point).ToArray();
+        var (none, told) = Read(new MvtWriter().Layer("WRECKS", l => l.Message(tags)).ToArray());
+
+        await Assert.That((none.Length, told)).IsEqualTo((0, true));
     }
 
     [Test]
@@ -180,17 +197,19 @@ public class S57MarkReaderTests
     [Test]
     public async Task A_Layer_Of_More_Keys_Than_Any_Chart_Has_Is_Told_And_Left_Out()
     {
-        static byte[] Tile(int keys) => new MvtWriter().Layer("UWTROC", l =>
-        {
-            for (int i = 0; i < keys; i++) l.Tag($"k{i}", 1);
-            l.Points([1, 1]);
-        }).ToArray();
+        static byte[] Tile(int keys) => new MvtWriter()
+            .Layer("BOYLAT", l => l.Points([9, 9], RedCan))
+            .Layer("UWTROC", l =>
+            {
+                for (int i = 0; i < keys; i++) l.Tag($"k{i}", 1);
+                l.Points([1, 1]).Points([2, 2]);
+            }).ToArray();
 
         var most = Read(Tile(S57MarkReader.MaxKeys));
         var more = Read(Tile(S57MarkReader.MaxKeys + 1));
 
-        await Assert.That((most.Marks.Length, most.Lacks)).IsEqualTo((1, false));
-        await Assert.That((more.Marks.Length, more.Lacks)).IsEqualTo((0, true));
+        await Assert.That((most.Marks.Length, most.Lacks)).IsEqualTo((3, false));
+        await Assert.That((more.Marks.Length, more.Lacks)).IsEqualTo((1, true));
     }
 
     // Each of these layers has its shape and its depth under one name; another
@@ -209,6 +228,17 @@ public class S57MarkReaderTests
         var marks = Read(t => t.Layer(layer, l => l.Points([1, 1], (attribute, value)).Points([1, 1])));
 
         await Assert.That(marks[0]).IsEqualTo(marks[1]);
+    }
+
+    [Test]
+    [Arguments("BOYLAT", "BOYSHP", 2, S57Shape.BuoyCan)]
+    [Arguments("BCNLAT", "BCNSHP", 3, S57Shape.Tower)]
+    [Arguments("TOPMAR", "TOPSHP", 1, S57Shape.TopTriangleUp)]
+    public async Task Each_Layer_Reads_Its_Shape_Under_Its_Own_Name(string layer, string attribute, int value, S57Shape shape)
+    {
+        var marks = Read(t => t.Layer(layer, l => l.Points([1, 1], (attribute, value))));
+
+        await Assert.That(marks.Single().Symbol.Shape).IsEqualTo(shape);
     }
 
     // Without a shape an installation buoy is a super-buoy; one whose shape does
@@ -252,6 +282,58 @@ public class S57MarkReaderTests
             await Assert.That(Read(Mixed(), quantum).Marks).IsEquivalentTo(whole);
     }
 
+    // How many calls a tile takes at so much work a call.
+    private static int Steps(byte[] tile, int quantum)
+    {
+        var index = new MvtTileIndex();
+        if (MvtReader.Index(tile, index) != DecodeFailure.None) throw new InvalidOperationException("not a tile");
+        var reader = new S57MarkReader(S57Style.Chart.DisplayTilePx);
+        reader.Start();
+        int calls = 1;
+        while (!reader.Continue(tile, index, quantum) && calls < 1000) calls++;
+        return calls;
+    }
+
+    [Test]
+    public async Task A_Step_Reads_No_More_Than_Its_Share()
+    {
+        // A layer costs 8 and one for each key.
+        var layers = new MvtWriter();
+        for (int i = 0; i < 6; i++)
+            layers.Layer("PILPNT", l =>
+            {
+                for (int key = 0; key < 100; key++) l.Tag($"k{key}", 1);
+            });
+        await Assert.That(Steps(layers.ToArray(), 2 * 108)).IsEqualTo(3);
+
+        // A feature costs 8 and one for each 4 bytes of it.
+        int[] points = [.. Enumerable.Range(0, 2000)];
+        byte[] tile = new MvtWriter().Layer("UWTROC", l =>
+        {
+            for (int i = 0; i < 10; i++) l.Points(points);
+        }).ToArray();
+        var index = new MvtTileIndex();
+        MvtReader.Index(tile, index);
+        await Assert.That(Steps(tile, 2 * (8 + index.Feature(0, 0).Length / 4))).IsEqualTo(5);
+    }
+
+    // An island of one rectangle, padded to so many bytes with a field no
+    // reader knows.
+    private static byte[] Island(int bytes)
+    {
+        ProtoWriter Feature() => new ProtoWriter().Varint(3, (ulong)MvtGeometryType.Polygon)
+            .Packed(4, MvtLayerWriter.Commands([TestRings.Rect(100, 100, 132, 132)], close: true));
+        var feature = Feature().Bytes(9, new byte[bytes - Feature().Length - 3]).ToArray();
+        if (feature.Length != bytes) throw new InvalidOperationException($"{feature.Length} bytes");
+        return new MvtWriter().Layer("LNDARE", l => l.Message(feature)).ToArray();
+    }
+
+    [Test]
+    [Arguments(S57MarkReader.MaxLandAreaBytes, 1)]
+    [Arguments(S57MarkReader.MaxLandAreaBytes + 1, 0)]
+    public async Task Only_A_Small_Islands_Area_Is_Decoded_A_Second_Time(int bytes, int marks) =>
+        await Assert.That(Read(Island(bytes)).Marks.Length).IsEqualTo(marks);
+
     [Test]
     public async Task A_Sounding_Has_The_Depth_The_Tile_Says()
     {
@@ -287,11 +369,21 @@ public class S57MarkReaderTests
     [Arguments("")]
     [Arguments("deep")]
     [Arguments("NaN")]
+    // More than a depth can hold.
+    [Arguments("1e300")]
     public async Task A_Sounding_Without_A_Depth_Is_Told(string depth)
     {
         var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l.Points([1, 1], ("DEPTH", depth)).Points([2, 2], ("DEPTH", 2.0))));
 
         await Assert.That((soundings.Length, lacks)).IsEqualTo((1, true));
+    }
+
+    [Test]
+    public async Task A_Sounding_Has_No_Depth_Under_Another_Layers_Name()
+    {
+        var (soundings, lacks) = Sound(t => t.Layer("SOUNDG", l => l.Points([1, 1], ("VALSOU", 2.0))));
+
+        await Assert.That((soundings.Length, lacks)).IsEqualTo((0, true));
     }
 
     [Test]
@@ -322,6 +414,27 @@ public class S57MarkReaderTests
         // A hole in the middle: beside it.
         await Assert.That(Figures([TestRings.Rect(0, 0, 1000, 1000), [400, 400, 400, 600, 600, 600, 600, 400]]))
             .IsEquivalentTo([(200.0, 500.5)]);
+    }
+
+    [Test]
+    public async Task The_Depth_Stands_In_The_Middle_Of_The_Box_Where_The_Area_Is_There()
+    {
+        // The row through the middle reaches from 0 to 600.
+        await Assert.That(Figures([[0, 0, 200, 0, 1000, 1000, 0, 1000]])).IsEquivalentTo([(500.0, 500.5)]);
+        // Two stretches, the longer one on the far side of the middle.
+        await Assert.That(Figures([TestRings.Rect(100, 0, 1100, 1000), [400, 400, 400, 600, 650, 600, 650, 400]]))
+            .IsEquivalentTo([(875.0, 500.5)]);
+    }
+
+    // 16 CSS px of it in the tile are enough for the figure, however far it
+    // goes on beside the tile.
+    [Test]
+    public async Task A_Hazard_Has_Its_Depth_Where_Its_Least_Width_Is_In_The_Tile()
+    {
+        await Assert.That(Figures([TestRings.Rect(-1700, -1700, 300, 300)])).IsEquivalentTo([(150.0, 150.5)]);
+        await Assert.That(Figures([TestRings.Rect(-1000, -1000, 256, 256)])).IsEquivalentTo([(128.0, 128.5)]);
+        // Narrow, and with less than that in the tile.
+        await Assert.That(Figures([TestRings.Rect(3000, -1900, 3100, 100)])).IsEmpty();
     }
 
     [Test]
@@ -374,6 +487,9 @@ public class S57MarkReaderTests
     {
         await Assert.That(Figures([TestRings.Rect(0, 0, 1000, 1000), [200, 400, 200, 600, 500, 600, 500, 400]]))
             .IsEquivalentTo([(750.0, 500.5)]);
+        // And its west side, in the other hole.
+        await Assert.That(Figures([TestRings.Rect(0, 0, 1000, 1000), [500, 400, 500, 600, 800, 600, 800, 400]]))
+            .IsEquivalentTo([(250.0, 500.5)]);
     }
 
     // All three rows cross only the stem, which is beside the tile.
@@ -404,10 +520,35 @@ public class S57MarkReaderTests
     [Test]
     public async Task So_Has_One_With_Slanted_Edges()
     {
-        var figures = Figures([[-1000, 0, -800, 0, -800, 3300, 1000, 3500, 900, 4096, -1000, 4096]]);
+        await Assert.That(Figures([[-1000, 0, -800, 0, -800, 3300, 1000, 3500, 900, 4096, -1000, 4096]]))
+            .IsEquivalentTo([(500.5, 3770.5)]);
+    }
 
-        var (x, y) = figures.Single();
-        await Assert.That(x is > 0 and < 900 && y is > 3380 and < 4096).IsTrue().Because($"{x},{y}");
+    // Two edges reach into the tile between the rows: a short piece of a long
+    // one, and a longer piece of a short one, beside which the figure stands.
+    [Test]
+    [Arguments(false, 500.5)]
+    [Arguments(true, 3596.5)]
+    public async Task The_Edge_With_Most_In_The_Tile_Counts(bool mirrored, double x)
+    {
+        int[] ring =
+        [
+            -800, 0, -700, 0, -700, 500, 1000, 500, 1000, 600, -700, 600, -700, 3200,
+            500, 3200, 500, 3300, -10000, 3300, -10000, 3200, -800, 3200,
+        ];
+        if (mirrored) ring = TestRings.Reversed([.. ring.Select((v, i) => i % 2 == 0 ? 4096 - v : v)]);
+
+        await Assert.That(Figures([ring])).IsEquivalentTo([(x, 550.5)]);
+    }
+
+    // As down the west side, so down the east side.
+    [Test]
+    public async Task The_East_Side_Of_The_Tile_Is_No_Edge_Either()
+    {
+        int[] ring = [-1000, 0, 0, 0, 0, 3300, 300, 3300, 300, 4096, -1000, 4096];
+        ring = TestRings.Reversed([.. ring.Select((v, i) => i % 2 == 0 ? 4096 - v : v)]);
+
+        await Assert.That(Figures([ring])).IsEquivalentTo([(3796.5, 3698.5)]);
     }
 
     [Test]
@@ -484,11 +625,16 @@ public class S57MarkReaderTests
     [Test]
     public async Task The_National_Name_And_Note_Stand_In_Only_Where_There_Is_No_Other()
     {
-        var facts = FactsOf(t => t.Layer("OBSTRN", l => l
-            .Points([1, 1], ("NOBJNM", "Pfahl"), ("NINFOM", "Lokal"))
-            .Points([2, 2], ("OBJNAM", "Pile"), ("NOBJNM", "Pfahl"), ("INFORM", ""), ("NINFOM", "Lokal"))), out _);
+        var facts = FactsOf(t => t
+            .Layer("OBSTRN", l => l
+                .Points([1, 1], ("NOBJNM", "Pfahl"), ("NINFOM", "Lokal"))
+                .Points([2, 2], ("OBJNAM", "Pile"), ("NOBJNM", "Pfahl"), ("INFORM", ""), ("NINFOM", "Lokal")))
+            // The other name and note are the first values of their layer.
+            .Layer("WRECKS", l => l.Points([3, 3], ("OBJNAM", "Hull"), ("NOBJNM", "Rumpf")))
+            .Layer("UWTROC", l => l.Points([4, 4], ("INFORM", "Awash"), ("NINFOM", "Frei"))), out _);
 
-        await Assert.That(facts).IsEquivalentTo(new string?[] { "Obstrn: Name=Pfahl; Note=Lokal", "Obstrn: Name=Pile" });
+        await Assert.That(facts).IsEquivalentTo(new string?[]
+            { "Obstrn: Name=Pfahl; Note=Lokal", "Obstrn: Name=Pile", "Wrecks: Name=Hull", "UwtRoc: Note=Awash" });
     }
 
     [Test]
@@ -502,18 +648,32 @@ public class S57MarkReaderTests
     }
 
     [Test]
+    public async Task A_Damaged_Text_Of_Half_Characters_Alone_Is_Kept_Empty()
+    {
+        byte[] halves = [.. Enumerable.Repeat((byte)0x80, S57MarkReader.MaxTextBytes + 1)];
+
+        var facts = FactsOf(t => t.Layer("UWTROC", l => l.Points([1, 1], ("INFORM", halves))), out _);
+
+        await Assert.That(facts[0]).IsEqualTo("UwtRoc: Note=");
+    }
+
+    [Test]
     public async Task Past_The_Room_For_Facts_Marks_Have_None_And_Are_All_There()
     {
-        string note = new('a', S57MarkReader.MaxTextBytes);
-        int count = S57MarkReader.MaxFactBytes / S57MarkReader.MaxTextBytes + 5;
+        // The class and the count, and 4 bytes before each text.
+        const int Mark = 2 + 4 + S57MarkReader.MaxTextBytes;
+        int whole = S57MarkReader.MaxFactBytes / Mark;
+        int last = S57MarkReader.MaxFactBytes - whole * Mark - 6;
 
         var facts = FactsOf(t => t.Layer("UWTROC", l =>
         {
-            for (int i = 0; i < count; i++) l.Points([i % 4000, i / 4000], ("INFORM", note));
+            for (int i = 0; i < whole; i++) l.Points([i, 0], ("INFORM", new string('a', S57MarkReader.MaxTextBytes)));
+            // To the last byte of the room, and one past it.
+            l.Points([0, 1], ("INFORM", new string('b', last))).Points([1, 1], ("INFORM", "c"));
         }), out bool lacks);
 
-        await Assert.That(facts.Length).IsEqualTo(count);
-        await Assert.That(facts[0]).IsNotNull();
+        await Assert.That(facts.Length).IsEqualTo(whole + 2);
+        await Assert.That(facts[^2]).IsEqualTo($"UwtRoc: Note={new string('b', last)}");
         await Assert.That(facts[^1]).IsNull();
         await Assert.That(lacks).IsFalse();
     }

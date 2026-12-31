@@ -171,7 +171,7 @@ public static class MvtGeometry
                     reader.TryBytes(wire, out geometry);
                     break;
                 default:
-                    if (reader.Failure == DecodeFailure.None) reader.Skip(wire);
+                    reader.Skip(wire);
                     break;
             }
         }

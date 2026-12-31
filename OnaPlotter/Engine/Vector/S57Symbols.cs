@@ -188,7 +188,8 @@ internal static class S57Symbols
         }
         if (count == 0) return S57Symbol.Of(shape, c1: S57Symbol.UnknownColor);
         if (count == 1) return S57Symbol.Of(shape, c1: colors[0]);
-        return S57Symbol.Of(shape, PatternOf(a.Patterns), colors[0], colors[1], count > 2 ? colors[2] : 0);
+        // A third there is none of is 0.
+        return S57Symbol.Of(shape, PatternOf(a.Patterns), colors[0], colors[1], colors[2]);
     }
 
     private static S57Pattern PatternOf(ReadOnlySpan<byte> list)
@@ -226,7 +227,7 @@ internal static class S57Symbols
             Green => S57Shape.FlareGreen,
             _ => S57Shape.FlareOther,
         };
-        return S57Symbol.Of(shape, c1: colors[0], c2: count > 1 ? colors[1] : 0);
+        return S57Symbol.Of(shape, c1: colors[0], c2: colors[1]);
     }
 
     // The next code of a list such as "3,4,3"; a part that is no code is the
