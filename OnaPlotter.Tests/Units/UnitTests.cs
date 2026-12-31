@@ -5,29 +5,29 @@ namespace OnaPlotter.Tests.Units;
 /// <summary><see cref="Unit"/>: conversions, symbols and digits.</summary>
 public class UnitTests
 {
-    public static IEnumerable<Func<(Unit Unit, string Symbol, double Si, double Value)>> Known()
+    public static IEnumerable<Func<(Unit Unit, string Symbol, string Name, double Si, double Value)>> Known()
     {
         // One of the unit's own reference values each, computed by hand.
-        yield return () => (Unit.Knots, "kn", 10, 19.4384);
-        yield return () => (Unit.MetersPerSecond, "m/s", 10, 10);
-        yield return () => (Unit.KilometersPerHour, "km/h", 10, 36);
-        yield return () => (Unit.MilesPerHour, "mph", 4.4704, 10);
-        yield return () => (Unit.Meters, "m", 3, 3);
-        yield return () => (Unit.Feet, "ft", 3.048, 10);
-        yield return () => (Unit.Fathoms, "fm", 18.288, 10);
-        yield return () => (Unit.NauticalMiles, "nm", 18520, 10);
-        yield return () => (Unit.Kilometers, "km", 10_000, 10);
-        yield return () => (Unit.Miles, "mi", 16_093.44, 10);
-        yield return () => (Unit.Hectopascals, "hPa", 101_325, 1013.25);
-        yield return () => (Unit.InchesOfMercury, "inHg", 101_325, 29.9212);
-        yield return () => (Unit.MillimetersOfMercury, "mmHg", 101_325, 760);
+        yield return () => (Unit.Knots, "kn", "knots", 10, 19.4384);
+        yield return () => (Unit.MetersPerSecond, "m/s", "meters per second", 10, 10);
+        yield return () => (Unit.KilometersPerHour, "km/h", "kilometers per hour", 10, 36);
+        yield return () => (Unit.MilesPerHour, "mph", "miles per hour", 4.4704, 10);
+        yield return () => (Unit.Meters, "m", "meters", 3, 3);
+        yield return () => (Unit.Feet, "ft", "feet", 3.048, 10);
+        yield return () => (Unit.Fathoms, "fm", "fathoms", 18.288, 10);
+        yield return () => (Unit.NauticalMiles, "nm", "nautical miles", 18520, 10);
+        yield return () => (Unit.Kilometers, "km", "kilometers", 10_000, 10);
+        yield return () => (Unit.Miles, "mi", "miles", 16_093.44, 10);
+        yield return () => (Unit.Hectopascals, "hPa", "hectopascals", 101_325, 1013.25);
+        yield return () => (Unit.InchesOfMercury, "inHg", "inches of mercury", 101_325, 29.9212);
+        yield return () => (Unit.MillimetersOfMercury, "mmHg", "millimeters of mercury", 101_325, 760);
     }
 
     [Test]
     [MethodDataSource(nameof(Known))]
-    public async Task ConvertsBothWays_AndKnowsItsSymbol(Unit unit, string symbol, double si, double value)
+    public async Task ConvertsBothWays_AndKnowsItsSymbolAndName(Unit unit, string symbol, string name, double si, double value)
     {
-        await Assert.That(unit.Symbol).IsEqualTo(symbol);
+        await Assert.That((unit.Symbol, unit.Name)).IsEqualTo((symbol, name));
         await Assert.That(unit.FromSi(si)).IsEqualTo(value).Within(value * 1e-5);
         await Assert.That(unit.ToSi(unit.FromSi(si))).IsEqualTo(si).Within(si * 1e-12);
         await Assert.That(unit.ToSi((double?)null)).IsNull();
@@ -82,5 +82,9 @@ public class UnitTests
         await Assert.That(Unit.Kilometers.Brief(463)).IsEqualTo("0.46");
         await Assert.That(Unit.Meters.Brief(50)).IsEqualTo("50");
         await Assert.That(Unit.Feet.Brief(5)).IsEqualTo("16.4");
+        // A distance below ten is rounded to two decimals.
+        await Assert.That(Unit.NauticalMiles.Brief(476)).IsEqualTo("0.26");
+        // A unit of whole figures has no decimals to trim, and shows none.
+        await Assert.That(Unit.Hectopascals.Brief(101_325)).IsEqualTo("1013");
     }
 }

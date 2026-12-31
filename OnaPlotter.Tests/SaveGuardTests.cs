@@ -59,6 +59,8 @@ public class SaveGuardTests
         _time.Advance(TimeSpan.FromSeconds(1));
         await _firstEnded.Task;
         await Assert.That((_givenUp, token.IsCancellationRequested)).IsEqualTo((1, true));
+        // Its token lives until the save is through.
+        await Assert.That(first.IsCompleted).IsFalse();
 
         // The first one ends while a second is under way, and does not touch it.
         var answer = new TaskCompletionSource();

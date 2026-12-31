@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -298,5 +299,88 @@ public class PassedWaypointBannersTests
         f.Alarms.Evaluate(f.Data, []);
 
         await Assert.That(f.Alarms.ActiveAlarm?.TargetKey).IsEqualTo(WaypointApproachAlarmRule.TargetKeyOf(50.0, 8.0));
+    }
+
+    /// <summary>The banners on a course to a point, looked after without
+    /// auto-advance, so that each look is one the test makes.</summary>
+    private sealed class Looks
+    {
+        public Looks()
+        {
+            Data = new NavigationData(Time);
+            Rule = new ApproachRule();
+            Alarms = AlarmManagerFactory.Create([Rule], Time);
+            Banners = new PassedWaypointBanners(new FakeSignalkClient { Data = Data }, Alarms, Time);
+        }
+
+        public FakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
+        public NavigationData Data { get; }
+        public ApproachRule Rule { get; }
+        public AlarmManager Alarms { get; }
+        public PassedWaypointBanners Banners { get; }
+
+        public void HeadFor(double lat) => Data.ApplyCourseNextPointPosition(lat, 8.0);
+
+        /// <summary>One look, the data live for long.</summary>
+        public bool Look() => Banners.ClearPassedWaypoints(Time.GetUtcNow() - TimeSpan.FromHours(1));
+    }
+
+    [Test]
+    public async Task ALookWhileTheCourseMayComeBack_AsksToLookAgain_AnyOtherDoesNot()
+    {
+        var f = new Looks();
+
+        await Assert.That(f.Banners.ClearPassedWaypoints(f.Time.GetUtcNow())).IsTrue();
+        f.HeadFor(50);
+        await Assert.That(f.Look()).IsTrue();
+        f.Data.ClearCourse();
+        await Assert.That(f.Banners.ClearPassedWaypoints(f.Time.GetUtcNow())).IsFalse();
+        await Assert.That(f.Look()).IsTrue();
+    }
+
+    [Test]
+    public async Task AnArrivalToldAfterTheCourseMovedOn_HoldsItsBanner_AtThatOneLook()
+    {
+        var f = new Looks();
+        f.HeadFor(51);
+        f.Look();
+        // Told between two looks: the arrival at 50, and the course is at 51 again.
+        f.HeadFor(50);
+        f.Data.ApplyBool(Arrival, true);
+        f.HeadFor(51);
+        int over = 0;
+        f.Banners.OnHoldOver += () => over++;
+
+        f.Look();
+
+        await Assert.That(f.Banners.HeldKey()).IsEqualTo(WaypointApproachAlarmRule.TargetKeyOf(50.0, 8.0));
+        f.Time.Advance(WaypointApproachAlarmRule.PassedHold);
+        await Assert.That(over).IsEqualTo(1);
+        await Assert.That(f.Banners.HeldKey()).IsNull();
+    }
+
+    // Both courses as at the look before: none, though one with an arrival
+    // came and went between the two, and one whose passed waypoint that look
+    // already knew.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ALookAtACourseThatDidNotChange_LeavesEveryBanner(bool courseEnded)
+    {
+        var f = new Looks();
+        f.HeadFor(50);
+        f.Data.ApplyBool(Arrival, true);
+        if (courseEnded) f.Data.ClearCourse();
+        else
+        {
+            f.HeadFor(51);
+            f.Look();
+        }
+        f.Rule.Key = WaypointApproachAlarmRule.TargetKeyOf(49.0, 8.0);
+        f.Alarms.Evaluate(f.Data, []);
+
+        f.Look();
+
+        await Assert.That(f.Alarms.ActiveAlarm).IsNotNull();
     }
 }

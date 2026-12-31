@@ -6,7 +6,7 @@ public static class ShortId
     private const int Length = 8;
 
     /// <summary>"3f2a9c1e-77b0-…" gives "3f2a9c1e".</summary>
-    public static string Of(string id) => id.Length <= Length ? id : id[..Length];
+    public static string Of(string id) => id[..Math.Min(id.Length, Length)];
 
     /// <summary>What to call a stored resource: its name or title, or the
     /// short id when that is blank.</summary>

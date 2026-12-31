@@ -78,6 +78,23 @@ public class JsModuleTests
     }
 
     [Test]
+    public async Task Disposed_It_Is_Done_Once_The_Loaded_Module_Is_Released()
+    {
+        var js = new ImportGate();
+        var module = new JsModule(js.Runtime, Path);
+        var loading = module.GetAsync();
+        js.Arrive();
+        await loading;
+        js.Module.Release = new TaskCompletionSource();
+
+        var disposed = module.DisposeAsync().AsTask();
+
+        await Assert.That(disposed.IsCompleted).IsFalse();
+        js.Module.Release.SetResult();
+        await disposed;
+    }
+
+    [Test]
     public async Task Disposed_While_Importing_It_Releases_The_Module_When_It_Arrives()
     {
         var js = new ImportGate();
@@ -145,6 +162,8 @@ public class JsModuleTests
     private sealed class FakeModule : IJSObjectReference
     {
         public int Disposals { get; private set; }
+        /// <summary>Set to hold the release back.</summary>
+        public TaskCompletionSource? Release { get; set; }
 
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args) => default;
         public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) => default;
@@ -152,7 +171,7 @@ public class JsModuleTests
         public ValueTask DisposeAsync()
         {
             Disposals++;
-            return default;
+            return Release is { } held ? new ValueTask(held.Task) : default;
         }
     }
 }

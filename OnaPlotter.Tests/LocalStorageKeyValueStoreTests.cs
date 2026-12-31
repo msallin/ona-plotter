@@ -19,7 +19,7 @@ public class LocalStorageKeyValueStoreTests
         using var ctx = new Bunit.BunitContext();
         ctx.JSInterop.Setup<string?>("localStorage.getItem", "ona.nightMode")
             .SetResult("true");
-        var store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
+        IKeyValueStore store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
 
         var value = await store.GetAsync("nightMode");
 
@@ -136,19 +136,6 @@ public class LocalStorageKeyValueStoreTests
         var store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
 
         await Assert.That(async () => await store.RemoveAsync("x")).ThrowsNothing();
-    }
-
-    [Test]
-    public async Task IKeyValueStore_GetAsync_Interface_Adapts_To_Task()
-    {
-        // The interface returns Task<string?>; the concrete class exposes
-        // ValueTask<string?>. The explicit interface impl bridges; this
-        // pins that nothing broke the adaptation.
-        using var ctx = new Bunit.BunitContext();
-        ctx.JSInterop.Setup<string?>("localStorage.getItem", "ona.k").SetResult("v");
-        IKeyValueStore store = new LocalStorageKeyValueStore(ctx.JSInterop.JSRuntime);
-
-        await Assert.That(await store.GetAsync("k")).IsEqualTo("v");
     }
 
     [Test]

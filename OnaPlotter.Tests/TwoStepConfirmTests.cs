@@ -24,22 +24,13 @@ public class TwoStepConfirmTests
     }
 
     [Test]
-    public async Task SecondPress_InsideWindow_Confirms_And_Disarms()
-    {
-        var (gate, time) = Create();
-        gate.Press();
-        time.Advance(TimeSpan.FromSeconds(1));
-        await Assert.That(gate.Press()).IsTrue();
-        await Assert.That(gate.IsArmed).IsFalse();
-    }
-
-    [Test]
     public async Task SecondPress_JustBeforeWindowEnd_Confirms()
     {
         var (gate, time) = Create();
         gate.Press();
         time.Advance(TwoStepConfirm.Window - TimeSpan.FromMilliseconds(1));
         await Assert.That(gate.Press()).IsTrue();
+        await Assert.That(gate.IsArmed).IsFalse();
     }
 
     [Test]
@@ -73,15 +64,6 @@ public class TwoStepConfirmTests
         gate.Reset();
         await Assert.That(gate.IsArmed).IsFalse();
         await Assert.That(gate.Press()).IsFalse();
-    }
-
-    [Test]
-    public async Task Arm_Expires_Without_A_Press()
-    {
-        var (gate, time) = Create();
-        gate.Press();
-        time.Advance(TwoStepConfirm.Window);
-        await Assert.That(gate.IsArmed).IsFalse();
     }
 
     [Test]
@@ -150,5 +132,34 @@ public class TwoStepConfirmTests
         time.Advance(TwoStepConfirm.Window);
 
         await Assert.That(expired).IsEqualTo(0);
+    }
+
+    /// <summary>A clock that stands still, so a timer's callback comes before
+    /// the window is over.</summary>
+    private sealed class EarlyTimers : TimeProvider
+    {
+        public Action Fire { get; private set; } = () => { };
+
+        public override long GetTimestamp() => 0;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Fire = () => callback(state);
+            return new FakeTimeProvider().CreateTimer(_ => { }, null, dueTime, period);
+        }
+    }
+
+    [Test]
+    public async Task ATimerThatFiresAMomentEarly_StillDisarms()
+    {
+        var time = new EarlyTimers();
+        bool? armed = null;
+        TwoStepConfirm gate = null!;
+        gate = new TwoStepConfirm(time, () => armed = gate.IsArmed);
+        gate.Press();
+
+        time.Fire();
+
+        await Assert.That(armed).IsFalse();
     }
 }

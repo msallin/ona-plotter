@@ -648,7 +648,7 @@ public sealed class AppSettingsService : IAppSettings
             // the faded "still on chart" band entirely).
             AisInactiveMinutes = await LoadDouble(SettingKeys.AisInactiveMinutes, SettingDefaults.AisInactiveMinutes);
             AisRemoveMinutes = await LoadDouble(SettingKeys.AisRemoveMinutes, SettingDefaults.AisRemoveMinutes);
-            if (AisRemoveMinutes < AisInactiveMinutes) AisRemoveMinutes = AisInactiveMinutes;
+            AisRemoveMinutes = Math.Max(AisRemoveMinutes, AisInactiveMinutes);
             LoadIdsInto(await LoadString(SettingKeys.EnabledChartIds), _enabledChartIds);
             ForgetVectorBaseSwitchedOff(_enabledChartIds);
             LoadIdsInto(await LoadString(SettingKeys.EnabledRouteIds), _enabledRouteIds);
@@ -983,7 +983,7 @@ public sealed class AppSettingsService : IAppSettings
         // Remove < Inactive would mean targets get pruned before they ever
         // hit the faded band. Clamp up so the helm-visible state stays
         // ordered; the inverse direction is handled in SetAisInactive.
-        if (value < AisInactiveMinutes) value = AisInactiveMinutes;
+        value = Math.Max(value, AisInactiveMinutes);
         AisRemoveMinutes = value;
         await Save(SettingKeys.AisRemoveMinutes, value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         OnSettingsChanged?.Invoke();
@@ -1272,12 +1272,8 @@ public sealed class AppSettingsService : IAppSettings
         var trimmed = raw.Trim();
         if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)) return "";
         if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return "";
-        // Uri.Port is -1 for the default-port case; substitute the
-        // scheme default so we always emit an explicit port. Keeps
-        // resolved BaseUrl strings comparable across reloads.
-        var port = uri.IsDefaultPort
-            ? (uri.Scheme == Uri.UriSchemeHttps ? 443 : 80)
-            : uri.Port;
-        return $"{uri.Scheme}://{uri.Host.ToLowerInvariant()}:{port}";
+        // The port always, also the scheme's own: resolved BaseUrl strings
+        // stay comparable.
+        return $"{uri.Scheme}://{uri.Host.ToLowerInvariant()}:{uri.Port}";
     }
 }

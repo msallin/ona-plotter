@@ -37,16 +37,6 @@ public class RenderThrottleTests
     }
 
     [Test]
-    public async Task FirstRequest_FiresImmediately()
-    {
-        var h = new Harness();
-
-        h.Throttle.Request();
-
-        await Assert.That(h.Fires).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task FirstRequest_FiresEvenWhenClockIsNearZero()
     {
         // A monotonic clock starts near zero on a freshly booted kiosk.

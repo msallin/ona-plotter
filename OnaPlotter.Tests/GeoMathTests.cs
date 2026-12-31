@@ -30,52 +30,15 @@ public class GeoMathTests
         await Assert.That(GeoMath.LongitudeDelta(from, to)).IsEqualTo(expected).Within(1e-9);
     }
 
+    // Wide enough bounds for a sphere in place of the ellipsoid.
     [Test]
-    public async Task HaversineMeters_ZeroDistance_ReturnsZero()
-    {
-        await Assert.That(GeoMath.HaversineMeters(48.0, -123.0, 48.0, -123.0))
-            .IsCloseTo(0, Epsilon);
-    }
-
-    [Test]
-    public async Task HaversineMeters_OneDegreeLatitudeAtEquator_AbouT111km()
-    {
-        // 1 deg of latitude is ~111.195 km on a sphere of EarthRadius
-        // 6,371,000 m. Tolerance 100 m absorbs the spherical-vs-WGS84
-        // approximation; if a future refactor drops the Earth radius
-        // the test will fail at the kilometre level, not the metre
-        // level (intentional looseness).
-        double d = GeoMath.HaversineMeters(0.0, 0.0, 1.0, 0.0);
-        await Assert.That(d).IsBetween(111_100, 111_300);
-    }
-
-    [Test]
-    public async Task HaversineMeters_AcrossInternationalDateLine_ReturnsShortPath()
-    {
-        // (0, 179) to (0, -179) is a 2-degree gap straddling the IDL,
-        // not 358 degrees the other way around the planet. Haversine's
-        // dLam = (lon2 - lon1) * RAD applied directly produces the
-        // correct short-path distance because sin/cos of the resulting
-        // ~6.28 rad still resolves to the small-angle answer. Pin so a
-        // refactor that "normalises" longitudes to [0, 360) before the
-        // diff (and then takes the wrong wrap branch) would surface.
-        double d = GeoMath.HaversineMeters(0, 179, 0, -179);
-        // 2 deg of longitude at the equator ≈ 222.4 km.
-        await Assert.That(d).IsBetween(220_000, 225_000);
-    }
-
-    [Test]
-    public async Task HaversineMeters_Antipodal_ReturnsHalfCircumference()
-    {
-        // (0, 0) to (0, 180) - diametrically opposite on the equator.
-        // Half the great-circle = pi * R = ~20,015 km. Pin so the
-        // numerical degradation at the antipode (sin(pi/2) = 1 case
-        // where the inner product loses precision) doesn't grow
-        // unbounded across refactors.
-        double d = GeoMath.HaversineMeters(0, 0, 0, 180);
-        // Tolerance 1 km on a 20,000 km half-circumference (5 ppm).
-        await Assert.That(d).IsBetween(20_014_000, 20_016_000);
-    }
+    [Arguments(48.0, -123.0, 48.0, -123.0, 0, 0)]
+    [Arguments(0.0, 0.0, 1.0, 0.0, 111_100, 111_300)]                  // a degree of latitude
+    [Arguments(0.0, 179.0, 0.0, -179.0, 220_000, 225_000)]             // the short way over the date line
+    [Arguments(0.0, 0.0, 0.0, 180.0, 20_014_000, 20_016_000)]          // half way round
+    public async Task HaversineMeters_OfKnownDistances(
+        double lat1, double lon1, double lat2, double lon2, int min, int max) =>
+        await Assert.That(GeoMath.HaversineMeters(lat1, lon1, lat2, lon2)).IsBetween(min, max);
 
     [Test]
     [Arguments(48.0, -123.0, 49.0, -123.0, 0.0)]
@@ -135,27 +98,6 @@ public class GeoMathTests
     }
 
     [Test]
-    public async Task BearingDeg_FromFiniteLatitude_CardinalsMatchRadiansConversion()
-    {
-        // The anchor HUD converts BearingDeg to radians; the cardinals at
-        // Lac Leman must land on 0, pi/2, pi, 3pi/2 within a milli-degree.
-        var cases = new (double Lat, double Lon, double ExpectedRad)[]
-        {
-            (46.401, 6.5, 0.0),
-            (46.4, 6.501, Math.PI / 2.0),
-            (46.399, 6.5, Math.PI),
-            (46.4, 6.499, 3.0 * Math.PI / 2.0),
-        };
-        foreach (var (lat, lon, expected) in cases)
-        {
-            double rad = GeoMath.BearingDeg(46.4, 6.5, lat, lon) * GeoMath.DegToRad;
-            await Assert.That(rad).IsGreaterThanOrEqualTo(0.0);
-            await Assert.That(rad).IsLessThan(2.0 * Math.PI);
-            await Assert.That(rad).IsCloseTo(expected, 1e-3);
-        }
-    }
-
-    [Test]
     public async Task BearingDeg_FromNorthPole_PointsSouthOnEveryMeridian()
     {
         // At the pole every direction is south; atan2 must still return a
@@ -185,29 +127,14 @@ public class GeoMathTests
         await Assert.That(Math.Abs(lonBack - (-123.0))).IsLessThan(1e-9);
     }
 
+    // A boat at anchor, or one that tells no course or speed, has no vector:
+    // a missing course taken as 0 would draw one due north.
     [Test]
-    public async Task VectorEnd_BelowSpeedThreshold_ReturnsNull()
-    {
-        // 0.05 m/s is well below the 0.1 m/s cutoff; the helm's
-        // anchored boat shouldn't render a stub vector.
-        var v = GeoMath.VectorEnd(48.0, -123.0, cogRad: 0, sogMs: 0.05);
-        await Assert.That(v).IsNull();
-    }
-
-    [Test]
-    public async Task VectorEnd_NullCog_ReturnsNull()
-    {
-        // A vessel without a reported COG has no vector: taking it as 0 would
-        // draw a misleading due-north stub.
-        await Assert.That(GeoMath.VectorEnd(48.0, -123.0, cogRad: null, sogMs: 5.0)).IsNull();
-    }
-
-    [Test]
-    public async Task VectorEnd_NullSog_ReturnsNull()
-    {
-        // Same contract for missing SOG.
-        await Assert.That(GeoMath.VectorEnd(48.0, -123.0, cogRad: 0, sogMs: null)).IsNull();
-    }
+    [Arguments(0.0, 0.05)]
+    [Arguments(null, 5.0)]
+    [Arguments(0.0, null)]
+    public async Task VectorEnd_WithoutAWayToGo_IsNone(double? cog, double? sog) =>
+        await Assert.That(GeoMath.VectorEnd(48.0, -123.0, cog, sog)).IsNull();
 
     [Test]
     public async Task VectorEnd_AtSpeedThreshold_ReturnsNonNull()
@@ -259,4 +186,17 @@ public class GeoMathTests
         await Assert.That(negative!.Value.Lat).IsCloseTo(defaultVal.Value.Lat, 1e-9);
         await Assert.That(nan!.Value.Lat).IsCloseTo(defaultVal.Value.Lat, 1e-9);
     }
+
+    [Test]
+    [Arguments(null, 0)]
+    [Arguments(0.0, 0)]
+    [Arguments(0.99, 0)]
+    [Arguments(1.0, 1)]
+    [Arguments(2.0, 2)]
+    [Arguments(3.0, 3)]
+    [Arguments(5.0, 4)]
+    [Arguments(8.0, 5)]
+    [Arguments(20.0, 5)]
+    public async Task SpeedBucket_BeginsAtItsSpeed(double? sog, int bucket) =>
+        await Assert.That(SpeedBuckets.Bucket(sog)).IsEqualTo(bucket);
 }

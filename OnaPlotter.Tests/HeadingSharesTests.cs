@@ -23,7 +23,7 @@ public sealed class HeadingSharesTests
         await Assert.That(shares.Select(s => s.Label)).IsEquivalentTo(["N", "NE", "E", "SE", "S", "SW", "W", "NW"]);
         await Assert.That(shares.Where(s => s.Count > 0).Select(s => (s.Label, s.Count)))
             .IsEquivalentTo([("E", 2), ("W", 1)]);
-        await Assert.That(shares.Single(s => s.Label == "W").SharePct).IsEqualTo(100.0 / 3);
+        await Assert.That(shares.Where(s => s.Count > 0).Select(s => s.SharePct)).IsEquivalentTo([200.0 / 3, 100.0 / 3]);
     }
 
     [Test]

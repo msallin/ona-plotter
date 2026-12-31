@@ -63,6 +63,7 @@ public class UnitSystemTests
     [Arguments(9_999.4, "9,999 m²", "107,633 ft²")]
     [Arguments(10_000.0, "1.0 ha", "2.5 ac")]
     [Arguments(999_999.0, "100.0 ha", "247.1 ac")]
+    [Arguments(1_000_000.0, "1.00 km²", "0.29 nm²")]
     [Arguments(3_429_904.0, "3.43 km²", "1.00 nm²")]
     public async Task Area_InMetricAndInFeet(double squareMeters, string metric, string feet)
     {
@@ -85,4 +86,20 @@ public class UnitSystemTests
         await Assert.That(Feet.Ashore).IsEqualTo(Unit.NauticalMiles);
         await Assert.That(UnitSystem.ImperialUk.Ashore).IsEqualTo(Unit.Miles);
     }
+
+    [Test]
+    [Arguments(50.0, "50 m")]
+    [Arguments(185.1, "185 m")]
+    [Arguments(0.1 * 1852, "0.1 nm")]
+    [Arguments(463.0, "0.25 nm")]
+    public async Task CpaLimit_IsALengthBelowATenthOfAMile(double meters, string text) =>
+        await Assert.That(Nautical.CpaLimit(meters)).IsEqualTo(text);
+
+    [Test]
+    [Arguments(0.4, "0.4")]
+    [Arguments(9.9, "9.9")]
+    [Arguments(10.0, "10")]
+    [Arguments(50.0, "50")]
+    public async Task Radius_HasADecimalBelowTen(double meters, string text) =>
+        await Assert.That(Nautical.Radius(meters)).IsEqualTo(text);
 }

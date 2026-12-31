@@ -88,16 +88,162 @@ public class StaleBadgesTests
         await Assert.That(StaleBadges.Cog(nav, 0.8)).IsNull();
     }
 
+    /// <summary>The words of each channel's chip and of its tooltip.</summary>
+    private static readonly Dictionary<InstrumentChannel, (string Chip, string What)> Words = new()
+    {
+        [InstrumentChannel.Position] = ("fix", "GPS fix"),
+        [InstrumentChannel.SpeedOverGround] = ("SOG", "SOG"),
+        [InstrumentChannel.CourseOverGroundTrue] = ("COG", "COG"),
+        [InstrumentChannel.CourseOverGroundMagnetic] = ("COG", "COG"),
+        [InstrumentChannel.HeadingTrue] = ("HDG", "heading"),
+        [InstrumentChannel.HeadingMagnetic] = ("HDG", "heading"),
+        [InstrumentChannel.WindAngleApparent] = ("AWA", "apparent wind angle"),
+        [InstrumentChannel.WindSpeedApparent] = ("AWS", "apparent wind speed"),
+        [InstrumentChannel.WindAngleTrue] = ("TWA", "true wind angle"),
+        [InstrumentChannel.WindSpeedTrue] = ("TWS", "true wind speed"),
+        [InstrumentChannel.WindDirectionTrue] = ("TWD", "true wind direction"),
+        [InstrumentChannel.CurrentSet] = ("set", "current set"),
+        [InstrumentChannel.CurrentDrift] = ("drift", "current drift"),
+        [InstrumentChannel.DepthBelowKeel] = ("depth", "depth"),
+        [InstrumentChannel.DepthBelowTransducer] = ("depth", "depth"),
+        [InstrumentChannel.DepthBelowSurface] = ("depth", "depth"),
+        [InstrumentChannel.AnchorCurrentRadius] = ("distance", "anchor distance"),
+        [InstrumentChannel.SpeedThroughWater] = ("STW", "speed through water"),
+        [InstrumentChannel.AutopilotState] = ("AP", "autopilot state"),
+        [InstrumentChannel.AutopilotTargetHeadingTrue] = ("AP target", "autopilot target"),
+        [InstrumentChannel.AutopilotTargetHeadingMagnetic] = ("AP target", "autopilot target"),
+        [InstrumentChannel.AutopilotTargetWindAngle] = ("AP target", "autopilot target"),
+        [InstrumentChannel.RudderAngle] = ("rudder", "rudder angle"),
+        [InstrumentChannel.AutopilotRudderAngle] = ("rudder", "rudder angle"),
+    };
+
     [Test]
-    public async Task EveryChannel_HasAChip()
+    public async Task EveryChannel_NamesItsReading_AndHowLongItWasSilent()
     {
         foreach (var c in Enum.GetValues<InstrumentChannel>())
         {
-            var nav = new NavigationData(new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow)));
+            var nav = new NavigationData(new FakeTimeProvider(TestClock.FixedUtcNow));
             InstrumentFreshnessTests.Feed(nav, c, 1.0);
             nav.Withdraw(InstrumentFreshnessTests.PathOf(c));
-            await Assert.That(StaleBadges.For(nav, c)!.Value.Value).Contains("No live");
+            var (chip, what) = Words[c];
+            double seconds = InstrumentFreshness.StaleAfter(c).TotalSeconds;
+
+            await Assert.That(StaleBadges.For(nav, c)!.Value.Value).IsEqualTo(
+                $"<span class=\"hud-stale-badge\" title=\"No live {what} for {seconds:0} s or more: the last value is not shown\">No live {chip}</span>");
         }
+    }
+
+    /// <summary>The chips that stand for more than one channel, or say why
+    /// there is no value.</summary>
+    [Test]
+    public async Task TheCardsChips_SayWhatIsSilent()
+    {
+        var (nav, clock) = LiveBoat();
+        nav.Apply(SkPaths.Environment.Current.SetTrue, 1.0);
+        nav.ApplyString(SkPaths.Steering.Autopilot.State, "auto");
+        Age(nav, clock, TimeSpan.FromMinutes(10));
+
+        static string Said(string chip, string title) =>
+            $"<span class=\"hud-stale-badge\" title=\"{title}\">{chip}</span>";
+        static string Silent(string what, TimeSpan after) =>
+            $"No live {what} for {after.TotalSeconds:0} s or more: the last value is not shown";
+
+        await Assert.That(StaleBadges.AnyWind(nav)!.Value.Value)
+            .IsEqualTo(Said("No live wind", Silent("wind data", InstrumentFreshness.WindStaleAfter)));
+        await Assert.That(StaleBadges.AnyHeading(nav)!.Value.Value)
+            .IsEqualTo(Said("No live HDG", Silent("heading", InstrumentFreshness.HeadingStaleAfter)));
+        await Assert.That(StaleBadges.AnyCurrent(nav)!.Value.Value)
+            .IsEqualTo(Said("No live current", Silent("current set / drift", InstrumentFreshness.CurrentStaleAfter)));
+        await Assert.That(StaleBadges.Position(nav)!.Value.Value).IsEqualTo(Said(
+            "No live fix", "No live GPS fix: the position shown is the last one received, not where the boat is now"));
+        await Assert.That(StaleBadges.Autopilot(nav)!.Value.Value).IsEqualTo(Said(
+            "Last reported",
+            "This autopilot reports only changes, and none lately: the state and target shown are its last ones. Whether it is still running can't be told from here"));
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, 0.0);
+        await Assert.That(StaleBadges.Cog(nav, null)!.Value.Value).IsEqualTo(Said(
+            "No COG at rest", "The GPS sends no course while the boat is stopped (no track below walking pace)"));
+    }
+
+    private static NavigationData Fed(params string[] paths)
+    {
+        var nav = new NavigationData(new FakeTimeProvider(TestClock.FixedUtcNow));
+        foreach (var path in paths) nav.Apply(path, 1.0);
+        return nav;
+    }
+
+    [Test]
+    [Arguments(SkPaths.Environment.Current.SetTrue)]
+    [Arguments(SkPaths.Environment.Current.Drift)]
+    public async Task AnyCurrent_IsSaidForSetOrDriftAlone(string silent)
+    {
+        var nav = Fed(SkPaths.Environment.Current.SetTrue, SkPaths.Environment.Current.Drift);
+
+        nav.Withdraw(silent);
+
+        await Assert.That(StaleBadges.AnyCurrent(nav)!.Value.Value).Contains("No live current");
+    }
+
+    [Test]
+    public async Task AReadingNeverSent_IsNotCalledSilentBecauseAnotherIs()
+    {
+        var nav = Fed(SkPaths.Navigation.SpeedOverGround);
+        nav.ApplyString(SkPaths.Steering.Autopilot.State, "auto");
+        nav.Withdraw(SkPaths.Navigation.SpeedOverGround);
+
+        await Assert.That(StaleBadges.Cog(nav, null)).IsNull();
+        await Assert.That(StaleBadges.Rudder(nav)).IsNull();
+        await Assert.That(StaleBadges.AutopilotTarget(nav)).IsNull();
+    }
+
+    [Test]
+    public async Task Cog_JustAtWalkingPace_IsADeadSensor()
+    {
+        var nav = Fed(SkPaths.Navigation.CourseOverGroundTrue);
+        nav.Withdraw(SkPaths.Navigation.CourseOverGroundTrue);
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, Cpa.StationaryMs);
+
+        await Assert.That(StaleBadges.Cog(nav, null)!.Value.Value).Contains("No live COG");
+    }
+
+    private const string TargetHeading = SkPaths.Steering.Autopilot.TargetHeadingTrue;
+    private const string TargetMagnetic = SkPaths.Steering.Autopilot.TargetHeadingMagnetic;
+    private const string TargetWind = SkPaths.Steering.Autopilot.TargetWindAngleApparent;
+
+    [Test]
+    // The mode's own target fell silent.
+    [Arguments("auto", TargetHeading, null, true)]
+    [Arguments("wind", TargetWind, null, true)]
+    // One of the two headings still tells the target.
+    [Arguments("auto", TargetMagnetic, TargetHeading, false)]
+    // A target of no use in the mode.
+    [Arguments("standby", TargetWind, null, false)]
+    [Arguments("wind", TargetHeading, null, false)]
+    public async Task AutopilotTarget_IsMissedOnlyInTheModeThatHasOne(
+        string state, string silent, string? live, bool missed)
+    {
+        var nav = Fed(silent);
+        if (live is not null) nav.Apply(live, 1.0);
+        nav.ApplyString(SkPaths.Steering.Autopilot.State, state);
+
+        nav.Withdraw(silent);
+
+        var chip = StaleBadges.AutopilotTarget(nav);
+        await Assert.That(chip is not null).IsEqualTo(missed);
+        if (missed) await Assert.That(chip!.Value.Value).Contains("No live AP target");
+    }
+
+    [Test]
+    public async Task AWindTargetSentOnChangeOnly_IsNotMissed_WhileItIsStillReported()
+    {
+        var clock = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var nav = new NavigationData(clock);
+        nav.ApplyString(SkPaths.Steering.Autopilot.State, "wind");
+        nav.Apply(TargetWind, 0.5);
+
+        Age(nav, clock, TimeSpan.FromMinutes(10));
+
+        await Assert.That(nav.IsStale(InstrumentChannel.AutopilotTargetWindAngle)).IsTrue();
+        await Assert.That(StaleBadges.AutopilotTarget(nav)).IsNull();
     }
 
     // --- pages ---------------------------------------------------------------
