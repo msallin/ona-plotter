@@ -40,6 +40,14 @@ public class MobPathTests
     }
 
     [Test]
+    public async Task A_Source_Holding_The_Mark_Stays_Out_Of_The_Servers_Path()
+    {
+        var path = MobPath.ForRaiser("notifications.mob.beacon", new(null, "ais|b"));
+
+        await Assert.That(MobPath.ServerPathOf(path)).IsEqualTo("notifications.mob.beacon");
+    }
+
+    [Test]
     [Arguments("notifications.mob.beacon", null, "source", "notifications.mob.beacon|source")]
     [Arguments("notifications.mob.beacon", null, null, "notifications.mob.beacon")]
     [Arguments("notifications.mob.named", "named", "source", "notifications.mob.named")]
