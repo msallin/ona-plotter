@@ -80,7 +80,7 @@ internal static class MobPath
         return Is(name) ? path : name;
     }
 
-    // The last mark: an alarm id has none.
+    // The first mark: a path of the server's holds none, a source may.
     private static ReadOnlySpan<char> ServerSpan(string path) =>
-        path.LastIndexOf(RaiserMark) is >= 0 and var at ? path.AsSpan(0, at) : path;
+        path.IndexOf(RaiserMark) is >= 0 and var at ? path.AsSpan(0, at) : path;
 }
