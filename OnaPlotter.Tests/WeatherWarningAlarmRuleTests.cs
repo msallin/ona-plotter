@@ -152,6 +152,35 @@ public class WeatherWarningAlarmRuleTests
     }
 
     [Test]
+    public async Task Message_DetailsFillTheRoomToTheLastCharacter_ThenEndAtAWord()
+    {
+        // "Gale warning: " and " (until 18:00, MetService)" leave 120.
+        string whole = new('x', 120);
+        string longer = new string('x', 118) + " yy";
+
+        await Assert.That(WeatherWarningAlarmRule.Message(Warning(details: whole), "18:00"))
+            .IsEqualTo($"Gale warning: {whole} (until 18:00, MetService)");
+        await Assert.That(WeatherWarningAlarmRule.Message(Warning(details: longer), "18:00"))
+            .IsEqualTo($"Gale warning: {new string('x', 118)}\u2026 (until 18:00, MetService)");
+    }
+
+    [Test]
+    [Arguments(25, "x\u2026")]  // two characters left for the details
+    [Arguments(26, null)]        // one left: none rather than a lone ellipsis
+    public async Task Message_WithHardlyAnyRoom_LeavesTheDetailsOut(int untilLength, string? details)
+    {
+        var w = Warning(type: new string('T', WeatherWarningAlarmRule.MaxTypeLength),
+            source: new string('S', WeatherWarningAlarmRule.MaxSourceLength), details: "xyz");
+        string until = new('u', untilLength);
+
+        string message = WeatherWarningAlarmRule.Message(w, until, new string('a', 12));
+
+        string shown = details is null ? "" : $": {details}";
+        await Assert.That(message).IsEqualTo(
+            $"{w.Type}{shown} (until {until}, {w.Source}, as of {new string('a', 12)})");
+    }
+
+    [Test]
     public async Task Message_LongTypeAndSource_KeepTheEndAndAsOfTimes()
     {
         var w = Warning(type: new string('T', 170), source: new string('S', 100), details: new string('d', 300));

@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -271,6 +272,55 @@ public class WindShiftAlarmRuleTests
         });
         watch.Blow(15, 150, tws: 8);
         await Assert.That(watch.Alarms).IsEmpty();
+    }
+
+    [Test]
+    public async Task Gate_TheMinimumWindItselfIsWindEnough()
+    {
+        const double ms = 2.0;
+        var watch = new Watch(minTws: ms * Unit.MsToKnots);
+        NavigationData At(double twd)
+        {
+            var nav = Wind(twd);
+            nav.Apply("environment.wind.speedTrue", ms);
+            return nav;
+        }
+        watch.Watching(5, _ => At(90));
+        watch.Watching(5, _ => At(130));
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40)]);
+    }
+
+    [Test]
+    public async Task Gate_SwitchedOff_AWithdrawnTwsForgetsNothing()
+    {
+        var watch = new Watch();
+        watch.Blow(5, 90, tws: 8);
+        watch.Watching(5, _ =>
+        {
+            var nav = Wind(130, twsKn: 8);
+            nav.Apply("environment.wind.speedTrue", DeltaValue.Null);
+            return nav;
+        });
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(40)]);
+    }
+
+    [Test]
+    public async Task AShiftOfJustTheThreshold_IsNotOverIt()
+    {
+        var watch = new Watch(threshold: 90);
+        watch.Blow(5, 0);
+        watch.Blow(5, 90);
+        await Assert.That(watch.Alarms).IsEmpty();
+    }
+
+    [Test]
+    public async Task TheWindAWholeWindowBack_StillCounts()
+    {
+        var watch = new Watch();
+        watch.Blow(1, 0);
+        watch.Silence(8);
+        watch.Blow(3, 90);
+        await Assert.That(watch.Alarms).IsEquivalentTo([Told(90)]);
     }
 
     [Test]

@@ -22,6 +22,7 @@ public class NotificationTextTests
     [Test]
     [Arguments("notifications.environment.depth.belowTransducer", "DEPTH", "below transducer")]
     [Arguments("notifications.navigation.anchor.position", "ANCHOR", "position")]
+    [Arguments("notifications.navigation.anchor", "ANCHOR", "anchor")]
     [Arguments("notifications.environment.wind.shift", "WIND", "shift")]
     [Arguments("notifications.mob", "MOB", "Man overboard")]
     [Arguments("notifications.mob.beacon", "MOB", "Man overboard")]
@@ -45,6 +46,8 @@ public class NotificationTextTests
     [Arguments("notifications.plugin.somePluginAlert.detail", "DETAIL", "plugin some plugin alert detail")]
     [Arguments("notifications.heartbeat", "HEARTBEAT", "heartbeat")]
     [Arguments("foo.bar", "BAR", "foo bar")]
+    [Arguments("notifications..gale", "GALE", " gale")]
+    [Arguments("notifications.environment.wind.Shift", "WIND", "Shift")]
     // An acronym in a camel case name keeps its capitals.
     [Arguments("notifications.environment.fire.engineMMSI", "FIRE", "engine MMSI")]
     [Arguments("notifications.", "", "")]

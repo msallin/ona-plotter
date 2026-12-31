@@ -97,6 +97,9 @@ internal sealed class MobBoat : IDisposable
 
     /// <summary>Requests that have not been answered.</summary>
     public List<Request> InFlight { get; } = [];
+    /// <summary>What the server's list holds that is no MOB of this
+    /// boat's.</summary>
+    public Dictionary<string, ServerNotificationEnvelope> OtherListed { get; } = [];
     /// <summary>Every request sent, as "VERB id".</summary>
     public List<string> Sent { get; } = [];
     /// <summary>Park requests in <see cref="InFlight"/> rather than
@@ -495,7 +498,8 @@ internal sealed class MobBoat : IDisposable
                 a.Value.Position, a.Value.RaisedAt?.UtcDateTime,
                 a.Value.Data is { } at ? JsonSerializer.SerializeToElement(
                     new { position = new { latitude = at.Latitude, longitude = at.Longitude } }) : null,
-                a.Value.Location)));
+                a.Value.Location)))
+            .Concat(OtherListed).ToDictionary();
     }
 
     private sealed class Waypoints(MobBoat boat) : IWaypointApi

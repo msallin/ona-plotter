@@ -38,7 +38,7 @@ public class SnoozeLedgerTests
         var kv = new InMemoryKv();
         string until = $"\"ExpiresAt\":\"{Now.AddMinutes(5):O}\"";
         kv.Values[StorageKey] =
-            $$"""[null,{"TargetKey":"","Label":"",{{until}}},{"TargetKey":"vessels.x","Label":"X",{{until}}}]""";
+            $$"""[null,{"TargetKey":"","Label":"",{{until}}},{"TargetKey":"vessels.x","Label":"X",{{until}}},{"TargetKey":"vessels.over","Label":"O","ExpiresAt":"{{Now:O}}"}]""";
         var ledger = NewLedger(kv);
 
         await Assert.That(await ledger.LoadAsync()).IsTrue();

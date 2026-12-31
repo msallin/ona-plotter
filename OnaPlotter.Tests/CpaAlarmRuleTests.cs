@@ -607,4 +607,41 @@ public class CpaAlarmRuleTests
         // Head-on at 600 m, closing 10 m/s: CPA ~0, TCPA 1 min.
         await Assert.That(alarm!.Message).StartsWith("ALPHA: CPA 0.00nm T -1′");
     }
+
+    [Test]
+    [Arguments(0.0, "ALPHA: CPA 0.01nm T -0′")]
+    [Arguments(-0.2, "ALPHA: CPA 0.01nm passing")]
+    public async Task Message_CountsDownUntilTheClosestApproachIsBehind(double tcpaMin, string expected)
+    {
+        var units = new FakeUnitPreferences().Current;
+
+        await Assert.That(CpaAlarmFormat.Message("ALPHA", 20, tcpaMin, "", units)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task ABoatNothingIsKnownOf_IsCalledAVessel()
+    {
+        var threat = ThreatNorthOf(200);
+        threat.Name = null;
+        threat.Mmsi = null;
+
+        var alarm = TestCpaRule.Create().Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings()));
+
+        await Assert.That(alarm!.TargetLabel).IsEqualTo("vessel");
+    }
+
+    [Test]
+    public async Task ABoatThatLeftAisRange_IsForgotten()
+    {
+        var tracker = new MooredVesselTracker();
+        var evaluator = new CpaThreatEvaluator(tracker);
+        var rule = TestCpaRule.Create(tracker: tracker, evaluator: evaluator);
+        var slow = ThreatNorthOf(200, speedMs: 0.1);
+        rule.CheckMany(Ctx(OwnShipUnderway(), [slow], new FakeSettings())).Count();
+        await Assert.That((tracker.TrackedCount, evaluator.TrackedCount)).IsEqualTo((1, 1));
+
+        rule.CheckMany(Ctx(OwnShipUnderway(), [], new FakeSettings())).Count();
+
+        await Assert.That((tracker.TrackedCount, evaluator.TrackedCount)).IsEqualTo((0, 0));
+    }
 }

@@ -89,6 +89,10 @@ public class WaypointApproachAlarmRuleTests
         var nav = BuildNav(47.4, 8.5, distMeters: 5, radiusMeters: 0);
         await Assert.That(nav.CourseArrivalCircleMeters).IsNull();
         await Assert.That(rule.Check(Ctx(nav))).IsNull();
+        // Nor is a circle of no size one.
+        nav.Apply("navigation.course.arrivalCircle", 0);
+        nav.Apply("navigation.course.calcValues.distance", 0);
+        await Assert.That(rule.Check(Ctx(nav))).IsNull();
     }
 
     [Test]
@@ -102,6 +106,7 @@ public class WaypointApproachAlarmRuleTests
         var fire = rule.Check(Ctx(near));
         await Assert.That(fire).IsNotNull();
         await Assert.That(fire!.Title).IsEqualTo("APPROACH");
+        await Assert.That(fire.TargetKey).IsEqualTo(WaypointApproachAlarmRule.TargetKeyOf(47.4, 8.5));
         await Assert.That(fire.Severity).IsEqualTo(AlarmSeverity.Warn);
     }
 
@@ -337,14 +342,15 @@ public class WaypointApproachAlarmRuleTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task Server_AnOlderArrival_CountsWhileTheBoatIsThere(bool there)
+    [Arguments(Arrival, true)]
+    [Arguments(Perpendicular, true)]
+    [Arguments(Arrival, false)]
+    public async Task Server_AnOlderArrival_CountsWhileTheBoatIsThere(string flag, bool there)
     {
         var s = new Server();
-        s.Nav.ApplyBool(Arrival, true);
+        s.Nav.ApplyBool(flag, true);
         s.Time.Advance(TimeSpan.FromMinutes(5));
-        if (!there) s.Nav.ApplyBool(Arrival, false);
+        if (!there) s.Nav.ApplyBool(flag, false);
 
         await Assert.That(s.Check() is not null).IsEqualTo(there);
     }
@@ -367,6 +373,17 @@ public class WaypointApproachAlarmRuleTests
         s.Notifications.Apply(path, "warn", "Entered arrival zone");
         s.Nav.ApplyBool(Arrival, true);
         await Assert.That(s.Check() is not null).IsEqualTo(fires);
+    }
+
+    [Test]
+    public async Task Server_AnApproachNotificationFromJustBeforeTheArrival_IsOfIt()
+    {
+        var s = new Server();
+        s.Notifications.Apply("notifications.navigation.arrivalCircleEntered", "warn", "Entered arrival zone");
+        s.Time.Advance(WaypointApproachAlarmRule.PassedHold);
+        s.Nav.ApplyBool(Arrival, true);
+
+        await Assert.That(s.Check()).IsNull();
     }
 
     [Test]

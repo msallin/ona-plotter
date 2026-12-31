@@ -91,8 +91,10 @@ public class DeadmanAlarmRuleTests
             return rule.Check(Ctx(clock.GetUtcNow().UtcDateTime, 5))?.Severity;
         }
 
-        // Timeout 5 min: still Warn just under twice that.
-        await Assert.That(After(9)).IsEqualTo(AlarmSeverity.Warn);
+        // Timeout 5 min: it asks as soon as the window is full, and is
+        // still a Warn just under twice that.
+        await Assert.That(After(5)).IsEqualTo(AlarmSeverity.Warn);
+        await Assert.That(After(4)).IsEqualTo(AlarmSeverity.Warn);
         // Exactly twice is Danger: the branch that would off-by-one with `>`.
         await Assert.That(After(1)).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(After(1)).IsEqualTo(AlarmSeverity.Danger);
