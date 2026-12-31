@@ -259,7 +259,10 @@ internal sealed class ResourceTypeCache<T> where T : class
     /// asked for.</param>
     public void ApplyRead(string id, T? entry, object? askedDuring)
     {
-        if (ReferenceEquals(_touched, askedDuring)) MarkServers(id);
+        // However old the answer, it shows that the server had the app's own
+        // entry; over the list being read it stands only if asked for during it.
+        _local.Remove(id);
+        if (ReferenceEquals(_touched, askedDuring)) _touched?[id] = null;
         if (entry is null)
         {
             Forget(id);
