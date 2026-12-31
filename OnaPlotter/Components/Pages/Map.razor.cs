@@ -142,7 +142,6 @@ public partial class Map
         if (!await EnterEditAsync() || _regionDraft != draft) return;
         _regionDraft = null;
         StartPolygonEdit(new NewRegion(draft.Id, draft.Title.Trim(), draft.Description, draft.IsHazard));
-        ClearCirclePreview();
     }
 
     private Task SaveRegion(RegionDraft draft) => RegionSaves.RunAsync(ct => SaveRegionInner(draft, ct));

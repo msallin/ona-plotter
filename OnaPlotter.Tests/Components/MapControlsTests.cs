@@ -121,30 +121,18 @@ public class MapControlsTests
             .IsEqualTo("More: Legend, Night, Harbor, Orient");
     }
 
+    // Harbor mode mutes alarms, so a forgotten one must show on the bar
+    // without opening the menu. A pause of the server's alarms outlives the
+    // reload that ends Harbor mode, or was set from another app.
     [Test]
-    public async Task More_Button_Dot_Lights_For_HarborMode()
+    [Arguments(true, false, "More (on: Harbor)")]
+    [Arguments(false, true, "More (on: server alarms paused)")]
+    public async Task More_Button_Dot_Lights_While_Alarms_Are_Muted(bool harbor, bool paused, string title)
     {
-        // Harbor mode is in AnyMoreItemActive specifically because a
-        // forgotten Harbor mode is the worst-case (alarms suppressed
-        // riding into open water). The More dot must signal it from
-        // the bar without opening the menu.
         using var ctx = new Bunit.BunitContext();
-        var harbor = Render(ctx, p => p.Add(x => x.HarborMode, true));
-        await Assert.That(harbor.Find(".ctrl-more-wrap > button").ClassList).Contains("ctrl-btn-dot");
-        await Assert.That(harbor.Find(".ctrl-more-wrap > button").GetAttribute("title"))
-            .IsEqualTo("More (on: Harbor)");
-    }
-
-    [Test]
-    public async Task More_Button_Dot_Lights_For_PausedServerAlarms()
-    {
-        // A pause outlives the reload that resets Harbor mode (or was set
-        // from another app): the dot and the tooltip still say so.
-        using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, p => p.Add(x => x.ServerAlarmsPaused, true));
+        var cut = Render(ctx, p => p.Add(x => x.HarborMode, harbor).Add(x => x.ServerAlarmsPaused, paused));
         await Assert.That(cut.Find(".ctrl-more-wrap > button").ClassList).Contains("ctrl-btn-dot");
-        await Assert.That(cut.Find(".ctrl-more-wrap > button").GetAttribute("title"))
-            .IsEqualTo("More (on: server alarms paused)");
+        await Assert.That(cut.Find(".ctrl-more-wrap > button").GetAttribute("title")).IsEqualTo(title);
     }
 
     [Test]
@@ -574,39 +562,26 @@ public class MapControlsTests
     private static AngleSharp.Dom.IElement MenuRow(IRenderedComponent<MapControls> cut, string text) =>
         cut.FindAll(".ctrl-more-menu .ctrl-more-item").First(b => b.TextContent.Contains(text));
 
+    // Closing the menu on the first tap would hide the "Confirm?" state and
+    // make the tap look ignored.
     [Test]
-    public async Task More_Menu_Raise_Anchor_FirstTap_Arms_And_Keeps_Menu_Open()
+    public async Task More_Menu_Raise_Anchor_Arms_With_The_Menu_Open_And_Raises_On_The_Second_Tap()
     {
-        // Helm on a phone opens More and taps Raise Anchor. The arm must
-        // show on the row they tapped; closing the menu first would hide
-        // the "Confirm?" state and make the tap look ignored.
         using var ctx = new Bunit.BunitContext();
         int toggles = 0;
         var cut = RenderWithMoreController(ctx, out _, p => p
             .Add(x => x.AnchorActive, true)
             .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
-
         cut.Find(".ctrl-more-wrap > button").Click();
+
         MenuRow(cut, "Raise Anchor").Click();
 
         await Assert.That(toggles).IsEqualTo(0);
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(1);
         var armed = MenuRow(cut, "Confirm raise?");
         await Assert.That(armed.ClassList).Contains("ctrl-more-confirming");
-    }
 
-    [Test]
-    public async Task More_Menu_Raise_Anchor_SecondTap_Raises_And_Closes_Menu()
-    {
-        using var ctx = new Bunit.BunitContext();
-        int toggles = 0;
-        var cut = RenderWithMoreController(ctx, out _, p => p
-            .Add(x => x.AnchorActive, true)
-            .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
-
-        cut.Find(".ctrl-more-wrap > button").Click();
-        MenuRow(cut, "Raise Anchor").Click();
-        MenuRow(cut, "Confirm raise?").Click();
+        armed.Click();
 
         await Assert.That(toggles).IsEqualTo(1);
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);

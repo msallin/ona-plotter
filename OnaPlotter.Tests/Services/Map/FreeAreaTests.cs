@@ -58,6 +58,11 @@ public class FreeAreaTests
     public async Task Narrow_Strips_Beside_The_Boxes_Are_Not_Taken() =>
         await Assert.That(FreeArea.Find([500, 1000, 150, 0, 350, 1000])).IsEqualTo(default(FitInsets));
 
+    // Just wide enough is taken.
+    [Test]
+    public async Task A_Strip_Of_The_Least_Width_Is_Taken() =>
+        await Assert.That(FreeArea.Find([500, 400, 200, 0, 500, 400])).IsEqualTo(new FitInsets(0, 0, 300, 0));
+
     // The first box from the top bounds the free part on its right.
     [Test]
     public async Task The_Free_Part_Can_End_At_The_Highest_Box() =>
@@ -73,7 +78,8 @@ public class FreeAreaTests
 
     [Test]
     public async Task A_Box_Within_What_The_Insets_Leave_Out_Does_Not_Reach_In() =>
-        await Assert.That(FreeArea.IsFree([1000, 800, 900, 700, 1000, 800], new FitInsets(0, 0, 100, 100))).IsTrue();
+        await Assert.That(FreeArea.IsFree([1000, 800, 900, 0, 1000, 800, 0, 700, 1000, 800], new FitInsets(0, 0, 100, 100)))
+            .IsTrue();
 
     [Test]
     [Arguments(0, 100, 100, 200, false)]

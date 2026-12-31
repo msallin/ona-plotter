@@ -100,6 +100,8 @@ public class MapReadyHookTests
         hook.Attach(health, () => renders++);
 
         health.RaiseFirstFrame();
+        // Its bootstrap ends after it left.
+        hook.MarkPageReady();
 
         await Assert.That(renders).IsEqualTo(1);
     }

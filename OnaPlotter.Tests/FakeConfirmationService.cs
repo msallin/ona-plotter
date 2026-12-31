@@ -16,8 +16,8 @@ internal sealed class FakeConfirmationService : IConfirmationService
     public bool AutoConfirm { get; set; } = true;
     public string? LastMessage { get; private set; }
     public int CallCount { get; private set; }
-    /// <summary>What happens while <see cref="ConfirmAsync"/>'s question is
-    /// open.</summary>
+    /// <summary>What happens while a question of <see cref="ConfirmAsync"/> or
+    /// <see cref="ChooseAsync"/> is open.</summary>
     public Action? WhileAsked { get; set; }
 
     public string? ConfirmLabel { get; private set; }
@@ -75,6 +75,7 @@ internal sealed class FakeConfirmationService : IConfirmationService
         LastMessage = message;
         ConfirmLabel = null;
         CancelLabel = "Cancel";
+        WhileAsked?.Invoke();
         return Task.FromResult(AutoConfirm ? options.FirstOrDefault(o => o == AutoChooseValue) : null);
     }
 

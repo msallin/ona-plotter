@@ -446,4 +446,27 @@ public class MapPageLayersPanelTests
         await Assert.That(page.Settings.EnabledRouteIds).IsEmpty();
         await Assert.That(page.CallsFor("r1")).DoesNotContain("UpdateRoute");
     }
+
+    // The next fix would take the chart back to the boat.
+    [Test]
+    [Arguments("Notes", "Shop", "Center the map on this note", "PanTo")]
+    [Arguments("Regions", "Reef", "Zoom the map to this region", "FocusRegion")]
+    public async Task What_Is_Focused_From_The_Panel_Is_Left_In_View(string section, string name, string button, string shows)
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        page.Kept("notes").Server["n1"] = JsonNode.Parse("""{"title":"Shop","position":{"latitude":47.5,"longitude":8.5}}""")!;
+        page.Kept("regions").Server["g1"] = JsonNode.Parse("""
+            {"name":"Reef","feature":{"type":"Feature","properties":{},"geometry":{"type":"Polygon",
+             "coordinates":[[[8.0,47.0],[8.1,47.0],[8.1,47.1],[8.0,47.0]]]}}}
+            """)!;
+        await page.RenderAsync();
+        await Assert.That(page.Cut.FindAll(".map-controls button[title^='Follow boat'].active")).Count().IsEqualTo(1);
+
+        await page.ClickInLayersAsync(section, name, button);
+
+        await Assert.That(page.Cut.FindAll(".chart-panel")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(".map-controls button[title^='Follow boat'].active")).IsEmpty();
+        await Assert.That(page.Calls).ContainsKey(shows);
+        if (shows == "PanTo") await Assert.That(page.LastCall(shows)!).IsEquivalentTo(new object?[] { 47.5, 8.5 });
+    }
 }
