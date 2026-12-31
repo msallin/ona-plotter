@@ -196,7 +196,7 @@ public class AlarmReadinessTests
     [Test]
     public async Task AnchorTide_LowBeyondTheLookAhead_IsNotMissingData()
     {
-        var settings = new FakeSettings { AnchorTideHorizonHours = 2 };
+        var settings = new FakeSettings { AnchorTideHorizonHours = 2.4 };
         var line = For(AlarmRuleId.AnchorTide, settings, WithTide(("environment.depth.belowKeel", 2.0)));
         await Assert.That(line).IsEqualTo(new AlarmReadinessLine("No low tide within the look-ahead of 2 h.", Blocked: false));
     }

@@ -181,6 +181,21 @@ public class AisSartAlarmRuleTests
         await Assert.That(new AisSartAlarmRule().Only(ctx)!.Message).IsEqualTo("MMSI 970333444");
     }
 
+    /// <summary>Position often arrives before the MMSI, and after the
+    /// context alone.</summary>
+    [Test]
+    [Arguments(null)]
+    [Arguments(47.5)]
+    public async Task ABeaconWithoutNameOrPosition_IsCalledABeacon(double? latitude)
+    {
+        var beacon = MakeVessel("vessels.urn:mrn:imo:mmsi:970333444", mmsi: null, lat: latitude);
+
+        var alarm = new AisSartAlarmRule().Only(Ctx([beacon], ownLat: 47.4, ownLon: 8.5))!;
+
+        await Assert.That(alarm.Message).IsEqualTo("beacon, no position yet");
+        await Assert.That(alarm.TargetLabel).IsEqualTo("beacon");
+    }
+
     [Test]
     public async Task MmsiMissing_FallsBackToContextParse()
     {

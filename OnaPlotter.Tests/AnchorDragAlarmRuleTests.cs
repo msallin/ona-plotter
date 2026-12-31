@@ -28,7 +28,9 @@ public class AnchorDragAlarmRuleTests
     [Arguments(false, 30d, 40)] // not anchored
     [Arguments(true, 30d, 25)] // inside the circle
     [Arguments(true, 30d, 31)] // in the 2 m dead band: no gust chatter
+    [Arguments(true, 30d, 32)] // on the edge of the band
     [Arguments(true, double.NaN, 50)] // no usable maximum
+    [Arguments(true, double.NegativeInfinity, 50)]
     public async Task StaysSilent(bool anchored, double maxRadius, int currentRadius)
     {
         var rule = new AnchorDragAlarmRule();
@@ -58,12 +60,14 @@ public class AnchorDragAlarmRuleTests
         // Trip
         var t1 = rule.Check(Ctx(BuildNav(true, 30, 35)));
         await Assert.That(t1).IsNotNull();
-        // Gust-back inside the upper band but above (max - band). Should stay alarmed.
-        var t2 = rule.Check(Ctx(BuildNav(true, 30, 29)));
+        // Gust-back to the lower edge of the band. Should stay alarmed.
+        var t2 = rule.Check(Ctx(BuildNav(true, 30, 28)));
         await Assert.That(t2).IsNotNull();
-        // Below the clear band (28 < 30 - 2). Alarm clears.
+        // Below the clear band (27 < 30 - 2). Alarm clears.
         var t3 = rule.Check(Ctx(BuildNav(true, 30, 27)));
         await Assert.That(t3).IsNull();
+        // And stays clear in the band.
+        await Assert.That(rule.Check(Ctx(BuildNav(true, 30, 31)))).IsNull();
     }
 
     [Test]
@@ -84,8 +88,8 @@ public class AnchorDragAlarmRuleTests
         var rule = new AnchorDragAlarmRule();
         rule.Check(Ctx(BuildNav(true, 30, 40)));    // trip
         rule.Check(Ctx(BuildNav(false)));            // raise anchor
-        // Re-anchor, current well inside radius -> no alarm.
-        await Assert.That(rule.Check(Ctx(BuildNav(true, 30, 20)))).IsNull();
+        // Re-anchor, current in the dead band -> no alarm.
+        await Assert.That(rule.Check(Ctx(BuildNav(true, 30, 31)))).IsNull();
     }
 
     [Test]

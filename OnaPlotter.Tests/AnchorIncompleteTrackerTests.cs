@@ -310,6 +310,20 @@ public class AnchorIncompleteTrackerTests
     }
 
     [Test]
+    public async Task A_Link_That_Stood_Before_The_Tracker_Settles_Too()
+    {
+        var r = new Rig { Kv = await KvWith(Lat, Lon, T0.AddMinutes(-4)) };
+        r.Client.Connect();
+        await r.StartAsync();
+        r.Client.Data.ApplyPosition(Lat, Lon);
+
+        r.Time.Advance(AnchorIncompleteTracker.SettleAfterConnect);
+        r.Client.RaiseDataChanged();
+
+        await Assert.That(await r.StoredAsync()).IsNull();
+    }
+
+    [Test]
     public async Task Unsettled_Data_Without_Anchor_Keeps_The_Stored_Stamp()
     {
         // Own position arrived but the replay may still be landing.
