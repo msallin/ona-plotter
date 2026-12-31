@@ -83,14 +83,11 @@ public sealed class AppSettingsService : IAppSettings
             s => s is null ? @default : s == "true",
             v => v ? "true" : "false", v => v);
 
-        /// <summary><paramref name="format"/> is a numeric format string
-        /// ("F1", "F2"); null stores the shortest round-trip text. A value
-        /// that is entered in the helm's units takes none: 10 ft is 3.048 m,
-        /// and a limit must not change by being stored.</summary>
-        public static Declaration<double> Number(string key, NumberRange range,
-            string? format = null, bool whole = false) => Choice(key, range.Default,
+        /// <summary>Stored with every digit: a limit must not change by being
+        /// stored, and 10 ft is 3.048 m.</summary>
+        public static Declaration<double> Number(string key, NumberRange range, bool whole = false) => Choice(key, range.Default,
             s => ParseNumber(s, range.Default),
-            v => v.ToString(format, CultureInfo.InvariantCulture),
+            v => v.ToString(CultureInfo.InvariantCulture),
             whole ? v => Math.Round(range.Hold(v), MidpointRounding.AwayFromZero) : range.Hold);
 
         /// <summary>Stored as an integer but read through the double parser
@@ -263,10 +260,10 @@ public sealed class AppSettingsService : IAppSettings
     private static readonly Declaration<bool> s_cpaWarnAudible = Setting.Bool(SettingKeys.CpaWarnAudible, SettingDefaults.CpaWarnAudible);
     public double WindShiftAlarmThreshold => Of(s_windShiftAlarmThreshold).Value;
     private static readonly Declaration<double> s_windShiftAlarmThreshold = Setting.Number(
-        SettingKeys.WindShiftAlarmThreshold, SettingDefaults.WindShiftAlarmThresholdDeg, format: "F1");
+        SettingKeys.WindShiftAlarmThreshold, SettingDefaults.WindShiftAlarmThresholdDeg);
     public double WindShiftLookbackMinutes => Of(s_windShiftLookbackMinutes).Value;
     private static readonly Declaration<double> s_windShiftLookbackMinutes = Setting.Number(
-        SettingKeys.WindShiftLookbackMinutes, SettingDefaults.WindShiftLookbackMinutes, format: "F1");
+        SettingKeys.WindShiftLookbackMinutes, SettingDefaults.WindShiftLookbackMinutes);
     public double WindShiftMinTrueWindSpeed => Of(s_windShiftMinTrueWindSpeed).Value;
     private static readonly Declaration<double> s_windShiftMinTrueWindSpeed = Setting.Number(
         SettingKeys.WindShiftMinTrueWindSpeed, SettingDefaults.WindShiftMinTrueWindKn);
@@ -293,10 +290,10 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.AnchorIncompleteAlarmMinutes, SettingDefaults.AnchorIncompleteAlarmMinutes, whole: true);
     public double DeadmanTimeoutMinutes => Of(s_deadmanTimeoutMinutes).Value;
     private static readonly Declaration<double> s_deadmanTimeoutMinutes = Setting.Number(
-        SettingKeys.DeadmanTimeoutMinutes, SettingDefaults.DeadmanTimeoutMinutes, format: "F1");
+        SettingKeys.DeadmanTimeoutMinutes, SettingDefaults.DeadmanTimeoutMinutes);
     public double DeadmanNightMinutes => Of(s_deadmanNightMinutes).Value;
     private static readonly Declaration<double> s_deadmanNightMinutes = Setting.Number(
-        SettingKeys.DeadmanNightMinutes, SettingDefaults.DeadmanNightMinutes, format: "F1");
+        SettingKeys.DeadmanNightMinutes, SettingDefaults.DeadmanNightMinutes);
     public int SnoozeDurationMinutes => Of(s_snoozeDurationMinutes).Value;
     private static readonly Declaration<int> s_snoozeDurationMinutes = Setting.Whole(
         SettingKeys.SnoozeDurationMinutes, SettingDefaults.SnoozeDurationMinutes);
