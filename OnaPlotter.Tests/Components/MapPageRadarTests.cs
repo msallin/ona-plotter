@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Layers.Radar;
 using System.Net;
 using Bunit;
 using OnaPlotter.Components.Map;
@@ -61,6 +62,35 @@ public class MapPageRadarTests
 
         await Assert.That(radar.OnError!.Target).IsSameReferenceAs(page.Toasts);
         await Assert.That(radar.OnWarning!.Target).IsSameReferenceAs(page.Toasts);
+    }
+
+    [Test]
+    public async Task The_Radars_Are_Read_Again_While_The_Page_Is_Up()
+    {
+        List<string> log = [];
+        await using var page = await PageAsync(log, HttpStatusCode.OK);
+
+        await page.Until(() =>
+        {
+            page.Time.Advance(RadarOverlayManager.PollInterval);
+            return log.Contains("list");
+        });
+    }
+
+    [Test]
+    public async Task A_Radar_That_Was_On_Is_Drawn_On_The_Chart_Of_The_Next_Visit()
+    {
+        Transmit();
+        await using var page = await PageAsync([], HttpStatusCode.OK);
+        await page.Until(() => Drawn() == 1);
+
+        await page.LeaveAsync();
+        await page.OpenAsync();
+        await page.ReadyAsync();
+
+        await page.Until(() => Drawn() == 1);
+
+        int Drawn() => ((RadarLayer)page.Layers.Radar.Overlays).Pictures.Count;
     }
 
     private sealed class BrokenHost : IRadarOverlayHost

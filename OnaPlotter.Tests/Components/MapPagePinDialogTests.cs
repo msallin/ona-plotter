@@ -768,6 +768,12 @@ public class MapPagePinDialogTests
 
         await page.Until(() => page.Told.Contains("No answer to the save. It may have been saved; saving again writes over it"));
         await Assert.That(Entered(page, "Waypoint name")).IsEqualTo("Pier");
+
+        // Put back as it was: the server may have the other name, so it is written.
+        server.Gate = Task.CompletedTask;
+        await EnterAsync(page, "Waypoint name", "Dock");
+        await page.ClickAsync("Save", Dialog);
+        await Assert.That(server.Sent[^1].Body["name"]!.GetValue<string>()).IsEqualTo("Dock");
     }
 
     [Test]
@@ -989,5 +995,143 @@ public class MapPagePinDialogTests
         });
 
         await Assert.That(Entered(page, "Note title")).IsEqualTo(SharedMob);
+    }
+
+    [Test]
+    [Arguments("Create Waypoint")]
+    [Arguments("Add Note")]
+    [Arguments("Add Region")]
+    public async Task What_Is_Chosen_From_The_Chart_Menu_Closes_It(string item)
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+
+        await page.ClickAsync(item, ".map-context-menu");
+
+        await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(Dialog)).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task The_Dialog_Opened_From_A_Popup_Closes_The_Chart_Menu()
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        page.Kept("notes").Server["n1"] = JsonNode.Parse("""{"title":"Dock","position":{"latitude":47,"longitude":8}}""")!;
+        await page.RenderAsync();
+        await page.OpenContextMenuAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.NoteEdit("n1"));
+
+        await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(Dialog)).Count().IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("Create Waypoint", "waypoints", "name", "WPT")]
+    [Arguments("Add Note", "notes", "title", "Note")]
+    public async Task What_Gets_No_Name_Is_Named_For_The_Time(string item, string type, string field, string word)
+    {
+        await using var page = await new MapPageFixture(keepsResources: true).RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync(item);
+
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That((string?)page.Kept(type).Server.Values.Single()[field])
+            .IsEqualTo($"{word} {page.Time.GetLocalNow():HH:mm}");
+    }
+
+    private static async Task<MapPageFixture> EditingDockAsync()
+    {
+        var page = new MapPageFixture(keepsResources: true);
+        page.Kept("notes").Server["n1"] = JsonNode.Parse("""{"title":"Dock","description":"Shallow","position":{"latitude":47,"longitude":8}}""")!;
+        await page.RenderAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.NoteEdit("n1"));
+        return page;
+    }
+
+    private static string TitleOfDock(MapPageFixture page) => (string)page.Kept("notes").Server["n1"]!["title"]!;
+
+    [Test]
+    public async Task A_Title_Taken_Back_After_It_Was_Saved_With_The_Dialog_Still_Open_Is_Written()
+    {
+        await using var page = await EditingDockAsync();
+        var answer = new TaskCompletionSource();
+        page.Kept("notes").Gate = answer.Task;
+        await EnterAsync(page, "Note title", "Wreck");
+        var save = page.ClickAsync("Save", Dialog);
+        await page.Until(() => page.Kept("notes").Writes == 1);
+        await EnterAsync(page, "Note description", "Deep");
+        answer.SetResult();
+        await save;
+
+        await EnterAsync(page, "Note title", "Dock");
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(TitleOfDock(page)).IsEqualTo("Dock");
+    }
+
+    [Test]
+    public async Task A_Title_Taken_Back_After_The_Server_Refused_It_Is_Nothing_To_Write()
+    {
+        await using var page = await EditingDockAsync();
+        page.Answer = r => r.Method == HttpMethod.Put
+            ? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden))
+            : null;
+        await EnterAsync(page, "Note title", "Wreck");
+        await page.ClickAsync("Save", Dialog);
+
+        await EnterAsync(page, "Note title", "Dock");
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(page.Told.Last()).IsEqualTo("Nothing was changed on the note");
+    }
+
+    // A save that breaks down may have reached the server.
+    [Test]
+    public async Task A_Title_Taken_Back_After_A_Save_That_Broke_Down_Is_Written()
+    {
+        await using var page = await EditingDockAsync();
+        var server = page.Kept("notes");
+        server.BeforeAnswer = () => throw new InvalidOperationException("broken");
+        await EnterAsync(page, "Note title", "Wreck");
+        await page.ClickAsync("Save", Dialog);
+        server.BeforeAnswer = null;
+
+        await EnterAsync(page, "Note title", "Dock");
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(TitleOfDock(page)).IsEqualTo("Dock");
+        await Assert.That(page.Told).DoesNotContain("Nothing was changed on the note");
+    }
+
+    [Test]
+    public async Task A_Cancelled_Circle_Leaves_The_Chart()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Region");
+
+        await page.ClickAsync("Cancel", Dialog);
+
+        await Assert.That(page.Log.Last(c => c.Function.EndsWith("CirclePreview")).Function).IsEqualTo("ClearCirclePreview");
+    }
+
+    [Test]
+    public async Task The_Dialog_Of_A_Polygon_Stays_While_The_Helm_Keeps_The_Edit_That_Is_Open()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Polygon", Dialog);
+        await AddAsync(page, "Route");
+        await page.TapChartAsync(200, 200);
+        page.Confirmations.AutoConfirm = false;
+
+        await page.ClickAsync("Start drawing", Dialog);
+
+        await Assert.That(page.Cut.FindAll(Dialog)).Count().IsEqualTo(1);
+        await Assert.That(page.Layers.Edit.GetPolygonEditCoords()).IsNull();
+        await Assert.That(page.Layers.Edit.GetEditRouteState()!.Coords.Length).IsEqualTo(1);
     }
 }

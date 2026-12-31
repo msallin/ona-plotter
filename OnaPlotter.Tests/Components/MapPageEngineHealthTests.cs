@@ -123,12 +123,35 @@ public class MapPageEngineHealthTests
         await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""));
         await page.Cut.InvokeAsync(() => page.Cut.Instance.OnKeyShortcut("m"));
         await PlotHasOwnShipAtOnceAsync(page, () => page.Bridge.LoseContext());
-        TimeSpan? MobAge() => page.Cut.FindComponent<RelativePlotFallback>().Instance.Model.Mobs[0].Elapsed;
-        var before = await page.Cut.InvokeAsync(MobAge);
+        string? Mob() => page.Cut.FindAll(".relative-plot-mob").SingleOrDefault()?.TextContent;
+        await page.Until(() => Mob() is not null);
+        string? before = await page.Cut.InvokeAsync(Mob);
 
         page.Time.Advance(AisPushTimer.Interval);
 
-        await page.Until(() => MobAge() >= before + AisPushTimer.Interval);
+        await page.Until(() => Mob() != before);
+    }
+
+    // No tick between the failure and the look at the picture.
+    [Test]
+    public async Task The_Picture_In_The_Charts_Place_Has_What_The_Chart_Showed()
+    {
+        await using var page = await GlPageAsync();
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
+            ("navigation.course.nextPoint.position", """{"latitude":47.01,"longitude":8}"""),
+            ("navigation.course.previousPoint.position", """{"latitude":47,"longitude":8}"""));
+        await page.ReceiveAsync("vessels.urn:mrn:imo:mmsi:123456789", ("navigation.position", """{"latitude":47.005,"longitude":8}"""));
+        page.Time.Advance(AisPushTimer.Interval);
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnKeyShortcut("m"));
+
+        var (targets, hasLeg, mobs) = await page.Cut.InvokeAsync(() =>
+        {
+            FailEngine(page);
+            var model = page.Cut.FindComponent<RelativePlotFallback>().Instance.Model;
+            return (model.Targets.Length, model.Leg is not null, page.Cut.FindAll(".relative-plot-mob").Count);
+        });
+
+        await Assert.That((targets, hasLeg, mobs)).IsEqualTo((1, true, 1));
     }
 
     [Test]

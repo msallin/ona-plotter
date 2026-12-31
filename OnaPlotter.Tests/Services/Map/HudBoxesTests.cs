@@ -118,6 +118,29 @@ public class HudBoxesTests
     }
 
     [Test]
+    public async Task A_Larger_Part_That_Does_Not_Hold_The_One_The_Boat_Is_In_Waits_For_It_To_Go()
+    {
+        // Below the card 1000 x 600; then the card narrows and 900 x 800 beside it is larger.
+        var hud = new HudBoxes();
+        hud.Set([1000, 800, 0, 0, 300, 200]);
+        hud.Set([1000, 800, 0, 0, 100, 200]);
+
+        hud.Settle();
+        await Assert.That(hud.Covered).IsEqualTo(new FitInsets(0, 200, 0, 0));
+    }
+
+    [Test]
+    public async Task A_Card_Lower_Down_Gives_The_Room_Above_It()
+    {
+        var hud = new HudBoxes();
+        hud.Set([1000, 800, 0, 500, 1000, 800]);
+        // 1000 x 700 after 1000 x 500.
+        hud.Set([1000, 800, 0, 700, 1000, 800]);
+
+        await Assert.That(hud.Covered).IsEqualTo(new FitInsets(0, 0, 0, 100));
+    }
+
+    [Test]
     public async Task A_Chart_Of_Another_Size_Starts_Anew()
     {
         var hud = Card(500);

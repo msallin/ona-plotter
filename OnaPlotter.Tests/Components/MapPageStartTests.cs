@@ -184,21 +184,24 @@ public class MapPageStartTests
         page.ReceiveAsync("vessels.self", ("navigation.position", $$"""{"latitude":{{latitude}},"longitude":7.85}"""));
 
     // Each is a step of the start or of the first data tick that the boat, the
-    // other vessels and the server's route do not need.
+    // other vessels and the server's route do not need. Those of the start are
+    // told to the helm by what they are.
     [Test]
-    [Arguments("SetAtonsVisible")]
-    [Arguments("SetNightMode")]
-    [Arguments("SetChartTheme")]
-    [Arguments("SetFollow")]
-    [Arguments("SetMapOrientation")]
-    [Arguments("SetShipLinesVisible")]
-    [Arguments("SetHarborMode")]
-    [Arguments("AddWaypointMarker")]
-    [Arguments("UpdateRoute")]
-    [Arguments("EnableKeyboardShortcutsAsync")]
-    [Arguments("SetOwnMmsi")]
-    [Arguments("ShowFirstFix")]
-    public async Task One_Thing_That_Cannot_Be_Shown_Holds_Back_Neither_The_Boat_Nor_The_Others(string function)
+    [Arguments("SetAtonsVisible", null)]
+    [Arguments("SetNightMode", "Show night mode")]
+    [Arguments("SetChartTheme", "Set the chart's theme")]
+    [Arguments("SetFollow", "Follow the boat")]
+    [Arguments("SetMapOrientation", "Turn the chart")]
+    [Arguments("SetShipLinesVisible", "Show the ship lines")]
+    [Arguments("SetHarborMode", "Show harbor mode")]
+    [Arguments("SetMarinePoisVisible", "Show the marine POIs")]
+    [Arguments("AddWaypointMarker", null)]
+    [Arguments("UpdateRoute", null)]
+    [Arguments("EnableKeyboardShortcutsAsync", "Set up the keyboard shortcuts")]
+    [Arguments("SetOwnMmsi", null)]
+    [Arguments("ShowFirstFix", null)]
+    [Arguments("SetSignalKBaseUrl", "Set the server's address for the flags")]
+    public async Task One_Thing_That_Cannot_Be_Shown_Holds_Back_Neither_The_Boat_Nor_The_Others(string function, string? told)
     {
         await using var page = Page();
         page.Settings.NightMode = true;
@@ -214,6 +217,59 @@ public class MapPageStartTests
         await page.Until(() => DrawnLatitude(page) == 48.0);
         await page.Until(() => page.Calls.ContainsKey("UpdateAisTargets"));
         await Assert.That(page.Calls).ContainsKey(function);
+        if (told is not null) await Assert.That(page.Told).Contains(m => m.StartsWith(told));
+        // Every failure that is told names what failed.
+        await Assert.That(page.Told).DoesNotContain(m => m.StartsWith(' '));
+    }
+
+    [Test]
+    public async Task What_The_Chart_Shows_Is_On_It_When_The_Start_Is_Through()
+    {
+        await using var page = new MapPageFixture();
+        var engineUp = new TaskCompletionSource();
+        page.EngineGate = engineUp.Task;
+        page.Settings.NightMode = true;
+        await page.Settings.SetMarinePoiAsync(MarinePoiCategory.Fuel, true);
+        await page.OpenAsync();
+        await page.SendAsync("atons.urn:mrn:imo:mmsi:992111111", ("navigation.position", """{"latitude":47,"longitude":8}"""));
+
+        engineUp.SetResult();
+        await page.ReadyAsync();
+
+        // The chart opens in day colours, and the clock stands still: no tick
+        // has brought the marks.
+        await Assert.That(page.LastCall("SetNightMode")!).IsEquivalentTo(new object?[] { true });
+        await Assert.That(page.LastCall("SetMarinePoisVisible")!).IsEquivalentTo(new object?[] { true });
+        await Assert.That(((Array)page.LastCall("SetAtons")![0]!).Length).IsEqualTo(1);
+        await Assert.That(page.Calls).ContainsKey("SetHudBoxes");
+    }
+
+    [Test]
+    public async Task An_Active_Route_The_Server_Does_Not_Give_Is_Told()
+    {
+        await using var page = new MapPageFixture();
+        page.Routes.Missing.Add("/resources/routes/gone");
+        await page.RenderAsync();
+
+        await page.ReceiveAsync("vessels.self",
+            ("navigation.position", """{"latitude":46.9,"longitude":8}"""),
+            ("navigation.course.activeRoute", """{"href":"/resources/routes/gone","pointIndex":0,"pointTotal":3,"reverse":false}"""));
+
+        await page.Until(() => page.Told.Contains(
+            "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."));
+    }
+
+    [Test]
+    public async Task A_Link_That_Cannot_Be_Shown_Is_Told()
+    {
+        await using var page = Page();
+        page.Routes.Routes.Add(Route("r1"));
+        page.Fail("FitBounds");
+
+        await page.OpenAsync("focus=route:r1");
+        await page.ReadyAsync();
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Show what the link points at"));
     }
 
     [Test]
@@ -706,5 +762,16 @@ public class MapPageStartTests
 
         await page.LeaveAsync();
         await Assert.That(page.Visibility.Stopped).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Chart_Writes_In_The_Units_The_Helm_Switches_To()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        int pushes = page.Calls["SetUnits"];
+
+        await page.Cut.InvokeAsync(() => page.Units.Set(UnitSystem.NauticalImperialUs));
+
+        await page.Until(() => page.Calls["SetUnits"] > pushes);
     }
 }

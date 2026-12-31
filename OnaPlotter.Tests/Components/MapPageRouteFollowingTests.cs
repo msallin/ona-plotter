@@ -66,6 +66,8 @@ public class MapPageRouteFollowingTests
         await Assert.That(_course.Changes).IsEquivalentTo(["PUT activeRoute r1 2", "PUT restart"], CollectionOrdering.Matching);
         await Assert.That(page.Told).Contains("Navigating route 'Route r1' from WP 3");
         await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
+        // No course is replaced, so there is nothing to ask.
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(0);
     }
 
     /// <summary>An autopilot may steer for the line from the waypoint before,
@@ -577,5 +579,35 @@ public class MapPageRouteFollowingTests
 
         await page.Until(() => page.Cut.FindComponents<OnaPlotter.Components.Map.RoutePointsSheet>().Count == 1);
         await Assert.That(page.Cut.FindComponent<OnaPlotter.Components.Map.RoutePointsSheet>().Instance.Title).IsEqualTo("Route r1");
+    }
+
+    [Test]
+    public async Task The_List_Of_A_Route_Takes_The_Place_Of_The_Menu_And_Goes_Once_The_Route_Is_Ended_From_It()
+    {
+        await using var page = await OpenAsync(followed: "r1");
+        ShareRoutes(page);
+        await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+        await MenuAt(page, 47.1);
+
+        await page.ClickAsync("Route points", ".map-context-menu");
+
+        await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(".route-points-card")).Count().IsEqualTo(1);
+        await ChooseAsync(page, 1);
+        await page.ClickAsync("End at WP 2", within: ".route-points-foot");
+        await Assert.That(page.Cut.FindAll(".route-points-card")).IsEmpty();
+        await Assert.That(page.Told).Contains("The route ends at WP 2 now");
+    }
+
+    // The popup still has it as a copy of this app.
+    [Test]
+    public async Task A_Copy_Somebody_Made_Their_Own_Is_Not_Deleted_As_One()
+    {
+        await using var page = await OpenAsync();
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.DeleteRouteById("r1", isTemporary: true));
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Delete route 'Route r1' failed"));
+        await Assert.That(page.Kept("routes").Server.Keys).Contains("r1");
     }
 }

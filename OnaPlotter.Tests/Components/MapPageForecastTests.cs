@@ -332,6 +332,13 @@ public class MapPageForecastTests
         await page.Until(() => Labelled() == 3);
         await Assert.That(page.Cut.Markup).Contains(RouteForecast.NextWaypointLine(forecasts.Legs[0])!);
 
+        // The next visit has it from the start.
+        await page.LeaveAsync();
+        int labellings = page.Calls["SetActiveRouteWaypointLabels"];
+        await page.OpenAsync();
+        await page.ReadyAsync();
+        await page.Until(() => page.Calls["SetActiveRouteWaypointLabels"] > labellings && Labelled() == 3);
+
         await page.ToggleLayerAsync("Weather", "Forecast on route waypoints", false);
         await page.Until(() => Labelled() == 0);
 

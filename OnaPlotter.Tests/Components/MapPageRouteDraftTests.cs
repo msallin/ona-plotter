@@ -45,8 +45,11 @@ public class MapPageRouteDraftTests
 
     [Test]
     [Arguments(0.5, "less than a minute ago")]
+    [Arguments(1, "1 min ago")]
     [Arguments(5, "5 min ago")]
+    [Arguments(60, "1 h ago")]
     [Arguments(3 * 60 + 20, "3 h ago")]
+    [Arguments(24 * 60, "1 d ago")]
     [Arguments(50 * 60, "2 d ago")]
     [Arguments(null, "your last session")]
     public async Task The_Question_Says_How_Old_The_Draft_Is_And_No_Answer_Keeps_It(double? minutes, string age)
@@ -60,10 +63,24 @@ public class MapPageRouteDraftTests
         await page.RenderAsync();
 
         await Assert.That(page.Confirmations.LastMessage)
-            .StartsWith($"Restore unsaved route 'Night run' (2 waypoints, {age})?");
+            .IsEqualTo($"Restore unsaved route 'Night run' (2 waypoints, {age})? "
+                + "The server did not confirm its last save, so it may have it already");
         await Assert.That(page.Confirmations.CallCount).IsEqualTo(1);
         await Assert.That(Kept(storage)).Contains("Older").And.Contains("Night run");
         await Assert.That(page.Cut.FindAll(Bar)).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Question_About_The_Draft_That_Cannot_Be_Asked_Is_Told_And_Keeps_It()
+    {
+        var storage = Storage(Draft("d1", "Night run"));
+        await using var page = Page(storage, answer: null);
+        page.Confirmations.WhileAsked = () => throw new JSException("simulated");
+
+        await page.RenderAsync();
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Restore the route draft"));
+        await Assert.That(Kept(storage)).Contains("Night run");
     }
 
     [Test]
