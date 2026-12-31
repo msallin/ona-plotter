@@ -65,4 +65,39 @@ public class RadarSpokeOriginsTests
         await Assert.That(origins.Of(6)).IsEqualTo((0.0, -60.0));
         await Assert.That(origins.MaxOffsetCells).IsEqualTo(60);
     }
+
+    [Test]
+    public async Task A_Row_Exactly_A_Radius_Behind_Is_Gone_And_No_Longer_Widens_The_Picture()
+    {
+        var origins = new RadarSpokeOrigins(Spokes, Cells);
+        var gone = new List<int>();
+        origins.Place(5, hasEchoes: true);
+        origins.Move(Cells, 0, gone.Add);
+        await Assert.That(gone).IsEquivalentTo([5]);
+
+        origins.Move(3, 0, NoneOutOfReach);
+        await Assert.That(origins.MaxOffsetCells).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Reset_Puts_Every_Origin_Back_And_Forgets_The_Echoes()
+    {
+        var origins = new RadarSpokeOrigins(Spokes, Cells);
+        origins.Place(5, hasEchoes: true);
+        origins.Move(3, 4, NoneOutOfReach);
+
+        origins.Reset();
+
+        await Assert.That((origins.Of(5), origins.MaxOffsetCells)).IsEqualTo(((0.0, 0.0), 0));
+        origins.Move(3, 0, NoneOutOfReach);
+        await Assert.That(origins.MaxOffsetCells).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(512, 8)]
+    [Arguments(513, 9)]
+    public async Task The_Texture_Has_A_Texel_A_Row(int spokes, int height)
+    {
+        await Assert.That(new RadarSpokeOrigins(spokes, Cells).TextureHeight).IsEqualTo(height);
+    }
 }

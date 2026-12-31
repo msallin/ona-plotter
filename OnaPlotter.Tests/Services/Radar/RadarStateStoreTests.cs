@@ -25,6 +25,7 @@ public class RadarStateStoreTests
         var baseUrl = new FakeBaseUrl("http://boat.local:3000");
         var store = new RadarStateStore(new FakeTimeProvider(new DateTimeOffset(T0)), baseUrl);
         store.ApplyAntennaForward("r1", -3);
+        store.ApplyPower("r1", 2);
 
         baseUrl.BaseUrl = "http://other.local:3000";
 

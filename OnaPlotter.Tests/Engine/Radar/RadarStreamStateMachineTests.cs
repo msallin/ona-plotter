@@ -131,8 +131,10 @@ public class RadarStreamStateMachineTests
         rig.Machine.Resume();
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
         await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Closed", "Connecting" }, CollectionOrdering.Matching);
+        // A stream that is not paused has nothing to resume.
+        int lost = rig.PictureLost;
         rig.Machine.Resume();
-        await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
+        await Assert.That((rig.Transport.Opened.Count, rig.PictureLost)).IsEqualTo((1, lost));
     }
 
     [Test]
@@ -308,6 +310,8 @@ public class RadarStreamStateMachineTests
         var opened = rig.Transport.Opened.Count;
         rig.Machine.Resume();
         await Assert.That(rig.PictureLost).IsEqualTo(lost);
+        // What is lost is not first taken as kept.
+        await Assert.That(rig.PictureKept).IsEqualTo(1 - lost);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(opened + 1);
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.Connecting);
         // What is kept blanks 5 s after its spoke, the sleep counted.
@@ -522,6 +526,21 @@ public class RadarStreamStateMachineTests
         }
         await Assert.That(delays).IsEquivalentTo(new[] { 3000, 6000, 12000, 24000, 48000, 60000, 60000 }, CollectionOrdering.Matching);
         await Assert.That(rig.StateNames.Take(4)).IsEquivalentTo(new[] { "Connecting", "Closed", "Connecting", "Closed" }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task AClosedStreamWithNoPicture_StaysClosed_ThroughALongBackoff()
+    {
+        var rig = new Rig();
+        rig.Machine.Connect();
+        rig.Socket.CloseFromServer(1006);
+        rig.Ms(3000);
+        rig.Socket.CloseFromServer(1006);
+
+        // Past the 5 s a silent picture takes to go stale.
+        rig.Ms(5999);
+
+        await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.Closed);
     }
 
     [Test]
@@ -1061,6 +1080,14 @@ public class RadarStreamStateMachineTests
         other.Socket.CloseFromServer(1005);
         await Assert.That(other.PictureLost).IsEqualTo(0);                 // its late close clears nothing
         other.Machine.Dispose();                                           // idempotent
+        other.Machine.Pause();
+        await Assert.That(other.StateNames).IsEquivalentTo(new[] { "Connecting" }, CollectionOrdering.Matching);
+
+        var paused = new Rig(paused: true);
+        paused.Machine.Connect();
+        paused.Machine.Dispose();
+        paused.Machine.Resume();
+        await Assert.That((paused.Transport.Opened.Count, paused.PictureLost)).IsEqualTo((0, 0));
     }
 
     [Test]

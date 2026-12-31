@@ -39,6 +39,9 @@ public class RadarOverlayManagerTests
         /// ready, nothing opened.</summary>
         public bool StartResult { get; set; } = true;
 
+        /// <summary>The one radar whose start is not taken.</summary>
+        public string? NotTaken { get; set; }
+
         /// <summary>When set, StartOverlayAsync awaits it after recording
         /// the call - holds an enable "in flight".</summary>
         public Task? StartGate { get; set; }
@@ -65,7 +68,7 @@ public class RadarOverlayManagerTests
             Started.Add(cfg);
             DuringStart?.Invoke(cfg.RadarId);
             if (StartGate is not null) await StartGate;
-            return StartResult;
+            return StartResult && cfg.RadarId != NotTaken;
         }
 
         public Task StopOverlayAsync(string radarId, CancellationToken ct = default)
@@ -962,6 +965,13 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Api.GetAllCalls).IsEqualTo(1);
         await Assert.That(r.Mgr.Radars.Single(x => x.Id == "nav2").Status).IsEqualTo("transmit");
         await Eventually.Is(() => r.Mgr.EnabledRadarIds.Contains("nav2"));
+
+        // And again for the next one.
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1", status: "standby"), Radar("nav2"), Radar("nav3")));
+        r.Store.ApplyPower("nav3", 1);
+        await r.Time.WaitForTimerAsync(RadarOverlayManager.DiscoveryDelay, 2);
+        r.Time.Advance(RadarOverlayManager.DiscoveryDelay);
+        await Eventually.Is(() => r.Mgr.Radars.Count == 3);
         page.Cancel();
     }
 
@@ -996,8 +1006,10 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(first.Token);
         r.Mgr.Start(second.Token);
 
-        // One subscription each, not two: the first run was replaced.
+        // One subscription and one poll, not two: the first run was replaced.
         await Assert.That(r.Store.ChangeSubscriberCount).IsEqualTo(1);
+        await PollTick(r, 2);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(1);
         r.Store.ApplyRange("nav1", 926);
         await Eventually.Is(() => changes > 0);
         await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(926);
@@ -1019,8 +1031,11 @@ public class RadarOverlayManagerTests
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
         var before = r.Mgr.SpokeStreamStates;
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
 
         r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
+        await Assert.That(changes).IsEqualTo(1);
         var live = r.Mgr.SpokeStreamStates;
         r.Host.RaiseStreamState("nav1", RadarStreamState.Stale);
 
@@ -1611,7 +1626,7 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task Downgraded_Server_Closes_Running_Overlays()
+    public async Task A_Downgraded_Server_Closes_The_Overlays_And_An_Upgraded_One_Opens_Them()
     {
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
@@ -1619,6 +1634,10 @@ public class RadarOverlayManagerTests
 
         await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
         await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        await Assert.That(r.Mgr.IsServerUnsupported).IsFalse();
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEquivalentTo(["nav1"]);
     }
 
     [Test]
@@ -1662,9 +1681,14 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task No_Valid_Token_No_Token_Query()
+    public async Task An_Expired_Token_Does_Not_Ride_On_The_Spoke_Url()
     {
-        var r = NewRig(tokens: new FakeTokens());
+        const string server = "https://test.local:443";
+        var baseUrl = new FakeBaseUrl(server);
+        var tokens = new TokenStore(new InMemoryKv(), baseUrl, TestClock.New());
+        await tokens.SetAsync(server, "jwt", TestClock.FixedUtcNow.AddHours(-1), persist: false);
+        var r = NewRig(tokens: tokens, baseUrl: baseUrl);
+
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
 
         await Assert.That(r.Host.Started[0].SpokeDataUrl).DoesNotContain("token=");
@@ -1715,10 +1739,28 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    public async Task A_List_Read_After_A_Dropped_Stream_Counts_As_Having_Asked_The_State()
+    {
+        var r = NewRig();
+        r.Store.ResetCoverage();
+        r.Store.ApplyPower("nav1", 1);   // the replay
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1", "standby")));
+        await r.Mgr.RefreshAsync();
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        await PollTick(r, 1);
+
+        await Assert.That(r.Api.StateCalls).IsEqualTo(0);
+        page.Cancel();
+    }
+
+    [Test]
     public async Task Failed_List_Is_Retried_By_The_Poll()
     {
         var r = NewRig();
-        await r.Mgr.OnRadarListUpdatedAsync(null);
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(null);
+        await r.Mgr.RefreshAsync();
         r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1")));
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
@@ -1726,34 +1768,39 @@ public class RadarOverlayManagerTests
         await r.Time.AdvanceWhenArmedAsync(1, RadarOverlayManager.PollInterval);
         await r.Time.WaitForTimersCreatedAsync(2);
 
-        await Assert.That(r.Api.GetAllCalls).IsEqualTo(1);
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(2);
         await Assert.That(r.Api.StateCalls).IsEqualTo(0);
         await Assert.That(r.Mgr.Radars.Count).IsEqualTo(1);
         page.Cancel();
     }
 
     [Test]
-    public async Task Old_List_Is_Reread_Whole_By_The_Poll()
+    [Arguments(0, 1, 0)]
+    // At its greatest age exactly, the list still stands.
+    [Arguments(1, 0, 1)]
+    public async Task Old_List_Is_Reread_Whole_By_The_Poll(int pollsShort, int listReads, int stateReads)
     {
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
-        r.Time.Advance(RadarOverlayManager.ListMaxAge);
+        r.Time.Advance(RadarOverlayManager.ListMaxAge - pollsShort * RadarOverlayManager.PollInterval);
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
 
         await r.Time.AdvanceWhenArmedAsync(1, RadarOverlayManager.PollInterval);
         await r.Time.WaitForTimersCreatedAsync(2);
 
-        await Assert.That(r.Api.GetAllCalls).IsEqualTo(1);
-        await Assert.That(r.Api.StateCalls).IsEqualTo(0);
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(listReads);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(stateReads);
         page.Cancel();
     }
 
     [Test]
     public async Task No_Radars_No_Polling()
     {
+        // Not even once the list is old: most boats have no radar.
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(List());
+        r.Time.Advance(RadarOverlayManager.ListMaxAge);
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
 
@@ -1843,6 +1890,21 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    public async Task A_Radar_That_Returns_Is_Told_Of_Its_Failure_Again()
+    {
+        var r = NewRig();
+        r.Api.CapsByRadar["nav1"] = null;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        r.Time.Advance(RadarOverlayManager.PruneAfter);
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await Assert.That(r.Errors.Count).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task Failed_Start_Toasts_Once_Across_Passes()
     {
         var r = NewRig();
@@ -1875,23 +1937,81 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task Stream_Standby_Is_Not_Held_Up_By_Another_Radars_Capability_Fetch()
+    [Arguments("list")]
+    [Arguments("stream")]
+    [Arguments("poll")]
+    public async Task A_Standby_Is_Not_Held_Up_By_Another_Radars_Capability_Fetch(string toldBy)
     {
         var r = NewRig();
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        r.Api.CapsByRadar["nav2"] = null;
+        var both = List(Radar("nav1"), Radar("nav2", "standby"));
+        await r.Mgr.OnRadarListUpdatedAsync(both);
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
+        r.Time.Advance(RadarOverlayManager.CapabilitiesRetrySpacing);
         var capsAnswer = new TaskCompletionSource();
         r.Api.CapsGate = capsAnswer.Task;
-        var listPass = r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2")));
+        var hanging = r.Mgr.OnRadarListUpdatedAsync(both);
 
-        r.Store.ApplyPower("nav1", 1);
-        await Eventually.Is(() => !r.Mgr.EnabledRadarIds.Contains("nav1"));
-        await Assert.That(listPass.IsCompleted).IsFalse();
+        if (toldBy == "list")
+            await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby"), Radar("nav2", "standby")))
+                .WaitAsync(TimeSpan.FromSeconds(10));
+        else if (toldBy == "stream") r.Store.ApplyPower("nav1", 1);
+        else
+        {
+            r.Api.States["nav1"] = new RadarLiveState("standby", 1852);
+            await PollTick(r, 1);
+        }
 
+        await Eventually.Is(() => r.Host.Stopped.Contains("nav1"));
+        await Assert.That(hanging.IsCompleted).IsFalse();
+        capsAnswer.SetResult();
+        await hanging;
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task A_Refused_Range_Is_Pushed_Again_While_Another_Radars_Capabilities_Hang()
+    {
+        var r = NewRig();
+        r.Api.CapsByRadar["nav2"] = null;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2", "standby")));
+        r.Host.RangeResult = false;
+        var list = List(Radar("nav1", range: 3704), Radar("nav2", "standby"));
+        await r.Mgr.OnRadarListUpdatedAsync(list);
+        r.Store.ApplyRange("nav1", 3704);
+        r.Store.ApplyPower("nav2", 1);
+        r.Time.Advance(RadarOverlayManager.CapabilitiesRetrySpacing);
+        var capsAnswer = new TaskCompletionSource();
+        r.Api.CapsGate = capsAnswer.Task;
+        var hanging = r.Mgr.OnRadarListUpdatedAsync(list);
+        r.Host.RangeResult = true;
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        await PollTick(r, 1);
+
+        await Assert.That(r.Host.Ranges).IsEquivalentTo([("nav1", 3704), ("nav1", 3704)]);
+        capsAnswer.SetResult();
+        await hanging;
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task A_Tick_Waits_For_The_Capabilities_Being_Fetched()
+    {
+        var r = NewRig();
+        var capsAnswer = new TaskCompletionSource();
+        r.Api.CapsGate = capsAnswer.Task;
+        var listPass = r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", "standby")));
+
+        var tick = r.Mgr.OnUserToggleAsync(Radar("nav1", "standby"), enabled: true);
         capsAnswer.SetResult();
         await listPass;
-        page.Cancel();
+        await tick;
+
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEquivalentTo(["nav1"]);
+        await Assert.That(r.Api.CapabilityFetches).IsEqualTo(1);
     }
 
     [Test]
@@ -1994,6 +2114,19 @@ public class RadarOverlayManagerTests
     {
         var r = NewRig();
         r.Api.CapsByRadar["nav1A"] = null;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1A"), Radar("nav1B")));
+
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEquivalentTo(["nav1B"]);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]    // not taken, as while no chart is attached
+    public async Task Dual_Range_Falls_Through_When_The_Chart_Refuses_The_Lowest_Id(bool thrown)
+    {
+        var r = NewRig();
+        if (thrown) r.Host.NextStartError = new RadarOverlayException("boom");
+        else r.Host.NotTaken = "nav1A";
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1A"), Radar("nav1B")));
 
         await Assert.That(r.Mgr.EnabledRadarIds).IsEquivalentTo(["nav1B"]);
@@ -2339,11 +2472,34 @@ public class RadarOverlayManagerTests
         r.Host.StartResult = true;
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
 
         await PollTick(r, 1);
 
+        await Assert.That(changes).IsEqualTo(1);
         await Assert.That(r.Host.Started.Count).IsEqualTo(2);
         await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task An_Overlay_Opened_By_A_Retry_With_Nothing_To_Read_Is_Told_To_The_Page()
+    {
+        // Status and range known and followed by the stream: nothing to poll.
+        var r = NewRig();
+        r.Store.ApplyPower("nav1", 2);
+        r.Host.StartResult = false;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", range: 1852)));
+        r.Host.StartResult = true;
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
+
+        await PollTick(r, 1);
+
+        await Assert.That((r.Api.StateCalls, changes)).IsEqualTo((0, 1));
         page.Cancel();
     }
 
@@ -2523,9 +2679,29 @@ public class RadarOverlayManagerTests
         r.Host.RaiseStreamState("nav2", RadarStreamState.Closed);
         await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
 
-        // A start the host couldn't complete forgets what it reported.
+        // A start the host couldn't complete forgets what it reported: not
+        // ready, failed, or unticked while it opened.
         r.Host.StartResult = false;
         await r.Mgr.OnUserToggleAsync(Radar("nav2"), enabled: true);
+        await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
+
+        r.Host.StartResult = true;
+        r.Host.DuringStart = id =>
+        {
+            r.Host.RaiseStreamState(id, RadarStreamState.Connecting);
+            throw new RadarOverlayException("boom");
+        };
+        await r.Mgr.OnUserToggleAsync(Radar("nav2"), enabled: true);
+        await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
+
+        r.Host.DuringStart = id => r.Host.RaiseStreamState(id, RadarStreamState.Connecting);
+        var opening = new TaskCompletionSource();
+        r.Host.StartGate = opening.Task;
+        var tick = r.Mgr.OnUserToggleAsync(Radar("nav2"), enabled: true);
+        var untick = r.Mgr.OnUserToggleAsync(Radar("nav2"), enabled: false);
+        opening.SetResult();
+        await tick;
+        await untick;
         await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
         page.Cancel();
     }
@@ -2565,14 +2741,58 @@ public class RadarOverlayManagerTests
         if (following) r.Mgr.Start(page.Token);
         r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("halo")));
 
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
         baseUrl.BaseUrl = "http://other.local:3000";
         await Eventually.Is(() => following ? r.Host.Started.Count == 2 : r.Mgr.Radars.Count == 0);
+        await Assert.That(changes).IsGreaterThan(0);
 
         await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
         await Assert.That(r.Mgr.Capabilities.ContainsKey("nav1")).IsFalse();
         if (!following) await r.Mgr.RefreshAsync();
         await Assert.That(r.Host.Started.Select(s => s.RadarId)).IsEquivalentTo(["nav1", "halo"]);
         await Assert.That(r.Host.Started[1].SpokeDataUrl).StartsWith("ws://other.local:3000/");
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task What_Was_Told_Of_One_Server_Is_Told_Again_Of_The_Next()
+    {
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var r = NewRig(baseUrl: baseUrl);
+        r.Api.CapsByRadar["nav1"] = null;
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        await Assert.That(r.Errors.Count).IsEqualTo(1);
+
+        // A start that fails there too.
+        baseUrl.BaseUrl = "http://second.local:3000";
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        await Assert.That(r.Errors.Count).IsEqualTo(2);
+
+        var old = new RadarList("3.3.0", [Radar("nav1")]);
+        await r.Mgr.OnRadarListUpdatedAsync(old);
+        baseUrl.BaseUrl = "http://third.local:3000";
+        await r.Mgr.OnRadarListUpdatedAsync(old);
+        await Assert.That(r.Errors.Count(e => e.Contains("Radar API"))).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Server_Without_Radars_Is_Not_Asked_For_Those_Of_The_Last()
+    {
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var r = NewRig(baseUrl: baseUrl);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        // Missing from a list, and another read would confirm it.
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        baseUrl.BaseUrl = "http://other.local:3000";
+        await Eventually.Is(() => r.Api.GetAllCalls == 1 && r.Mgr.Radars.Count == 0);
+
+        await r.Time.AdvanceWhenArmedAsync(1, RadarOverlayManager.ListMaxAge + RadarOverlayManager.PollInterval);
+        await r.Time.WaitForTimersCreatedAsync(2);
+
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(1);
         page.Cancel();
     }
 
@@ -2703,8 +2923,11 @@ public class RadarOverlayManagerTests
         r.Host.RaiseStreamState("nav1", RadarStreamState.Connecting);
         await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Connecting);
         r.Host.RaiseStreamState("nav1", RadarStreamState.Stale);
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
         r.Host.RaiseStreamState("nav1", RadarStreamState.Connecting);
         await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Stale);
+        await Assert.That(changes).IsEqualTo(0);
         r.Host.RaiseStreamState("nav1", RadarStreamState.Closed);
         r.Host.RaiseStreamState("nav1", RadarStreamState.Connecting);
         await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Closed);
@@ -2804,7 +3027,8 @@ public class RadarOverlayManagerTests
 
         // Lost again hours into the passage: announced again.
         r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
-        r.Time.Advance(RadarOverlayManager.NoHeadingToastSpacing);
+        // So that it is due just the whole spacing after the first.
+        r.Time.Advance(RadarOverlayManager.NoHeadingToastSpacing - 2 * RadarOverlayManager.NoHeadingToastDelay);
         r.Host.RaiseStreamState("nav1", RadarStreamState.NoHeading);
         r.Time.Advance(RadarOverlayManager.NoHeadingToastDelay);
         await Eventually.Is(() => warnings.Count == 2);

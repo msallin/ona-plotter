@@ -2,7 +2,9 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers;
+using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Layers.Radar;
+using OnaPlotter.Models;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Engine.Render;
@@ -324,6 +326,145 @@ public class RadarLayerTests
         await Assert.That(rig.Texture(p.Textures.Parts[0]).Bytes[3 * Cells + 25]).IsEqualTo((byte)10);
     }
 
+    // --- Ring labels, and frames only for a change ------------------------------------------
+
+    private static string[] RingLabels(Rig rig) =>
+        [.. ((ILabelSource)rig.Layer).LabelCandidates.ToArray().Select(c => c.Text)];
+
+    [Test]
+    public async Task A_Radar_Opened_After_Another_Closed_Has_Its_Labels()
+    {
+        var rig = new Rig();
+        await rig.Start("r1");
+        await rig.Start("r2");
+        rig.Bridge.Settle();
+        await rig.Layer.StopOverlayAsync("r2");
+        rig.Bridge.Settle();
+
+        await rig.Start("r3");
+        rig.Bridge.Settle();
+
+        await Assert.That(RingLabels(rig).Length).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task A_Frame_With_Nothing_New_Offers_No_Labels_And_Without_A_Radar_Nothing_Asks_For_One()
+    {
+        var rig = new Rig();
+        int asked = rig.Bridge.FrameRequests;
+        rig.Layer.SetBoat(Lat, Lon, 0);
+        rig.Layer.SetRadarRangeRings(true, 2);
+        rig.Layer.SetRadarClutterFilter(true);
+        rig.Layer.SetRadarBearingCorrection(3);
+        await Assert.That(rig.Bridge.FrameRequests).IsEqualTo(asked);
+
+        await rig.Start();
+        rig.Bridge.Settle();
+        long offered = ((ILabelSource)rig.Layer).LabelVersion;
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+        await Assert.That(((ILabelSource)rig.Layer).LabelVersion).IsEqualTo(offered);
+
+        rig.Layer.Dispose();
+        await Assert.That(rig.Layer.Pictures.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task The_Own_Boat_Is_Taken_From_The_Pages_Frame_And_A_Stale_Fix_Is_None()
+    {
+        var rig = new Rig();
+        FramePayload Frame(bool stale) => new(new FramePos(Lat, Lon, null, null, null, 0, default, PositionStale: stale),
+            null, null, null, null, default, default);
+
+        rig.Layer.ApplyFrame(Frame(stale: false));
+        await Assert.That((rig.Layer.BoatLatitude, rig.Layer.BoatLongitude)).IsEqualTo(((double?)Lat, (double?)Lon));
+
+        rig.Layer.ApplyFrame(Frame(stale: true));
+        await Assert.That((rig.Layer.BoatLatitude, rig.Layer.BoatLongitude)).IsEqualTo(((double?)null, (double?)null));
+    }
+
+    [Test]
+    public async Task A_Range_The_Server_Sets_Or_A_Spoke_Carries_Resizes_The_Picture_And_A_Spoke_In_Place_Rewrites_Nothing()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        double Width() => rig.Record(p)[RadarRecord.X1] - rig.Record(p)[RadarRecord.X0];
+        double width = Width();
+
+        rig.Bridge.ClearLog();
+        rig.Socket.Frame(Spoke(1));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.Log).DoesNotContain($"upload {p.Picture.Value}");
+
+        rig.Socket.Frame(Spoke(2, range: 2 * Range));
+        rig.Bridge.Settle();
+        await Assert.That(Width()).IsEqualTo(2 * width).Within(width * 1e-3);
+
+        var silent = new Rig();
+        var q = await silent.Start();
+        silent.Bridge.Settle();
+        await silent.Layer.UpdateRangeAsync("r1", 2 * Range);
+        await Assert.That(silent.Bridge.FrameRequested).IsTrue();
+        silent.Bridge.Settle();
+        await Assert.That(silent.Record(q)[RadarRecord.X1] - silent.Record(q)[RadarRecord.X0]).IsEqualTo((float)(2 * width)).Within((float)(width * 1e-3));
+    }
+
+    [Test]
+    public async Task An_Echo_Seen_Again_From_The_New_Place_Is_Drawn_Again_There()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Layer.SetBoat(Lat + 8 * DegreesPerCell, Lon, 0);
+        rig.Bridge.Settle();
+        long drawn = rig.Host.DrawCount;
+
+        // The same bytes: only where the spoke was sent from is news.
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Host.DrawCount).IsGreaterThan(drawn);
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat + 8 * DegreesPerCell, Lon, 0, 1))).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task A_Picture_Lost_After_A_Move_Is_The_Ranges_Square_Again()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Layer.SetBoat(Lat + 8 * DegreesPerCell, Lon, 0);
+        rig.Bridge.Settle();
+
+        rig.Socket.CloseFromServer(1011);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Record(p)[RadarRecord.Extent]).IsEqualTo((float)Cells);
+    }
+
+    [Test]
+    public async Task Near_The_Pole_The_Echoes_Still_Move_With_The_Boat()
+    {
+        // Both ends of the square clamp to the Mercator edge: it has no height.
+        const double lat = 89;
+        var rig = new Rig();
+        rig.Layer.SetBoat(lat, Lon, 0);
+        var p = await rig.Start(fix: false);
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        // Four cells east.
+        rig.Layer.SetBoat(lat, Lon + 4 * DegreesPerCell / Math.Cos(Projection.MaxLatitude * Math.PI / 180), 0);
+        rig.Bridge.Settle();
+
+        await Assert.That(p.Image.Row(0)[25]).IsEqualTo((byte)10);
+        await Assert.That(p.Image.Origins.MaxOffsetCells).IsBetween(4, 5);
+    }
+
     // --- Where it sits ----------------------------------------------------------------------
 
     [Test]
@@ -441,6 +582,39 @@ public class RadarLayerTests
     }
 
     [Test]
+    public async Task An_Offset_Known_Before_The_First_Fix_Places_The_Picture_With_It()
+    {
+        var rig = new Rig();
+        var p = await rig.Start(fix: false);
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(30, 10));
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+
+        rig.Layer.SetBoat(Lat, Lon, 0);
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await AssertCentre(rig, p, 30, 10);
+    }
+
+    [Test]
+    public async Task An_Offset_Learnt_As_The_First_Heading_Arrives_Is_Turned_By_It()
+    {
+        var rig = new Rig();
+        rig.Layer.SetBoat(Lat, Lon, null);
+        var p = await rig.Start(fix: false);
+        rig.Bridge.Settle();
+
+        // Both before the next frame.
+        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(30, 0));
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await AssertCentre(rig, p, 0, 30);
+    }
+
+    [Test]
     public async Task The_Antenna_Swings_With_The_Heading_Alone_And_Keeps_The_Last_One()
     {
         var rig = new Rig();
@@ -498,9 +672,11 @@ public class RadarLayerTests
     }
 
     [Test]
-    public async Task A_Swing_Unseen_When_Zoomed_Out_Still_Puts_New_Echoes_In_Their_Place()
+    [Arguments(4)]
+    [Arguments(1)]    // under two cells, still more than the half a zoom-in would show
+    public async Task A_Swing_Unseen_When_Zoomed_Out_Still_Puts_New_Echoes_In_Their_Place(int cells)
     {
-        double forward = 4.0 * Range / Cells;
+        double forward = (double)cells * Range / Cells;
         var rig = new Rig();
         var p = await rig.Start();
         await rig.Layer.UpdateAntennaOffsetAsync("r1", new(forward, 0));
@@ -514,7 +690,7 @@ public class RadarLayerTests
         rig.Host.RequestFrame();
         rig.Bridge.Settle();
 
-        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 1, 0))).IsEqualTo((byte)12);
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + cells * LonPerCell, 1, 0))).IsEqualTo((byte)12);
     }
 
     [Test]
@@ -648,6 +824,11 @@ public class RadarLayerTests
             rig.Bridge.Settle();
         }
         await Assert.That(p.LabelVersion).IsEqualTo(labels);
+        // A spoke during a swing nobody sees is painted as ever.
+        rig.Layer.SetBoat(Lat, Lon, 0.0005);
+        rig.Socket.Frame(Spoke(1));
+        await Assert.That((rig.States[^1], p.Image.Row(0)[25])).IsEqualTo(("r1 Live", (byte)10));
+        rig.Bridge.Settle();
 
         // Steps as small, all one way: about 3 m, some half a pixel, by the end.
         for (int k = 1; k <= 3142; k++)
@@ -1061,9 +1242,12 @@ public class RadarLayerTests
         // once; the stored cell stays.
         var lut = rig.Texture(p.Textures.Lut!);
         await Assert.That(lut.Bytes[2 * 4 + 3]).IsEqualTo((byte)0xff);
+        long drawn = rig.Host.DrawCount;
         rig.Layer.SetRadarClutterFilter(true);
         rig.Bridge.Settle();
         await Assert.That(lut.Bytes[2 * 4 + 3]).IsEqualTo((byte)0);
+        // No record changed: the new table alone has the chart drawn again.
+        await Assert.That(rig.Host.DrawCount).IsGreaterThan(drawn);
         await Assert.That(p.Image.Row(0)[25]).IsEqualTo((byte)2);
     }
 
@@ -1119,6 +1303,9 @@ public class RadarLayerTests
         // Each label sits on its ring's top.
         await Assert.That(labels[^1].Anchor.Y).IsEqualTo(top).Within(1e-9);
         await Assert.That(labels[^1].Anchor.X).IsEqualTo(centre.X).Within(1e-12);
+        // And they are drawn.
+        await Assert.That(rig.Bridge.LabelSlots.Select(l => l.Text)).Contains("1 nm");
+        await Assert.That(rig.Bridge.Batches.Values.Any(b => b.Slot == SceneSlot.Labels && b.Records.Length > 0)).IsTrue();
 
         rig.Layer.SetUnits(OnaPlotter.Utilities.UnitSystem.Metric);
         rig.Bridge.Settle();
@@ -1128,8 +1315,14 @@ public class RadarLayerTests
         rig.Layer.SetRadarRangeRings(true, 2);
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Batches[p.Rings.Value].Records.Length).IsEqualTo(2 * RadarRings.Segments * LineRecord.Floats);
-        rig.Layer.SetRadarRangeRings(false, 2);
+        rig.Layer.SetRadarRangeRings(true, 8);
         rig.Bridge.Settle();
+        await Assert.That(RingLabels(rig).Length).IsEqualTo(8);
+        await Assert.That(RingLabels(rig)[^1]).IsEqualTo("1.9 km");
+
+        rig.Layer.SetRadarRangeRings(false, 8);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Picture)).IsTrue();
         await Assert.That(rig.Has(p.Rings)).IsFalse();
         await Assert.That(source.LabelCandidates.Length).IsEqualTo(0);
     }
@@ -1328,6 +1521,22 @@ public class RadarLayerTests
     }
 
     [Test]
+    public async Task Shown_Again_The_Kept_Picture_Asks_For_Its_Frame_At_Once()
+    {
+        var visibility = new FakePageVisibility();
+        var rig = new Rig(visibility: visibility);
+        await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        visibility.OnHidden!(true);
+        rig.Bridge.Settle();
+
+        visibility.OnHidden(false);
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    [Test]
     public async Task Shown_Again_And_Live_The_Old_Echoes_Go_At_Their_Fifth_Second_And_The_New_Stay()
     {
         var visibility = new FakePageVisibility();
@@ -1502,6 +1711,47 @@ public class RadarLayerTests
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         rig.Socket.Frame(Spoke(2));
         await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
+    }
+
+    [Test]
+    public async Task Refused_In_Two_Frames_Running_The_Next_Spoke_Says_No_Gpu()
+    {
+        var rig = new Rig();
+        await rig.Start();
+        rig.Bridge.RefuseR8Textures = true;
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Frame();
+        rig.Bridge.Frame();
+
+        rig.Socket.Frame(Spoke(1));
+
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
+    }
+
+    [Test]
+    public async Task Cells_The_Gpu_Makes_Without_The_Colour_Table_Are_No_Picture()
+    {
+        var rig = new Rig();
+        rig.Bridge.RefuseOneRowTextures = true;
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Socket.Frame(Spoke(1));
+
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
+    }
+
+    [Test]
+    public async Task A_Spoke_Exactly_As_Long_As_The_Gpus_Limit_Fits()
+    {
+        // 2048 samples a spoke are 512 cells.
+        var rig = new Rig(maxTextureSize: 512);
+        var p = await rig.Start(length: 2048);
+        rig.Socket.Frame(Spoke(0, length: 2048));
+        rig.Bridge.Settle();
+
+        await Assert.That((p.Image.CellsPerSpoke, rig.Has(p.Picture))).IsEqualTo((512, true));
     }
 
     [Test]

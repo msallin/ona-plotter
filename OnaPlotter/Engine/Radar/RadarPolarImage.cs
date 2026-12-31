@@ -217,7 +217,7 @@ public sealed class RadarPolarImage
         bool useWireBearing)
     {
         int n = Spokes;
-        if (_lastWireAngle >= 0 && angle < _lastWireAngle - n / 2.0)
+        if (angle < _lastWireAngle - n / 2.0)
         {
             StepSweep(1);
         }
@@ -283,7 +283,8 @@ public sealed class RadarPolarImage
 
     /// <summary>
     /// Blanks the picture and every piece of per-revolution paint state:
-    /// cells, stamps, revolution counter and the sparse-fill anchor. Used
+    /// cells, revolution counter and the sparse-fill anchor. The stamps stay:
+    /// one counts only while its cell holds an echo. Used
     /// whenever the cells stop describing the current geometry (range
     /// change, lost stream, heading lost). Rows that held anything become
     /// dirty.
@@ -293,7 +294,6 @@ public sealed class RadarPolarImage
         Observer?.Reset();
         for (int row = 0; row < Spokes; row++) ClearRow(row);
         Origins.Reset();
-        Array.Clear(_stamp);
         _sweep = 1;
         _oldBelow = 0;
         _lastWireAngle = -1;
@@ -410,10 +410,9 @@ public sealed class RadarPolarImage
                 over -= cells;
                 next++;
             }
-            int c1 = Math.Max(next, c0 + 1);
             byte best = data[c0];
             int bestPriority = priority[best];
-            for (int c = c0 + 1; c < c1; c++)
+            for (int c = c0 + 1; c < next; c++)
             {
                 byte v = data[c];
                 if (priority[v] > bestPriority)

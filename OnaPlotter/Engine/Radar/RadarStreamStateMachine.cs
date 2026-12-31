@@ -194,14 +194,13 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
         if (_paused) SetState(RadarStreamState.Closed);
     }
 
-    /// <summary>The page went hidden: close the socket and any pending
-    /// retry, report closed. The picture stays for <see cref="Resume"/> to
+    /// <summary>The page went hidden: close the socket, report closed; a
+    /// pending retry opens none. The picture stays for <see cref="Resume"/> to
     /// judge. Idempotent.</summary>
     public void Pause()
     {
         if (_disposed || _paused) return;
         _paused = true;
-        CancelRetry();
         DropSocket();
         SetState(RadarStreamState.Closed);
     }
@@ -375,7 +374,7 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
         RaisePictureLost();
         if (Interrupted(generation)) return;
         SetState(RadarStreamState.Closed);
-        if (Interrupted(generation) || _paused) return;
+        if (Interrupted(generation)) return;
         double delayMs = Backoff.Delay(FirstBackoff.TotalMilliseconds, ++_reconnects, MaxBackoff.TotalMilliseconds);
         ScheduleRetry(TimeSpan.FromMilliseconds(delayMs), keepPicture: false);
     }
@@ -500,8 +499,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
         _retry.Change(delay, Timeout.InfiniteTimeSpan);
     }
 
-    private void CancelRetry() => _retry.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-
     // Forgets and closes the current socket; its late events find it
     // replaced and do nothing.
     private void DropSocket()
@@ -510,7 +507,6 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
         _socket = null;
         _generation++;
         socket?.Close();
-        ArmWatchdog();
     }
 
     // Whether an event handler raised since `generation` disposed the

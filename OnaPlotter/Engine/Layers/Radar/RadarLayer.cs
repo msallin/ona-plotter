@@ -55,8 +55,8 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
     private readonly CameraOrigin _origin = new();
     private readonly LabelsStage _labelsStage;
     private readonly IDisposable? _visibility;
-    private int[] _offeredVersions = new int[2];
-    private LabelCandidate[] _candidates = new LabelCandidate[2 * RadarRings.MaxCount];
+    private int[] _offeredVersions = [];
+    private LabelCandidate[] _candidates = [];
     private int _candidateCount;
     private long _labelVersion;
     private bool _candidatesDirty;
@@ -310,7 +310,6 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
                     LabelPriority.Poi, active ? LabelLook.RadarRingActive : LabelLook.RadarRing, p.RingText(ring), 0);
             }
         }
-        if (_candidateCount > n) Array.Clear(_candidates, n, _candidateCount - n);
         _candidateCount = n;
         _labelVersion++;
     }

@@ -88,6 +88,9 @@ public class RainRadarControllerTests
         /// <summary>The minute the newest picture is of; null without internet.</summary>
         public string? Newest { get; set; } = "11:50";
 
+        /// <summary>What its path ends with, for another picture of one time.</summary>
+        public string Path { get; set; } = "";
+
         /// <summary>Answers come only once this is through.</summary>
         public Task Gate { get; set; } = Task.CompletedTask;
 
@@ -131,7 +134,7 @@ public class RainRadarControllerTests
                 return new HttpResponseMessage
                 {
                     Content = new StringContent(
-                        $$$"""{"host":"https://tiles.example","radar":{"past":[{"time":{{{time}}},"path":"/{{{minute}}}"}]}}"""),
+                        $$$"""{"host":"https://tiles.example","radar":{"past":[{"time":{{{time}}},"path":"/{{{minute}}}{{{rig.Path}}}"}]}}"""),
                 };
             }
         }
@@ -237,6 +240,48 @@ public class RainRadarControllerTests
         await rig.PassAsync(5);
         await Assert.That(rig.Radar.Status).IsEqualTo("Rain at 14:00");
         await Assert.That(rig.Notices).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Picture_Gone_Too_Old_Is_Taken_Off_And_The_Index_Read_Again_At_Once()
+    {
+        using var rig = new Rig { Newest = "12:00" };
+        await rig.SwitchOnAsync();
+        await rig.PassAsync(120);
+        int reads = rig.Reads;
+
+        await rig.LookAsync();
+
+        await Assert.That(rig.Chart.Drawn).IsNull();
+        await Assert.That(rig.Reads).IsEqualTo(reads + 1);
+        await Assert.That(rig.Radar.Status).IsEqualTo("Rain radar unavailable");
+        // Gone is not on its way.
+        await Assert.That(rig.Said.Count(s => s == "Loading the rain radar")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Switched_On_Again_After_A_Failure_It_Is_Loading_Anew()
+    {
+        using var rig = new Rig { Newest = null };
+        await rig.SwitchOnAsync();
+        rig.Radar.Toggle(false);
+
+        rig.Gate = new TaskCompletionSource().Task;
+        rig.Radar.Toggle(true);
+
+        await Assert.That(rig.Radar.Status).IsEqualTo("Loading the rain radar");
+    }
+
+    [Test]
+    public async Task Another_Picture_Of_The_Same_Time_Is_Shown()
+    {
+        using var rig = new Rig();
+        await rig.SwitchOnAsync();
+
+        rig.Path = "-again";
+        await rig.PassAsync(5);
+
+        await Assert.That(rig.Chart.Shown).IsEquivalentTo(["11:50", "11:50"], CollectionOrdering.Matching);
     }
 
     [Test]

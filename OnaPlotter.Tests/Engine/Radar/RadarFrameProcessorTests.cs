@@ -159,6 +159,8 @@ public class RadarFrameProcessorTests
         rig.Processor.UseWireBearing = true;
         await Assert.That(rig.Send(Echo(16, bearing: 64))).IsEqualTo(RadarFrameOutcome.Refused);
         await Assert.That(rig.Stats.SpokesRejected).IsEqualTo(1);
+        // The bearing is what was out of range, and what is named.
+        await Assert.That(rig.Stats.LastRejectAngle).IsEqualTo(64);
     }
 
     [Test]
@@ -202,6 +204,20 @@ public class RadarFrameProcessorTests
         var rig = new Rig(heading: null);
         await Assert.That(rig.Send(Echo(0, bearing: 16))).IsEqualTo(RadarFrameOutcome.Painted);
         await Assert.That(rig.Image.Row(16)[3]).IsEqualTo((byte)4);
+    }
+
+    [Test]
+    public async Task WithoutOwnHeading_TheBearingsTellTheHeading_OnceAFrame()
+    {
+        var rig = new Rig(heading: null);
+        var told = new List<double>();
+        rig.Processor.WireHeadingRead = told.Add;
+
+        // 16 spokes of 64 are a quarter turn.
+        rig.Send(Echo(10, bearing: 26), Echo(11, bearing: 27));
+
+        await Assert.That(told.Count).IsEqualTo(1);
+        await Assert.That(told[0]).IsEqualTo(Math.PI / 2).Within(1e-12);
     }
 
     [Test]

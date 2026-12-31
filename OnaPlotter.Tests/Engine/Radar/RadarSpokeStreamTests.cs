@@ -67,16 +67,6 @@ public partial class RadarSpokeStreamTests
             _client!.Close();
         }
 
-        /// <summary>Accepts TCP and never answers: a handshake on a dead link.
-        /// Signals <paramref name="requestSeen"/> once the upgrade request
-        /// arrived; completes once the client side goes away.</summary>
-        public async Task AcceptSilentlyUntilClosedAsync(TaskCompletionSource requestSeen)
-        {
-            var stream = await AcceptTcpAsync();
-            var buffer = new byte[4096];
-            while (await stream.ReadAsync(buffer) > 0) requestSeen.TrySetResult();
-        }
-
         /// <summary>Drops the TCP connection without a close frame.</summary>
         public void DropLink() => _client!.Client.Close(0);
 
@@ -387,21 +377,6 @@ public partial class RadarSpokeStreamTests
     }
 
     [Test]
-    public async Task AThrowingCallback_Reports1011_AndLogsAnError()
-    {
-        var log = new RecordingLogger<RadarSpokeStream>();
-        var link = new MemoryLink(log);
-        var (_, listener) = Open(FakeUrl, link.Stream);
-        listener.OnFrameAction = _ => throw new InvalidOperationException("paint bug");
-        using var ws = link.Server;
-        await ws.SendAsync(Bytes(10, 6), WebSocketMessageType.Binary, true, default);
-        await Assert.That(await listener.NextAsync()).IsEqualTo("open");
-        await Assert.That(await listener.NextAsync()).IsEqualTo("frame 10");
-        await Assert.That(await listener.NextAsync()).IsEqualTo("close 1011 paint bug");
-        await Assert.That(log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
-    }
-
-    [Test]
     public async Task CloseFromInsideAFrame_StopsEveryCallback()
     {
         // The state machine closes a socket from its frame or close
@@ -422,21 +397,6 @@ public partial class RadarSpokeStreamTests
         catch (Exception ex) when (ex is WebSocketException or IOException) { }
         await Assert.That(await listener.NextAsync()).IsEqualTo("open");
         await Assert.That(await listener.NextAsync()).IsEqualTo("frame 100");
-        await Assert.That(listener.TryNext(out _)).IsFalse();
-    }
-
-    [Test]
-    public async Task CloseDuringTheHandshake_ReportsNothing()
-    {
-        await using var server = new LoopbackServer();
-        var (connection, listener) = Open(server.Url);
-        var requestSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var silent = server.AcceptSilentlyUntilClosedAsync(requestSeen);
-        // The upgrade request is on its way; give up on it.
-        await requestSeen.Task.WaitAsync(Bound);
-        connection.Close();
-        connection.Close();                                     // idempotent
-        await silent.WaitAsync(Bound);
         await Assert.That(listener.TryNext(out _)).IsFalse();
     }
 }

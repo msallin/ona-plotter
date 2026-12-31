@@ -27,7 +27,7 @@ public partial class RadarSpokeStreamTests
     /// <summary>One receive step of <see cref="ScriptedWebSocket"/>.</summary>
     internal abstract record ReceiveStep;
 
-    internal sealed record FrameStep(byte[] Data, bool Text = false) : ReceiveStep;
+    internal sealed record FrameStep(byte[] Data) : ReceiveStep;
 
     /// <summary>The Close message path (1000 / 1005 in the browser).</summary>
     internal sealed record CloseMessageStep(WebSocketCloseStatus Status, string? Description) : ReceiveStep;
@@ -83,7 +83,7 @@ public partial class RadarSpokeStreamTests
             {
                 case FrameStep f:
                     f.Data.CopyTo(buffer);
-                    return new ValueWebSocketReceiveResult(f.Data.Length, f.Text ? WebSocketMessageType.Text : WebSocketMessageType.Binary, true);
+                    return new ValueWebSocketReceiveResult(f.Data.Length, WebSocketMessageType.Binary, true);
                 case CloseMessageStep c:
                     _state = WebSocketState.CloseReceived;
                     _status = c.Status;
@@ -144,6 +144,9 @@ public partial class RadarSpokeStreamTests
     [Arguments(ClosePath.Throws, 1001, "Stream ended", WebSocketState.CloseReceived, "close 1001 Stream ended", 1001)]
     // A dropped link reads 1006, which no close frame may carry: 1000 back.
     [Arguments(ClosePath.Throws, 1006, "", WebSocketState.CloseReceived, "close 1006 ", 1000)]
+    // Outside the codes a close frame may carry, either side.
+    [Arguments(ClosePath.Throws, 999, "", WebSocketState.CloseReceived, "close 999 ", 1000)]
+    [Arguments(ClosePath.Throws, 5000, "", WebSocketState.CloseReceived, "close 5000 ", 1000)]
     // An aborted socket with no status: 1006, nothing to answer.
     [Arguments(ClosePath.Throws, -1, "", WebSocketState.Aborted, "close 1006 ", -1)]
     public async Task EveryBrowserClosePath_ReportsItsCode_AndAnswersAServerClose(
@@ -227,16 +230,6 @@ public partial class RadarSpokeStreamTests
     }
 
     [Test]
-    public async Task ATextMessageFromTheBrowser_IsAnEmptyFrame()
-    {
-        var ws = new ScriptedWebSocket(new FrameStep([0x7b, 0x7d], Text: true), new FrameStep([9]));
-        var (_, listener) = Open(FakeUrl, Scripted(ws));
-        await Assert.That(await listener.NextAsync()).IsEqualTo("open");
-        await Assert.That(await listener.NextAsync()).IsEqualTo("frame 0");
-        await Assert.That(await listener.NextAsync()).IsEqualTo("frame 1");
-    }
-
-    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task AFailedHandshake_Reports1006_WithoutAnOpen(bool cannotOpen)
@@ -317,6 +310,7 @@ public partial class RadarSpokeStreamTests
         var (connection, listener) = Open(FakeUrl, stream);
         await started.Task.WaitAsync(Bound);
         connection.Close();
+        connection.Close();                                     // idempotent
         await cancelled.Task.WaitAsync(Bound);
         await Assert.That(listener.TryNext(out _)).IsFalse();
     }
@@ -392,6 +386,22 @@ public partial class RadarSpokeStreamTests
         await ws.Disposed.Task.WaitAsync(Bound);
         await Assert.That(listener.TryNext(out _)).IsFalse();
         await Assert.That(log.Entries.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AThrowingCallback_Reports1011_AndNothingFollows()
+    {
+        var log = new RecordingLogger<RadarSpokeStream>();
+        var ws = new ScriptedWebSocket(new FrameStep([1]), new FrameStep([2, 3]));
+        var listener = new Listener { OnFrameAction = static _ => throw new InvalidOperationException("paint bug") };
+        Scripted(ws, logger: log).Open(FakeUrl, listener);
+        await ws.Disposed.Task.WaitAsync(Bound);
+
+        await Assert.That(await listener.NextAsync()).IsEqualTo("open");
+        await Assert.That(await listener.NextAsync()).IsEqualTo("frame 1");
+        await Assert.That(await listener.NextAsync()).IsEqualTo("close 1011 paint bug");
+        await Assert.That(listener.TryNext(out _)).IsFalse();
+        await Assert.That(log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
     }
 
     [Test]

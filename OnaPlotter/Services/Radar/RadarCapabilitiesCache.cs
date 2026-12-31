@@ -9,11 +9,11 @@ namespace OnaPlotter.Services.Radar;
 /// <para><see cref="Values"/> is replaced on every change, never
 /// mutated.</para>
 /// </summary>
-internal sealed class RadarCapabilitiesCache(IRadarApi radarApi, ISignalKBaseUrl baseUrl, TimeProvider time, ILogger logger)
+internal sealed class RadarCapabilitiesCache(IRadarApi radarApi, TimeProvider time, ILogger logger)
 {
     private Dictionary<string, RadarCapabilities?> _values = new(StringComparer.Ordinal);
-    // When the last fetch failed or came back provisional.
-    private readonly Dictionary<string, DateTime> _failedAt = new(StringComparer.Ordinal);
+    // When the last fetch of each radar came back; spaces those still to do.
+    private readonly Dictionary<string, DateTime> _fetchedAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Task<RadarCapabilities?>> _fetches = new(StringComparer.Ordinal);
 
     /// <summary>What was fetched so far, a provisional body included.</summary>
@@ -30,17 +30,7 @@ internal sealed class RadarCapabilitiesCache(IRadarApi radarApi, ISignalKBaseUrl
             _values = new Dictionary<string, RadarCapabilities?>(
                 _values.Where(v => radarIds.Contains(v.Key)), StringComparer.Ordinal);
         }
-        foreach (var id in _failedAt.Keys.Where(id => !radarIds.Contains(id)).ToArray()) _failedAt.Remove(id);
-    }
-
-    /// <summary>Forgets everything: another server has other radars. A fetch
-    /// that is still out no longer holds up one from the new
-    /// server.</summary>
-    public void Clear()
-    {
-        _values = new Dictionary<string, RadarCapabilities?>(StringComparer.Ordinal);
-        _fetches.Clear();
-        _failedAt.Clear();
+        foreach (var id in _fetchedAt.Keys.Where(id => !radarIds.Contains(id)).ToArray()) _fetchedAt.Remove(id);
     }
 
     /// <summary>Fetches capabilities, concurrently, for every id in <paramref name="radarIds"/> without usable ones:
@@ -58,7 +48,6 @@ internal sealed class RadarCapabilitiesCache(IRadarApi radarApi, ISignalKBaseUrl
     public async Task PrefetchAsync(IEnumerable<string> radarIds, bool joinRunning, CancellationToken ct)
     {
         var now = time.GetUtcNow().UtcDateTime;
-        string server = baseUrl.BaseUrl;
         var owned = new List<(string Id, Task<RadarCapabilities?> Fetch)>();
         var awaited = new List<(string Id, Task<RadarCapabilities?> Fetch)>();
         foreach (var id in radarIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal))
@@ -83,14 +72,8 @@ internal sealed class RadarCapabilitiesCache(IRadarApi radarApi, ISignalKBaseUrl
         }
         finally
         {
-            foreach (var (id, fetch) in owned)
-            {
-                if (_fetches.TryGetValue(id, out var current) && ReferenceEquals(current, fetch))
-                    _fetches.Remove(id);
-            }
+            foreach (var (id, _) in owned) _fetches.Remove(id);
         }
-        // The last server's radar of this id may be another model.
-        if (server != baseUrl.BaseUrl) return;
         Record(awaited
             .Where(f => f.Fetch.IsCompletedSuccessfully)
             .Select(f => (f.Id, f.Fetch.Result))
@@ -112,11 +95,11 @@ internal sealed class RadarCapabilitiesCache(IRadarApi radarApi, ISignalKBaseUrl
     }
 
     private bool MayFetch(string radarId, DateTime now) =>
-        !_failedAt.TryGetValue(radarId, out var failedAt) || now - failedAt >= RadarOverlayManager.CapabilitiesRetrySpacing;
+        !_fetchedAt.TryGetValue(radarId, out var fetchedAt) || now - fetchedAt >= RadarOverlayManager.CapabilitiesRetrySpacing;
 
     // Stores non-null results (one dictionary copy for the batch, so the
-    // range dropdown re-renders once) and stamps failed or provisional
-    // fetches for the retry spacing.
+    // range dropdown re-renders once) and stamps every fetch for the retry
+    // spacing.
     private void Record(IReadOnlyList<(string Id, RadarCapabilities? Caps)> results)
     {
         if (results.Count == 0) return;
@@ -124,8 +107,7 @@ internal sealed class RadarCapabilitiesCache(IRadarApi radarApi, ISignalKBaseUrl
         Dictionary<string, RadarCapabilities?>? next = null;
         foreach (var (id, caps) in results)
         {
-            if (caps is null || IsProvisional(caps)) _failedAt[id] = now;
-            else _failedAt.Remove(id);
+            _fetchedAt[id] = now;
             if (caps is null) continue;
             next ??= new Dictionary<string, RadarCapabilities?>(_values, StringComparer.Ordinal);
             next[id] = caps;

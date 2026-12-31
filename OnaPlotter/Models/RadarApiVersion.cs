@@ -33,17 +33,12 @@ public static class RadarApiVersion
     public static bool IsSupported(string? version)
     {
         if (string.IsNullOrWhiteSpace(version)) return false;
-        var core = version.Trim();
-        int suffix = core.IndexOfAny(['-', '+']);
-        if (suffix >= 0) core = core[..suffix];
-        var parts = core.Split('.');
+        var parts = version.Trim().Split(['-', '+'])[0].Split('.');
         if (parts.Length is < 2 or > 3) return false;
         if (!TryPart(parts[0], out int major) || !TryPart(parts[1], out int minor)) return false;
         int patch = 0;
         if (parts.Length == 3 && !TryPart(parts[2], out patch)) return false;
-        if (major != MinMajor) return major > MinMajor;
-        if (minor != MinMinor) return minor > MinMinor;
-        return patch >= MinPatch;
+        return (major, minor, patch).CompareTo((MinMajor, MinMinor, MinPatch)) >= 0;
     }
 
     private static bool TryPart(string s, out int value) =>

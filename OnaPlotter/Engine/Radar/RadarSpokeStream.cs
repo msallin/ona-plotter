@@ -205,7 +205,6 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
                 Logger.LogError(ex, "Radar spoke socket callback failed; closing the spoke socket");
                 ws.Abort();
                 ReportCode(InternalError, ex.Message);
-                return false;
             }
             return !_closed;
         }

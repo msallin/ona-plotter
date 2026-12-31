@@ -41,6 +41,13 @@ public class RadarStreamChipTests
         await Assert.That(RadarStreamChip.For("nav2", states)).IsNull();
     }
 
+    [Test]
+    public async Task No_Heading_Says_What_The_Overlay_Needs()
+    {
+        await Assert.That(RadarStreamChip.For(RadarStreamState.NoHeading)!.Title).IsEqualTo(
+            "No radar picture: the overlay needs a true heading (navigation.headingTrue, or headingMagnetic + magneticVariation)");
+    }
+
     // --- ForRadar: one chip per radar ------------------------------------
 
     [Test]

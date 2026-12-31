@@ -75,7 +75,7 @@ public struct RadarSocketStats
     /// <summary>A spoke's wire angle, for the largest one seen.</summary>
     public void NoteAngle(uint angle)
     {
-        if (angle + 1L > _maxAngleSeenPlusOne) _maxAngleSeenPlusOne = angle + 1L;
+        _maxAngleSeenPlusOne = Math.Max(_maxAngleSeenPlusOne, angle + 1L);
     }
 
     /// <summary>The last refusal for a log line.

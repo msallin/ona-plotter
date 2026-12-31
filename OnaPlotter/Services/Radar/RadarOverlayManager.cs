@@ -110,8 +110,9 @@ public sealed class RadarOverlayManager
     private DateTime? _lastListFetchStart;
     private bool _radarsSeen;
 
-    private readonly RadarRoster _roster;
-    private readonly RadarCapabilitiesCache _capabilities;
+    // Both are of one server: another one gets new ones.
+    private RadarRoster _roster;
+    private RadarCapabilitiesCache _capabilities;
     private readonly RadarOpenOverlays _overlays = new();
     // Overlays the helm ticked (true) or unticked (false) in this session.
     private readonly Dictionary<string, bool> _userChoice = new(StringComparer.Ordinal);
@@ -199,7 +200,7 @@ public sealed class RadarOverlayManager
         _logger = logger;
         _tokens = tokens;
         _roster = new RadarRoster(store);
-        _capabilities = new RadarCapabilitiesCache(radarApi, baseUrl, time, logger);
+        _capabilities = new RadarCapabilitiesCache(radarApi, time, logger);
         _server = baseUrl.BaseUrl;
         // For the manager's lifetime: the address changes on the Settings
         // page, where no map follows the radars.
@@ -282,7 +283,7 @@ public sealed class RadarOverlayManager
     private Task ReadAfterWriteAsync(TimeSpan delay, CancellationToken ct) =>
         RunPassAsync("list read after a control write", ct, async () =>
         {
-            if (delay > TimeSpan.Zero) await Task.Delay(delay, _time, ct);
+            await Task.Delay(delay, _time, ct);
             await RefreshAsync(ct);
         });
 
@@ -422,31 +423,27 @@ public sealed class RadarOverlayManager
     private async Task OnLiveStateChangedAsync()
     {
         var ct = _run;
-        bool discover = false;
         var before = TakeView();
-        bool done = await RunPassAsync("live-state update", ct, async () =>
+        await RunPassAsync("live-state update", ct, async () =>
         {
-            await _capabilities.PrefetchAsync(_roster.Radars.Select(r => r.Id), joinRunning: false, ct);
-            await _gate.WaitAsync(ct);
             try
             {
-                _livePassPending = false;
+                await _capabilities.PrefetchAsync(_roster.Radars.Select(r => r.Id), joinRunning: false, ct);
+                await _gate.WaitAsync(ct);
+            }
+            // Also when the pass ends before the gate.
+            finally { _livePassPending = false; }
+            bool discover;
+            try
+            {
                 discover = _roster.ApplyStream(_lastListFetchStart, UtcNow());
                 await ApplyAutoToggleAsync(ct);
                 await PushUpdatesAsync(ct);
             }
             finally { _gate.Release(); }
+            RaiseChangedSince(before);
+            if (discover) ScheduleDiscovery();
         });
-        if (!done)
-        {
-            // It may have ended before it took the gate.
-            _livePassPending = false;
-            return;
-        }
-        RaiseChangedSince(before);
-        // Only once a list has been applied; before that the page's first
-        // read picks the radar up.
-        if (discover && _appliedListSeq > 0) ScheduleDiscovery();
     }
 
     private void ScheduleDiscovery()
@@ -456,16 +453,13 @@ public sealed class RadarOverlayManager
         _ = DiscoverAsync(_run);
     }
 
-    private async Task DiscoverAsync(CancellationToken ct)
-    {
-        bool done = await RunPassAsync("list re-read for a new radar", ct, async () =>
+    private Task DiscoverAsync(CancellationToken ct) =>
+        RunPassAsync("list re-read for a new radar", ct, async () =>
         {
-            await Task.Delay(DiscoveryDelay, _time, ct);
-            _discoveryPending = false;
+            try { await Task.Delay(DiscoveryDelay, _time, ct); }
+            finally { _discoveryPending = false; }
             await RefreshAsync(ct);
         });
-        if (!done) _discoveryPending = false;
-    }
 
     private void HandleSpokeStreamState(string radarId, RadarStreamState state)
     {
@@ -515,9 +509,9 @@ public sealed class RadarOverlayManager
             await _gate.WaitAsync(ct);
             try
             {
-                _roster.Clear();
+                _roster = new RadarRoster(_store);
                 foreach (var id in _overlays.Ids.ToArray()) await DisableAsync(id, ct);
-                _capabilities.Clear();
+                _capabilities = new RadarCapabilitiesCache(_radarApi, _time, _logger);
                 _failureToasted.Clear();
                 _listFailedAt = _lastListUtc = _lastListFetchStart = null;
                 _radarsSeen = false;
@@ -575,7 +569,7 @@ public sealed class RadarOverlayManager
         // it (a second read confirms before it is dropped), or the stream
         // names a radar with a value newer than the last read. Live stream
         // or not.
-        if (_listFailedAt is not null || _roster.HasMissing || StreamNamesUnlistedRadar())
+        if (_listFailedAt is not null || _roster.HasMissing || _roster.StreamNamesUnlisted(_lastListFetchStart))
         {
             await RefreshAsync(ct);
             return;
@@ -632,10 +626,6 @@ public sealed class RadarOverlayManager
         finally { _gate.Release(); }
         RaiseChangedSince(before);
     }
-
-    private bool StreamNamesUnlistedRadar() =>
-        _appliedListSeq > 0
-        && _roster.StreamNamesUnlisted(_lastListFetchStart);
 
     private async Task PollStatesAsync(IReadOnlyList<string> ids, CancellationToken ct)
     {
@@ -845,21 +835,13 @@ public sealed class RadarOverlayManager
 
     // --- helpers ---------------------------------------------------------
 
-    // Runs what nobody awaits the outcome of, so nothing may leave it. False
-    // when it failed, which is logged, or ended with the page (ct).
-    private async Task<bool> RunPassAsync(string what, CancellationToken ct, Func<Task> body)
+    // Runs what nobody awaits the outcome of, so nothing may leave it: a
+    // failure is logged, the end of the page (ct) is none.
+    private async Task RunPassAsync(string what, CancellationToken ct, Func<Task> body)
     {
-        try
-        {
-            await body();
-            return true;
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
-        catch (Exception ex)
-        {
-            _logger.LogHandledError($"[radar] {what} failed", ex);
-            return false;
-        }
+        try { await body(); }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex) { _logger.LogHandledError($"[radar] {what} failed", ex); }
     }
 
     // A helm that adds the second range of a radar wants to see both, so the
@@ -890,9 +872,8 @@ public sealed class RadarOverlayManager
         Unsubscribe();
         var cts = _loopCts;
         _loopCts = null;
-        if (cts is null) return;
-        try { cts.Cancel(); } catch (ObjectDisposedException) { }
-        cts.Dispose();
+        cts?.Cancel();
+        cts?.Dispose();
     }
 
     private void RaiseChanged() => OnChanged?.Invoke();

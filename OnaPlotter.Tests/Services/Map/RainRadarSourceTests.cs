@@ -45,6 +45,20 @@ public class RainRadarSourceTests
     }
 
     [Test]
+    public async Task Of_Two_Entries_Of_One_Time_The_First_Stands()
+    {
+        var frame = await ReadAsync(Index("""[{"time":1798557600,"path":"/v2/radar/new"},{"time":1798557600,"path":"/v2/radar/again"}]"""));
+        await Assert.That(frame).IsEqualTo(Newest);
+    }
+
+    [Test]
+    public async Task The_Last_Second_There_Is_Is_Still_A_Time()
+    {
+        var frame = await ReadAsync(Index("""[{"time":253402300799,"path":"/v2/radar/new"}]"""));
+        await Assert.That(frame!.TimeUtc.Year).IsEqualTo(9999);
+    }
+
+    [Test]
     [Arguments("""{"time":1798558200}""")]
     [Arguments("""{"time":1798558200,"path":7}""")]
     [Arguments("""{"time":1798558200,"path":"@elsewhere.example"}""")]
