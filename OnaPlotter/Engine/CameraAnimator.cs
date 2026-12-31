@@ -260,7 +260,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         if (u1 == 0) u1 = 1;
         double r0 = FlyR(w0, w1, u1, end: false);
         double length = (FlyR(w0, w1, u1, end: true) - r0) / FlyRho;
-        if (_reducedMotion() || !double.IsFinite(length) || !(length > 0))
+        if (_reducedMotion() || !double.IsFinite(length))
         {
             Jump(target, z);
             return;
@@ -467,7 +467,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
             _settlePending = true;
             return;
         }
-        if (p <= 0) return;
         switch (_move)
         {
             case Move.Pan:
@@ -538,7 +537,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
             _settlePending = true;
             return;
         }
-        if (p <= 0) return;
         _camera.SetBearing(_fromBearing + _turnDelta * Easing.EaseOut(p));
     }
 
@@ -552,7 +550,6 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
             _settlePending = true;
             return;
         }
-        if (p <= 0) return;
         double e = _shiftDone = Easing.EaseInOut(p);
         _camera.SetFollowOffset(new ScreenPoint(_shiftFrom.X + (to.X - _shiftFrom.X) * e, _shiftFrom.Y + (to.Y - _shiftFrom.Y) * e));
     }

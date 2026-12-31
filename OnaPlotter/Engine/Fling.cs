@@ -26,8 +26,8 @@ internal sealed class Fling
     /// two samples a fraction of a millisecond apart.</summary>
     public const double InertiaMaxSpeed = 8000;
 
-    // Ring buffer size for pan samples; far more than a 50 ms window holds
-    // at any input rate a browser delivers.
+    // The ring keeps the last samples of the pan: far more than a 50 ms
+    // window holds at any input rate a browser delivers.
     private const int SampleCapacity = 64;
 
     private readonly double[] _sampleT = new double[SampleCapacity];
@@ -56,7 +56,6 @@ internal sealed class Fling
         _sampleT[i] = t;
         _sampleP[i] = p;
         _sampleCount++;
-        Prune(t);
     }
 
     /// <summary>
@@ -103,7 +102,7 @@ internal sealed class Fling
         double eased = 1 - Math.Pow(1 - tau, 1 / EaseLinearity);
         double step = eased - _applied;
         _applied = eased;
-        by = step > 0 ? new ScreenPoint(_offset.X * step, _offset.Y * step) : default;
+        by = new ScreenPoint(_offset.X * step, _offset.Y * step);
         return tau < 1;
     }
 

@@ -899,7 +899,13 @@ public class GlyphAtlasTests
         var looks = LabelLooks.For(kind, bigType);
 
         foreach (var look in Enum.GetValues<LabelLook>())
-            await Assert.That(looks.Of(look).FontPx).IsGreaterThan(0).Because($"{look}");
+        {
+            var style = looks.Of(look);
+            await Assert.That(style.FontPx).IsGreaterThan(0).Because($"{look}");
+            // An empty colour is none the renderer can draw.
+            foreach (string color in new[] { style.Fill, style.Text, style.Border, style.Halo })
+                await Assert.That(color).IsNotEmpty().Because($"{look}");
+        }
         await Assert.That(() => looks.Of((LabelLook)LabelLookSet.Count)).Throws<ArgumentOutOfRangeException>();
     }
 
@@ -922,6 +928,19 @@ public class GlyphAtlasTests
         await Assert.That(looks.Of(LabelLook.CpaWarn).Border).Contains("--sev-warn");
         await Assert.That(looks.Of(LabelLook.MapName).Text).Contains("#000000");
         await Assert.That(looks.Of(LabelLook.MapName).Halo).Contains("#ffffff");
+        await Assert.That(looks.Of(LabelLook.Name).FontPx).IsEqualTo(bigType ? 14 : 11);
+    }
+
+    // The room round the text, and a pixel for rounding up to device pixels.
+    [Test]
+    [Arguments(LabelLook.Name, 7f, 3f)]
+    [Arguments(LabelLook.CpaWarn, 10f, 5f)]
+    [Arguments(LabelLook.MapName, 3.5f, 2.5f)]
+    public async Task The_Metrics_Count_Padding_Border_And_Halo(LabelLook look, float x, float y)
+    {
+        var metrics = LabelLooks.Dark.MetricsOf(look);
+
+        await Assert.That((metrics.PaddingXPx, metrics.PaddingYPx)).IsEqualTo((x, y));
     }
 
     [Test]
@@ -983,6 +1002,21 @@ public class GlyphAtlasTests
         await Assert.That(got).IsEquivalentTo([(0, 0, 20), (40, 0, 20), (0, 20, 20), (0, 40, 36), (40, 20, 20)],
             CollectionOrdering.Matching);
         await Assert.That(shelves.UsedHeight).IsEqualTo(76);
+    }
+
+    [Test]
+    public async Task A_Slot_Goes_To_The_Lowest_Shelf_It_Fits_And_Among_Equals_The_First()
+    {
+        var shelves = new GlyphShelves();
+        shelves.Reset(100, 1000);
+        // A shelf of 20, one of 25 and another of 20, each with room left.
+        shelves.TryAllocate(60, 20, out _, out int first, out _);
+        shelves.TryAllocate(60, 25, out _, out _, out _);
+        shelves.TryAllocate(60, 20, out _, out _, out _);
+
+        shelves.TryAllocate(30, 20, out _, out int y, out int shelf);
+
+        await Assert.That((y, shelf)).IsEqualTo((first, 20));
     }
 
     [Test]

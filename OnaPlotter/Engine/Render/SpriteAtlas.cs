@@ -347,7 +347,7 @@ public sealed class SpriteAtlas
     private int[] _sent = [];
     private long _builtForPixelRatioVersion = -1;
     private bool _wanted;
-    private bool _invalid = true;
+    private bool _invalid;
     private int _theme;
     // The layers have read their rects since the theme changed: a sprite
     // that has not been read is another theme's.
@@ -425,9 +425,8 @@ public sealed class SpriteAtlas
         if (_invalid || pixelRatioVersion != _builtForPixelRatioVersion
             || !Send(bridge, devicePixelRatio, whole: false, out _))
         {
-            // Until the renderer has taken it: a build that throws is tried
+            // One that throws leaves everything below as it is: it is tried
             // again on the next frame, with the old rects.
-            _invalid = true;
             Send(bridge, devicePixelRatio, whole: true, out complete);
         }
         _wanted = false;
@@ -477,8 +476,9 @@ public sealed class SpriteAtlas
             area += (double)sizes[i] * sizes[i + 1];
             tallest = Math.Max(tallest, sizes[i + 1]);
         }
-        int width = PowerOfTwo(Math.Max(Math.Sqrt(2 * area), tallest + 2 * ShelfPacker.Padding),
-            Math.Min(MinSheetPx, maxSize), maxSize);
+        // Wide enough for the tallest sprite and its padding too: the sprites
+        // are square, and small ones fit the least side.
+        int width = PowerOfTwo(Math.Sqrt(2 * area), Math.Min(MinSheetPx, maxSize), maxSize);
         var packed = Pack(sizes, layout[LayoutHeader..], width, maxSize, ShelfPacker.Cursor.Start, _order);
         int height = PowerOfTwo(packed.Height + tallest, width, maxSize);
         (layout[0], layout[1], layout[2], layout[3]) = (width, height, Math.Max(1, packed.Width), packed.Height);
@@ -521,7 +521,6 @@ public sealed class SpriteAtlas
             _sent[count++] = i;
         }
         var layout = _layout.AsSpan(0, LayoutHeader + count * RectStride);
-        layout.Clear();
         if (count > 0)
         {
             var sizes = _sizes.AsSpan(0, 2 * count);
@@ -562,7 +561,8 @@ public sealed class SpriteAtlas
         {
             var r = layout.Slice(LayoutHeader + k * RectStride, RectStride);
             double x = r[0], y = r[1], w = r[2], h = r[3];
-            bool fits = atlasW > 0 && atlasH > 0 && w > 0 && h > 0;
+            // Zero for a sprite left out, also when there is no sheet.
+            bool fits = w > 0;
             complete &= fits;
             ref var entry = ref _entries[_sent[k]];
             entry.Place = Place.Drawn;

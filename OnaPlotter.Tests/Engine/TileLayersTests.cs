@@ -3,6 +3,7 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Engine;
@@ -119,6 +120,120 @@ public class TileLayersTests
         await Assert.That(() => host.Tiles.Add("x", 1, 18, 0, null, SceneSlot.Icons, 0, 1)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(host.Tiles.Remove(new BatchHandle(999))).IsFalse();
         await Assert.That(host.Tiles.ReplaceUrl(new BatchHandle(999), "u", 0)).IsFalse();
+        var known = host.Tiles.Add("y/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        await Assert.That(host.Tiles.ReplaceUrl(known, "u/{z}/{x}/{y}", 0)).IsTrue();
+        await Assert.That(host.Tiles.Remove(known)).IsTrue();
+    }
+
+    [Test]
+    public async Task Rings_Are_Priced_Again_Only_When_They_Are_Marked_Stale()
+    {
+        var (host, bridge) = Make();
+        host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        bridge.Frame();
+        await Assert.That(host.Frame.Charts[0].Rings).IsEqualTo(1);
+
+        // More view than the budget has a ring for.
+        host.Camera.SetViewport(6000, 6000, 1);
+        host.RequestFrame();
+        bridge.Frame();
+        await Assert.That(host.Frame.Charts[0].Rings).IsEqualTo(1);
+
+        host.Tiles.MarkRingsStale();
+        host.RequestFrame();
+        bridge.Frame();
+
+        await Assert.That(host.Frame.Charts[0].Rings).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task The_Chart_That_Stays_Gets_The_Rings_Of_The_One_Removed()
+    {
+        // Room for a ring round one chart's view, not round two.
+        var bridge = new FakeGlBridge();
+        var host = new GlEngineHost(bridge, new MapEngineHealth(), new TileBudget(60 * TileBudget.StandardTileBytes, 1.0, 1),
+            new RecordingLogger<TileLayersTests>(), 0, 20);
+        host.Mount("map");
+        host.Camera.JumpTo(Projection.ToWorld(54.3233, 10.1394), 12, 0);
+        var first = host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        host.Tiles.Add("b/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 1, 1);
+        bridge.Frame();
+        await Assert.That(host.Frame.Charts.Select(c => c.Rings)).IsEquivalentTo([0, 0]);
+
+        host.Tiles.Remove(first);
+        bridge.Frame();
+
+        await Assert.That(host.Frame.Charts.Single().Rings).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_View_Of_Many_Tiles_Draws_Them_All()
+    {
+        var (host, bridge) = Make();
+        host.Camera.SetViewport(3000, 3000, 1);
+        host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        bridge.Frame();
+        bridge.LoadAll();
+        bridge.Frame();
+
+        int drawn = host.Frame.Charts[0].Selection.Draw.Length;
+        await Assert.That(drawn).IsGreaterThan(64);
+        await Assert.That(Batch(bridge).Length).IsEqualTo(drawn * QuadRecord.Floats);
+    }
+
+    // The point's own Y for none: what the chart above does not show, the one
+    // below does.
+    [Test]
+    public async Task A_Point_Is_Covered_By_Any_Chart_Above_That_Has_A_Tile_There_Also_Across_The_Antimeridian()
+    {
+        var (host, bridge) = Make();
+        var bottom = host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        // No tile of its own at this zoom.
+        host.Tiles.Add("b/{z}/{x}/{y}", 15, 18, 0, null, SceneSlot.BaseCharts, 1, 1);
+        host.Tiles.Add("c/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 2, 1);
+        bridge.Frame();
+        bridge.LoadAll();
+        bridge.Frame();
+        var layer = host.Tiles.Find(bottom)!;
+        var point = Projection.ToWorld(54.3233, 10.1394);
+
+        await Assert.That(host.Tiles.IsCovered(layer, point)).IsTrue();
+        await Assert.That(host.Tiles.IsCovered(layer, new WorldPoint(point.X + 1, point.Y))).IsTrue();
+        await Assert.That(host.Tiles.IsCovered(layer, new WorldPoint(point.X - 1, point.Y))).IsTrue();
+        // Far from every tile of the view.
+        var away = new WorldPoint(point.X + 0.5, point.Y);
+        await Assert.That(host.Tiles.CoveredTo(layer, away, byOpaque: false)).IsEqualTo(point.Y);
+    }
+
+    [Test]
+    [Arguments(true, false, 1, true)]
+    [Arguments(false, true, 1, true)]
+    [Arguments(false, false, 1, false)]
+    // As low as the electronic chart, it does not cover it.
+    [Arguments(true, true, 0, false)]
+    public async Task Only_Tiles_Above_An_Electronic_Chart_Change_What_Is_Seen_Of_It(
+        bool hasMarks, bool tellsEnlarged, int imageOrder, bool changes)
+    {
+        var (host, bridge) = Make();
+        var good = S57Style.Chart;
+        var style = new VectorChartStyle
+        {
+            Rules = good.Rules, Light = good.Light, Dark = good.Dark, Night = good.Night, HighContrast = good.HighContrast,
+            ZoomOffset = good.ZoomOffset, Missing = good.Missing, MayFade = false,
+            HasMarks = hasMarks, EnlargedLine = tellsEnlarged ? good.EnlargedLine : null,
+        };
+        host.Tiles.Add("enc/{z}/{x}/{y}", VectorTiles.SourceOf(style, 9, 13, null), SceneSlot.BaseCharts, 0, 1, style);
+        host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, imageOrder, 1);
+        bridge.Frame();
+        long before = host.Tiles.MarksVersion;
+
+        // The images come in; the chart's own tiles do not.
+        foreach (int id in bridge.Pending.Where(p => bridge.SourceKinds.GetValueOrDefault(p.Value.Source) != TileSourceKind.Bytes)
+                     .Select(p => p.Key).ToArray())
+            bridge.Load(id);
+        bridge.Frame();
+
+        await Assert.That(host.Tiles.MarksVersion != before).IsEqualTo(changes);
     }
 
     [Test]
@@ -305,6 +420,12 @@ public class TileLayersTests
         host.Tiles.Remove(high);
         bridge.Frame();
         await Assert.That(host.Frame.ActiveSource).IsNull();
+
+        // Of two in one place in the order the later one, which is drawn over.
+        host.Tiles.Add("c/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 3, 1);
+        var later = host.Tiles.Add("d/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 3, 1);
+        bridge.Frame();
+        await Assert.That(host.Frame.ActiveSource).IsEqualTo(host.Tiles.SourceOf(later));
     }
 
     [Test]

@@ -179,14 +179,16 @@ public class CameraAnimatorTests
     }
 
     [Test]
-    public async Task SetView_With_A_New_Zoom_Judges_The_Point_The_Zoom_Keeps_Not_The_Centre()
+    [Arguments(310, 0)]
+    [Arguments(0, 230)]
+    public async Task SetView_With_A_New_Zoom_Judges_The_Point_The_Zoom_Keeps_Not_The_Centre(double dx, double dy)
     {
-        // A centre 310 px away zooming in by 0.5: the point that stays put
-        // lies 310 / (1 - 2^-0.5), about 1058 px out, past the 1024 px
-        // viewport: it jumps. 250 px away zooming in by 1 keeps a point 500
-        // px out: it animates.
+        // A centre 310 px across or 230 px down, zooming in by 0.5: the point
+        // that stays put lies 1 / (1 - 2^-0.5) as far out, past the 1024 by
+        // 768 viewport: it jumps. 250 px away zooming in by 1 keeps a point
+        // 500 px out: it animates.
         var r = new Rig();
-        var target = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + 310, H / 2));
+        var target = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + dx, H / 2 + dy));
         r.A.SetView(target, 12.5);
         await Assert.That(r.A.IsMoving).IsFalse();
         await Assert.That(r.Cam.Center).IsEqualTo(target);
@@ -194,6 +196,84 @@ public class CameraAnimatorTests
         var near = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + 250, H / 2));
         r.A.SetView(near, 13);
         await Assert.That(r.A.IsMoving).IsTrue();
+    }
+
+    [Test]
+    [Arguments(W, 0, true)]
+    [Arguments(W + 1, 0, false)]
+    [Arguments(0, H, true)]
+    [Arguments(0, H + 1, false)]
+    public async Task A_Centre_Up_To_A_Viewport_Away_Is_Glided_To(double dx, double dy, bool glides)
+    {
+        // Binary fractions, so the viewport's edge is exact.
+        var r = new Rig();
+        r.Cam.JumpTo(new WorldPoint(0.5, 0.5), 12);
+
+        r.A.SetView(new WorldPoint(0.5 + dx / r.Cam.Scale, 0.5 + dy / r.Cam.Scale), 12);
+
+        await Assert.That(r.A.IsMoving).IsEqualTo(glides);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Zoom_Change_Up_To_The_Threshold_Is_Animated(bool aboutAPoint)
+    {
+        var r = new Rig();
+        double zoom = 12 + CameraAnimator.ZoomAnimationThreshold;
+
+        if (aboutAPoint) r.A.ZoomAbout(zoom, r.Cam.ViewportCenter);
+        else r.A.SetView(r.Cam.Center, zoom);
+
+        await Assert.That(r.A.IsMoving).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Jump_Ends_The_Running_Move_Or_Coast(bool aboutAPoint)
+    {
+        var r = new Rig();
+        void Jump()
+        {
+            if (aboutAPoint) r.A.ZoomAbout(18, r.Cam.ViewportCenter);
+            else r.A.SetView(r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + 3000, H / 2)), 12);
+        }
+
+        r.A.PanBy(new ScreenPoint(0, -100), MovedBy.Helm);
+        Jump();
+        await Assert.That(r.A.IsMoving).IsFalse();
+
+        r.Press(1, 500, 300);
+        for (int x = 480; x >= 400; x -= 20)
+        {
+            r.Frame();
+            r.Move(1, x, 300);
+        }
+        r.Lift(1, 400, 300);
+        await Assert.That(r.Gestures.IsIdle).IsFalse();
+        r.Cam.JumpTo(zoom: 12);
+        Jump();
+        await Assert.That(r.Gestures.IsIdle).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Move_A_Turn_And_A_Shift_End_With_The_Frame_That_Reaches_Their_Duration()
+    {
+        var r = new Rig();
+        r.Cam.Follow(r.Cam.Center);
+        r.A.ZoomAbout(13, r.Cam.ViewportCenter);
+        r.A.TurnTo(90);
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+
+        r.Frame(CameraAnimator.ZoomDurationMs);
+        r.Frame(CameraAnimator.TurnDurationMs - CameraAnimator.ZoomDurationMs);
+        await Assert.That(r.A.IsMoving).IsFalse();
+        r.Frame(CameraAnimator.ShiftDurationMs - CameraAnimator.TurnDurationMs);
+        await Assert.That(r.A.IsTurning).IsFalse();
+        r.Frame();
+
+        await Assert.That(r.A.IsActive).IsFalse();
     }
 
     [Test]
@@ -365,6 +445,21 @@ public class CameraAnimatorTests
     }
 
     [Test]
+    public async Task A_Zoom_Stopped_Midway_Settles_Where_It_Is()
+    {
+        var r = new Rig();
+        r.A.ZoomAbout(12.5, r.Cam.ViewportCenter);
+        r.Frame();
+        r.Frame(100);
+        double zoom = r.Cam.Zoom;
+
+        r.A.ZoomAbout(zoom, r.Cam.ViewportCenter);
+        r.RunToRest();
+
+        await Assert.That((r.Cam.Zoom, r.Settles)).IsEqualTo((zoom, 1));
+    }
+
+    [Test]
     public async Task A_Zoom_To_The_Zoom_Of_A_Running_Pan_Leaves_It_Running()
     {
         var r = new Rig();
@@ -445,6 +540,61 @@ public class CameraAnimatorTests
     }
 
     [Test]
+    public async Task A_Flight_Runs_Smoothly_With_Both_Places_One_View_Apart_At_Its_Highest()
+    {
+        // Van Wijk and Nuij's path: far apart, the flight climbs until start
+        // and destination are about one view apart, and nothing jumps.
+        var r = new Rig();
+        var start = r.Cam.Center;
+        var target = new WorldPoint(start.X + 0.03, start.Y + 0.04);
+        r.A.FlyTo(target, 12, 2000);
+        r.Frame();
+
+        double apart = 0, zoomStep = 0, step = 0, lowest = 12;
+        while (r.Requests > 0)
+        {
+            var (before, zoom) = (r.Cam.Center, r.Cam.Zoom);
+            r.Frame(4);
+            zoomStep = Math.Max(zoomStep, Math.Abs(r.Cam.Zoom - zoom));
+            step = Math.Max(step, Px(r.Cam.WorldToScreen(before), r.Cam.ViewportCenter));
+            if (r.Cam.Zoom < lowest)
+            {
+                lowest = r.Cam.Zoom;
+                apart = Px(r.Cam.WorldToScreen(start), r.Cam.WorldToScreen(target));
+            }
+        }
+
+        await Assert.That(apart).IsBetween(0.9 * W, 1.05 * W);
+        await Assert.That(zoomStep).IsLessThan(0.25);
+        await Assert.That(step).IsLessThan(W / 40);
+        await Assert.That((r.Cam.Center, r.Cam.Zoom)).IsEqualTo((target, 12.0));
+    }
+
+    [Test]
+    [Arguments(9)]
+    [Arguments(15)]
+    public async Task A_Flight_To_Another_Zoom_Ends_Without_A_Jump(double zoom)
+    {
+        var r = new Rig();
+        var target = new WorldPoint(r.Cam.Center.X + 0.01, r.Cam.Center.Y + 0.01);
+        r.A.FlyTo(target, zoom, 2000);
+        r.Frame();
+
+        double zoomStep = 0, step = 0;
+        while (r.Requests > 0)
+        {
+            var (before, from) = (r.Cam.Center, r.Cam.Zoom);
+            r.Frame(4);
+            zoomStep = Math.Max(zoomStep, Math.Abs(r.Cam.Zoom - from));
+            step = Math.Max(step, Px(r.Cam.WorldToScreen(before), r.Cam.ViewportCenter));
+        }
+
+        await Assert.That(zoomStep).IsLessThan(0.25);
+        await Assert.That(step).IsLessThan(W / 20);
+        await Assert.That((r.Cam.Center, r.Cam.Zoom)).IsEqualTo((target, zoom));
+    }
+
+    [Test]
     public async Task FlyTo_Here_Only_Zooms()
     {
         var r = new Rig();
@@ -492,6 +642,62 @@ public class CameraAnimatorTests
         await Assert.That(r.A.IsTurning).IsTrue();
         r.RunToRest();
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(93.0).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Turn_Of_The_Smooth_Step_Is_Eased_Unless_Motion_Is_Reduced(bool reduced)
+    {
+        var r = new Rig { ReducedMotion = reduced };
+
+        r.A.TurnTo(CameraAnimator.SmoothTurnMinDeg);
+
+        await Assert.That(r.A.IsTurning).IsEqualTo(!reduced);
+        await Assert.That(r.Cam.BearingDeg).IsEqualTo(reduced ? CameraAnimator.SmoothTurnMinDeg : 0.0);
+    }
+
+    [Test]
+    public async Task A_Small_Step_Over_The_Half_Turn_Keeps_Turning_The_Same_Way()
+    {
+        var r = new Rig();
+        r.A.TurnTo(175);
+        r.Frame();
+        r.Frame(100);
+
+        r.A.TurnTo(183);
+        double last = r.Cam.BearingDeg;
+        while (r.Requests > 0)
+        {
+            r.Frame();
+            await Assert.That(r.Cam.BearingDeg).IsGreaterThanOrEqualTo(last);
+            last = r.Cam.BearingDeg;
+        }
+
+        await Assert.That(last).IsEqualTo(183.0).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Camera_Placed_By_A_Program_Is_Left_To_It(bool bearing)
+    {
+        var r = new Rig();
+        r.A.PanTo(r.Cam.ScreenToWorld(new ScreenPoint(900, 200)));
+        r.A.TurnTo(60);
+        r.Frame();
+        r.Frame(100);
+
+        r.A.Release(bearing);
+        await Assert.That((r.A.IsMoving, r.A.IsTurning)).IsEqualTo((false, !bearing));
+        if (!bearing) return;
+        r.RunToRest();
+        // The settle is the program's.
+        await Assert.That(r.Settles).IsEqualTo(0);
+        // The next turn is measured from the bearing placed: 4 degrees snap.
+        r.Cam.SetBearing(56);
+        r.A.TurnTo(60);
+        await Assert.That(r.Cam.BearingDeg).IsEqualTo(60.0).Within(1e-9);
     }
 
     [Test]
@@ -574,6 +780,69 @@ public class CameraAnimatorTests
     }
 
     [Test]
+    public async Task A_New_Offset_Late_In_A_Shift_Starts_From_Where_The_Boat_Is()
+    {
+        var r = new Rig();
+        r.Cam.Follow(r.Cam.Center);
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+        // Past half way.
+        r.Frame(700);
+        r.Frame(0);
+        var at = r.Cam.FollowOffset;
+
+        r.A.ShiftFollowTo(new ScreenPoint(100, -100));
+        r.Frame();
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(at);
+        r.Frame(100);
+        r.Frame();
+
+        await Assert.That(Px(r.Cam.FollowOffset, at)).IsBetween(0.1, 20);
+    }
+
+    [Test]
+    public async Task A_New_Offset_Early_In_A_Shift_Goes_On_From_Where_The_Boat_Is()
+    {
+        var r = new Rig();
+        r.Cam.Follow(r.Cam.Center);
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+        // Half way, to the frame: still early.
+        r.Frame(CameraAnimator.ShiftDurationMs / 2);
+        r.Frame(0);
+        var at = r.Cam.FollowOffset;
+
+        r.A.ShiftFollowTo(new ScreenPoint(150, -120));
+        r.Frame(0);
+        await Assert.That(Px(r.Cam.FollowOffset, at)).IsLessThan(1e-9);
+        r.Frame();
+        r.Frame();
+
+        // At the pace it had: it does not start slowly again.
+        await Assert.That(Px(r.Cam.FollowOffset, at)).IsGreaterThan(3);
+        r.RunToRest();
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(new ScreenPoint(150, -120));
+    }
+
+    [Test]
+    public async Task A_Shift_After_A_Cancelled_One_Starts_Anew()
+    {
+        var r = new Rig();
+        r.Cam.Follow(r.Cam.Center);
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+        r.Frame();
+        r.Frame(300);
+        r.Frame();
+        r.A.CancelShift();
+        var at = r.Cam.FollowOffset;
+
+        r.A.ShiftFollowTo(new ScreenPoint(100, -100));
+        r.Frame();
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(at);
+        r.RunToRest();
+
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(new ScreenPoint(100, -100));
+    }
+
+    [Test]
     [Arguments("press")]
     [Arguments("cancel")]
     [Arguments("pan")]
@@ -591,10 +860,13 @@ public class CameraAnimatorTests
             default: r.Cam.PanByScreen(30, 0); break;
         }
         var center = r.Cam.Center;
+        r.Frame();
+        await Assert.That(r.A.IsActive).IsFalse();
         for (int i = 0; i < 100; i++) r.Frame();
 
         await Assert.That(r.Cam.Center).IsEqualTo(center);
-        await Assert.That(r.A.IsActive).IsFalse();
+        // Settled once, but for a finger still on the chart.
+        await Assert.That(r.Settles).IsEqualTo(how == "press" ? 0 : 1);
         await Assert.That(r.A.TargetFollowOffset).IsEqualTo(r.Cam.FollowOffset);
     }
 

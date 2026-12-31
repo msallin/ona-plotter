@@ -140,6 +140,31 @@ public class SpritePackingTests
     }
 
     [Test]
+    public async Task A_Sheet_That_Has_Just_Room_Is_No_Taller_Than_Wide()
+    {
+        var atlas = new SpriteAtlas();
+        var bridge = new FakeGlBridge();
+        atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 253, 0, Rgba.White, Rgba.White));
+
+        atlas.EnsureBuilt(bridge, 1, 0);
+
+        // A shelf of 257 px and one like the sprite's below: 512.
+        await Assert.That(bridge.AtlasLayout[..4]).IsEquivalentTo(new double[] { 512, 512, 257, 257 }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Sheet_For_Many_Sprites_Is_As_Wide_As_Twice_Their_Area_Needs()
+    {
+        var atlas = new SpriteAtlas();
+        var bridge = new FakeGlBridge();
+        for (int i = 0; i < 100; i++) atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 58, 0, Rgba.White, Rgba.FromPacked(i)));
+
+        atlas.EnsureBuilt(bridge, 1, 0);
+
+        await Assert.That(bridge.AtlasLayout[0]).IsEqualTo(1024);
+    }
+
+    [Test]
     public async Task Sprites_That_Do_Not_All_Fit_The_Free_Room_Are_Not_Added_But_Built_Whole()
     {
         var atlas = new SpriteAtlas();
