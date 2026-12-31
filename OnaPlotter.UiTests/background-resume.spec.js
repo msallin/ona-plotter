@@ -12,12 +12,13 @@
 //
 // The page's visibility is emulated (document.hidden and the event): its
 // timers and frames run on while "asleep", unlike on a frozen iPad, whose
-// order of events at the wake only a device shows. The stream is the scene's,
-// plus one target of this spec's own, clear of the scene. The built-in OSM
-// chart is served one flat colour, so what is drawn over it can be told apart;
-// OpenSeaMap is served empty.
+// order of events at the wake only a device shows.
 //
-//   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
+// No SignalK server: a test that needs a stream answers it itself. The
+// built-in OSM chart is served one flat colour, so what is drawn over it can
+// be told apart; OpenSeaMap is served empty.
+//
+//   BASE_URL=http://localhost:5282/ \
 //     npx playwright test background-resume.spec.js
 
 import net from 'node:net';
@@ -26,9 +27,6 @@ import { emulateVisibility, fulfillJson, waitForMapReady, centreOn } from './hel
 import { installPixelReader, loseAndRestoreContext, MAP_ONLY, pageAt, solidPng, startAt } from './chartPixels.js';
 import { FETCH_TIMEOUT_MS } from '../OnaPlotter/wwwroot/js/gl/glTiles.js';
 import { expectActiveRoute, expectNoActiveRoute, mockRoute, openChart } from './routeScene.js';
-import { sceneOnly } from './serverModes.js';
-
-test.use({ server: 'live' });
 
 // Shorter than what is left of the usual 60 s of silence that end a link.
 const BACK = { timeout: 30_000, intervals: [100] };
@@ -45,14 +43,17 @@ const ZOOM = 18.5;
 const CHART_RGB = [0xc8, 0xd7, 0xe6];
 // All chart, but for a seam a pixel wide between scaled tiles.
 const BARE = 0.95;
-// North of the fake scene (docker/fake-data scene.js), so only this spec's
-// target is in view.
 const VIEW = { latitude: 43.3, longitude: -7.6 };
 const AWAY = { latitude: 43.3, longitude: -7.1 };
 const AWAY_TOO = { latitude: 43.3, longitude: -7.3 };
 // Clear of the edges of the chart's tiles, where WebKit draws a wider seam.
 const BEFORE = { latitude: 43.3001, longitude: -7.6009 };
 const AFTER = { latitude: 43.3001, longitude: -7.5989 };
+// Out of view.
+const BOAT = { latitude: 43.2, longitude: -7.6 };
+const SELF = 'vessels.urn:mrn:signalk:uuid:0b8d7a2e-3f64-4d51-9a3e-7a1f2c9d5e10';
+// StreamWatchdog.ResumeLimit, and a margin.
+const PAST_RESUME_LIMIT_MS = 3_000;
 
 /** The part of the chart's `half` px surroundings of `point` that shows the
  *  bare flat chart, 0 to 1 (north up assumed). */
@@ -111,59 +112,73 @@ const show = (page) => page.evaluate(() => window.__setHidden(false));
 test('after a resume the link and the AIS targets are live again, and a live link is kept', async ({ page }) => {
     test.setTimeout(120_000);
     // A link of before the sleep (the boot may open two, the second with
-    // the login's token) carries nothing afterwards. Its network is silent,
-    // not gone, so unless the app closes it, it would deliver again later.
+    // the login's token) carries nothing afterwards, nor is it answered. Its
+    // network is silent, not gone, so unless the app closes it, it would
+    // deliver again later.
     let link = 0;
     let deadUpTo = 0;
+    let target = BEFORE;
+    let answered = 0;
     const open = new Set();
     const timers = [];
+    const delta = (context, values) => JSON.stringify(
+        { context, updates: [{ $source: 'a13', timestamp: new Date().toISOString(), values }] });
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, (ws) => {
         const mine = ++link;
-        const live = () => mine > deadUpTo;
-        const server = ws.connectToServer();
-        open.add(mine);
-        ws.onClose(() => { open.delete(mine); server.close(); });
-        ws.onMessage((m) => { if (live()) server.send(m); });
-        server.onMessage((m) => {
-            const scene = sceneOnly(m);
-            if (live() && scene !== null) ws.send(scene);
-        });
-        const target = deadUpTo === 0 ? BEFORE : AFTER;
-        timers.push(setInterval(() => {
-            if (!live()) return;
+        const send = (frame) => {
+            if (mine <= deadUpTo) return;
             try {
-                ws.send(JSON.stringify({
-                    context: 'vessels.urn:mrn:imo:mmsi:211998877',
-                    updates: [{ $source: 'a13', timestamp: new Date().toISOString(), values: [
-                        { path: 'navigation.position', value: target },
-                        { path: 'navigation.speedOverGround', value: 0 },
-                        { path: 'navigation.courseOverGroundTrue', value: 0 },
-                    ] }],
-                }));
+                ws.send(frame);
             } catch { /* closed */ }
+        };
+        open.add(mine);
+        ws.onClose(() => open.delete(mine));
+        ws.onMessage((message) => {
+            const { requestId, query } = JSON.parse(String(message));
+            if (!query || mine <= deadUpTo) return;
+            answered++;
+            send(JSON.stringify({ requestId, statusCode: 404 }));
+        });
+        send(JSON.stringify({ name: 'signalk-server', version: '2.0.0', self: SELF, timestamp: new Date().toISOString() }));
+        timers.push(setInterval(() => {
+            send(delta(SELF, [{ path: 'navigation.position', value: BOAT }]));
+            send(delta('vessels.urn:mrn:imo:mmsi:211998877', [
+                { path: 'navigation.position', value: target },
+                { path: 'navigation.speedOverGround', value: 0 },
+                { path: 'navigation.courseOverGroundTrue', value: 0 },
+            ]));
         }, 500));
     });
+    const expectTargetAt = (point, message) =>
+        expect.poll(() => bareChart(page, point, 12), { ...BACK, message }).toBeLessThan(0.9);
 
     try {
+        await page.clock.install();
         await openFlatChart(page);
-        await expect.poll(() => bareChart(page, BEFORE, 12), { ...BACK, message: 'the target drawn before the sleep' })
-            .toBeLessThan(0.9);
+        await expectTargetAt(BEFORE, 'the target drawn before the sleep');
         expect(await bareChart(page, AFTER, 12)).toBeGreaterThan(BARE);
 
         await hide(page);
         deadUpTo = link;
+        target = AFTER;
         await show(page);
         await expect.poll(() => link, { ...BACK, message: 'a new link' }).toBe(deadUpTo + 1);
-        await expect.poll(() => bareChart(page, AFTER, 12),
-            { ...BACK, message: 'the target where it is now' }).toBeLessThan(0.9);
+        await expectTargetAt(AFTER, 'the target where it is now');
         expect(link, 'one new link').toBe(deadUpTo + 1);
         await expect.poll(() => [...open], 'the dead link closed').toEqual([deadUpTo + 1]);
 
-        // The new link lives: the server answers for it after the next
-        // resume, so it stays past the 2 s an answer has.
+        // The new link lives: it answers for itself after the next resume,
+        // and so stays past the time an answer has.
+        const before = answered;
         await hide(page);
         await show(page);
-        await page.waitForTimeout(4_000);
+        await expect.poll(() => answered, { ...BACK, message: 'the query answered' }).toBeGreaterThan(before);
+        // Drawn from what follows the answer: the app has the answer.
+        target = BEFORE;
+        await expectTargetAt(BEFORE, 'the target after the answer');
+        await page.clock.fastForward(PAST_RESUME_LIMIT_MS);
+        target = AFTER;
+        await expectTargetAt(AFTER, 'the target after the limit');
         expect(link, 'the live link kept').toBe(deadUpTo + 1);
     } finally {
         for (const t of timers) clearInterval(t);
@@ -280,8 +295,8 @@ test('a route activated during the sleep is drawn after a resume that replaced t
 
     await page.evaluate(() => window.__setHidden(true));
     active = true;
-    // The scene's stream answers no query, as a dead link; the next one
-    // reads the course again.
+    // The stream answers no query, as a dead link; the next one reads the
+    // course again.
     await page.evaluate(() => window.__setHidden(false));
     await expectActiveRoute(page);
 

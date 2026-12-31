@@ -29,7 +29,7 @@ describe('UiTests sources', () => {
     // A spec that reaches the server sees what others left there, and in
     // `write` leaves something itself (README "The server of a test").
     const MAY_REACH_THE_SERVER = {
-        live: ['ais', 'aton', 'background-resume', 'context-loss', 'fuzz', 'popups', 'radar', 'radar-resume', 'screenshots'],
+        live: ['ais', 'aton', 'context-loss', 'fuzz', 'popups', 'radar', 'radar-resume', 'screenshots'],
         write: ['isolation', 'live-server'],
     };
     for (const [mode, allowed] of Object.entries(MAY_REACH_THE_SERVER)) {
