@@ -171,7 +171,7 @@ public sealed class AnchorTideAlarmRule(TimeProvider time) : SingleAlarmRule
         var unit = ctx.Units.Depth;
         string worse = worst.Low.TimeUtc != lw.TimeUtc
             ? worst.Clearance <= 0
-                ? $"; {unit.Text(-worst.Clearance)}{unit.Symbol} short at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
+                ? $"; {unit.Text(Math.Abs(worst.Clearance))}{unit.Symbol} short at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
                 : $"; {unit.Text(worst.Clearance)}{unit.Symbol} at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
             : "";
         var d = ctx.Data;
@@ -181,7 +181,7 @@ public sealed class AnchorTideAlarmRule(TimeProvider time) : SingleAlarmRule
 
         var severity = SeverityOf(critical.Clearance);
         string message = severity == AlarmSeverity.Danger
-            ? $"Keel touches bottom at LW {at} in {when} ({unit.Text(-critical.Clearance)}{unit.Symbol} short{worse}){far}"
+            ? $"Keel touches bottom at LW {at} in {when} ({unit.Text(Math.Abs(critical.Clearance))}{unit.Symbol} short{worse}){far}"
             : $"Low clearance at LW {at} in {when}: {unit.Text(critical.Clearance)}{unit.Symbol} under keel{worse}{far}";
         return new AlarmInfo(
             RuleId: Id,

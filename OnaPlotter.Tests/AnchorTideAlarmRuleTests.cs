@@ -123,6 +123,20 @@ public class AnchorTideAlarmRuleTests
     }
 
     [Test]
+    public async Task AKeelThatJustMeetsTheBottom_IsADanger()
+    {
+        var rule = new AnchorTideAlarmRule(TestClock.New());
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depthBelowKeel: 2.0,
+            heightNow: 3.0, heightLow: 1.0, timeLow: now.AddHours(2));
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
+
+        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
+        await Assert.That(alarm.Message).Contains("(0.0m short)");
+    }
+
+    [Test]
     public async Task Anchored_GroundingExpected_Dangers()
     {
         // 2m depth now, tide drops 1.5m -> 0.5m at LW. Draft 1.5m.
