@@ -232,6 +232,7 @@ jobs:
           RADAR: ${{ matrix.browser == 'chromium' && '1' || '' }}
           SPECS: >-
             isolation smoke dom-hooks actions phone-hud module-import-failure
+            first-run search resource-files reconnect
             active-route-nav course-arrival osm-attribution
             reload-probe stored-tiles
             anchor-incomplete route-popup route-wp-next route-following
