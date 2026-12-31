@@ -34,10 +34,12 @@ Every spec's header says what it covers. Most need the app alone; those that
 look at the dev SignalK stack (`scripts/dev-sk.sh`) say so with `server`
 (below); the radar's need `RADAR=1` as well. `installed.spec.js` needs the
 staged npm package on that stack (`INSTALLED=1`, its header has the command).
-The `e2e` job in `.github/workflows/ci.yml` lists the specs CI runs, the
-slowest in Chromium only; a node test fails for a spec it does not list.
+The `e2e` jobs in `.github/workflows/ci.yml` list the specs CI runs, the
+slowest in Chromium only; a node test fails for a spec they do not list.
 `fuzz.spec.js` runs on demand, with `FUZZ_CLICKS` set. `screenshots.spec.js` is
 no test: `npm run screenshots` renders the SignalK App Store images with it.
+`in-image.sh` runs any
+of this in Playwright's own image, as CI does, with no browser installed.
 
 Specs import `test` and `expect` from `./fixtures.js`, not from
 `@playwright/test` (a node test enforces it). That `test` fails every test
