@@ -245,6 +245,34 @@ public class MapPageStartTests
     }
 
     [Test]
+    public async Task Sea_Marks_The_Chart_Does_Not_Take_At_The_Start_Are_Told_Once_And_Drawn_By_A_Later_Tick()
+    {
+        await using var page = Page();
+        page.Charts.AddRange(List("c1", "c2"));
+        page.Fail("SetAtons");
+
+        await page.RenderAsync();
+
+        await Assert.That(await DrawnAsync(page)).IsEquivalentTo(["c1", "c2"]);
+        await Assert.That(page.Calls).ContainsKey("SetMarinePoisVisible");
+        await Assert.That(page.Told).IsEquivalentTo([TickFailureReporter.ToastMessage]);
+
+        await TickAsync();
+        await Assert.That(page.LoggedErrors).IsEquivalentTo(["[data tick] AtoNs failed"]);
+        page.Mend("SetAtons");
+        int refused = page.Calls["SetAtons"];
+        await TickAsync();
+        await TickAsync();
+        await Assert.That(page.Calls["SetAtons"]).IsEqualTo(refused + 1);
+
+        Task TickAsync()
+        {
+            page.Time.Advance(AisPushTimer.Interval);
+            return page.Cut.InvokeAsync(() => { });
+        }
+    }
+
+    [Test]
     public async Task An_Active_Route_The_Server_Does_Not_Give_Is_Told()
     {
         await using var page = new MapPageFixture();

@@ -36,22 +36,21 @@ public sealed class AtonLayerController
 {
     private readonly IMapLayerSource _map;
     private readonly AtonStore _atonStore;
-    private readonly ILogger<AtonLayerController> _logger;
     // One push per changed mark rebuilds the whole snapshot, so each mark
     // keeps its payload; weak, so it goes with the mark.
     private readonly ConditionalWeakTable<Aton, Built> _built = [];
     private int _lastPushedVersion = -1;
 
-    public AtonLayerController(IMapLayerSource map, AtonStore atonStore, ILogger<AtonLayerController> logger)
+    public AtonLayerController(IMapLayerSource map, AtonStore atonStore)
     {
         _map = map;
         _atonStore = atonStore;
-        _logger = logger;
     }
 
     /// <summary>
     /// Builds and pushes the current snapshot, unless the store version is
-    /// the one already pushed. The next call tries a failed push again.
+    /// the one already pushed. Throws what the chart throws, so that the
+    /// caller's tick tells the helm; the next call tries again.
     /// </summary>
     public void Push()
     {
@@ -59,17 +58,8 @@ public sealed class AtonLayerController
         var atons = _atonStore.GetAtons();
         int version = _atonStore.Version;
         if (version == _lastPushedVersion) return;
-        try
-        {
-            _map.Layers.Aton.SetAtons(BuildSnapshot(atons, _built));
-            _lastPushedVersion = version;
-        }
-        catch (Exception ex)
-        {
-            // As for the AIS push: a mark the chart cannot take must not end
-            // the tick, nor the page's start.
-            _logger.LogWarning(ex, "[aton] the marks were not drawn; the next tick sends them again");
-        }
+        _map.Layers.Aton.SetAtons(BuildSnapshot(atons, _built));
+        _lastPushedVersion = version;
     }
 
     /// <param name="atons">Marks with a position
