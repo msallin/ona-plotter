@@ -22,7 +22,7 @@
 // Needs the dev stack with FAKE_RADAR=1 (scripts/dev-sk.sh) and the app
 // talking to it. Without RADAR=1 it skips.
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect, chromiumOnly, LIVE_LEG } from './fixtures.js';
 import { serverGet, drawnCamera, fulfillJson, expectTouchTargets } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { destination, drawnAround, freshTargets, serverVessels } from './chartPixels.js';
@@ -151,7 +151,7 @@ async function angleAwayFrom(page, spot) {
 
 test.describe('radar on the chart', () => {
     test.beforeEach(async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+        chromiumOnly(browserName, LIVE_LEG);
         test.setTimeout(300_000);
         await prepareChart(page);
     });

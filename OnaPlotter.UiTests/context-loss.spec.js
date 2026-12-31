@@ -22,7 +22,7 @@
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test context-loss.spec.js --project chromium
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect, chromiumOnly } from './fixtures.js';
 import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera, fulfillJson, withoutRadar } from './helpers.js';
 import {
     CANVAS_ONLY, drawnAround, freshTargets, halfPng, loseAndRestoreContext, serverAtons, serverVessels, shareOf, solidPng, startAt,
@@ -316,8 +316,7 @@ test.describe('context loss on the chart', () => {
             await everythingDrawn('after the restore');
         });
 
-        test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, pageErrors, browserName }) => {
-            chromiumOnly(browserName, SHORT_RUN);
+        test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, pageErrors }) => {
             test.setTimeout(120_000);
             pageErrors.allow(/the WebGL context did not come back/);
             // The renderer asks for a restore itself: it gets none.

@@ -36,13 +36,13 @@ look at the dev SignalK stack (`scripts/dev-sk.sh`) say so with `server`
 staged npm package on that stack (`INSTALLED=1`, its header has the command).
 The `e2e` jobs in `.github/workflows/ci.yml` list the specs CI runs; a node test
 fails for a spec they do not list. Only the leg of the `LIVE` specs, in
-Chromium, has the SignalK stack. The `CHROMIUM` specs, the slowest, do not run on
-WebKit. A shard is made of tests, not of files, so tests that need their order
-say `mode: 'serial'`.
+Chromium, has the SignalK stack. A shard is made of tests, not of files, so tests
+that need their order say `mode: 'serial'`.
 
 WebKit stands for the iPad, a main device on board, so a new test runs there too.
 It says `chromiumOnly` (`fixtures.js`) and why when WebKit cannot do what it
-needs, or another test proves the same there.
+needs, another test proves the same there, or it looks at the real server, which
+CI gives Chromium alone.
 
 `fuzz.spec.js` runs on demand, with `FUZZ_CLICKS` set. `screenshots.spec.js` is
 no test: `npm run screenshots` renders the SignalK App Store images with it.

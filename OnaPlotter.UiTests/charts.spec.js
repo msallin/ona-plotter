@@ -11,15 +11,17 @@
 //     tile through the filter, then the wash and the night filter.
 // No SignalK server.
 //
-//   BASE_URL=http://localhost:5282/ npx playwright test charts.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test charts.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, serveResources, setCamera } from './helpers.js';
 import { CANVAS_ONLY, installPixelReader } from './chartPixels.js';
 import { encodePng, GRID, gridMetadata, renderTile, TILE_SIZE, tileOf } from './gridChart.js';
 
 const CENTRE = { lat: 43.2, lon: -7.6 };
 const Z = 14;
+// The four tiles compared.
+const SQUARE = 2 * TILE_SIZE;
 const NIGHT = 'brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)';
 // What app.css multiplies into the tiles at night, below that filter.
 const NIGHT_WASH = '#b05a40';
@@ -86,62 +88,61 @@ async function openOnCorner(page, saved = {}) {
     return { canvas, tiles, cx, cy, place };
 }
 
+/** The PNG (base64) of the four tiles as the browser draws them with CSS:
+ * through `filter` ('' for none) and, with `night`, the wash and the night
+ * filter. In a page of its own, as WebKit's canvas has no filter. */
+async function drawnWithCss(context, tiles, { filter = '', night = false }) {
+    const sheet = await context.newPage();
+    const images = Object.entries(tiles).map(([key, b64]) => {
+        const [dx, dy] = key.split(',').map(Number);
+        return `<img src="data:image/png;base64,${b64}" style="position: absolute; left: ${(dx + 1) * TILE_SIZE}px; top: ${(dy + 1) * TILE_SIZE}px">`;
+    }).join('');
+    const wash = night ? `<div style="position: absolute; inset: 0; background: ${NIGHT_WASH}; mix-blend-mode: multiply"></div>` : '';
+    await sheet.setContent(`<div id="tiles" style="position: relative; width: ${SQUARE}px; height: ${SQUARE}px; isolation: isolate; filter: ${night ? NIGHT : 'none'}">
+        <div style="position: absolute; inset: 0; filter: ${filter || 'none'}">${images}</div>${wash}</div>`);
+    const png = (await sheet.locator('#tiles').screenshot()).toString('base64');
+    await sheet.close();
+    return png;
+}
+
 /**
- * How the canvas's 512 px square around the corner (inside the canvas)
- * differs from the tiles drawn by the browser through the CSS `filter`
- * (none: '') and, with `night`, the wash and the night filter: the largest
- * 8-bit step, and the pixels more than `tolerance` steps off.
+ * How the canvas's square around the corner (inside the canvas) differs from
+ * `expected` (a PNG of drawnWithCss): the largest 8-bit step, and the pixels
+ * more than `tolerance` steps off.
  */
-async function differences(page, { canvas, tiles, cx, cy }, { filter = '', night = false }, tolerance) {
+async function differences(page, { canvas, cx, cy }, expected, tolerance) {
     const shot = (await canvas.screenshot()).toString('base64');
     await installPixelReader(page);
-    return page.evaluate(async ([png, tiles, cx, cy, filter, night, tolerance]) => {
+    return page.evaluate(async ([png, expected, left, top, tolerance]) => {
         const { decode } = window.__onaSpecPixels;
-        const s = await decode(png);
-        const context = (width, height) => Object.assign(document.createElement('canvas'), { width, height }).getContext('2d');
-        // The tile's RGBA bytes through the wash and the night filter.
-        const atNight = ({ d, width, height }) => {
-            const washed = context(width, height);
-            washed.putImageData(new ImageData(d, width, height), 0, 0);
-            washed.globalCompositeOperation = 'multiply';
-            washed.fillStyle = night.wash;
-            washed.fillRect(0, 0, width, height);
-            const out = context(width, height);
-            out.filter = night.filter;
-            out.drawImage(washed.canvas, 0, 0);
-            return out.getImageData(0, 0, width, height);
-        };
+        const [s, t] = [await decode(png), await decode(expected)];
         let worst = 0, off = 0, compared = 0;
-        for (const [key, b64] of Object.entries(tiles)) {
-            const [dx, dy] = key.split(',').map(Number);
-            const day = await decode(b64, filter || 'none');
-            const t = night ? atNight(day).data : day.d;
-            for (let ty = 0; ty < 256; ty++) {
-                const sy = cy + dy * 256 + ty;
-                if (sy < 0 || sy >= s.height) continue;
-                for (let tx = 0; tx < 256; tx++) {
-                    const sx = cx + dx * 256 + tx;
-                    if (sx < 0 || sx >= s.width) continue;
-                    const i = (sy * s.width + sx) * 4, j = (ty * 256 + tx) * 4;
-                    const e = Math.max(Math.abs(s.d[i] - t[j]), Math.abs(s.d[i + 1] - t[j + 1]), Math.abs(s.d[i + 2] - t[j + 2]));
-                    if (e > tolerance) off++;
-                    if (e > worst) worst = e;
-                    compared++;
-                }
+        for (let ty = 0; ty < t.height; ty++) {
+            const sy = top + ty;
+            if (sy < 0 || sy >= s.height) continue;
+            for (let tx = 0; tx < t.width; tx++) {
+                const sx = left + tx;
+                if (sx < 0 || sx >= s.width) continue;
+                const i = (sy * s.width + sx) * 4, j = (ty * t.width + tx) * 4;
+                const e = Math.max(Math.abs(s.d[i] - t.d[j]), Math.abs(s.d[i + 1] - t.d[j + 1]), Math.abs(s.d[i + 2] - t.d[j + 2]));
+                if (e > tolerance) off++;
+                if (e > worst) worst = e;
+                compared++;
             }
         }
         return { worst, off, compared };
-    }, [shot, tiles, cx, cy, filter, night && { wash: NIGHT_WASH, filter: NIGHT }, tolerance]);
+    }, [shot, expected, cx - TILE_SIZE, cy - TILE_SIZE, tolerance]);
 }
 
-/** Polls until every pixel matches the tiles in `look` ({ filter, night }, as `differences`). */
+/** Polls until every pixel matches the tiles in `look` ({ filter, night }, as `drawnWithCss`). */
 async function expectTiles(page, view, look, tolerance, message) {
+    const expected = await drawnWithCss(page.context(), view.tiles, look);
     let result;
     await expect.poll(async () => {
         // Before the chart list arrives the page may still move the view;
         // the camera is put again each look.
         await view.place();
-        result = await differences(page, view, look, tolerance);
+        result = await differences(page, view, expected, tolerance);
         return result.off;
     }, { timeout: 30_000, message }).toBe(0);
     expect(result.compared).toBeGreaterThan(100_000);
@@ -149,8 +150,10 @@ async function expectTiles(page, view, look, tolerance, message) {
 }
 
 test.describe('charts on the canvas', () => {
-    test('grid chart tiles land on their exact pixels; night mode is the night wash and the night filter', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    // One pixel of the canvas for each of a tile.
+    test.use({ deviceScaleFactor: 1 });
+
+    test('grid chart tiles land on their exact pixels; night mode is the night wash and the night filter', async ({ page }) => {
         const view = await openOnCorner(page);
 
         await expectTiles(page, view, {}, 1, 'the grid tiles drawn pixel for pixel');
@@ -160,8 +163,7 @@ test.describe('charts on the canvas', () => {
         await expectTiles(page, view, { night: true }, FILTER_TOLERANCE, 'night mode draws the wash, then the CSS night filter');
     });
 
-    test('a boosted chart filter at night is the filter, then the wash and the night filter', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('a boosted chart filter at night is the filter, then the wash and the night filter', async ({ page }) => {
         const view = await openOnCorner(page, {
             'ona.chartContrastPercent.v1': '150',
             'ona.chartSaturationPercent.v1': '150',

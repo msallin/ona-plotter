@@ -27,9 +27,8 @@ export async function withoutChrome(page, read) {
 /**
  * Puts the pixel reader on the page as `window.__onaSpecPixels`, for the
  * functions a spec evaluates there (they cannot import this module):
- *   decode(b64, filter)  a PNG's { d (RGBA bytes), width, height }, drawn
- *                        through a CSS `filter` when one is given;
- *   background(d)        the most common colour, [r, g, b]: the empty chart;
+ *   decode(b64)    a PNG's { d (RGBA bytes), width, height };
+ *   background(d)  the most common colour, [r, g, b]: the empty chart;
  *   over(hex, ground, alpha)  '#rrggbb' drawn at `alpha` over [r, g, b];
  *   world(lat, lon)      toWorld below.
  * Call after the page has loaded and before each evaluate that uses it: a
@@ -38,7 +37,7 @@ export async function withoutChrome(page, read) {
 export async function installPixelReader(page) {
     await page.evaluate(() => {
         window.__onaSpecPixels ??= {
-            async decode(b64, filter = 'none') {
+            async decode(b64) {
                 const img = new Image();
                 await new Promise((done, fail) => {
                     img.onload = done;
@@ -49,7 +48,6 @@ export async function installPixelReader(page) {
                 cv.width = img.width;
                 cv.height = img.height;
                 const g = cv.getContext('2d');
-                g.filter = filter;
                 g.drawImage(img, 0, 0);
                 return { d: g.getImageData(0, 0, img.width, img.height).data, width: img.width, height: img.height };
             },

@@ -10,9 +10,9 @@
 // green once the boat lies inside. Chart tiles are refused, so the most
 // common colour is the empty chart.
 //
-//   BASE_URL=http://localhost:5282/ npx playwright test anchor.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test anchor.spec.js
 
-import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { controllableStream, waitForMapReady, blockBaseTiles, centreOn, drawnCamera } from './helpers.js';
 import { destination, drawnAround, pageAt, startAt, withoutChrome } from './chartPixels.js';
 
@@ -35,8 +35,7 @@ const look = (page, canvas, points, box) =>
 const offset = (p, metres, bearingDeg) => destination(p, bearingDeg * Math.PI / 180, metres);
 
 test.describe('The anchor watch on the chart', () => {
-    test('drop, preview a radius, drag the pin on its handle and set: the chart and the server agree', async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_RUN);
+    test('drop, preview a radius, drag the pin on its handle and set: the chart and the server agree', async ({ page }) => {
         test.setTimeout(90_000);
         await page.setViewportSize({ width: 1280, height: 800 });
         await blockBaseTiles(page);
