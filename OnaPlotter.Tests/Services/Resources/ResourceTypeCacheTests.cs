@@ -311,6 +311,27 @@ public class ResourceTypeCacheTests
         await Assert.That(cache.Get("a")!.Name).IsEqualTo(stands);
     }
 
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AnOwnEntryTheServerAnswers_IsItsOwnFromThen_AlsoAfterTheListAskedBeforeEnded(bool listFailed)
+    {
+        var cache = NewCache();
+        var entry = new Entry("own", "Bravo");
+        cache.ApplyLocal("own", entry);
+        cache.BeginRefresh();
+        object? askedDuring = cache.CurrentRefresh;
+        if (listFailed) cache.AbandonRefresh();
+        else cache.Replace([], e => e.Id);
+        cache.ApplyRead("own", entry, askedDuring);
+
+        // Deleted on another plotter, and the delta was missed.
+        cache.BeginRefresh();
+        cache.Replace([], e => e.Id);
+
+        await Assert.That(cache.Get("own")).IsNull();
+    }
+
     // --- Changes while the list is read --------------------------------
 
     private static ResourceField Field(string path) => new(path, default);
