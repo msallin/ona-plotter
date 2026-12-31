@@ -55,12 +55,100 @@ public class ChartMarkTextTests
     [Arguments(S57Class.BcnSpp, "50", "Special purpose beacon, entry prohibited")]
     [Arguments(S57Class.BcnSpp, "52", "Special purpose beacon, unknown purpose")]
     [Arguments(S57Class.BoySpp, "55,56", "Special purpose buoy, marine farm, artificial reef")]
+    [Arguments(S57Class.BoyLat, "4", "Lateral buoy, preferred channel to port")]
+    [Arguments(S57Class.BoyCar, "2", "East cardinal buoy")]
+    [Arguments(S57Class.BoyCar, "3", "South cardinal buoy")]
+    [Arguments(S57Class.BcnIsd, null, "Isolated danger beacon")]
+    [Arguments(S57Class.BoySaw, null, "Safe water buoy")]
+    [Arguments(S57Class.BoyInb, null, "Installation buoy")]
+    [Arguments(S57Class.LitFlt, null, "Light float")]
+    [Arguments(S57Class.DayMar, null, "Daymark")]
+    [Arguments(S57Class.TopMar, null, "Topmark")]
+    [Arguments(S57Class.BoyCar, null, "Cardinal buoy")]
     public async Task An_Aid_Without_A_Name_Has_Its_Kind_As_Title(S57Class kind, string? category, string title)
     {
         var content = Text(Buoy with { Class = kind, Category = category });
 
         await Assert.That(content.Title).IsEqualTo(title);
         await Assert.That(content.Subtitle).IsNull();
+    }
+
+    private static string Told(IEnumerable<int> codes, Func<string, ChartMarkFacts> mark, string label) => string.Join(" | ",
+        codes.Select(code => Text(mark(code.ToString(System.Globalization.CultureInfo.InvariantCulture))).Rows
+            .FirstOrDefault(r => r.Label == label).Value ?? "-"));
+
+    [Test]
+    public async Task Stripes_Are_Told_With_The_Colour() =>
+        await Assert.That(Told(Enumerable.Range(1, 7), code => Buoy with { Colours = "3", Patterns = code }, "Colour")).IsEqualTo(
+            "Red, horizontal stripes | Red, vertical stripes | Red, diagonal stripes | Red, squares | Red, stripes | Red, border stripe | Red");
+
+    [Test]
+    public async Task A_Beacons_Shape_Is_Told() =>
+        await Assert.That(Told(Enumerable.Range(1, 8), code => Buoy with { Class = S57Class.BcnLat, Shape = code }, "Shape")).IsEqualTo(
+            "Stake | Withy | Tower | Lattice | Pile | Cairn | Buoyant | -");
+
+    [Test]
+    public async Task How_The_Water_Covers_A_Hazard_Is_Told() =>
+        await Assert.That(Told(Enumerable.Range(1, 8), code => Wreck with { WaterLevel = code }, "Water")).IsEqualTo(
+            "Shows at high water | Always dry | Always under water | Covers and uncovers | Awash | Floods | Floating | -");
+
+    [Test]
+    public async Task A_Wrecks_Category_Is_Its_Subtitle() =>
+        await Assert.That(string.Join(" | ", Enumerable.Range(1, 5).Select(code => Text(Wreck with { Category = $"{code}" }).Subtitle)))
+            .IsEqualTo("Not dangerous by the chart | Dangerous wreck | Remains of a wreck | Masts showing | Hull or superstructure showing");
+
+    // The period to a tenth; a light nothing is known of has its row all the
+    // same.
+    [Test]
+    [Arguments(2.04, "2 s")]
+    [Arguments(null, "No details")]
+    public async Task A_Lights_Row_Is_There_Whatever_Is_Known(double? period, string text)
+    {
+        var content = Text(new ChartMarkFacts(S57Shape.FlareWhite, S57Class.Lights) { PeriodS = period });
+
+        await Assert.That(Rows(content)).IsEquivalentTo([$"Light: {text}"]);
+    }
+
+    [Test]
+    public async Task A_Sounding_By_A_Hazard_Of_Unknown_Depth_Is_Not_Called_Shallower()
+    {
+        var content = Text(Wreck with { SoundingM = 1.7 });
+
+        await Assert.That(Rows(content)).IsEquivalentTo(["Depth: unknown", "Sounding: 1.7 m, beside it"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // A topmark's status and note need a row to stand under.
+    [Test]
+    [Arguments(null, null, "")]
+    [Arguments("1", null, "Topmark: No details|Status: Permanent")]
+    [Arguments(null, "Bent", "Topmark: No details|Note: Bent")]
+    [Arguments("99", " ", "")]
+    public async Task A_Topmark_Of_Unknown_Shape_Has_A_Row_Only_With_Something_To_Say(string? status, string? note, string rows)
+    {
+        var content = Text(Buoy, new ChartMarkFacts(S57Shape.TopCan, S57Class.TopMar) { Status = status, Note = note });
+
+        await Assert.That(string.Join('|', Rows(content))).IsEqualTo(rows);
+    }
+
+    [Test]
+    public async Task A_Buoys_Title_Is_Not_The_Name_Of_A_Hazard_By_It()
+    {
+        var content = Text(Buoy, Wreck with { Name = "Old barge" });
+
+        await Assert.That(content.Title).IsEqualTo("Lateral buoy");
+    }
+
+    [Test]
+    public async Task The_Name_Of_A_Further_Aid_Names_An_Unnamed_Buoy() =>
+        await Assert.That(Text(Buoy, Buoy with { Name = "Channel 4" }).Title).IsEqualTo("Channel 4");
+
+    [Test]
+    public async Task A_Lights_Colour_Nobody_Knows_Is_Told_As_That()
+    {
+        var content = Text(new ChartMarkFacts(S57Shape.FlareWhite, S57Class.Lights) { Rhythm = "2", Colours = "99" });
+
+        await Assert.That(Rows(content)).IsEquivalentTo(["Light: Flashing unknown colour"]);
     }
 
     [Test]

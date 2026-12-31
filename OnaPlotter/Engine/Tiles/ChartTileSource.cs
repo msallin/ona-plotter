@@ -115,11 +115,10 @@ public sealed record ChartTileSource
     public ChartTileSource WithMaxNativeZoom(int maxNativeZoom) =>
         this with { MaxNativeZoom = Math.Clamp(maxNativeZoom, MinZoom, MaxZoom) };
 
-    // Finite, south below north and within the poles; longitudes may be
-    // unwrapped by up to one world.
+    // South below north and within the poles; longitudes may be unwrapped by
+    // up to one world. Neither NaN nor an infinity passes these.
     private static bool IsValid(GeoBounds b) =>
-        double.IsFinite(b.West) && double.IsFinite(b.South) && double.IsFinite(b.East) && double.IsFinite(b.North)
-        && b.South >= -90 && b.North <= 90 && b.South <= b.North
+        b.South >= -90 && b.North <= 90 && b.South <= b.North
         && Math.Abs(b.West) <= 540 && Math.Abs(b.East) <= 540;
 
     private static (WorldPoint, WorldPoint) Project(GeoBounds b) =>

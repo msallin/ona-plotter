@@ -515,10 +515,16 @@ public class ChartLayersTests
         await Assert.That(rig.Bridge.Sources.Values.ToArray()).IsEquivalentTo(["a/v1/{z}/{x}/{y}"]);
         await Assert.That(rig.Drawn(batch)).IsTrue();
         await Assert.That(rig.Warnings).IsEqualTo(1);
-        // Asking for the new edition again stages it again.
-        rig.Charts.RemoveChartLayer("a");
-        rig.Add("a", "a/v2/{z}/{x}/{y}");
-        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
+        // Asking for the new edition again stages it again; that it stalls
+        // again is not news, that another address does is.
+        foreach (var (url, warnings) in new[] { ("a/v2/{z}/{x}/{y}", 1), ("a/v3/{z}/{x}/{y}", 2) })
+        {
+            await Rebuild(rig, "a", url);
+            await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
+            StallTheStaged(rig, batch);
+            rig.Bridge.Frame();
+            await Assert.That(rig.Warnings).IsEqualTo(warnings);
+        }
     }
 
     [Test]
@@ -649,6 +655,51 @@ public class ChartLayersTests
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + RainRadarLayer.Attribution);
         rig.RainRadar.ClearRainRadar();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap");
+    }
+
+    [Test]
+    public async Task A_Credit_Taken_Off_More_Often_Than_It_Was_Put_On_Comes_Back_With_The_Next_Layer()
+    {
+        var bridge = new FakeGlBridge();
+        var attribution = new MapAttribution(bridge);
+        attribution.Add("© A");
+        attribution.Remove("© A");
+        attribution.Remove("© A");
+
+        attribution.Add("© A");
+
+        await Assert.That(bridge.Attribution).IsEqualTo("© A");
+    }
+
+    // --- The legend's shades -------------------------------------------------------------------
+
+    // The panel asks for them again when told.
+    [Test]
+    public async Task The_Legend_Is_Told_When_Depths_Or_The_Looks_Colours_Come_Or_Go()
+    {
+        var rig = new Rig();
+        int told = 0;
+        rig.Charts.DepthShadesChanged += () => told++;
+        void Remove(string id)
+        {
+            rig.Charts.RemoveChartLayer(id);
+            rig.Settle();
+        }
+
+        rig.Add("paper");
+        await Assert.That(told).IsEqualTo(0);
+        rig.AddVector("base");
+        await Assert.That(told).IsEqualTo(1);
+        rig.AddVector("other");
+        await Assert.That(told).IsEqualTo(1);
+        rig.AddVector("enc", style: S57Style.Id);
+        await Assert.That(told).IsEqualTo(2);
+        Remove("enc");
+        await Assert.That(told).IsEqualTo(3);
+        Remove("other");
+        await Assert.That(told).IsEqualTo(3);
+        Remove("base");
+        await Assert.That(told).IsEqualTo(4);
     }
 
     // --- Context loss --------------------------------------------------------------------------
@@ -1083,13 +1134,39 @@ public class ChartLayersTests
         await Assert.That(rig.Host.Tiles.Find(old)!.Opacity).IsEqualTo(1);
         await Assert.That(rig.Host.Tiles.Find(rig.Chart(to))!.Opacity).IsEqualTo(1);
 
-        // Nothing else asks for the frame it leaves in.
         rig.Bridge.Load(first);
         while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
         rig.Bridge.WakeFrame();
         await Assert.That(rig.Charts.Count).IsEqualTo(1);
         await Assert.That(rig.Host.Tiles.Find(rig.Chart(to))).IsNotNull();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo(toVector ? "credit" : "© raster");
+    }
+
+    // The map shrinks to tiles all there: the successor covers once the frame
+    // has chosen them, after it has looked for charts to take off.
+    [Test]
+    public async Task A_Held_Chart_Leaves_In_A_Frame_Of_Its_Own_Where_Nothing_Else_Asks_For_One()
+    {
+        var rig = new Rig();
+        rig.Add("old");
+        rig.Settle();
+        rig.Charts.RemoveChartLayer("old", coveredBy: "new");
+        rig.Add("new", "new/{z}/{x}/{y}");
+        rig.Bridge.Frame();
+        // The server has not the tile furthest from the middle.
+        int far = rig.Bridge.Pending.Keys.Max();
+        foreach (int id in rig.Bridge.Pending.Keys.Where(id => id != far).ToArray()) rig.Bridge.Load(id);
+        rig.Bridge.Pending.Remove(far);
+        rig.Host.OnTileFailed(far, 404, rig.Bridge.Clock);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+        await Assert.That(rig.Charts.Count).IsEqualTo(2);
+
+        rig.Host.OnResize(64, 64, 1);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+        await Assert.That(rig.Charts.Count).IsEqualTo(2);
+        rig.Bridge.WakeFrame();
+
+        await Assert.That(rig.Charts.Count).IsEqualTo(1);
     }
 
     /// <summary>The order the controller pushes names both base

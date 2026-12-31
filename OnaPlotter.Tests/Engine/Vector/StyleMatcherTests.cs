@@ -94,6 +94,18 @@ public class StyleMatcherTests
         await Assert.That((RuleOf(0), RuleOf(1))).IsEqualTo((0, 3));
     }
 
+    // A text is kept once, however many rules name it, and each rule has its own
+    // exceptions.
+    [Test]
+    public async Task Rules_Share_Texts_And_Keep_Their_Own_Exceptions()
+    {
+        StyleRule Rule(string value, StyleTag except) => new("DEPARE", new("DRVAL1", [value], except), 0, 16, StylePart.Fill, 0);
+        var style = new VectorStyle("s", [Rule("deep", new("QUAPOS", "doubtful")), Rule("deep", new("STATUS", "old"))]);
+
+        await Assert.That(RulesOf(style, [("DRVAL1", "deep")], [("DRVAL1", "deep"), ("QUAPOS", "doubtful")],
+            [("DRVAL1", "deep"), ("QUAPOS", "doubtful"), ("STATUS", "old")])!.SequenceEqual([0, 1, -1])).IsTrue();
+    }
+
     [Test]
     public async Task A_Range_Goes_With_Texts_And_Exceptions()
     {

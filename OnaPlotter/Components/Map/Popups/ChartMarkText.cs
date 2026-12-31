@@ -118,7 +118,7 @@ public static class ChartMarkText
     {
         var first = marks[0];
         string? name = NameOf(marks);
-        string? category = IsHazard(first) ? HazardCategory(first) : null;
+        string? category = HazardCategory(first);
         var rows = new List<(string, string)>();
         for (int i = 0; i < marks.Count; i++)
         {
@@ -295,10 +295,14 @@ public static class ChartMarkText
     }
 
     private static int Code(ReadOnlySpan<char> text) =>
-        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int code) ? code : -1;
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int code) ? code : 0;
 
-    private static string? Of(string?[] texts, string? code) =>
-        code is not null && Code(code) is int at && at >= 0 && at < texts.Length ? texts[at] : null;
+    // No table has a text for code 0, which is what is no number at all.
+    private static string? Of(string?[] texts, string? code)
+    {
+        int at = Code(code);
+        return at < texts.Length ? texts[at] : null;
+    }
 
     // The texts of a list of codes such as "3,4,3".
     private static string? AllOf(string?[] texts, string? list, string? unknown = null)

@@ -88,6 +88,18 @@ public class SwapCoordinatorTests
         await Assert.That(r.Swaps.Ready.Length).IsEqualTo(0);
     }
 
+    // What the drawn chart shows is what the staged one has to cover.
+    [Test]
+    public async Task AReplyForTheDrawnChart_ChecksTheStagedOneAgain()
+    {
+        var r = new Rig();
+        r.Load(r.StagedChart);
+
+        SwapCoordinator.MarkCheck(r.DrawnChart);
+
+        await Assert.That(r.Swaps.CheckStaged(16)).IsTrue();
+    }
+
     [Test]
     public async Task Coverage_Incomplete_WaitsForTheDeadline_ThenCoversWithFewerHoles()
     {

@@ -231,6 +231,37 @@ public class S57MarksTests
         await Assert.That(Chosen(rig).Count).IsEqualTo(2);
     }
 
+    // Each zoom rounds to its own units, so the two may fall into cells of the
+    // grid on either side of a line between them.
+    [Test]
+    public async Task The_Same_Mark_Of_Two_Zooms_Is_Drawn_Once_Across_A_Line_Of_The_Grid()
+    {
+        // Half a unit of zoom 11 north of a line of its every fourth unit.
+        const double unit = 1.0 / (4096 * 2048);
+        double line = 4 * Math.Round(At(0, 0.1).Y / unit / 4) * unit;
+        var rig = Rig([Wreck(new(At(0.2, 0).X, line - unit / 2))], WestOnly);
+
+        await Assert.That(Chosen(rig).Count).IsEqualTo(1);
+    }
+
+    // Neither chart has an area that would hide the other's aids.
+    [Test]
+    public async Task The_Marks_Of_The_Chart_On_Top_Lie_On_Top()
+    {
+        var rig = new S57Rig { File = (url, z, x, y) => Tile(z, x, y, 0, [url.Contains("second") ? GreenCone(At(0.1, 0)) : RedCan(At(0.1, 0))]) };
+        rig.Add("second");
+        rig.Settle();
+        // As long as the helm has set no order, the one added last.
+        await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo([S57Shape.BuoyCan, S57Shape.BuoyCone],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
+        rig.Charts.SetChartLayerOrder(["second", "enc"]);
+        rig.Settle();
+
+        await Assert.That(Chosen(rig).Select(m => m.Shape)).IsEquivalentTo([S57Shape.BuoyCone, S57Shape.BuoyCan],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     [Test]
     public async Task Two_Marks_Close_Together_Are_Both_Drawn()
     {

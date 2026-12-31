@@ -66,6 +66,17 @@ public class S57SoundingsTests
     }
 
     [Test]
+    public async Task Each_Figure_Is_Drawn_At_Its_Sounding()
+    {
+        var rig = Rig([At(-60, -20, 4), At(70, 40, 2)]);
+
+        var drawn = rig.QuadPoints(rig.Marks.SoundingBatch).OrderBy(p => p.X).ToArray();
+        ScreenPoint[] sounded = [rig.Camera.WorldToScreen(Px(-60, -20)), rig.Camera.WorldToScreen(Px(70, 40))];
+        await Assert.That(drawn.Length).IsEqualTo(2);
+        await Assert.That(drawn.Zip(sounded).All(p => Math.Abs(p.First.X - p.Second.X) < 0.1 && Math.Abs(p.First.Y - p.Second.Y) < 0.1)).IsTrue();
+    }
+
+    [Test]
     public async Task Soundings_Come_Closer_As_The_Chart_Is_Zoomed_In()
     {
         var rig = Rig([At(0, 0, 4), At(20, 0, 2)]);
@@ -464,7 +475,7 @@ public class S57SoundingsTests
         var rig = Rig([At(0, 0, 3)]);
         await Assert.That((Quads(rig), Digit(rig, 0))).IsEqualTo((1, 3));
 
-        rig.Marks.SetUnits(UnitSystem.ImperialUs);
+        rig.Charts.SetUnits(UnitSystem.ImperialUs);
         rig.Settle();
 
         // 9.8 ft: the tenth small and lower.

@@ -810,14 +810,17 @@ internal sealed class FakeGlBridge : IGlBridge
         Events!.OnTileBytesReady(id, file.Length, Clock);
     }
 
+    /// <summary>Answers a pending request as failed.</summary>
+    public void Fail(int id, int status)
+    {
+        Pending.Remove(id);
+        Events!.OnTileFailed(id, status, Clock);
+    }
+
     /// <summary>Answers every pending request as failed with <paramref name="status"/>.</summary>
     public void FailAll(int status)
     {
-        foreach (int id in Pending.Keys.ToArray())
-        {
-            Pending.Remove(id);
-            Events!.OnTileFailed(id, status, Clock);
-        }
+        foreach (int id in Pending.Keys.ToArray()) Fail(id, status);
     }
 
     public void ClearLog() => Log.Clear();
