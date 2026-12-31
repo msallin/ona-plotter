@@ -103,7 +103,7 @@ const WINDOW_RECORD_GRACE_MS = 60_000;
 // (activate puts it back).
 self.addEventListener('install', (event) => {
     if (!IS_PUBLISHED_BUILD) return;
-    event.waitUntil(updateMeta((meta) => { meta.activated = meta.activated.filter((k) => k !== CACHE_NAME); })
+    event.waitUntil(updateMeta((meta) => { meta.activated.delete(CACHE_NAME); })
         .then(precacheBuild)
         .catch(reportInstallFailure));
 });
@@ -118,7 +118,7 @@ self.addEventListener('message', (event) => {
  *  Settings note shows it), then fails the install. */
 async function reportInstallFailure(err) {
     try {
-        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const windows = await self.clients.matchAll({ includeUncontrolled: true });
         for (const w of windows) w.postMessage({ type: 'INSTALL_FAILED', reason: err.name });
     } catch (_) { /* nobody to tell */ }
     throw err;
@@ -137,7 +137,7 @@ const PAGE_MARK = '_framework/blazor.webassembly.js';
 //   '<!DOCTYPE html>...', ''                  -> no match
 const CONFIG_START = /^\s*(?:(?:\/\/[^\r\n]*[\r\n]|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*\{/;
 
-const isHtml = (response) => /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+const isHtml = (response) => response.headers.get('content-type')?.toLowerCase().startsWith('text/html');
 
 /** Whether the host answered with the app's file. A network's sign-in page
  *  comes as a redirect or as HTML with status 200; no way of hosting the app
@@ -165,14 +165,13 @@ async function precacheBuild() {
         const partial = await caches.open(PARTIAL_CACHE_NAME);
         const shell = new Set(APP_SHELL);
         for (const { url } of await partial.keys()) if (!shell.has(url)) await partial.delete(url);
-        const copies = [];
         const fingerprinted = APP_SHELL.filter((url) => isFingerprinted(new URL(url).pathname.slice(SCOPE_PATH.length)));
         const tries = await Promise.allSettled(fingerprinted.map(async (url) => {
             const held = await caches.match(url);
-            if (held && isAppFile(held)) return copies.push([url, held]);
+            if (held && isAppFile(held)) return [url, held];
             // A body that breaks off is not stored.
             await partial.put(url, await fetchGood(url, isAppFile));
-            return copies.push([url, await partial.match(url)]);
+            return [url, await partial.match(url)];
         }));
         // Only now that the others have ended, for what they got is kept.
         const failed = tries.find((t) => t.status === 'rejected');
@@ -184,7 +183,7 @@ async function precacheBuild() {
         const cache = await caches.open(CACHE_NAME);
         // First what may still be on its way, while the partial cache is whole.
         for (const [url, response] of fetched) await cache.put(url, storable(response));
-        for (const [url, response] of copies) {
+        for (const { value: [url, response] } of tries) {
             await cache.put(url, response);
             // One by one: the device need not hold the build twice.
             await partial.delete(url);
@@ -228,20 +227,18 @@ async function repairBuildCache() {
 // No clients.claim(): a window keeps the worker (and build) it loaded
 // under until it navigates.
 self.addEventListener('activate', (event) => {
-    event.waitUntil(updateMeta((meta) => {
-        if (!meta.activated.includes(CACHE_NAME)) meta.activated.push(CACHE_NAME);
-    }).then(() => pruneBuildCaches({ dropUnrecorded: true })));
+    event.waitUntil(updateMeta((meta) => { meta.activated.add(CACHE_NAME); }).then(() => pruneBuildCaches({ dropUnrecorded: true })));
 });
 
 async function loadMeta() {
     try {
         const stored = await caches.match(META_KEY, { cacheName: META_CACHE_NAME });
-        if (stored) {
-            const meta = await stored.json();
-            return { activated: meta.activated ?? [], windows: new Map(meta.windows ?? []) };
-        }
-    } catch (_) { /* unreadable: no build is known to be prunable */ }
-    return { activated: [], windows: new Map() };
+        const meta = await stored.json();
+        return { activated: new Set(meta.activated), windows: new Map(meta.windows) };
+    } catch (_) {
+        // None yet, or unreadable: no build is known to be prunable.
+        return { activated: new Set(), windows: new Map() };
+    }
 }
 
 // Every read-change-write of the record goes through this chain, so two
@@ -265,7 +262,7 @@ async function applyMetaChange(change) {
     try {
         const cache = await caches.open(META_CACHE_NAME);
         await cache.put(META_KEY, new Response(JSON.stringify({
-            activated: meta.activated, windows: [...meta.windows],
+            activated: [...meta.activated], windows: [...meta.windows],
         })));
     } catch (_) { /* best-effort: an unrecorded window keeps old caches alive */ }
     return meta;
@@ -283,7 +280,6 @@ const windowBuilds = new Map();
 /** The build cache that answers the window clientId: the build its
  *  document came from while that cache exists, else this worker's. */
 async function buildFor(clientId) {
-    if (!clientId) return CACHE_NAME;
     if (!windowBuilds.has(clientId)) {
         windowBuilds.set(clientId, (await loadMeta()).windows.get(clientId)?.build ?? CACHE_NAME);
     }
@@ -305,7 +301,7 @@ async function buildFor(clientId) {
 async function pruneBuildCaches({ dropUnrecorded = false } = {}) {
     // Only this app's windows: other same-origin windows (the Signal K
     // admin UI, another webapp) run none of its builds.
-    const windows = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true }))
+    const windows = (await self.clients.matchAll({ includeUncontrolled: true }))
         .filter((c) => c.url.startsWith(SCOPE));
     const open = new Set(windows.map((c) => c.id));
     const now = Date.now();
@@ -321,10 +317,10 @@ async function pruneBuildCaches({ dropUnrecorded = false } = {}) {
     // Only Ona's own caches: other webapps on the same origin keep theirs.
     const doomed = keys.filter((k) => k.startsWith('ona-plotter-') && k !== CACHE_NAME
         && !SHARED_CACHES.has(k) && !inUse.has(k)
-        && (meta.activated.includes(k) || (dropUnrecorded && !newerPending)));
+        && (meta.activated.has(k) || (dropUnrecorded && !newerPending)));
     await Promise.all(doomed.map((k) => caches.delete(k)));
     if (doomed.length > 0) {
-        await updateMeta((m) => { m.activated = m.activated.filter((k) => !doomed.includes(k)); });
+        await updateMeta((m) => { for (const k of doomed) m.activated.delete(k); });
     }
 }
 
@@ -338,7 +334,7 @@ const OFFLINE_HEADER = 'X-Ona-Offline';
 
 /** A synthetic 504 for a request the network did not answer. */
 function offlineResponse(statusText) {
-    return new Response('', { status: 504, statusText, headers: { [OFFLINE_HEADER]: '1' } });
+    return new Response(null, { status: 504, statusText, headers: { [OFFLINE_HEADER]: '1' } });
 }
 
 // Cache-first for tile URLs. Wraps the inner cache-then-fetch logic
@@ -522,8 +518,8 @@ function fetchWithin(ms, request, asked, options) {
 
 /** False for a stand-in the server does not want kept: charts-provider-simple
  *  answers with an empty tile while the chart's own server does not. */
-const mayStore = (response) => !(response.headers.get('Cache-Control') ?? '')
-    .split(',').some((directive) => directive.trim().toLowerCase() === 'no-store');
+const mayStore = (response) => !response.headers.get('Cache-Control')
+    ?.split(',').some((directive) => directive.trim().toLowerCase() === 'no-store');
 
 /** Stores a tile with the time it is from (STORED_HEADER). */
 function putTile(cache, request, response, storedAt) {

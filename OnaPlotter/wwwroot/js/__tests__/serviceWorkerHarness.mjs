@@ -166,8 +166,10 @@ export function loadWorker(scope, {
             skipWaiting: () => { worker.skipWaitingCalls++; return Promise.resolve(); },
             clients: {
                 claim: () => { worker.claimCalls++; return Promise.resolve(); },
-                matchAll: async () => shared.windows.map((id) => ({
-                    id, type: 'window', url: scope,
+                // Without the option it lists only the windows this worker
+                // controls, as none is that a worker installs or activates for.
+                matchAll: async ({ includeUncontrolled = false } = {}) => (includeUncontrolled ? shared.windows : []).map((id) => ({
+                    id, type: 'window', url: `${scope}map`,
                     postMessage: (message) => shared.messages.push({ to: id, message }),
                 })),
             },
@@ -203,10 +205,10 @@ export async function dispatch(worker, type, fields = {}) {
  *  left the request to the browser; `done` settles with its waitUntil
  *  promises. */
 export function startFetchEvent(worker, url,
-    { method = 'GET', mode = 'cors', clientId = '', resultingClientId = '', signal } = {}) {
+    { method = 'GET', mode = 'cors', clientId = '', resultingClientId = '', signal, cache } = {}) {
     let answer = null;
     const waits = [];
-    const request = { url: new URL(url, worker.context.self.registration.scope).toString(), method, mode, signal };
+    const request = { url: new URL(url, worker.context.self.registration.scope).toString(), method, mode, signal, cache };
     worker.listeners.fetch({
         request, clientId, resultingClientId,
         respondWith: (p) => { answer = p; },
