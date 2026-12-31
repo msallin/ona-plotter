@@ -142,6 +142,7 @@ public class JsonElementExtensionsTests
     [Arguments("""{"a":"x","\ud800":"y"}""", "x")]
     [Arguments("""{"a":"x","a":"y","\ud800":"z"}""", "y")]
     [Arguments("""{"\ud800":"y"}""", null)]
+    [Arguments("""{"b":"y","\ud800":"z"}""", null)]
     [Arguments("""["a"]""", null)]
     public async Task TextOf_ReadsAReadableStringOfAnObject(string json, string? expected)
     {
@@ -250,10 +251,20 @@ public class JsonElementExtensionsTests
     [Arguments("\"tracking\"", false)]
     [Arguments("7", false)]
     [Arguments("\"\\ud800\"", false)]
+    // Longer than the text, so that telling them apart has to read it.
+    [Arguments("\"\\ud800ost\"", false)]
     public async Task IsText_IsTrueForThatStringOnly(string json, bool isLost)
     {
         using var doc = JsonDocument.Parse(json);
 
         await Assert.That(doc.RootElement.IsText("lost")).IsEqualTo(isLost);
+    }
+
+    [Test]
+    public async Task TryGetField_FindsNoFieldAnObjectHasNot_ThoughOneOfItsNamesIsNoText()
+    {
+        using var doc = JsonDocument.Parse("""{"b":"y","\ud800":"z"}""");
+
+        await Assert.That(doc.RootElement.TryGetField("a", out _)).IsFalse();
     }
 }

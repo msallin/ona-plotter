@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -523,7 +524,7 @@ public class NavigationDataTests
         // so downstream comparisons against DateTime.UtcNow are sound.
         var nav = new NavigationData(TestClock.New());
         nav.ApplyString("environment.tide.timeHigh", "2026-04-18T14:32:00Z");
-        nav.ApplyString("environment.tide.timeLow", "2026-04-18T20:48:00");
+        nav.ApplyString("environment.tide.timeLow", "2026-04-18T22:48:00+02:00");
 
         await Assert.That(nav.TideTimeHigh).IsNotNull();
         await Assert.That(nav.TideTimeHigh!.Value.Kind).IsEqualTo(DateTimeKind.Utc);
@@ -531,6 +532,7 @@ public class NavigationDataTests
         await Assert.That(nav.TideTimeHigh.Value.Minute).IsEqualTo(32);
 
         await Assert.That(nav.TideTimeLow).IsNotNull();
+        await Assert.That(nav.TideTimeLow!.Value).IsEqualTo(new DateTime(2026, 4, 18, 20, 48, 0, DateTimeKind.Utc));
         await Assert.That(nav.TideTimeLow!.Value.Kind).IsEqualTo(DateTimeKind.Utc);
     }
 
@@ -877,5 +879,65 @@ public class NavigationDataTests
 
         await Assert.That(changed).IsFalse();
         await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
+    }
+
+    [Test]
+    public async Task Apply_TellsWhetherItTookTheValue()
+    {
+        var nav = new NavigationData(TestClock.New());
+
+        await Assert.That(nav.Apply(SkPaths.Navigation.MagneticVariation, double.NaN)).IsFalse();
+        await Assert.That(nav.Apply(SkPaths.Environment.Tide.StationDistance, -1.0)).IsFalse();
+        await Assert.That(nav.Apply(SkPaths.Environment.Tide.StationDistance, 0.0)).IsTrue();
+        await Assert.That(nav.TideStationDistance).IsEqualTo(0.0);
+
+        nav.Apply(SkPaths.Design.DraftCurrent, 1.4);
+        await Assert.That(nav.Apply(SkPaths.Design.DraftCurrent, DeltaValue.Null)).IsTrue();
+
+        await Assert.That(nav.ApplyString(SkPaths.Steering.Autopilot.State, "")).IsFalse();
+        nav.ApplyString(SkPaths.Steering.Autopilot.State, "auto");
+        await Assert.That(nav.ApplyString(SkPaths.Steering.Autopilot.State, "")).IsTrue();
+    }
+
+    [Test]
+    public async Task APauseSeed_AskedBeforeTheLinkEnded_IsDropped()
+    {
+        var nav = new NavigationData(TestClock.New());
+        int asked = nav.CollisionAlertsPausedRevision;
+        nav.Apply(SkPaths.Navigation.CollisionAlerts.Paused, 1.0);
+        nav.EndConnection();
+
+        nav.SeedCollisionAlertsPaused(1, asked);
+
+        await Assert.That(nav.CollisionAlertsPaused).IsNull();
+    }
+
+    private static CollisionAlertsStatus Heartbeat(int second, bool evaluating = true) =>
+        new(evaluating, null, CollisionAlertsQuiet.None, TestClock.FixedUtcNow.AddSeconds(second));
+
+    [Test]
+    public async Task CollisionAlertsStatusGap_StartsOverAfterAWithdrawal()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyCollisionAlertsStatus(Heartbeat(0));
+        nav.ApplyCollisionAlertsStatus(Heartbeat(10));
+        await Assert.That(nav.CollisionAlertsStatusGap).IsEqualTo(TimeSpan.FromSeconds(10));
+
+        nav.ApplyCollisionAlertsStatus(null);
+        await Assert.That(nav.CollisionAlertsStatusGap).IsNull();
+        nav.ApplyCollisionAlertsStatus(Heartbeat(20));
+        nav.ApplyCollisionAlertsStatus(Heartbeat(50));
+        await Assert.That(nav.CollisionAlertsStatusGap).IsEqualTo(TimeSpan.FromSeconds(30));
+    }
+
+    [Test]
+    public async Task OfTwoHeartbeatsOfOneTime_TheLaterCounts()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyCollisionAlertsStatus(Heartbeat(0));
+
+        nav.ApplyCollisionAlertsStatus(Heartbeat(0, evaluating: false));
+
+        await Assert.That(nav.CollisionAlertsStatus!.Evaluating).IsFalse();
     }
 }

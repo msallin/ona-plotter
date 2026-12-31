@@ -153,6 +153,38 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Dispatcher.OwnCallsign).IsEqualTo(expected);
     }
 
+    [Test]
+    public async Task Before_The_Server_Names_The_Boat_Another_Name_Is_Not_Known_To_Be_It()
+    {
+        var r = NewRig();
+
+        await Assert.That(r.Dispatcher.IsOwnVessel("vessels.urn:mrn:imo:mmsi:333333333")).IsNull();
+    }
+
+    [Test]
+    public async Task The_First_Name_Keeps_What_An_Unnamed_Connection_Told()
+    {
+        var r = NewRig();
+        DispatchOwn(r, ("communication.callsignVhf", "LA1234"));
+        r.Dispatcher.ResetOnDisconnect();
+
+        r.Dispatcher.SetSelfContext(FirstBoat);
+
+        await Assert.That(r.Dispatcher.OwnCallsign).IsEqualTo("LA1234");
+    }
+
+    [Test]
+    public async Task At_Another_Address_The_Name_And_Mmsi_Told_Are_Gone_Too()
+    {
+        var r = NewRig();
+        DispatchOwn(r, ("", new { name = "Alma", mmsi = "244111111" }));
+        r.Dispatcher.ResetOnDisconnect();
+
+        r.Dispatcher.SetSelfContext(null);
+
+        await Assert.That(r.Dispatcher.OwnIdentity).IsEqualTo(new VesselIdentity(null, null, null));
+    }
+
     private const string FirstBoat = "urn:mrn:imo:mmsi:333333333", SecondBoat = "urn:mrn:imo:mmsi:444444444";
 
     private static void DispatchOwn(Rig r, params (string Path, object? Value)[] values) =>
@@ -517,7 +549,8 @@ public class SignalkDeltaDispatcherTests
               {"path":"resources.notes.n1","value":null},
               {"path":"resources.routes","value":{}},
               {"path":"resources.routes.","value":{}},
-              {"path":"navigation.speedOverGround","value":1}]}]}
+              {"path":"resources..n1","value":{}},
+              {"path":"environment.water.temperature","value":285}]}]}
             """);
 
         await Assert.That(seen).IsEquivalentTo(new[]

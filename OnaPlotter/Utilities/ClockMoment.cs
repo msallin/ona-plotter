@@ -15,7 +15,7 @@ public readonly record struct ClockMoment(long Timestamp, DateTimeOffset Utc)
     {
         TimeSpan monotonic = time.GetElapsedTime(earlier.Timestamp, Timestamp);
         TimeSpan wall = Utc - earlier.Utc;
-        return wall > monotonic ? wall : monotonic;
+        return new TimeSpan(Math.Max(wall.Ticks, monotonic.Ticks));
     }
 
     /// <summary>What the monotonic clock missed since

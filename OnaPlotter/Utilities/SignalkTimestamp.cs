@@ -21,18 +21,15 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class SignalkTimestamp
 {
-    private static readonly string[] Formats =
-    [
-        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
-        "yyyy-MM-dd'T'HH:mm:ssK",
-    ];
+    // The fraction is optional, the dot before it too.
+    private const string Format = "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK";
 
     /// <summary>Parses <paramref name="text"/> into a UTC
     /// <see cref="DateTime"/> (<see cref="DateTimeKind.Utc"/>).</summary>
     public static bool TryParseUtc(string? text, out DateTime utc)
     {
         if (!string.IsNullOrEmpty(text)
-            && DateTimeOffset.TryParseExact(TrimFraction(text), Formats, CultureInfo.InvariantCulture,
+            && DateTimeOffset.TryParseExact(TrimFraction(text), Format, CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal, out var parsed))
         {
             utc = parsed.UtcDateTime;

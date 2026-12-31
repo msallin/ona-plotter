@@ -234,7 +234,7 @@ internal sealed class ServerNotificationDeltaHandler
     private static string? ReadTargetRef(JsonElement obj, string name) =>
         obj.TextOf(name) is { Length: > 8 } s
         && (s.StartsWith("vessels.", StringComparison.Ordinal) || s.StartsWith("targets.", StringComparison.Ordinal))
-        && s.IndexOf(' ') < 0
+        && !s.Contains(' ')
             ? s
             : null;
 

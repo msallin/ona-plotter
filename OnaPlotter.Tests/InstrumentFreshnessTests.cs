@@ -738,7 +738,7 @@ public class InstrumentFreshnessTests
         await Assert.That(nav.IsMotionLost).IsFalse();
 
         // Under way with the COG lost, CPA has nothing to project.
-        nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0);
+        nav.Apply(SkPaths.Navigation.SpeedOverGround, Cpa.StationaryMs);
         await Assert.That(nav.IsMotionLost).IsTrue();
     }
 

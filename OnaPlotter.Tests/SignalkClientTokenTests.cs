@@ -1,11 +1,8 @@
 using System.Net.WebSockets;
 using System.Threading.Channels;
 using Microsoft.Extensions.Time.Testing;
-using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Auth;
-using OnaPlotter.Services.Radar;
-using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests;
 
@@ -13,6 +10,28 @@ namespace OnaPlotter.Tests;
 [TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class SignalkClientTokenTests
 {
+    [Test]
+    public async Task A_Token_That_Expired_Is_Not_Sent()
+    {
+        const string server = "http://boat.local:3000";
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var baseUrl = new FakeBaseUrl(server);
+        var tokens = new TokenStore(new InMemoryKv(), baseUrl, time);
+        await tokens.SetAsync(server, "jwt", time.GetUtcNow().UtcDateTime.AddHours(-1), persist: false);
+        var connects = Channel.CreateUnbounded<Uri>();
+        await using var client = TestSignalkClient.New(time, baseUrl: baseUrl, tokens: tokens,
+            connect: (url, _) =>
+            {
+                connects.Writer.TryWrite(url);
+                throw new WebSocketException("refused");
+            });
+
+        await client.StartAsync();
+        var url = await connects.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(url.AbsoluteUri).IsEqualTo("ws://boat.local:3000/signalk/v1/stream?subscribe=none");
+    }
+
     [Test]
     public async Task The_First_Connect_After_A_Change_Of_Server_Carries_No_Token()
     {
@@ -23,9 +42,7 @@ public class SignalkClientTokenTests
         await tokens.SetAsync(server, "jwt", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
         var log = new RecordingLoggerFactory();
         var connects = Channel.CreateUnbounded<Uri>();
-        await using var client = new SignalkClient(baseUrl, log, new NavigationData(time),
-            new TrackBuffer(time), TestAis.Store(time), new HttpClient(), new FakeSettings(), new ServerNotificationStore(TestClock.New()),
-            TestAis.Atons(time), new RadarStateStore(time, new FakeBaseUrl()), time, tokens,
+        await using var client = TestSignalkClient.New(time, baseUrl: baseUrl, tokens: tokens, log: log,
             connect: (url, _) =>
             {
                 connects.Writer.TryWrite(url);

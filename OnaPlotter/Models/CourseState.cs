@@ -317,16 +317,13 @@ internal sealed class CourseState(OwnFix fix, TimeProvider time)
     /// <summary>
     /// Clears the active-route identity and route totals while keeping
     /// the next point: the server switched from a route to a single
-    /// go-to waypoint. Returns true when anything was set before.
+    /// go-to waypoint.
     /// </summary>
-    public bool ClearActiveRoute()
+    public void ClearActiveRoute()
     {
-        bool had = ActiveRouteState != default
-            || ActiveRouteDistanceRemaining is not null || ActiveRouteTimeToGo is not null;
         ClearActiveRouteIdentity();
         _routeSteps.Forget();
         Revision++;
-        return had;
     }
 
     /// <summary>

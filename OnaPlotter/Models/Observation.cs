@@ -41,6 +41,6 @@ public readonly record struct Observation(DateTime Utc, long ServerTicks = 0, Ob
     /// <paramref name="heldTicks"/> and it tells: once its clock was set
     /// back only data of since then is newer with a lower one.</summary>
     public bool IsReplayOf(long heldTicks) =>
-        ServerTicks != 0 && heldTicks != 0
-        && (ServerTicks == heldTicks || (ServerTicks < heldTicks && Kind != ObservationKind.Live));
+        ServerTicks != 0 && ServerTicks <= heldTicks
+        && (ServerTicks == heldTicks || Kind != ObservationKind.Live);
 }

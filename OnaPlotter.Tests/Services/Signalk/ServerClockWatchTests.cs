@@ -109,6 +109,17 @@ public class ServerClockWatchTests
     }
 
     [Test]
+    public async Task OnceASourceIsBelievedAgain_DataOffTimeIsToldAgain()
+    {
+        var rig = new Rig();
+        rig.Seconds(6, ("log", 600));
+        rig.Watch.Measured(TimeSpan.Zero);
+        rig.Seconds(601, ("log", 0.2));
+        rig.Seconds(6, ("another", 600));
+        await Assert.That(rig.Told).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task TwoDevicesUnderOneName_AreNotTheClock()
     {
         var rig = new Rig();
@@ -185,6 +196,79 @@ public class ServerClockWatchTests
         rig.Sleeps(600);
         rig.Seconds(4, ("n2k", 600));
         rig.Seconds(60, ("n2k", 0.2));
+        await Assert.That(rig.Told).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AHelloThatTellsAnotherTime_HasEveryoneBelievedAgain()
+    {
+        var rig = new Rig();
+        rig.Seconds(1, ("gps", 0.2));
+        rig.Seconds(6, ("gps", 600));
+        rig.Watch.Measured(ServerClockWatch.OnTimeWithin);
+        rig.Seconds(1, ("gps", 0.2));
+        rig.Seconds(6, ("gps", 600));
+        await Assert.That(rig.Told).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task AHelloThatTellsAnotherTime_LetsDataOffTimeBeToldAgain()
+    {
+        var rig = new Rig();
+        rig.Seconds(6, ("log", 600));
+        rig.Watch.Measured(TimeSpan.FromSeconds(600));
+        rig.Seconds(6, ("log", -600));
+        await Assert.That(rig.Told).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task AHelloThatTellsTheSame_StartsTheSourcesThatWereRightAfresh()
+    {
+        var rig = new Rig();
+        rig.Seconds(1, ("gps", 0.2), ("n2k", 0.2));
+        rig.Watch.Measured(TimeSpan.Zero);
+        rig.Seconds(6, ("gps", 600), ("n2k", 0.2));
+        await Assert.That(rig.Told).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ASourceOnTimeWhenAnotherWasTold_StartsAfreshToo()
+    {
+        var rig = new Rig();
+        rig.Seconds(1, ("gps", 0.2), ("n2k", 0.2), ("log", 0.2));
+        // The GPS last: the others sent nothing since it was told.
+        rig.Seconds(6, ("n2k", 0.2), ("log", 0.2), ("gps", 600));
+        rig.Seconds(6, ("n2k", 600), ("log", 0.2));
+        await Assert.That(rig.Told).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DataWithoutASourceAndOfAnEmptyOne_AreOfOneSource()
+    {
+        var rig = new Rig();
+        rig.Seconds(1, (null, 0.2), ("n2k", 0.2));
+        rig.Seconds(6, ("", 600), ("n2k", 0.2));
+        await Assert.That(rig.Told).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(11, 0)]
+    [Arguments(11.001, 1)]
+    public async Task DataAsOldAsTheLinkHeldItBack_HasNotJumped(double age, int told)
+    {
+        // A second after the last on time, so that second and the margin.
+        var rig = new Rig();
+        rig.Seconds(1, ("n2k", 0), ("other", 0));
+        rig.Seconds(6, ("n2k", age), ("other", 0));
+        await Assert.That(rig.Told).IsEqualTo(told);
+    }
+
+    [Test]
+    public async Task DataOnTimeAtTheSameInstant_StillSpeaksForTheHello()
+    {
+        var rig = new Rig();
+        rig.Seconds(1, ("log", 600), ("n2k", 0.2));
+        rig.Seconds(5, ("log", 600));
         await Assert.That(rig.Told).IsEqualTo(0);
     }
 }

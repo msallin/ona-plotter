@@ -146,12 +146,23 @@ public class UnitPreferencesApiTests
         {
             Answers =
             {
-                [Active] = (HttpStatusCode.OK, """{ "categories": { "depth": "foot", "speed": { "targetUnit": 5 }, "length": { "targetUnit": "foot" } } }"""),
+                [Active] = (HttpStatusCode.OK, """{ "categories": { "depth": "foot", "speed": { "targetUnit": 5 }, "length": { "targetUnit": "foot" }, "distance": { "targetUnit": "furlong" }, "pressure": { "targetUnit": "psi" } } }"""),
             },
         };
 
         var result = await server.Api().GetAsync();
 
-        await Assert.That(result.Value!.Units).IsEqualTo(UnitSystem.NauticalMetric with { Length = Unit.Feet });
+        await Assert.That(result.Value).IsEqualTo(new ServerUnits(UnitSystem.NauticalMetric with { Length = Unit.Feet },
+            "unnamed", ForUser: false, "furlong for distance, psi for pressure"));
+    }
+
+    [Test]
+    public async Task ACategoryThePresetLeavesOut_KeepsOnasUnit()
+    {
+        var server = new Server { Answers = { [Active] = (HttpStatusCode.OK, """{ "name": "Bare", "categories": {} }""") } };
+
+        var result = await server.Api().GetAsync();
+
+        await Assert.That(result.Value).IsEqualTo(new ServerUnits(UnitSystem.NauticalMetric, "Bare", ForUser: false, ""));
     }
 }

@@ -250,14 +250,19 @@ public static class JsonElementExtensions
         lon = 0; lat = 0;
         if (point.ValueKind != JsonValueKind.Array) return false;
 
-        int i = 0;
+        bool hasLon = false;
         foreach (var val in point.EnumerateArray())
         {
             if (val.ValueKind != JsonValueKind.Number || !val.TryGetDouble(out double number)) return false;
-            if (i == 0) lon = number;
+            if (!hasLon)
+            {
+                lon = number;
+                hasLon = true;
+                continue;
+            }
             // 1e999 is a number to JSON and infinite here.
-            else { lat = number; return ChartPosition.IsValid(lat, lon); }
-            i++;
+            lat = number;
+            return ChartPosition.IsValid(lat, lon);
         }
         return false;
     }

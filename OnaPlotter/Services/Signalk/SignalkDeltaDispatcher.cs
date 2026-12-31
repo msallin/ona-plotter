@@ -219,12 +219,8 @@ internal sealed class SignalkDeltaDispatcher
     private static bool IsAnother(string? last, string? now) => last is not null && now is not null && last != now;
 
     // "vessels.urn:mrn:signalk:uuid:1a2b" -> "1a2b"; null for another name.
-    private static string? UuidOf(string context)
-    {
-        const string prefix = "signalk:uuid:";
-        int at = context.IndexOf(prefix, StringComparison.Ordinal);
-        return at < 0 ? null : context[(at + prefix.Length)..];
-    }
+    private static string? UuidOf(string context) =>
+        context.Split("signalk:uuid:") is [_, var uuid] ? uuid : null;
 
     /// <summary>Own-boat data may arrive before the self context
     /// resolves, or only in URN form; all three shapes count as self:

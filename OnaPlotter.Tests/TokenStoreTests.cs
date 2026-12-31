@@ -55,14 +55,15 @@ public class TokenStoreTests
         await Assert.That(kv.Values).IsEmpty();
     }
 
+    // So that a request in flight does not carry one that dies on arrival.
     [Test]
-    public async Task IsValid_False_Within_Skew_Window()
+    [Arguments(30, false)]
+    [Arguments(31, true)]
+    public async Task A_Token_About_To_Expire_Counts_As_Expired(int secondsLeft, bool isValid)
     {
         var (store, _, time) = Build();
-        // 10 s remaining < 30 s skew window: treat as already-expired
-        // so an in-flight request doesn't 401 on the wire.
-        await store.SetAsync(Server, "jwt-3", time.GetUtcNow().UtcDateTime.AddSeconds(10), persist: false);
-        await Assert.That(store.IsValid).IsFalse();
+        await store.SetAsync(Server, "jwt-3", time.GetUtcNow().UtcDateTime.AddSeconds(secondsLeft), persist: false);
+        await Assert.That(store.IsValid).IsEqualTo(isValid);
     }
 
     [Test]
@@ -134,6 +135,13 @@ public class TokenStoreTests
         await Assert.That(store2.Token).IsEqualTo("jwt-load");
         await Assert.That(store2.ExpiresAtUtc).IsEqualTo(expiry);
         await Assert.That(store2.IsValid).IsTrue();
+        // And stays for the next reload.
+        await Assert.That(kv.Values[LoginKey]).EndsWith(" jwt-load");
+
+        // Once read, the storage is not asked again.
+        kv.Values[LoginKey] = $"{Server} {InHours(time, 6):O} jwt-of-another-tab";
+        await store2.LoadAsync();
+        await Assert.That(store2.Token).IsEqualTo("jwt-load");
     }
 
     [Test]
@@ -270,6 +278,34 @@ public class TokenStoreTests
     }
 
     [Test]
+    public async Task A_Storage_That_Could_Not_Be_Read_Is_Not_Asked_Again()
+    {
+        var kv = new FailsOnceKv();
+        var time = TestClock.New();
+        var store = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        kv.Values[LoginKey] = $"{Server} {InHours(time, 6):O} jwt-saved";
+
+        await store.LoadAsync();
+        await store.LoadAsync();
+
+        await Assert.That(store.Token).IsNull();
+    }
+
+    [Test]
+    public async Task A_Sign_Out_Holds_Though_The_Saved_Login_Could_Not_Be_Removed()
+    {
+        var kv = new KeepsKv();
+        var time = TestClock.New();
+        var store = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        kv.Values[LoginKey] = $"{Server} {InHours(time, 6):O} jwt-saved";
+
+        await store.ClearAsync();
+        await store.LoadAsync();
+
+        await Assert.That(store.Token).IsNull();
+    }
+
+    [Test]
     public async Task A_Login_Made_While_The_Saved_One_Is_Read_Stays()
     {
         var kv = new SlowKv();
@@ -290,6 +326,23 @@ public class TokenStoreTests
         public override Task<string?> GetAsync(string key, CancellationToken ct = default) => throw new JSException("SecurityError");
         public override Task SetAsync(string key, string value, CancellationToken ct = default) => throw new JSException("SecurityError");
         public override Task RemoveAsync(string key, CancellationToken ct = default) => throw new JSException("SecurityError");
+    }
+
+    private sealed class FailsOnceKv : InMemoryKv
+    {
+        private bool _failed;
+
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default)
+        {
+            if (_failed) return base.GetAsync(key, ct);
+            _failed = true;
+            throw new JSException("SecurityError");
+        }
+    }
+
+    private sealed class KeepsKv : InMemoryKv
+    {
+        public override Task RemoveAsync(string key, CancellationToken ct = default) => throw new JSException("QuotaExceededError");
     }
 
     private sealed class SlowKv : InMemoryKv

@@ -60,6 +60,40 @@ public class AutopilotFreshnessTests
         await Assert.That(StaleBadges.Autopilot(boat.Nav)).IsNull();
     }
 
+    /// <summary>Four words alike over at least the stale time show a
+    /// repeater, also one that is only just fast enough.</summary>
+    [Test]
+    [Arguments(5)]
+    [Arguments(15)]
+    public async Task FourWordsAlikeShowARepeater(int secondsApart)
+    {
+        var boat = new Boat();
+        for (int i = 0; i < 4; i++)
+        {
+            if (i > 0) boat.Wait(secondsApart);
+            boat.Say("auto");
+        }
+
+        boat.Wait(60);
+
+        await Assert.That(boat.Nav.AutopilotStateReported).IsNull();
+    }
+
+    [Test]
+    public async Task ChangesInQuickSuccession_ShowNoRepeater()
+    {
+        var boat = new Boat();
+        for (int i = 0; i < 8; i++)
+        {
+            boat.Say(i % 2 == 0 ? "auto" : "standby");
+            boat.Wait(4);
+        }
+
+        boat.Wait(60);
+
+        await Assert.That(boat.Nav.AutopilotStateReported).IsEqualTo("standby");
+    }
+
     [Test]
     public async Task ARepeaterWithoutTimestamps_IsGoneOnceSilentToo()
     {

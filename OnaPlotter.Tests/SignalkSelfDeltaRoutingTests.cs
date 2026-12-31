@@ -1,5 +1,4 @@
 using OnaPlotter.Services.Signalk;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -65,19 +64,7 @@ public class SignalkSelfDeltaRoutingTests
         var track = new TrackBuffer(time);
         var notifs = new ServerNotificationStore(TestClock.New());
         var radar = new RadarStateStore(time, new FakeBaseUrl());
-        var client = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(time),
-            track: track,
-            ais: ais,
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: notifs,
-            atons: TestAis.Atons(time),
-            radarState: radar,
-            time: time,
-            tokens: new FakeTokens());
+        var client = TestSignalkClient.New(time, track: track, ais: ais, notifications: notifs, radar: radar);
         var rig = new Rig { Client = client, Ais = ais, Track = track, Notifications = notifs, Radar = radar, Time = time };
         client.OnDataChanged += () => rig.DataChanged++;
         return rig;
