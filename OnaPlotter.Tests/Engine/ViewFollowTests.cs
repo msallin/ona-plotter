@@ -161,6 +161,24 @@ public class ViewFollowTests
     }
 
     [Test]
+    public async Task A_Slide_Of_Just_The_Least_Distance_Is_Made()
+    {
+        var r = new ViewRig();
+        r.View.SetHudBoxes([W, H]);
+        r.View.SetFollow(true);
+        r.Fix();
+        r.Bridge.Settle(200);
+        double Right() => r.Cam.WorldToScreen(Boat).X - r.Cam.ViewportCenter.X;
+        await Assert.That(Right()).IsEqualTo(0.0).Within(1e-6);
+
+        // A card 3 px wide down the left edge: the free middle is 1.5 px on.
+        r.View.SetHudBoxes([W, H, 0, 0, 3, H]);
+        r.Bridge.Settle(200);
+
+        await Assert.That(Right()).IsEqualTo(ViewLayer.FollowPanMinPx).Within(1e-6);
+    }
+
+    [Test]
     public async Task A_Banner_That_Came_And_Went_Leaves_The_Boat_Where_It_Was()
     {
         var r = UnderWay(90, OrientationMode.Course);
@@ -185,7 +203,10 @@ public class ViewFollowTests
         r.View.SetHudBoxes([W, H, 0, H - 168, W, H]);
         r.Host.OnResize(H, W, 2);
         await Assert.That(BoatAt(r)).IsEqualTo((0.0, 256.0));
+        r.Bridge.Settle(200);
         r.View.SetHudBoxes([H, W, 0, W - 200, H, W]);
+        // Put there at once, to be drawn.
+        await Assert.That(r.Bridge.FrameRequested).IsTrue();
         await Assert.That(BoatAt(r)).IsEqualTo((0.0, -100.0 + 206));
     }
 
@@ -207,6 +228,53 @@ public class ViewFollowTests
         r.Fix(courseDeg: 0, speedMps: 3);
         r.Bridge.Settle(200);
         await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+    }
+
+    [Test]
+    public async Task Another_Look_Ahead_Slides_The_Boat_At_Once()
+    {
+        var r = UnderWay(90);
+        r.View.SetFollowLookAhead(0.1);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((-102.0, 0.0));
+    }
+
+    [Test]
+    public async Task A_Device_Turned_During_A_Slide_Has_The_Boat_In_Its_Place_At_Once()
+    {
+        var r = UnderWay(90);
+        r.View.SetFollowLookAhead(0.1);
+        r.Frames(100);
+        r.Host.OnResize(300, 700, 2);
+        var placed = BoatAt(r);
+
+        // The slide would go on from here.
+        r.Frames(100);
+
+        await Assert.That(BoatAt(r)).IsEqualTo(placed);
+    }
+
+    // The helm is busy: the boat only moves when it cannot be seen. From the
+    // middle of the 1024 by 768 chart, on either side of each edge.
+    [Test]
+    [Arguments(-502, 0, true)]
+    [Arguments(-492, 0, false)]
+    [Arguments(502, 0, true)]
+    [Arguments(492, 0, false)]
+    [Arguments(0, -374, true)]
+    [Arguments(0, -364, false)]
+    [Arguments(0, 374, true)]
+    [Arguments(0, 364, false)]
+    public async Task A_Busy_Helms_Boat_Comes_Back_From_The_Charts_Edge(double x, double y, bool hidden)
+    {
+        var r = UnderWay(90);
+        r.View.SetHelmBusy(true);
+        r.Cam.SetFollowOffset(new ScreenPoint(x, y));
+
+        r.Fix(courseDeg: 90, speedMps: 3);
+        r.Bridge.Settle(200);
+
+        await Assert.That(BoatAt(r)).IsEqualTo(hidden ? (-256.0, 0.0) : (x, y));
     }
 
     // --- Resume -------------------------------------------------------------------------------

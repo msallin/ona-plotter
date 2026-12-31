@@ -72,9 +72,8 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private readonly CancellationTokenSource _cts = new();
     private Task _loop = Task.CompletedTask;
 
-    // A connect since the last tick; also set for the first one.
-    private bool _reconnected = true;
-    private bool _probeRequested = true;
+    // A connect since the last tick.
+    private bool _reconnected;
     private readonly RetrySchedule _probe = new(BackoffMin, BackoffMax);
     // A probe failed (transport, 5xx) and is retried on its schedule,
     // whatever the availability: a failed re-probe while a
@@ -174,13 +173,13 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     internal async Task TickAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow().UtcDateTime;
-        if (_reconnected)
+        bool reconnected = _reconnected;
+        if (reconnected)
         {
             // A (re)connect may follow a login, a server restart with new
             // plugins or a different server: ask again, retry everything now.
             _reconnected = false;
             _authBlocked = false;
-            _probeRequested = true;
             _probe.Reset();
             ResetFetchSchedules();
         }
@@ -190,9 +189,8 @@ public sealed class WeatherPoller : IHostedService, IDisposable
         // A provider without warnings is the default only until the helm
         // picks another one, which the server applies on the fly.
         bool watchForAnotherProvider = available && WarningsParked() && now >= _noWarningsProbeDueUtc;
-        if (_probeRequested || ((_probeRetryPending || !available) && _probe.IsDue(now)) || watchForAnotherProvider)
+        if (((_probeRetryPending || !available) && _probe.IsDue(now)) || watchForAnotherProvider || reconnected)
         {
-            _probeRequested = false;
             _noWarningsProbeDueUtc = now + WarningsRefresh;
             await ProbeAsync(now, ct);
             if (ct.IsCancellationRequested) return;
@@ -367,7 +365,6 @@ public sealed class WeatherPoller : IHostedService, IDisposable
 
     private void ApplyUnavailable(WeatherAvailability why, DateTime now)
     {
-        _probeRetryPending = false;
         _store.ApplyAvailability(why, null);
         _probe.WaitUntil(now + ProbeRetryUnavailable);
     }

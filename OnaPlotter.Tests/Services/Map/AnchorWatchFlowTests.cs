@@ -5,6 +5,7 @@ using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Services.Routes;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -166,6 +167,7 @@ public class AnchorWatchFlowTests
 
         public void SetAnchorMoveMode(bool enable)
         {
+            ThrowIfBroken();
             HasHandle = enable;
             AnchorDragPosition = null;
         }
@@ -182,7 +184,11 @@ public class AnchorWatchFlowTests
             return AnchorDragPosition;
         }
 
-        public void UpdateAnchorRadius(double radiusMeters) => Radius = radiusMeters;
+        public void UpdateAnchorRadius(double radiusMeters)
+        {
+            ThrowIfBroken();
+            Radius = radiusMeters;
+        }
         public void SetAnchorIncomplete(bool incomplete) { }
 
         private void ThrowIfBroken()
@@ -499,6 +505,39 @@ public class AnchorWatchFlowTests
     }
 
     [Test]
+    public async Task A_Refused_Raise_Says_Once_That_The_Anchor_Is_Gone_Though_Its_Message_Is_Still_Due()
+    {
+        await AdjustAsync();
+        var answer = _server.Hold(AnchorCommand.Raise);
+        var raising = _flow.ToggleAsync();
+        NoAnchor(_client.Data);
+
+        answer.SetResult(Refused);
+        await raising;
+        await ReceiveAsync();
+
+        await AssertToldAsync(new AnchorNotice.Failed(AnchorCommand.Raise, Refused, IsAnchorGone: true));
+        await AssertStepAsync(null);
+    }
+
+    [Test]
+    public async Task An_Unanswered_Raise_Is_Said_To_Be_Through_Once_Also_During_A_Second_Try()
+    {
+        await ReceiveAsync(Pin(), Radius(50));
+        _server.Answers[AnchorCommand.Raise] = NoAnswer;
+        await _flow.ToggleAsync();
+        var answer = _server.Hold(AnchorCommand.Raise);
+        var again = _flow.ToggleAsync();
+
+        await ReceiveAsync(NoAnchor);
+        await ReceiveAsync();
+
+        await AssertToldAsync(new AnchorNotice.RaiseUnanswered(false), new AnchorNotice.Raised());
+        answer.SetResult(ApiResult.Ok);
+        await again;
+    }
+
+    [Test]
     public async Task A_Refused_Raise_Says_That_Another_Anchor_Is_Down_By_Now()
     {
         await ReceiveAsync(Pin(), Radius(50));
@@ -797,6 +836,7 @@ public class AnchorWatchFlowTests
     public async Task While_A_Drop_From_An_Earlier_Visit_Is_Asked_For_The_Panel_Sends_None()
     {
         await OpenDropPanelAsync();
+        await ReceiveAsync(Course);
         var answer = _server.Hold(AnchorCommand.Drop);
         var earlier = _drop.DropAsync();
 
@@ -1090,6 +1130,8 @@ public class AnchorWatchFlowTests
     {
         await AdjustAsync();
         await SetOnAutoAsync();
+        // A tick before the server's echo.
+        await ReceiveAsync();
 
         _flow.OpenRadiusPanel();
         await Assert.That(_flow.Panel!.IsAutoPicked).IsTrue();
@@ -1280,6 +1322,108 @@ public class AnchorWatchFlowTests
         await AssertSentAsync();
         await Assert.That(_flow.IsMoving).IsTrue();
         await Assert.That(_toasts.Shown).Contains((ToastLevel.Error, "Read moved anchor position failed"));
+    }
+
+    [Test]
+    public async Task What_The_Chart_Fails_To_Show_Is_Said_And_Holds_Nothing_Up()
+    {
+        await AdjustAsync();
+        _flow.PreviewRadius(60);
+        Drag();
+        var answer = _server.Hold(AnchorCommand.Move);
+        var setting = SetAsync();
+        _chart.IsBroken = true;
+        answer.SetResult(ApiResult.Ok);
+        await setting;
+        _flow.OpenRadiusPanel();
+        _flow.PreviewRadius(75);
+        _flow.SetMoving(true);
+        _flow.SetMoving(false);
+        _flow.Close();
+
+        await AssertSentAsync("move 47.0005 8", "radius 75");
+        await Assert.That(_toasts.Shown.Select(toast => toast.Message).Distinct()).IsEquivalentTo(new[]
+        {
+            "Clear anchor move handle failed", "End anchor preview failed", "Preview anchor radius failed",
+            "Enable anchor move failed", "Cancel anchor move failed",
+        });
+    }
+
+    [Test]
+    public async Task A_Chart_That_Cannot_Tell_Where_The_Pin_Is_Holds_No_Radius_Up_Without_A_Move()
+    {
+        await AdjustAsync();
+        _chart.IsBroken = true;
+
+        await SetAsync();
+
+        await AssertSentAsync("radius 75");
+    }
+
+    [Test]
+    public async Task A_Drag_Ends_With_An_Anchor_That_Goes()
+    {
+        await AdjustAsync();
+        Drag();
+
+        await ReceiveAsync(NoAnchor);
+
+        await Assert.That(_flow.IsMoving).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Drag_Ends_With_The_Drop_Panel_That_Takes_Its_Place()
+    {
+        await AdjustAsync();
+        await ReceiveAsync(Fix);
+        Drag();
+        NoAnchor(_client.Data);
+
+        await _flow.ToggleAsync();
+
+        await AssertStepAsync(AnchorPanelStep.Drop);
+        await Assert.That(_flow.IsMoving).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Change_Of_The_Drop_Closes_No_Panel_Of_An_Anchor_That_Is_There_Or_Due()
+    {
+        await OpenDropPanelAsync();
+        await _flow.DropAsync();
+        _flow.HandleDropChanged();
+        await AssertStepAsync(AnchorPanelStep.FirstArm);
+
+        await ReceiveAsync(Pin(), Radius(50));
+        _flow.OpenRadiusPanel();
+        _flow.HandleDropChanged();
+        await AssertStepAsync(AnchorPanelStep.Adjust);
+    }
+
+    [Test]
+    public async Task A_Closed_Panel_Stays_Closed_When_The_Radius_Of_Its_Pin_Is_Cleared_Again()
+    {
+        await FirstArmAsync();
+        _flow.Close();
+
+        await ReceiveAsync(Radius(50));
+        await ReceiveAsync(NoRadius);
+
+        await AssertStepAsync(null);
+    }
+
+    [Test]
+    public async Task A_New_Drop_Asks_For_Its_Radius_Also_Where_The_Panel_Was_Closed_Before()
+    {
+        await FirstArmAsync();
+        _flow.Close();
+        await ReceiveAsync(NoAnchor);
+        await OpenDropPanelAsync();
+        await _flow.DropAsync();
+        _flow.Close();
+
+        await ReceiveAsync(Pin());
+
+        await AssertStepAsync(AnchorPanelStep.FirstArm);
     }
 
     [Test]
@@ -1549,5 +1693,31 @@ public class AnchorWatchFlowTests
 
         await Assert.That((flow.IsMoving, flow.PendingPin)).IsEqualTo((false, null));
         await Assert.That(_chart.Radius).IsEqualTo(50);
+    }
+
+    [Test]
+    public async Task A_Pin_Dragged_Just_The_Least_Distance_Is_Moved()
+    {
+        // Half a metre to the bit.
+        const double halfMetre = 4.496608029593653e-06;
+        await Assert.That(GeoMath.HaversineMeters(0, 8, halfMetre, 8)).IsEqualTo(0.5);
+        await ReceiveAsync(Pin(0), Radius(50));
+        _flow.OpenRadiusPanel();
+        Drag(halfMetre);
+
+        await SetAsync();
+
+        await Assert.That(_server.Requests[0]).StartsWith("move ");
+    }
+
+    [Test]
+    public async Task Closing_The_Panel_Of_An_Armed_Anchor_Keeps_No_Reminder_Of_Its_Radius_Away()
+    {
+        await AdjustAsync();
+        _flow.Close();
+
+        await ReceiveAsync(NoRadius);
+
+        await AssertStepAsync(AnchorPanelStep.FirstArm);
     }
 }

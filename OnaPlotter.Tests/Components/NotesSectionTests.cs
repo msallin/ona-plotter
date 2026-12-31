@@ -11,9 +11,7 @@ namespace OnaPlotter.Tests.Components;
 /// bUnit coverage for the Notes section in the Layers panel. The
 /// section hosts no global "Show" toggle; relevance is driven by
 /// the parent's bbox-filtered
-/// list. The row buttons (Focus / Go / Edit / Delete) all flow into
-/// EventCallbacks the Map page wires up. Tests pin the wiring + the
-/// IConfirmationService-driven Edit and Delete confirmation flows.
+/// list. The row buttons report to the page; Delete asks first.
 /// </summary>
 public class NotesSectionTests
 {
@@ -121,110 +119,44 @@ public class NotesSectionTests
     }
 
     [Test]
-    public async Task FocusButton_InvokesCallback()
+    public async Task EachRowButton_ReportsItsNote()
     {
-        SignalkNote? focused = null;
+        var reported = new List<string>();
         var (ctx, _) = Context();
         using var _ctx = ctx;
+        EventCallback<SignalkNote> As(string button) =>
+            EventCallback.Factory.Create<SignalkNote>(this, n => reported.Add($"{button} {n.Id} {n.Title}"));
         var cut = ctx.Render<NotesSection>(p => p
             .Add(x => x.Notes, new[] { Note("n1", "Kelp") })
-            .Add(x => x.OnFocus, EventCallback.Factory.Create<SignalkNote>(
-                this, n => focused = n)));
+            .Add(x => x.OnFocus, As("focus"))
+            .Add(x => x.OnNavigate, As("go"))
+            .Add(x => x.OnEdit, As("edit")));
         Expand(cut);
 
-        // Focus is the first action button (Focus / Go / Edit /
-        // Delete order). The CrudSection scrollable rows render
-        // buttons inside .crud-row; we pin the BUTTON title rather
-        // than relying on order so a future palette tweak (e.g.
-        // re-shuffling Focus to second position) doesn't false-fail.
-        cut.FindAll("button[title^='Center the map']")[0].Click();
+        cut.Find("button[title^='Center the map']").Click();
+        cut.Find("button[title^='Set this note']").Click();
+        cut.Find("button[title^='Edit title']").Click();
 
-        await Assert.That(focused).IsNotNull();
-        await Assert.That(focused!.Id).IsEqualTo("n1");
+        await Assert.That(string.Join(",", reported)).IsEqualTo("focus n1 Kelp,go n1 Kelp,edit n1 Kelp");
     }
 
     [Test]
-    public async Task GoButton_InvokesNavigateCallback()
+    [Arguments(true, "n1")]
+    [Arguments(false, "")]
+    public async Task DeleteButton_DeletesOnlyOnceConfirmed(bool confirmed, string deleted)
     {
-        // The Go button feeds the Map page's NavigateToNote, which
-        // PUTs the note's lat/lon as the SignalK course destination.
-        // Tested in isolation here - the section just bubbles the
-        // SignalkNote up. End-to-end coverage of the destination
-        // PUT lives in the (future) NavigateToNote tests on the
-        // page.
-        SignalkNote? navigated = null;
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
-        var cut = ctx.Render<NotesSection>(p => p
-            .Add(x => x.Notes, new[] { Note("n1", "Reef") })
-            .Add(x => x.OnNavigate, EventCallback.Factory.Create<SignalkNote>(
-                this, n => navigated = n)));
-        Expand(cut);
-
-        cut.FindAll("button[title^='Set this note']")[0].Click();
-
-        await Assert.That(navigated).IsNotNull();
-        await Assert.That(navigated!.Id).IsEqualTo("n1");
-    }
-
-    [Test]
-    public async Task EditButton_Click_Fires_OnEdit_WithNote()
-    {
-        // The layers-panel Edit button surfaces no prompt; it raises
-        // OnEdit which the parent wires to open the create-dialog
-        // pre-filled with title + description. This test pins that
-        // contract so a drift to a prompt-based flow surfaces here
-        // first.
-        SignalkNote? captured = null;
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
-        var cut = ctx.Render<NotesSection>(p => p
-            .Add(x => x.Notes, new[] { Note("n1", "Kelp") })
-            .Add(x => x.OnEdit, EventCallback.Factory.Create<SignalkNote>(
-                this, n => captured = n)));
-        Expand(cut);
-
-        cut.FindAll("button[title^='Edit title']")[0].Click();
-
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("n1");
-        await Assert.That(captured.Title).IsEqualTo("Kelp");
-    }
-
-    [Test]
-    public async Task DeleteButton_FiresAfterConfirm()
-    {
-        SignalkNote? deleted = null;
+        var reported = new List<string>();
         var (ctx, confirm) = Context();
         using var _ctx = ctx;
-        confirm.AutoConfirm = true;
+        confirm.AutoConfirm = confirmed;
         var cut = ctx.Render<NotesSection>(p => p
             .Add(x => x.Notes, new[] { Note("n1", "Kelp") })
             .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkNote>(
-                this, n => deleted = n)));
+                this, n => reported.Add(n.Id))));
         Expand(cut);
 
-        await cut.FindAll("button[title='Delete note']")[0].ClickAsync(new());
+        await cut.Find("button[title='Delete note']").ClickAsync(new());
 
-        await Assert.That(deleted).IsNotNull();
-        await Assert.That(deleted!.Id).IsEqualTo("n1");
-    }
-
-    [Test]
-    public async Task DeleteButton_DeclinedConfirm_DoesNothing()
-    {
-        SignalkNote? deleted = null;
-        var (ctx, confirm) = Context();
-        using var _ctx = ctx;
-        confirm.AutoConfirm = false;
-        var cut = ctx.Render<NotesSection>(p => p
-            .Add(x => x.Notes, new[] { Note("n1", "Kelp") })
-            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkNote>(
-                this, n => deleted = n)));
-        Expand(cut);
-
-        await cut.FindAll("button[title='Delete note']")[0].ClickAsync(new());
-
-        await Assert.That(deleted).IsNull();
+        await Assert.That(string.Join(",", reported)).IsEqualTo(deleted);
     }
 }

@@ -6,7 +6,7 @@ using OnaPlotter.Services.Alarms;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the drop-without-radius clock behind ANCHOR NOT ARMED: stamped on
+/// The drop-without-radius clock behind ANCHOR NOT ARMED: stamped on
 /// the first sighting of a pin without a radius, cleared when the gap
 /// ends, and carried across a reload for the same pin only.
 /// </summary>
@@ -95,40 +95,25 @@ public class AnchorIncompleteTrackerTests
     }
 
     [Test]
-    public async Task Clears_When_Radius_Arrives()
+    [Arguments(true)]  // a radius is set
+    [Arguments(false)] // the pin goes
+    public async Task The_Gap_Is_Stored_While_It_Lasts(bool armed)
     {
         var r = await NewRig();
         r.Drop();
-        r.SetRadius(40);
+        await Assert.That(await r.StoredAsync()).IsEqualTo(new AnchorIncompleteRecord(Lat, Lon, T0.UtcDateTime));
+
+        if (armed) r.SetRadius(40);
+        else r.Raise();
+
         await Assert.That(r.Tracker.IncompleteFor).IsNull();
-    }
-
-    [Test]
-    public async Task Clears_When_Pin_Goes()
-    {
-        var r = await NewRig();
-        r.Drop();
-        r.Raise();
-        await Assert.That(r.Tracker.IncompleteFor).IsNull();
-    }
-
-    [Test]
-    public async Task Persists_On_Edge_And_Removes_On_Clear()
-    {
-        var r = await NewRig();
-        r.Drop();
-        var stored = await r.StoredAsync();
-        await Assert.That(stored).IsEqualTo(new AnchorIncompleteRecord(Lat, Lon, T0.UtcDateTime));
-
-        r.SetRadius(40);
         await Assert.That(await r.StoredAsync()).IsNull();
     }
 
     [Test]
     public async Task Reload_Adopts_Earlier_Stamp_For_The_Same_Pin()
     {
-        // Helm reloads at minute 4 of the gap: the clock keeps running
-        // from the drop, not from the reload.
+        // The clock runs from the drop, not from the reload.
         var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
         var r = await NewRig(kv);
         r.Drop();
@@ -155,8 +140,7 @@ public class AnchorIncompleteTrackerTests
     [Test]
     public async Task Startup_Without_Anchor_Data_Keeps_The_Stored_Stamp()
     {
-        // Other deltas arrive before the anchor pin after a reload: the
-        // stored stamp must survive until the pin shows up.
+        // Other deltas arrive before the anchor pin after a reload.
         var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
         var r = await NewRig(kv);
         r.Client.RaiseDataChanged();
@@ -172,16 +156,6 @@ public class AnchorIncompleteTrackerTests
         r.Drop();
         await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
         await Assert.That((await r.StoredAsync())!.Latitude).IsEqualTo(Lat);
-    }
-
-    [Test]
-    public async Task Ignores_A_Future_Stamp()
-    {
-        // Clock moved back since the stamp was written.
-        var kv = await KvWith(Lat, Lon, T0.AddMinutes(30));
-        var r = await NewRig(kv);
-        r.Drop();
-        await Assert.That(r.Tracker.IncompleteFor).IsEqualTo(TimeSpan.Zero);
     }
 
     [Test]
@@ -280,11 +254,10 @@ public class AnchorIncompleteTrackerTests
     [Test]
     [Arguments(119.0, true)]
     [Arguments(120.0, true)]
-    [Arguments(121.0, false)]
+    [Arguments(121.0, false)] // of an earlier gap at the same spot
+    [Arguments(-30.0, false)] // from the future: the clock was set back since
     public async Task Adopts_A_Stored_Stamp_Only_Up_To_120_Min_Old(double ageMinutes, bool adopted)
     {
-        // App closed during an earlier gap, anchor raised elsewhere, new
-        // drop at the same spot hours later: no instant Danger.
         var kv = await KvWith(Lat, Lon, T0.AddMinutes(-ageMinutes));
         var r = await NewRig(kv);
         r.Drop();
@@ -292,14 +265,15 @@ public class AnchorIncompleteTrackerTests
     }
 
     [Test]
-    public async Task Settled_Data_Without_Anchor_Drops_The_Stored_Stamp()
+    [Arguments(false)]
+    [Arguments(true)] // the link stood before the tracker
+    public async Task Settled_Data_Without_Anchor_Drops_The_Stored_Stamp(bool connectedFirst)
     {
-        // Opened after the anchor was raised while this plotter was closed:
-        // the stored gap is over, and a later drop at the same spot starts
-        // a fresh clock.
-        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
-        var r = await NewRig(kv);
-        r.Client.Connect();
+        // The anchor was raised while this plotter was closed.
+        var r = new Rig { Kv = await KvWith(Lat, Lon, T0.AddMinutes(-4)) };
+        if (connectedFirst) r.Client.Connect();
+        await r.StartAsync();
+        if (!connectedFirst) r.Client.Connect();
         r.Client.Data.ApplyPosition(Lat, Lon);
         r.Time.Advance(AnchorIncompleteTracker.SettleAfterConnect);
         r.Client.RaiseDataChanged();
@@ -310,28 +284,17 @@ public class AnchorIncompleteTrackerTests
     }
 
     [Test]
-    public async Task A_Link_That_Stood_Before_The_Tracker_Settles_Too()
+    [Arguments(true, 2, false)]  // the replay may still be landing
+    [Arguments(false, 60, false)] // no data of the boat yet: nothing says "no anchor"
+    [Arguments(true, 60, true)]  // the link is gone again
+    public async Task Unsettled_Data_Without_Anchor_Keeps_The_Stored_Stamp(bool ownFix, int seconds, bool disconnects)
     {
-        var r = new Rig { Kv = await KvWith(Lat, Lon, T0.AddMinutes(-4)) };
-        r.Client.Connect();
-        await r.StartAsync();
-        r.Client.Data.ApplyPosition(Lat, Lon);
-
-        r.Time.Advance(AnchorIncompleteTracker.SettleAfterConnect);
-        r.Client.RaiseDataChanged();
-
-        await Assert.That(await r.StoredAsync()).IsNull();
-    }
-
-    [Test]
-    public async Task Unsettled_Data_Without_Anchor_Keeps_The_Stored_Stamp()
-    {
-        // Own position arrived but the replay may still be landing.
         var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
         var r = await NewRig(kv);
         r.Client.Connect();
-        r.Client.Data.ApplyPosition(Lat, Lon);
-        r.Time.Advance(TimeSpan.FromSeconds(2));
+        if (ownFix) r.Client.Data.ApplyPosition(Lat, Lon);
+        if (disconnects) r.Client.Disconnect();
+        r.Time.Advance(TimeSpan.FromSeconds(seconds));
         r.Client.RaiseDataChanged();
         await Assert.That(await r.StoredAsync()).IsNotNull();
     }
@@ -343,31 +306,6 @@ public class AnchorIncompleteTrackerTests
         r.Client.Connect();
         r.Client.Data.ApplyPosition(Lat, Lon);
         clock.Sleeps(TimeSpan.FromHours(1));
-        r.Client.RaiseDataChanged();
-        await Assert.That(await r.StoredAsync()).IsNotNull();
-    }
-
-    [Test]
-    public async Task Settled_Without_Own_Fix_Keeps_The_Stored_Stamp()
-    {
-        // Connected but no self data at all yet: nothing says "no anchor".
-        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
-        var r = await NewRig(kv);
-        r.Client.Connect();
-        r.Time.Advance(TimeSpan.FromMinutes(1));
-        r.Client.RaiseDataChanged();
-        await Assert.That(await r.StoredAsync()).IsNotNull();
-    }
-
-    [Test]
-    public async Task Disconnected_Never_Counts_As_Settled()
-    {
-        var kv = await KvWith(Lat, Lon, T0.AddMinutes(-4));
-        var r = await NewRig(kv);
-        r.Client.Connect();
-        r.Client.Data.ApplyPosition(Lat, Lon);
-        r.Client.Disconnect();
-        r.Time.Advance(TimeSpan.FromMinutes(1));
         r.Client.RaiseDataChanged();
         await Assert.That(await r.StoredAsync()).IsNotNull();
     }

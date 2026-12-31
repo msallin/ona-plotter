@@ -5,7 +5,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins what a forecast card shows for each store state, which records
+/// What a forecast card shows for each store state, which records
 /// become rows, which optional columns appear and the collapsed summary.
 /// </summary>
 public class WeatherForecastViewTests
@@ -53,8 +53,7 @@ public class WeatherForecastViewTests
     [Test]
     public async Task GustEqualToTheMean_EmptyCell_AndNoGustInTheSummary()
     {
-        // 12 kn with a 12 kn gust: the gust says nothing, so the row's
-        // gust cell stays empty and the summary drops it ("12 kn 37°T").
+        // A 12 kn gust on 12 kn of wind says nothing.
         var points = Enumerable.Range(0, 6).Select(h => new WeatherPoint(
             new DateTime(2026, 12, 13, 12, 0, 0, DateTimeKind.Utc).AddHours(h),
             WindSpeedMs: 6.2, WindDirectionRad: 37 * Math.PI / 180, GustMs: 6.2,
@@ -68,16 +67,34 @@ public class WeatherForecastViewTests
     }
 
     [Test]
-    public async Task OptionalColumns_FollowTheData()
+    public async Task AColumnShows_OnceAnyRowHasSomethingForIt()
     {
-        var dry = Build(forecast: Forecast(Hourly(precip: null, waves: null)));
-        var wet = Build(forecast: Forecast(Hourly(precip: 0.0, waves: 1.0)));
-
-        await Assert.That(dry.ShowPrecip).IsFalse();
-        await Assert.That(dry.ShowWaves).IsFalse();
+        var bare = Hourly(precip: null, waves: null);
         // A provider that reports precipitation shows the column, even dry.
-        await Assert.That(wet.ShowPrecip).IsTrue();
-        await Assert.That(wet.ShowWaves).IsTrue();
+        var one = bare.Select((p, i) => i == 0 ? p with { WaveHeightM = 1, PrecipitationM = 0.0 } : p).ToList();
+
+        var without = Build(forecast: Forecast(bare));
+        var with = Build(forecast: Forecast(one));
+
+        await Assert.That((without.ShowWaves, without.ShowPrecip)).IsEqualTo((false, false));
+        await Assert.That((with.ShowWaves, with.ShowPrecip)).IsEqualTo((true, true));
+    }
+
+    [Test]
+    public async Task WithoutAPressure_TheSummaryIsTheWindAlone()
+    {
+        var view = Build(forecast: Forecast(Hourly().Select(p => p with { PressurePa = null }).ToList()));
+
+        await Assert.That(view.Summary).IsEqualTo("14\u00A0kn\u00A0180°T\u00A0g35");
+    }
+
+    [Test]
+    public async Task ABoatExactlyTenKilometresFromTheForecastsPlace_IsToldSo()
+    {
+        var view = Build(forecast: new(0, 8, Now.AddMinutes(-20), Hourly()), failure: WeatherFailure.Transient,
+            boat: (0.08993216059187305, 8));
+
+        await Assert.That(view.Message).EndsWith("for a place 5.40 nm away");
     }
 
     [Test]
@@ -118,7 +135,11 @@ public class WeatherForecastViewTests
     [Test]
     public async Task NoProvider_AndNoWeatherApi_SayWhy()
     {
-        await Assert.That(Build(WeatherAvailability.NoProvider).State).IsEqualTo(WeatherCardState.NoProvider);
+        var view = Build(WeatherAvailability.NoProvider);
+
+        await Assert.That(view.State).IsEqualTo(WeatherCardState.NoProvider);
+        await Assert.That(view.Message).IsEqualTo("No weather provider plugin on the SignalK server.");
+        await Assert.That((view.ShowWaves, view.ShowPrecip, view.Rows.Count)).IsEqualTo((false, false, 0));
         await Assert.That(Build(WeatherAvailability.NoWeatherApi).Message!).Contains("2.10");
     }
 
@@ -133,8 +154,10 @@ public class WeatherForecastViewTests
     [Test]
     public async Task Auth_NeedsLogin_EvenWithAHeldForecast()
     {
-        await Assert.That(Build(forecast: Forecast(), failure: WeatherFailure.Auth).State)
-            .IsEqualTo(WeatherCardState.NeedsLogin);
+        var view = Build(forecast: Forecast(), failure: WeatherFailure.Auth);
+
+        await Assert.That(view.State).IsEqualTo(WeatherCardState.NeedsLogin);
+        await Assert.That(view.Message).IsEqualTo("Log in to SignalK to read the forecast.");
     }
 
     [Test]
@@ -190,5 +213,8 @@ public class WeatherForecastViewTests
 
         await Assert.That(view.State).IsEqualTo(WeatherCardState.Empty);
         await Assert.That(view.Rows.Count).IsEqualTo(0);
+        await Assert.That((view.ShowWaves, view.ShowPrecip)).IsEqualTo((false, false));
+        await Assert.That(view.Message).IsEqualTo("No forecast for the coming hours.");
+        await Assert.That(view.Footer).IsEqualTo("OpenMeteo · 12:00");
     }
 }

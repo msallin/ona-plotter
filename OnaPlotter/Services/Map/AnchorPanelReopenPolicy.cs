@@ -48,7 +48,6 @@ public sealed class AnchorPanelReopenPolicy
         if (!incomplete || pin is not var (pinLat, pinLon))
         {
             _seenPin = null;
-            _pending = false;
             return false;
         }
 

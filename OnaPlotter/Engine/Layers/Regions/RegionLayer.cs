@@ -492,8 +492,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     private void Write(Ring ring, bool hazard)
     {
         var origin = _origin.Value;
-        var color = hazard ? HazardColor : _colors[0];
-        var edgeColor = hazard ? _colors[1] : color;
+        var edgeColor = hazard ? _colors[1] : _colors[0];
         if (ring.IsFilled)
         {
             var fill = hazard ? HazardColor.WithOpacity(HazardFillOpacity) : _colors[2].WithOpacity(FillOpacity);

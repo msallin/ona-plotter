@@ -5,7 +5,7 @@ using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Services.Map;
 
-/// <summary>Pins that one drop runs at a time, and how long one the server
+/// <summary>That one drop runs at a time, and how long one the server
 /// accepted may stay unseen on the stream before the helm is told that
 /// nothing watches the boat.</summary>
 public class AnchorDropFlowTests
@@ -253,13 +253,7 @@ public class AnchorDropFlowTests
         Wait(60);
         await Assert.That(Notices).IsEquivalentTo([AnchorDropFlow.NotConfirmed]);
         await Assert.That((_flow.InProgress, _changes)).IsEqualTo((false, before + 1));
-    }
 
-    [Test]
-    public async Task TheNotice_GoesWhenAnAnchorShowsUp()
-    {
-        await _flow.DropAsync();
-        Wait(10);
         Seen();
         await Assert.That(Notices).IsEmpty();
     }

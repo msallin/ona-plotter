@@ -5,11 +5,8 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins the diff logic of <see cref="ServerAnchorController"/>.
-/// A hand-rolled fake for <see cref="IAnchorLayer"/> keeps these tests
-/// free of bUnit and IJSRuntime; we drive the
-/// controller with NavigationData and inspect the captured
-/// calls.
+/// What <see cref="ServerAnchorController"/> pushes to the anchor layer as the
+/// server's anchor changes.
 /// </summary>
 public class ServerAnchorControllerTests
 {
@@ -22,7 +19,7 @@ public class ServerAnchorControllerTests
         public List<double> RadiusUpdates { get; } = [];
         public List<bool> Incompletes { get; } = [];
         /// <summary>Draw, position, radius and incomplete pushes in call
-        /// order, so a test can pin e.g. that the radius lands before the
+        /// order, so a test can tell e.g. that the radius lands before the
         /// incomplete flag clears.</summary>
         public List<string> Ordered { get; } = [];
 
@@ -93,27 +90,22 @@ public class ServerAnchorControllerTests
     }
 
     [Test]
-    public async Task First_Sync_With_Server_Anchor_Draws_It()
+    public async Task First_Sync_With_Server_Anchor_Draws_It_As_Armed()
     {
-        // Plugin reports an anchor; controller draws it on first tick.
         var (sync, layer) = NewSync();
-        var data = WithAnchor(54.5, 11.2, 30);
 
-        sync.Sync(data);
+        sync.Sync(WithAnchor(54.5, 11.2, 30));
 
-        await Assert.That(layer.Drops.Count).IsEqualTo(1);
-        await Assert.That(layer.Drops[0]).IsEqualTo((54.5, 11.2, 30.0));
+        await Assert.That(layer.Drops).IsEquivalentTo([(54.5, 11.2, 30.0)]);
+        await Assert.That(layer.DropIncompletes).IsEquivalentTo([false]);
+        await Assert.That(layer.Incompletes).IsEmpty();
         await Assert.That(sync.ServerAnchorDrawn).IsTrue();
     }
 
     [Test]
     public async Task Anchor_Moved_On_Server_Repositions_Map_Anchor()
     {
-        // Another plotter (or the helm's own move-anchor commit) moves
-        // the anchor while it is set. The ring must follow the server
-        // position; diffing only the radius would leave it at the old
-        // spot, so the swing circle the helm watches would be in the
-        // wrong place.
+        // As when another plotter moves the anchor.
         var (sync, layer) = NewSync();
         var data = WithAnchor(54.5, 11.2, 30);
         sync.Sync(data);
@@ -126,37 +118,21 @@ public class ServerAnchorControllerTests
     }
 
     [Test]
-    public async Task Anchor_Position_Unchanged_Does_Not_Reposition()
+    public async Task An_Unchanged_Anchor_Pushes_Nothing_More()
     {
         var (sync, layer) = NewSync();
         var data = WithAnchor(54.5, 11.2, 30);
         sync.Sync(data);
         sync.Sync(data);
 
-        await Assert.That(layer.PositionSets.Count).IsEqualTo(0);
+        await Assert.That(layer.Drops.Count).IsEqualTo(1);
+        await Assert.That(layer.PositionSets).IsEmpty();
+        await Assert.That(layer.RadiusUpdates).IsEmpty();
     }
 
     [Test]
-    public async Task Default_Radius_Is_30m_When_Plugin_Omits_It()
+    public async Task Without_A_Radius_The_First_Draw_Is_Incomplete_At_The_Placeholder_And_Not_Pushed_Again()
     {
-        // signalk-anchoralarm-plugin doesn't always publish maxRadius
-        // (older versions skip it); the controller falls back to 30 m
-        // so the on-map ring isn't drawn at zero.
-        var (sync, layer) = NewSync();
-        var data = new NavigationData(TestClock.New());
-        data.ApplyAnchorPosition(54.5, 11.2);   // no max radius
-
-        sync.Sync(data);
-
-        await Assert.That(layer.Drops[0].r).IsEqualTo(ServerAnchorController.PlaceholderRadiusMeters);
-    }
-
-    [Test]
-    public async Task Incomplete_Drawn_In_The_First_Call_And_Not_Pushed_Again()
-    {
-        // Page opened mid-gap: the first draw already carries the
-        // "Radius not set" look (no green ring flash), and later ticks
-        // push nothing more.
         var (sync, layer) = NewSync();
         var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.5, 11.2);
@@ -164,16 +140,8 @@ public class ServerAnchorControllerTests
         sync.Sync(data);
         sync.Sync(data);
 
+        await Assert.That(layer.Drops).IsEquivalentTo([(54.5, 11.2, ServerAnchorController.PlaceholderRadiusMeters)]);
         await Assert.That(layer.DropIncompletes).IsEquivalentTo([true]);
-        await Assert.That(layer.Incompletes).IsEmpty();
-    }
-
-    [Test]
-    public async Task Armed_Anchor_Drawn_As_Armed()
-    {
-        var (sync, layer) = NewSync();
-        sync.Sync(WithAnchor(54.5, 11.2, 30));
-        await Assert.That(layer.DropIncompletes).IsEquivalentTo([false]);
         await Assert.That(layer.Incompletes).IsEmpty();
     }
 
@@ -206,8 +174,7 @@ public class ServerAnchorControllerTests
     [Test]
     public async Task Raise_While_Incomplete_Clears_And_Resets_The_Flag()
     {
-        // A raise, then a fresh drop: the incomplete look must be pushed
-        // again for the new pin.
+        // The new pin needs the incomplete look pushed again.
         var (sync, layer) = NewSync();
         var data = new NavigationData(TestClock.New());
         data.ApplyAnchorPosition(54.5, 11.2);
@@ -221,47 +188,21 @@ public class ServerAnchorControllerTests
     }
 
     [Test]
-    public async Task Repeat_Sync_Same_Radius_Does_Not_Push_Again()
+    [Arguments(30, 35, new[] { 35.0 })]
+    [Arguments(30, 30.05, new double[0])] // the published radius jitters
+    [Arguments(0.1, 0.2, new double[0])]  // exactly 0.1 m
+    public async Task A_Radius_Change_Is_Pushed_Once_Over_Ten_Centimetres(double from, double to, double[] pushed)
     {
-        // Diff-by-state: once drawn, an unchanged delta is a no-op.
         var (sync, layer) = NewSync();
-        var data = WithAnchor(54.5, 11.2, 30);
-        sync.Sync(data);
-        sync.Sync(data);
+        sync.Sync(WithAnchor(54.5, 11.2, from));
+        sync.Sync(WithAnchor(54.5, 11.2, to));
 
-        await Assert.That(layer.Drops.Count).IsEqualTo(1);
-        await Assert.That(layer.RadiusUpdates).IsEmpty();
-    }
-
-    [Test]
-    public async Task Radius_Change_Above_Threshold_Pushes_Update()
-    {
-        // Helm dials the radius up; controller forwards via the diff-only
-        // radius update (cheap; doesn't re-create the marker).
-        var (sync, layer) = NewSync();
-        sync.Sync(WithAnchor(54.5, 11.2, 30));
-        sync.Sync(WithAnchor(54.5, 11.2, 35));
-
-        await Assert.That(layer.RadiusUpdates).IsEquivalentTo([35.0]);
-    }
-
-    [Test]
-    public async Task Radius_Change_Below_Threshold_Skipped()
-    {
-        // GPS jitter makes the published radius fluctuate by mm; the
-        // 0.1 m floor keeps that quiet.
-        var (sync, layer) = NewSync();
-        sync.Sync(WithAnchor(54.5, 11.2, 30));
-        sync.Sync(WithAnchor(54.5, 11.2, 30.05));
-
-        await Assert.That(layer.RadiusUpdates).IsEmpty();
+        await Assert.That(layer.RadiusUpdates).IsEquivalentTo(pushed);
     }
 
     [Test]
     public async Task Server_Anchor_Cleared_Tears_Down_The_Visualisation()
     {
-        // Anchor was up; helm raised it via the plugin / button. Next
-        // tick has no anchor data; the ring goes away.
         var (sync, layer) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
         sync.Sync(new NavigationData(TestClock.New()));
@@ -273,8 +214,6 @@ public class ServerAnchorControllerTests
     [Test]
     public async Task Clearing_When_Never_Drawn_Is_A_No_Op()
     {
-        // Page reloads while there's no anchor; controller starts at
-        // ServerAnchorDrawn=false. A no-anchor sync stays quiet.
         var (sync, layer) = NewSync();
 
         sync.Sync(new NavigationData(TestClock.New()));
@@ -393,6 +332,11 @@ public class ServerAnchorControllerTests
 
         await Assert.That(layer.Ordered.Last()).IsEqualTo("radius:60");
         await Assert.That(layer.Ordered).DoesNotContain("radius:42");
+
+        // The new one is drawn once and stays.
+        layer.Ordered.Clear();
+        sync.Sync(Incomplete(54.6, 11.3));
+        await Assert.That(layer.Ordered).IsEmpty();
     }
 
     [Test]

@@ -33,8 +33,9 @@ public sealed class AnchorPanel
     /// when it follows a drop: step 2 is not to be skipped.</summary>
     public bool CanClose { get; internal init; }
 
-    /// <summary>First arm: where the anchor was when the panel opened; null
-    /// until the dropped pin is here.</summary>
+    /// <summary>Where the anchor was when the panel opened, or our dropped
+    /// pin since; null until that is here. A first radius is only for an
+    /// anchor there.</summary>
     internal (double Lat, double Lon)? Pin { get; set; }
 
     /// <summary>Adjust: the server's radius the helm knows of, from the opening

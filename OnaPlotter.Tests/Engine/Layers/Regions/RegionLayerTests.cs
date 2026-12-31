@@ -1,5 +1,6 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Regions;
+using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Tests.Engine.Layers.Regions;
@@ -61,6 +62,8 @@ public class RegionLayerTests
         await Assert.That(glyph.X).IsEqualTo(400).Within(0.1);
         await Assert.That(glyph.Y).IsEqualTo(250).Within(0.1);
         await Assert.That(rig.Sprite(rig.Regions.Glyphs).Shape).IsEqualTo(SpriteShape.RegionHazard);
+        // It stands upright on a turned chart.
+        await Assert.That(rig.Records(rig.Regions.Glyphs)[QuadRecord.NorthUp]).IsEqualTo(0f);
         await Assert.That(rig.Bridge.Batches[rig.Regions.Glyphs.Value].Slot).IsEqualTo(SceneSlot.Icons);
     }
 
@@ -420,6 +423,15 @@ public class RegionLayerTests
         await Assert.That(rig.Has(fill)).IsFalse();
         var corner = rig.Corners(edge)[7];
         await Assert.That(rig.RegionAt(corner.X, corner.Y)).IsEqualTo("s");
+        // Also a little past its outermost corner, but not far from it.
+        var right = rig.Corners(edge).MaxBy(c => c.X);
+        await Assert.That((rig.RegionAt(right.X + 1, right.Y), rig.RegionAt(right.X + 40, right.Y))).IsEqualTo(("s", null));
+        var left = rig.Corners(edge).MinBy(c => c.X);
+        await Assert.That((rig.RegionAt(left.X - 1, left.Y), rig.RegionAt(left.X - 40, left.Y))).IsEqualTo(("s", null));
+        var top = rig.Corners(edge).MinBy(c => c.Y);
+        await Assert.That((rig.RegionAt(top.X, top.Y - 1), rig.RegionAt(top.X, top.Y - 40))).IsEqualTo(("s", null));
+        var bottom = rig.Corners(edge).MaxBy(c => c.Y);
+        await Assert.That((rig.RegionAt(bottom.X, bottom.Y + 1), rig.RegionAt(bottom.X, bottom.Y + 40))).IsEqualTo(("s", null));
         await Assert.That(rig.Warnings.Single()).Contains("region s").And.Contains("tangled");
 
         // Said once, however often the page draws it anew.
@@ -623,6 +635,70 @@ public class RegionLayerTests
         var at = rig.Host.Camera.WorldToScreen(rig.Regions.Drawn(key, Projection.ToWorld(0, 179)));
 
         await Assert.That(at.X).IsEqualTo(512 - 2 * 256d * 32 / 360).Within(0.1);
+        // The camera's own copy, not the westernmost.
+        var own = rig.Host.Camera.WorldToScreen(rig.Regions.Drawn(key, Projection.ToWorld(0, -179)));
+        await Assert.That(own.X).IsEqualTo(512).Within(0.1);
+    }
+
+    // On a chart of the whole world, centred on the zero meridian: the rings at
+    // either end of it are each drawn at their own end.
+    [Test]
+    [Arguments(170)]
+    [Arguments(-170)]
+    public async Task A_Point_Of_A_Region_Of_Two_Rings_Is_Drawn_With_Its_Own_Ring(double lon)
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 2);
+        double[][] Square(double at) => [[-5, at - 5], [-5, at + 5], [5, at + 5], [5, at - 5]];
+        rig.Regions.Add(new RegionSpec("two", [Square(170), Square(-170)], 1));
+        rig.Bridge.Settle();
+        rig.Regions.TryGetFocus("two", out long key, out _, out _, out _);
+
+        var drawn = rig.Regions.Drawn(key, Projection.ToWorld(0, lon + 360));
+
+        await Assert.That(drawn.X).IsEqualTo(Projection.ToWorld(0, lon).X).Within(1e-9);
+    }
+
+    [Test]
+    public async Task A_Wide_Regions_Edge_Is_Drawn_In_Every_Copy_On_Screen()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 1);
+        rig.Add("wide", [[-10, -100], [-10, 0], [-10, 100], [10, 100], [10, 0], [10, -100]]);
+        rig.Bridge.Settle();
+        var (fill, edge) = rig.Regions.Batches("wide");
+
+        var records = rig.Records(edge);
+        int copy = 6 * LineRecord.Floats;
+        await Assert.That(records.Length).IsGreaterThanOrEqualTo(2 * copy);
+        // Each copy a world east of the one before it.
+        await Assert.That(records[copy + LineRecord.X0] - records[LineRecord.X0]).IsEqualTo(1).Within(1e-4f);
+        await Assert.That(records.Length / copy).IsEqualTo(rig.Records(fill).Length / (4 * 3 * TriangleVertex.Floats));
+    }
+
+    [Test]
+    public async Task A_Region_Across_The_Antimeridian_Names_A_Longitude_On_The_Chart()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 180, zoom: 8);
+        rig.Regions.Add(new RegionSpec("r", [[[-1, 179.5], [-1, -178.5], [1, -178.5], [1, 179.5]]], 1));
+        rig.Bridge.Settle();
+        rig.Regions.TryGetFocus("r", out long key, out _, out _, out _);
+
+        rig.Regions.TryGetShown(key, out var popup);
+
+        await Assert.That(popup.CentroidLon!.Value).IsEqualTo(-179.5).Within(1e-9);
+    }
+
+    [Test]
+    public async Task A_Note_Over_A_Region_Is_Not_Taken_For_It()
+    {
+        var rig = new AnnotationRig();
+        rig.Add("r", rig.Box(300, 200, 200, 100));
+        var at = rig.At(400, 250);
+        rig.Layer.AddNoteMarker("n", at[0], at[1], "N", null, null);
+        rig.Bridge.Settle();
+        var hit = rig.Hit(400, 240);
+        await Assert.That(rig.Notes.TryResolveHit(hit, out _)).IsTrue();
+
+        await Assert.That(rig.Regions.TryResolveHit(hit, out _)).IsFalse();
     }
 
     [Test]
@@ -718,6 +794,24 @@ public class RegionLayerTests
     }
 
     [Test]
+    public async Task The_Circle_Preview_Follows_The_Zoom_And_Goes_With_A_Radius_Of_Nothing()
+    {
+        var rig = new AnnotationRig();
+        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 100);
+        rig.Bridge.Settle();
+        var edge = rig.Layer.Preview.Circle.Edge;
+        int chords = rig.Records(edge).Length;
+
+        rig.Jump(AnnotationRig.Lat, AnnotationRig.Lon, 18);
+        await Assert.That(rig.Records(edge).Length).IsGreaterThan(chords);
+
+        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 0);
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(edge)).IsFalse();
+    }
+
+    [Test]
     public async Task A_Restored_Context_Draws_Everything_Again()
     {
         var rig = new AnnotationRig(reducedMotion: true);
@@ -748,6 +842,141 @@ public class RegionLayerTests
     }
 
     [Test]
+    public async Task In_The_Next_World_Copy_A_Point_Is_Drawn_With_Its_Ring()
+    {
+        var rig = new AnnotationRig();
+        rig.Add("a", rig.Box(300, 200, 200, 100));
+        rig.Bridge.Settle();
+        rig.Regions.TryGetFocus("a", out long key, out _, out _, out _);
+        var point = rig.Host.Camera.ScreenToWorld(new ScreenPoint(400, 250));
+
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(cam.Center.X + 1, cam.Center.Y), cam.Zoom), 0);
+        rig.Bridge.Settle();
+
+        var at = rig.Host.Camera.WorldToScreen(rig.Regions.Drawn(key, point));
+        await Assert.That(at.X).IsEqualTo(400).Within(1e-6);
+    }
+
+    [Test]
+    public async Task A_Ring_Is_Drawn_In_The_Copy_The_Camera_Pans_To_On_A_Chart_Of_The_World()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 2);
+        rig.Regions.Add(new RegionSpec("r", [[[-10, 160], [-10, 175], [10, 175], [10, 160]]], 1));
+        rig.Bridge.Settle();
+
+        rig.Jump(0, -20, 2);
+        rig.Bridge.Settle();
+
+        // 192.5 degrees west of the meridian, which is 172.5 degrees west of the camera.
+        double x = 512 - 172.5 * 1024 / 360;
+        await Assert.That(rig.Cover(rig.Regions.Batches("r").Fill, x, 390)).IsEqualTo(1);
+    }
+
+    // Read westwards from its first corner, over the antimeridian and on.
+    [Test]
+    [Arguments(-340, true)]
+    [Arguments(-200, true)]
+    [Arguments(-100, false)]
+    [Arguments(20, true)]
+    [Arguments(160, true)]
+    [Arguments(260, false)]
+    [Arguments(340, false)]
+    [Arguments(355, true)]
+    public async Task A_Wide_Region_Read_Westwards_Is_Drawn_In_Every_Copy_On_Screen(double east, bool inside)
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 1);
+        rig.Regions.Add(new RegionSpec("w", [[[-10, -170], [-10, 90], [-10, -10], [10, -10], [10, 90], [10, -170]]], 1));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.RegionAt(512 + east * 512 / 360, 390)).IsEqualTo(inside ? "w" : null);
+    }
+
+    [Test]
+    public async Task A_Wide_Hazards_Glyph_Is_In_The_Copy_Nearest_The_Camera_Not_The_Westernmost()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 2);
+        rig.Regions.Add(new RegionSpec("wide", [[[-10, 10], [-10, 120], [-10, 240], [-10, 350], [10, 350], [10, 240], [10, 120], [10, 10]]],
+            1, IsHazard: true));
+        rig.Bridge.Settle();
+
+        rig.Jump(0, -144, 2);
+        rig.Bridge.Settle();
+
+        // Its middle, on the antimeridian, is 36 degrees west of the camera.
+        await Assert.That(rig.QuadPoints(rig.Regions.Glyphs).Single().X).IsEqualTo(512 - 36 * 1024d / 360).Within(0.1);
+    }
+
+    [Test]
+    public async Task A_Hazards_Glyph_Is_In_The_Copy_Of_Its_Ring_Though_The_Other_Is_Nearer()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 1);
+        // The middle of its box is west of the antimeridian, its centroid east.
+        rig.Add("r", [[0, 170], [-10, -171], [10, -171]], hazard: true);
+        rig.Bridge.Settle();
+
+        double x = rig.QuadPoints(rig.Regions.Glyphs).Single().X;
+
+        await Assert.That(x).IsEqualTo(512 + (170 + 189 + 189) / 3d * 512 / 360).Within(0.1);
+        await Assert.That(rig.Cover(rig.Regions.Batches("r").Fill, x, 384.5)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Region_Drawn_On_A_Chart_Of_The_World_Is_In_Its_Place_Once_Zoomed_In()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: -90, zoom: 2);
+        const double lat = AnnotationRig.Lat, lon = AnnotationRig.Lon, d = 0.0002;
+        double[][] ring = [[lat - d, lon - d], [lat - d, lon + d], [lat + d, lon]];
+        rig.Add("r", ring, hazard: true);
+        rig.Bridge.Settle();
+
+        rig.Jump(lat, lon, 20);
+
+        var (fill, edge) = rig.Regions.Batches("r");
+        var corners = ring.Select(c => rig.Host.Camera.WorldToScreen(Projection.ToWorld(c[0], c[1]))).ToArray();
+        await ScreenAssert.IsAt(rig.Corners(edge)[0], corners[0], 0.1);
+        var filled = rig.Points(fill, TriangleVertex.Floats, TriangleVertex.X);
+        foreach (var corner in corners) await Assert.That(filled.Min(p => (p - corner).Length)).IsLessThan(0.1);
+        await Assert.That(rig.QuadPoints(rig.Regions.Glyphs).Single().X).IsEqualTo(corners[2].X).Within(0.1);
+    }
+
+    [Test]
+    [Arguments(false, null)]
+    [Arguments(true, "s")]
+    public async Task A_Tap_Reaches_As_Far_As_The_Edge_Is_Wide(bool hazard, string? taken)
+    {
+        var rig = new AnnotationRig();
+        var rng = new Random(0xF111);
+        rig.Add("s", rig.Ring([.. Enumerable.Range(0, 400).Select(_ => (200 + 600 * rng.NextDouble(), 100 + 500 * rng.NextDouble()))]),
+            hazard: hazard);
+        rig.Bridge.Settle();
+        var right = rig.Corners(rig.Regions.Batches("s").Edge).MaxBy(c => c.X);
+
+        // Between the reach of a plain edge and that of a hazard's wider one.
+        double beside = HitTester.MouseTolerancePx + (RegionLayer.WidthPx + RegionLayer.HazardWidthPx) / 4;
+
+        await Assert.That(rig.RegionAt(right.X + beside, right.Y)).IsEqualTo(taken);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Part_Disposed_Alone_Asks_For_The_Frame_That_Takes_It_Off(bool preview)
+    {
+        var rig = new AnnotationRig();
+        rig.Add("a", rig.Box(300, 200, 200, 100));
+        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 100);
+        rig.Bridge.Settle();
+        var batch = preview ? rig.Layer.Preview.Circle.Edge : rig.Regions.Batches("a").Fill;
+
+        if (preview) rig.Layer.Preview.Dispose();
+        else rig.Regions.Dispose();
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(batch)).IsFalse();
+    }
+
+    [Test]
     public async Task Disposed_It_Takes_Everything_Off()
     {
         var rig = new AnnotationRig();
@@ -758,9 +987,120 @@ public class RegionLayerTests
         await Assert.That(rig.Bridge.Batches.Count).IsGreaterThan(4);
 
         rig.Layer.Dispose();
+        // To take them off the screen.
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Batches.Values.Where(b => b.Slot is SceneSlot.Regions or SceneSlot.Icons)).IsEmpty();
         await Assert.That(rig.Hit(400, 250).IsHit).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Point_As_Near_To_Two_Rings_Is_Drawn_With_The_First()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 144, zoom: 2);
+        double[][] Between(double west, double east) => [[-10, west], [-10, east], [10, east], [10, west]];
+        rig.Regions.Add(new RegionSpec("two", [Between(-90, -45), Between(45, 90)], 1));
+        rig.Bridge.Settle();
+        rig.Regions.TryGetFocus("two", out long key, out _, out _, out _);
+
+        // An eighth of the world from each, and the first is drawn a world east.
+        await Assert.That(rig.Regions.Drawn(key, new WorldPoint(0.5, 0.5)).X).IsEqualTo(1.5);
+    }
+
+    [Test]
+    public async Task A_Region_Just_Half_The_World_Wide_Is_Drawn_Once()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 1);
+        rig.Regions.Add(new RegionSpec("half", [[[-10, -90], [-10, 0], [-10, 90], [10, 90], [10, -90]]], 1));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.RegionAt(512, 384)).IsEqualTo("half");
+        // Where its copy one world west would be.
+        await Assert.That(rig.RegionAt(20, 384)).IsNull();
+    }
+
+    // The camera just as far from each side of the ring's box as the view is
+    // padded. At zoom 6 that is 0.05859375 of the world, to the bit.
+    [Test]
+    [Arguments(-10, 10, 0.19140625, 0.5)]
+    [Arguments(-10, 10, 0.43359375, 0.5)]
+    [Arguments(-10, 0, 0.3125, 0.44140625)]
+    [Arguments(0, 10, 0.3125, 0.55859375)]
+    public async Task A_Ring_That_Just_Reaches_The_Padded_View_Is_Drawn(double south, double north, double x, double y)
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 6);
+        MoveTo(rig, x, y);
+
+        rig.Regions.Add(new RegionSpec("r", [[[south, -90], [south, -45], [north, -45], [north, -90]]], 1));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Has(rig.Regions.Batches("r").Edge)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(0.3125, 0.5)]
+    [Arguments(0.25, 0.51)]
+    public async Task A_Tap_On_The_North_Or_West_Edge_Of_A_Filled_Ring_Takes_It(double x, double y)
+    {
+        var rig = new AnnotationRig(lat: 0, lon: -67.5, zoom: 6);
+        rig.Regions.Add(new RegionSpec("r", [[[-10, -90], [-10, -45], [0, -45], [0, -90]]], 1));
+        rig.Bridge.Settle();
+        MoveTo(rig, x, y);
+
+        await Assert.That(rig.RegionAt(512, 384)).IsEqualTo("r");
+    }
+
+    // A ring of no area is its edge alone, taken as far off as it reaches.
+    [Test]
+    [Arguments(0.3125, 0.5, 0, -1)]
+    [Arguments(0.3125, 0.5, 0, 1)]
+    [Arguments(0.25, 0.5, -1, 0)]
+    [Arguments(0.375, 0.5, 1, 0)]
+    public async Task A_Tap_Just_The_Reach_Off_An_Edge_Takes_It(double x, double y, int dx, int dy)
+    {
+        var rig = new AnnotationRig(lat: 0, lon: -67.5, zoom: 6);
+        rig.Regions.Add(new RegionSpec("line", [[[0, -90], [0, -45], [0, -67.5]]], 1));
+        rig.Bridge.Settle();
+        double reach = (HitTester.MouseTolerancePx + RegionLayer.WidthPx / 2) / rig.Host.Camera.Scale;
+        MoveTo(rig, x + dx * reach, y + dy * reach);
+
+        await Assert.That(rig.RegionAt(512, 384)).IsEqualTo("line");
+    }
+
+    [Test]
+    public async Task A_Ring_Taken_Off_The_Chart_Is_Not_Hit_Before_It_Is_Drawn_Again()
+    {
+        var rig = new AnnotationRig();
+        rig.Add("r", rig.Box(300, 200, 200, 100));
+        rig.Bridge.Settle();
+        rig.Pan(-3000, 0);
+        rig.Bridge.Settle();
+
+        rig.Pan(3000, 0);
+
+        await Assert.That(rig.RegionAt(400, 250)).IsNull();
+        rig.Bridge.Settle();
+        await Assert.That(rig.RegionAt(400, 250)).IsEqualTo("r");
+    }
+
+    [Test]
+    public async Task A_Wide_Regions_Next_Copy_Is_Not_Hit_Before_It_Is_Drawn()
+    {
+        var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 6);
+        rig.Regions.Add(new RegionSpec("wide", [[[-10, -144], [-10, 0], [-10, 144], [10, 144], [10, 0], [10, -144]]], 1));
+        rig.Bridge.Settle();
+
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(cam.Center.X + 0.75, cam.Center.Y), cam.Zoom), 0);
+
+        await Assert.That(rig.RegionAt(512, 384)).IsNull();
+        rig.Bridge.Settle();
+        await Assert.That(rig.RegionAt(512, 384)).IsEqualTo("wide");
+    }
+
+    private static void MoveTo(AnnotationRig rig, double x, double y)
+    {
+        rig.Host.MoveCamera(static (cam, to) => cam.JumpTo(to, cam.Zoom), new WorldPoint(x, y));
+        rig.Bridge.Settle();
     }
 }

@@ -15,7 +15,7 @@ internal sealed class FakeCurrentsApi : ICurrentsApi
 
     /// <summary>While set, an answer waits for it, or for the caller to give
     /// up.</summary>
-    public TaskCompletionSource? Pending { get; set; }
+    public HeldAnswers? Pending { get; set; }
 
     public List<(GeoBounds Area, DateTime TimeUtc, int MaxPoints)> Calls { get; } = [];
 
@@ -34,7 +34,7 @@ internal sealed class FakeCurrentsApi : ICurrentsApi
         Calls.Add((area, timeUtc, maxPoints));
         if (Pending is { } pending)
         {
-            var answer = pending.Task.WaitAsync(ct);
+            var answer = pending.WaitAsync().WaitAsync(ct);
             // Runs before the wait ends: the last one registered is called first.
             using var _ = ct.Register(() => Cancelled++);
             await answer;

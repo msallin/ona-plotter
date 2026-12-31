@@ -143,6 +143,10 @@ public class RegionRingsTests
         var (lat, lon) = CentroidOf([0, 0], [1, 1], [0, 1], [1.01, 0]);
         await Assert.That(lat).IsBetween(0, 1.01);
         await Assert.That(lon).IsBetween(0, 1);
+        // Its area's centroid is north of the ring: the corners' mean again.
+        (lat, lon) = CentroidOf([0, 0], [0, 10], [10, 0], [10, 11]);
+        await Assert.That(lat).IsEqualTo(5).Within(1e-9);
+        await Assert.That(lon).IsEqualTo(5.25).Within(1e-9);
         // The same tie on its side: far off by its latitude alone.
         (lat, lon) = CentroidOf([0, 0], [1, 1], [1, 0], [0, 1.01]);
         await Assert.That(lat).IsBetween(0, 1);
@@ -164,4 +168,14 @@ public class RegionRingsTests
         await Assert.That(lat).IsEqualTo(-40.999995).Within(1e-9);
         await Assert.That(lon).IsEqualTo(174.000005).Within(1e-9);
     }
+
+    // Rings whose edges cross, so their area centroid lies on a side of the
+    // box round them: still taken, and not the corners' mean.
+    [Test]
+    [Arguments(new double[] { 0, 0, 0, 2, 1, 0, 1, 1 }, 0.0, 1.0)]
+    [Arguments(new double[] { 0, 0, 0, 1, 1, 0, 1, 2 }, 1.0, 1.0)]
+    [Arguments(new double[] { 0, 0, 1, 1, 0, 1, 2, 0 }, 1.0, 0.0)]
+    [Arguments(new double[] { 0, 0, 1, 0, 0, 1, 2, 1 }, 1.0, 1.0)]
+    public async Task A_Centroid_On_The_Box_Of_Its_Ring_Is_Taken(double[] corners, double lat, double lon)
+        => await Assert.That(RegionCentroid.Of([.. corners.Chunk(2)])).IsEqualTo((lat, lon));
 }

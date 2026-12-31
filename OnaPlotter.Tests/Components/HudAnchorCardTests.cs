@@ -125,40 +125,23 @@ public class HudAnchorCardTests
     // ---- Tap-to-adjust ----
 
     [Test]
-    public async Task OnAdjust_NotWired_CardIsNotInteractive()
+    [Arguments(false, "Tap to adjust the alarm radius")]
+    [Arguments(true, "Tap to set the alarm radius")]
+    public async Task OnAdjust_Wired_CardIsTappableAndFires(bool incomplete, string title)
     {
-        // No OnAdjust -> the card has no role=button, no clickable
-        // class. Card stays read-only, which is fine: the helm can
-        // still raise via the Anchor button on the bottom bar.
         using var ctx = new Bunit.BunitContext();
+        int taps = 0;
         var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap()));
-        var card = cut.Find(".anchor-panel");
-        await Assert.That(card.GetAttribute("role")).IsNull();
-        await Assert.That(card.ClassList.Contains("anchor-panel-tappable")).IsFalse();
-    }
+            .Add(x => x.Snapshot, Snap(maxRadius: incomplete ? null : 30, incomplete: incomplete))
+            .Add(x => x.OnAdjust, Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => taps++)));
 
-    [Test]
-    public async Task OnAdjust_Wired_CardIsTappableAndFires()
-    {
-        // OnAdjust wired -> the whole card becomes a button: role,
-        // tappable class, click fires the callback. This is the
-        // dedicated adjust gesture (the bottom-bar Anchor button is
-        // the dedicated raise gesture, kept separate so the helm
-        // doesn't risk a misclick raising the anchor when they
-        // meant to nudge the radius).
-        using var ctx = new Bunit.BunitContext();
-        bool fired = false;
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap())
-            .Add(x => x.OnAdjust, Microsoft.AspNetCore.Components.EventCallback.Factory
-                .Create(this, () => fired = true)));
         var card = cut.Find(".anchor-panel");
         await Assert.That(card.GetAttribute("role")).IsEqualTo("button");
         await Assert.That(card.ClassList.Contains("anchor-panel-tappable")).IsTrue();
-
+        await Assert.That(card.ClassList.Contains("anchor-incomplete")).IsEqualTo(incomplete);
+        await Assert.That(card.GetAttribute("title")).IsEqualTo(title);
         card.Click();
-        await Assert.That(fired).IsTrue();
+        await Assert.That(taps).IsEqualTo(1);
     }
 
     // ---- Bearing ----
@@ -206,22 +189,6 @@ public class HudAnchorCardTests
         await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
     }
 
-    [Test]
-    public async Task Incomplete_IsTappable_FiresOnAdjust()
-    {
-        using var ctx = new Bunit.BunitContext();
-        int taps = 0;
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(maxRadius: null, incomplete: true))
-            .Add(x => x.OnAdjust, Microsoft.AspNetCore.Components.EventCallback.Factory.Create(this, () => taps++)));
-
-        var card = cut.Find(".anchor-panel.anchor-incomplete");
-        await Assert.That(card.GetAttribute("role")).IsEqualTo("button");
-        await Assert.That(card.GetAttribute("title")).IsEqualTo("Tap to set the alarm radius");
-        card.Click();
-        await Assert.That(taps).IsEqualTo(1);
-    }
-
     // - Keyboard -------------------------------------------------------
 
     [Test]
@@ -267,6 +234,7 @@ public class HudAnchorCardTests
         var card = cut.Find(".anchor-panel");
         await Assert.That(card.HasAttribute("tabindex")).IsFalse();
         await Assert.That(card.HasAttribute("role")).IsFalse();
+        await Assert.That(card.ClassList.Contains("anchor-panel-tappable")).IsFalse();
     }
 
     [Test]

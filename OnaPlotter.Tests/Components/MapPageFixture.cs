@@ -240,6 +240,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// its own.</summary>
     public RadarOverlayHost RadarHost => _ctx.Services.GetRequiredService<RadarOverlayHost>();
     public RadarOverlayManager Radar => _ctx.Services.GetRequiredService<RadarOverlayManager>();
+    public MapChromeState Chrome => _ctx.Services.GetRequiredService<MapChromeState>();
     public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
     public IAlarmManager Alarms => _ctx.Services.GetRequiredService<IAlarmManager>();
     public ServerNotificationStore Notifications => _ctx.Services.GetRequiredService<ServerNotificationStore>();

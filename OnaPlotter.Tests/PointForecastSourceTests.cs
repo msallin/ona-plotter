@@ -79,7 +79,7 @@ public class PointForecastSourceTests
     public async Task AnAnswerOnItsWayWhenTheCacheIsCleared_IsNotHeld()
     {
         var (source, api, _) = Create();
-        var pending = api.Pending = new TaskCompletionSource();
+        var pending = api.Pending = new HeldAnswers();
         var asked = source.GetAsync(47.35, 8.55, 36, TimeSpan.FromMinutes(30));
 
         source.ClearCache();

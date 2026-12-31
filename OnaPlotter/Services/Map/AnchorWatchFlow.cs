@@ -260,7 +260,7 @@ public sealed class AnchorWatchFlow
             // only to move the pin, would put that back to Auto's.
             IsAutoPicked = _wasSetOnAuto && (isFirstArm || _drop.IsOwnRadiusActive || _awaitedEcho is not null),
             CanClose = true,
-            Pin = isFirstArm ? ServerPin : null,
+            Pin = ServerPin,
             KnownRadiusMeters = Data.AnchorMaxRadius,
         };
     }
@@ -552,9 +552,8 @@ public sealed class AnchorWatchFlow
     public void Suspend()
     {
         if (Panel is null) return;
-        bool isDueAgain = IsRadiusPanelOpen && Data.AnchorIncomplete;
+        if (IsRadiusPanelOpen) _reopen.Rearm();
         CloseWith(null);
-        if (isDueAgain) _reopen.Rearm();
     }
 
     private void CloseWith(AnchorNotice? notice)

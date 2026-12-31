@@ -24,51 +24,26 @@ public class AnchorRadiusHeuristicTests
         await Assert.That(AnchorRadiusHeuristic.DescribeDepth(depth, UnitSystem.NauticalMetric)).IsEqualTo(expected);
 
     // --- ChainHorizontalProjection -----------------------------------
-    // Taut-rode horizontal reach: sqrt(rode^2 - depth^2), with
-    // conservative fallbacks. Feeds the Auto-radius chain floor.
+    // Taut-rode horizontal reach, the Auto radius' chain floor.
 
     [Test]
-    public async Task ChainProjection_RodeAndDepth_ReturnsPythagoreanLeg()
-    {
-        // 3-4-5: 5 m rode, 3 m depth -> 4 m horizontal. Exact integer
-        // triangle so the assert needs no tolerance.
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(5, 3)).IsEqualTo(4.0);
-        // Realistic anchorage: 40 m rode, 8 m depth.
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(40, 8))
-            .IsEqualTo(Math.Sqrt(40 * 40 - 8 * 8));
-    }
-
-    [Test]
-    public async Task ChainProjection_NullDepth_ReturnsFullRode_Conservative()
-    {
-        // No depth -> assume rode lying flat (max horizontal reach).
-        // Over-estimating the radius is the safe direction.
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(40, null)).IsEqualTo(40.0);
-    }
-
-    [Test]
-    // No usable depth: the conservative full rode, as for a null depth.
+    [Arguments(5.0, 3.0, 4.0)]
+    [Arguments(40.0, 8.0, 39.191835884530846)]
+    // No usable depth: the rode lying flat, as too large a radius is the safe error.
+    [Arguments(40.0, null, 40.0)]
     [Arguments(40.0, 0.0, 40.0)]
     [Arguments(40.0, -5.0, 40.0)]
     [Arguments(40.0, double.NaN, 40.0)]
     [Arguments(40.0, double.PositiveInfinity, 40.0)]
-    // No usable rode: the chain adds nothing, and never feeds NaN onward.
+    // No usable rode, or one no longer than the water is deep: the chain adds nothing.
     [Arguments(0.0, 8.0, 0.0)]
     [Arguments(-10.0, 8.0, 0.0)]
     [Arguments(double.NaN, 8.0, 0.0)]
     [Arguments(double.PositiveInfinity, 8.0, 0.0)]
-    public async Task ChainProjection_UnusableInput(double rode, double depth, double expected) =>
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(rode, depth)).IsEqualTo(expected);
-
-    [Test]
-    public async Task ChainProjection_RodeShorterThanDepth_ReturnsZero()
-    {
-        // Sub-1:1 scope: the rode is effectively vertical, no
-        // meaningful horizontal reach. Boundary rode == depth also
-        // collapses to 0.
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(5, 8)).IsEqualTo(0.0);
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(8, 8)).IsEqualTo(0.0);
-    }
+    [Arguments(5.0, 8.0, 0.0)]
+    [Arguments(8.0, 8.0, 0.0)]
+    public async Task ChainProjection(double rode, double? depth, double expected) =>
+        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(rode, depth)).IsEqualTo(expected).Within(1e-9);
 
     [Test]
     public async Task ChainProjection_AlwaysLessThanOrEqualRode()

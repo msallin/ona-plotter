@@ -76,7 +76,6 @@ internal sealed class DriftFigures : ILabelSource, IFrameStage, IWakeSource, IDi
     {
         if (ReferenceEquals(unit, _unit)) return;
         _unit = unit;
-        _texts.Clear();
         if (_arrows.Count > 0) Offer();
     }
 

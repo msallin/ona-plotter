@@ -99,6 +99,19 @@ public class SignalkTideForecastSeederTests
     }
 
     [Test]
+    [Arguments("\"low\": true", true)]
+    [Arguments("\"low\": true, \"label\": \"High\"", true)]
+    [Arguments("\"low\": null, \"label\": \"Low\"", true)]
+    [Arguments("\"low\": \"yes\", \"label\": \"Low\"", true)]
+    [Arguments("\"low\": false, \"label\": \"Low\"", false)]
+    public async Task Parse_TheLowFlagCounts_AndElseTheLabel(string fields, bool low)
+    {
+        var f = Parse($$"""{"extremes":[{"time":"2025-03-29T00:45:00Z","level":0.0,{{fields}}}]}""")!;
+
+        await Assert.That(f.Extremes[0].IsLow).IsEqualTo(low);
+    }
+
+    [Test]
     [Arguments("{}")]
     [Arguments("""{"extremes": []}""")]
     [Arguments("""{"extremes": {}}""")]
@@ -263,10 +276,10 @@ public class SignalkTideForecastSeederTests
     /// tide plugin and returns the minutes at which it asked.</summary>
     private static async Task<List<int>> AskedAt(int minutes, Func<int, HttpStatusCode> answer,
         TimerAwareFakeTimeProvider? clock = null, Action<int>? before = null,
-        ILogger<SignalkTideForecastSeeder>? log = null)
+        ILogger<SignalkTideForecastSeeder>? log = null, NavigationData? data = null)
     {
         clock ??= new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
-        var data = new NavigationData(TestClock.New());
+        data ??= new NavigationData(TestClock.New());
         data.Apply("environment.tide.heightNow", DeltaValue.FromNumber(1.0));
         var asked = new List<int>();
         int minute = 0;
@@ -318,6 +331,19 @@ public class SignalkTideForecastSeederTests
         var asked = await AskedAt(31, _ => status);
 
         await Assert.That(asked).IsEquivalentTo(new[] { 0, 30 });
+    }
+
+    [Test]
+    public async Task Run_AnotherStation_IsFetchedAtOnce()
+    {
+        var data = new NavigationData(TestClock.New());
+
+        var asked = await AskedAt(3, _ => HttpStatusCode.OK, before: minute =>
+        {
+            if (minute == 2) data.ApplyString("environment.tide.stationName", "Kiel");
+        }, data: data);
+
+        await Assert.That(asked).IsEquivalentTo(new[] { 0, 2 });
     }
 
     [Test]

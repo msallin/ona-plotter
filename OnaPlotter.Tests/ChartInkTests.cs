@@ -4,6 +4,7 @@ using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Layers.Ais;
 using OnaPlotter.Engine.Layers.Anchor;
 using OnaPlotter.Engine.Layers.Editing;
+using OnaPlotter.Engine.Layers.Forecast;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Layers.Radar;
 using OnaPlotter.Engine.Layers.Regions;
@@ -256,6 +257,20 @@ public class ChartInkTests
                 double onHalo = Contrast(Color(tokens, figure), Over(Color(tokens, halo), 1, ground));
                 await Assert.That(Math.Max(ink, onHalo)).IsGreaterThanOrEqualTo(3).Because($"{figure} on {name}");
             }
+        }
+    }
+
+    [Test]
+    [Arguments("light")]
+    [Arguments("high-contrast")]
+    [Arguments("dark")]
+    public async Task The_Wind_And_Current_Figures_Ask_For_Inks_The_Theme_Has(string theme)
+    {
+        var tokens = Tokens(theme);
+        foreach (IFlowLook look in new IFlowLook[] { WindBarbs.Look, CurrentArrows.Look })
+        {
+            foreach (string asked in new[] { look.InkToken, look.HaloToken })
+                await Assert.That(tokens.ContainsKey(asked.Split("var(")[^1].Split(',')[0])).IsTrue().Because($"'{asked}'");
         }
     }
 

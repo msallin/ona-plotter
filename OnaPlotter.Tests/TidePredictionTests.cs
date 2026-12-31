@@ -4,7 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins <see cref="TidePrediction"/>: which lows fall in the look-ahead,
+/// <see cref="TidePrediction"/>: which lows fall in the look-ahead,
 /// when the tides-resource forecast may be used against the delta-path
 /// heights (the datum check), and the station-distance flag and labels.
 /// </summary>
@@ -90,16 +90,6 @@ public class TidePredictionTests
     }
 
     [Test]
-    public async Task PublishedLowPassed_ForecastNotUsed()
-    {
-        // The plugin stopped updating (timeLow an hour past): heightNow is
-        // frozen too, so the forecast's lows can't be judged against it.
-        var f = Forecast(Low(-1, 0.3), Low(11.4, 0.0));
-        var lows = TidePrediction.LowWatersAhead(0.3, Now.AddHours(-1), f, Now, 24);
-        await Assert.That(lows).IsEmpty();
-    }
-
-    [Test]
     public async Task TwoUnequalLows_LowestIsTheLowerOne()
     {
         var lowest = TidePrediction.LowestLowWater(0.3, Now.AddHours(3), UnequalLows, Now, 24);
@@ -127,10 +117,6 @@ public class TidePredictionTests
     }
 
     [Test]
-    public async Task APublishedLowAtTheEndOfTheWindow_IsIn() =>
-        await Assert.That(TidePrediction.LowWatersAhead(0.3, Now.AddHours(24), null, Now, 24).Count).IsEqualTo(1);
-
-    [Test]
     public async Task AForecastLowBeforeThePublishedOne_ComesFirst()
     {
         var lows = TidePrediction.LowWatersAhead(0.0, Now.AddHours(15.4), UnequalLows, Now, 24);
@@ -148,65 +134,49 @@ public class TidePredictionTests
     }
 
     [Test]
-    public async Task NoForecast_NextLowFromDeltaPaths()
-    {
-        var lowest = TidePrediction.LowestLowWater(0.3, Now.AddHours(3), null, Now, 24);
-
-        await Assert.That(lowest).IsEqualTo(new LowWater(0.3, Now.AddHours(3)));
-    }
-
-    [Test]
-    [Arguments(-1.0)]
-    [Arguments(0.0)]
-    [Arguments(24.01)]
-    public async Task NoForecast_NextLowOutsideWindow_Null(double hours)
+    [Arguments(-1.0, false)]
+    [Arguments(0.0, false)]
+    [Arguments(3.0, true)]
+    [Arguments(24.0, true)]
+    [Arguments(24.01, false)]
+    public async Task NoForecast_ThePublishedLowCountsWhileItIsInTheWindow(double hours, bool counts)
     {
         var lows = TidePrediction.LowWatersAhead(0.3, Now.AddHours(hours), null, Now, 24);
-        await Assert.That(lows).IsEmpty();
+
+        LowWater[] expected = counts ? [new(0.3, Now.AddHours(hours))] : [];
+        await Assert.That(lows).IsEquivalentTo(expected);
+    }
+
+    public static IEnumerable<Func<TideForecast>> ForecastsWithoutThePublishedLow() =>
+    [
+        // Another datum (say NAP on the delta paths, chart datum in the resource): same
+        // times, a metre apart, which would invent a metre of extra drop.
+        () => Forecast(Low(3, 1.3), Low(15.4, 1.0)),
+        // Another station's, held until the refetch lands.
+        () => Forecast(Low(5, 0.3), Low(17.4, 0.0)),
+    ];
+
+    [Test]
+    [MethodDataSource(nameof(ForecastsWithoutThePublishedLow))]
+    public async Task AForecastWithoutThePublishedLow_IsIgnored(TideForecast forecast)
+    {
+        var lows = TidePrediction.LowWatersAhead(0.3, Now.AddHours(3), forecast, Now, 24);
+
+        await Assert.That(lows).IsEquivalentTo([new LowWater(0.3, Now.AddHours(3))]);
     }
 
     [Test]
-    public async Task ForecastInAnotherDatum_Ignored()
+    [Arguments(0.3, 15.0, 0.399, true)]  // both tolerances at the limit
+    [Arguments(0.3, -15.0, 0.201, true)]
+    [Arguments(0.3, 15.5, 0.3, false)]   // too far apart in time
+    [Arguments(0.3, 0.0, 0.41, false)]   // too far apart in level
+    [Arguments(0.3, 0.0, 0.4, true)]     // exactly 0.1 m: 0.4 - 0.3 is 0.10000000000000003
+    [Arguments(TidePrediction.MatchLevelToleranceMeters + 1e-9, 0.0, 0.0, true)] // and the slack for that
+    public async Task ContainsLow_Tolerances(double forecastLevel, double minutesOff, double level, bool expected)
     {
-        // signalk-tides-api with a measured provider on the delta paths
-        // (e.g. NAP heights) and harmonic predictions above chart datum
-        // in the resource: same times, levels a metre apart. Using the
-        // resource would invent a metre of extra drop.
-        var shifted = Forecast(Low(3, 1.3), Low(15.4, 1.0));
-        var lows = TidePrediction.LowWatersAhead(0.3, Now.AddHours(3), shifted, Now, 24);
-
-        await Assert.That(lows.Count).IsEqualTo(1);
-        await Assert.That(lows[0]).IsEqualTo(new LowWater(0.3, Now.AddHours(3)));
-    }
-
-    [Test]
-    public async Task ForecastFromAnotherStation_Ignored()
-    {
-        // Station changed and the refetch hasn't landed: the held forecast
-        // has no low near the published one.
-        var other = Forecast(Low(5, 0.3), Low(17.4, 0.0));
-        var lowest = TidePrediction.LowestLowWater(0.3, Now.AddHours(3), other, Now, 24);
-        await Assert.That(lowest).IsEqualTo(new LowWater(0.3, Now.AddHours(3)));
-    }
-
-    [Test]
-    [Arguments(15.0, 0.099, true)]  // both tolerances at the limit
-    [Arguments(-15.0, -0.099, true)]
-    [Arguments(15.5, 0.0, false)]   // too far apart in time
-    [Arguments(0.0, 0.11, false)]   // too far apart in level
-    [Arguments(0.0, 0.1, true)]     // exactly 0.1 m: 0.4 - 0.3 is 0.10000000000000003
-    public async Task ContainsLow_Tolerances(double minutesOff, double levelOff, bool expected)
-    {
-        var f = Forecast(Low(3, 0.3));
-        bool match = TidePrediction.ContainsLow(f, 0.3 + levelOff, Now.AddHours(3).AddMinutes(minutesOff));
+        var f = Forecast(Low(3, forecastLevel));
+        bool match = TidePrediction.ContainsLow(f, level, Now.AddHours(3).AddMinutes(minutesOff));
         await Assert.That(match).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task ContainsLow_AtTheToleranceAndItsRoundingSlack()
-    {
-        var f = Forecast(Low(3, TidePrediction.MatchLevelToleranceMeters + 1e-9));
-        await Assert.That(TidePrediction.ContainsLow(f, 0, Now.AddHours(3))).IsTrue();
     }
 
     [Test]

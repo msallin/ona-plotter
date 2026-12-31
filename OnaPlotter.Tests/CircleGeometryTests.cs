@@ -2,12 +2,7 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
-/// <summary>
-/// Boundary coverage for <see cref="CircleGeometry.BuildRing"/>. The
-/// happy path (mid-latitude, 500 m, 32 vertices) is pinned by
-/// RegionApiTests; this suite covers pole safety, vertex-count
-/// validation, southern hemisphere, and zero/negative radius.
-/// </summary>
+/// <summary>The ring <see cref="CircleGeometry.BuildRing"/> draws for a circle.</summary>
 public class CircleGeometryTests
 {
     private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
@@ -36,14 +31,17 @@ public class CircleGeometryTests
     }
 
     [Test]
-    public async Task SouthernHemisphere_StillCloses()
+    [Arguments(0.0, 0.0, 1000.0, 64)]
+    [Arguments(47.4, 8.5, 500.0, 32)]
+    [Arguments(-47.4, 8.5, 500.0, 32)]
+    public async Task ARing_IsClosed_AndEveryVertexIsTheRadiusOff(double lat, double lon, double radius, int vertices)
     {
-        // Sanity at -47.4°: the sign of dLat shouldn't flip the close
-        // logic. The first vertex must equal the last, regardless of
-        // hemisphere.
-        var ring = CircleGeometry.BuildRing(-47.4, 8.5, 500, 32);
-        await Assert.That(ring[0][0]).IsEqualTo(ring[^1][0]);
-        await Assert.That(ring[0][1]).IsEqualTo(ring[^1][1]);
+        var ring = CircleGeometry.BuildRing(lat, lon, radius, vertices);
+
+        await Assert.That(ring.Length).IsEqualTo(vertices + 1);
+        await Assert.That((ring[^1][0], ring[^1][1])).IsEqualTo((ring[0][0], ring[0][1]));
+        foreach (var v in ring) // [lon, lat]
+            await Assert.That(Math.Abs(HaversineMeters(lat, lon, v[1], v[0]) - radius)).IsLessThan(radius * 0.01);
     }
 
     [Test]
@@ -59,8 +57,7 @@ public class CircleGeometryTests
     [Test]
     public async Task ZeroRadius_AllVerticesEqualCentre()
     {
-        // Degenerate but defined: a 0 m circle is a single point. All
-        // vertices should sit on the centre, the ring still closes.
+        // A single point, and still a ring.
         var ring = CircleGeometry.BuildRing(47.4, 8.5, 0, 32);
         await Assert.That(ring.Length).IsEqualTo(33);
         foreach (var v in ring)
@@ -81,33 +78,12 @@ public class CircleGeometryTests
     }
 
     [Test]
-    public async Task EquatorialRing_RadiusToleranceWithinOnePercent()
-    {
-        // Equator is the "easy" latitude (cos=1, no projection
-        // distortion). Every vertex should be within 1 % of the
-        // requested radius.
-        const double radius = 1000;
-        var ring = CircleGeometry.BuildRing(0.0, 0.0, radius, 64);
-        foreach (var v in ring)
-        {
-            double meters = HaversineMeters(0.0, 0.0, v[1], v[0]);
-            double err = Math.Abs(meters - radius) / radius;
-            await Assert.That(err < 0.01).IsTrue();
-        }
-    }
-
-    [Test]
     public async Task ThreeVertices_MakeARing() =>
         await Assert.That(CircleGeometry.BuildRing(47.4, 8.5, 500, 3).Length).IsEqualTo(4);
 
     [Test]
     public async Task GeoJsonOrder_LonComesFirst()
     {
-        // GeoJSON order is [lon, lat]; the existing RegionApi pipeline
-        // assumes this, so a vertex flip would corrupt every emitted
-        // circle region. Pin by checking that a small radius keeps the
-        // vertex's longitude near 0 and its latitude swings near the
-        // centre lat.
         var ring = CircleGeometry.BuildRing(47.4, 8.5, 100, 4);
         // Vertex 0 (angle 0): pure-north offset, lon ~= 8.5.
         await Assert.That(Math.Abs(ring[0][0] - 8.5) < 0.001).IsTrue();

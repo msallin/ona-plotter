@@ -53,7 +53,6 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
         _host = host;
         _look = look;
         _order = order;
-        _copies.Clear();
         Batch = host.Scene.Create(SceneSlot.Forecast, BatchKind.TexturedQuads);
         _colors = new ThemeColors(host, Recolour, look.InkToken, look.HaloToken);
         host.AddStage(FramePhase.Layers, this);

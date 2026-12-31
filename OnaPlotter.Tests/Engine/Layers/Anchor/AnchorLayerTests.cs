@@ -489,6 +489,120 @@ public class AnchorLayerTests
     }
 
     [Test]
+    public async Task A_Boat_Outside_Is_Red_From_The_Drop_On()
+    {
+        var rig = new Rig();
+        rig.Boat(560, 420);
+
+        rig.Drop(500, 380, radius: 20);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
+    }
+
+    [Test]
+    public async Task A_Trail_Older_Than_Its_Window_Goes_And_The_Next_One_Starts_Where_The_Boat_Is()
+    {
+        var rig = new Rig();
+        rig.Boat(560, 420);
+        rig.Drop(500, 380);
+        rig.Swing(30);
+        rig.Bridge.Settle();
+        await Assert.That(rig.HasTrail).IsTrue();
+
+        // A fix like the last one drops what is too old.
+        rig.Clock.Advance(TimeSpan.FromMinutes(SwingTrail.WindowMinutes + 1));
+        rig.Layer.SetBoatPosition(rig.At(562, 422).Lat, rig.At(562, 422).Lon);
+        rig.Bridge.Settle();
+        await Assert.That(rig.HasTrail).IsFalse();
+
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        rig.Boat(580, 420);
+        rig.Bridge.Settle();
+        await IsAt(rig.LineStart(rig.Trail), 562, 422);
+        await IsAt(rig.LineEnd(rig.Trail), 580, 420);
+        await Assert.That(rig.Records(rig.Trail).Length).IsEqualTo(LineRecord.Floats);
+    }
+
+    [Test]
+    public async Task A_Lying_Boats_Old_Trail_Still_Ages_Away()
+    {
+        var rig = new Rig();
+        rig.Boat(560, 420);
+        rig.Drop(500, 380);
+        rig.Swing(30);
+        rig.Bridge.Settle();
+
+        rig.Clock.Advance(TimeSpan.FromMinutes(SwingTrail.WindowMinutes + 1));
+        rig.Boat(560 + 2, 420 + 2);
+        rig.Bridge.Settle();
+        await Assert.That(rig.HasTrail).IsFalse();
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        rig.Boat(562, 422);
+
+        // The same fix again is a sample of its own, to be drawn.
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    [Test]
+    // The oldest fix left is the first one that was not drawn, or a later one.
+    [Arguments(10)]
+    [Arguments(300)]
+    public async Task Fixes_That_Pass_Undrawn_For_Longer_Than_The_Window_Are_Drawn_Whole(int beyondSeconds)
+    {
+        var rig = new Rig();
+        rig.Boat(560, 420);
+        rig.Drop(500, 380);
+        rig.Swing(30);
+        rig.Bridge.Settle();
+
+        // A hidden page: fixes, and no frame.
+        rig.Swing(SwingTrail.WindowMinutes * 60 + beyondSeconds, x: 600);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.LineStart(rig.Trail).X).IsGreaterThan(590);
+    }
+
+    [Test]
+    public async Task The_Dashes_Run_On_While_The_Oldest_Points_Go()
+    {
+        var rig = new Rig();
+        rig.Boat(560, 420);
+        rig.Drop(500, 380);
+        for (int s = 0; s < (SwingTrail.WindowMinutes + 2) * 60; s += 10)
+        {
+            rig.Clock.Advance(TimeSpan.FromSeconds(10));
+            rig.Boat(560 + s / 10 % 9, 420 + s / 10 % 5);
+            if (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+        }
+
+        await Assert.That(rig.Layer.Trail.First).IsGreaterThan(0L);
+        var oldest = rig.Layer.Trail.First;
+        rig.F.Trail.Batch.TryGetChunk(oldest / TrailLines.RecordsPerChunk, out var chunk);
+        await Assert.That(rig.LineField(chunk, LineRecord.Length)).IsGreaterThan(0);
+    }
+
+    [Test]
+    // West of the new place, over the antimeridian from it.
+    [Arguments(0, 170, -170, -1)]
+    // East of it, once in the copy the other side of the camera.
+    [Arguments(-180, 72, -90, 1)]
+    public async Task A_Watch_Moved_Half_A_World_Keeps_Its_Trail_Beside_It(double camera, double from, double to, int side)
+    {
+        var rig = new Rig(lat: 0, lon: camera, zoom: 2);
+        rig.Layer.SetAnchor(0, from, 40, false);
+        rig.Layer.SetBoatPosition(0, from - 1);
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        rig.Layer.SetBoatPosition(0, from - 2);
+        rig.Bridge.Settle();
+
+        rig.Layer.SetAnchorPosition(0, to);
+        rig.Bridge.Settle();
+
+        await Assert.That(Math.Sign(rig.LineStart(rig.Trail).X - rig.QuadAt(rig.F.Pin).X)).IsEqualTo(side);
+    }
+
+    [Test]
     public async Task A_Fix_Writes_Only_The_Trails_Last_Chunk_And_A_Drag_Does_Not_Touch_It()
     {
         var rig = new Rig();
@@ -657,6 +771,9 @@ public class AnchorLayerTests
         await Assert.That(rig.LineField(rig.F.Ring.Edge, LineRecord.Dash)).IsEqualTo(AnchorLook.PreviewRingDashPx);
         await Assert.That(rig.LineField(rig.F.Ring.Edge, LineRecord.Gap)).IsEqualTo(AnchorLook.PreviewRingGapPx);
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(rig.Px(45)).Within(0.01);
+        // Which the label keeps clear of: the pin with its edge.
+        await Assert.That(((ILabelSource)rig.Layer).LabelCandidates[0].SymbolSizePx)
+            .IsEqualTo(AnchorLook.PinDiameterPx + AnchorLook.IncompletePinStrokePx);
         await Assert.That(rig.Placed.Single().Text).IsEqualTo(AnchorLook.IncompleteText);
 
         rig.Layer.UpdateAnchorRadius(30);
@@ -817,6 +934,12 @@ public class AnchorLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.Records(rig.F.Handle).Length).IsEqualTo(3 * QuadRecord.Floats);
         await IsAt(rig.QuadAt(rig.F.Handle), 500, 380);
+        // From below: a shadow past the handle's size, the disc within it
+        // and the dot.
+        double shadow = rig.SpriteOf(rig.F.Handle, 0).Size, disc = rig.SpriteOf(rig.F.Handle, 1).Size;
+        await Assert.That(shadow).IsGreaterThan(AnchorLook.HandleDiameterPx);
+        await Assert.That(disc).IsLessThan(AnchorLook.HandleDiameterPx);
+        await Assert.That(rig.SpriteOf(rig.F.Handle, 2).Size).IsLessThan(disc);
         // Nothing dragged yet: a Set sends no position.
         await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
 
@@ -913,6 +1036,17 @@ public class AnchorLayerTests
 
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(zoom);
         await IsAt(rig.QuadAt(rig.F.Pin), 520, 380);
+
+        // Nor does one that taps the handle: the first finger keeps it.
+        rig.Bridge.Pointer(PointerEventType.Up, 8, 200, 200, buttons: 0, atMs: 4);
+        rig.Bridge.Frame();
+        rig.Bridge.Pointer(PointerEventType.Down, 9, 520, 380, atMs: 400);
+        rig.Bridge.Frame();
+        rig.Bridge.Pointer(PointerEventType.Up, 9, 520, 380, buttons: 0, atMs: 40);
+        rig.Bridge.Frame();
+        rig.Bridge.Pointer(PointerEventType.Move, 7, 540, 380, atMs: 4);
+        rig.Bridge.Frame();
+        await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         rig.Host.OnCancelInput(rig.Bridge.Clock);
     }
 
@@ -1074,6 +1208,11 @@ public class AnchorLayerTests
 
         await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         await Assert.That(rig.Layer.Position.Lat).IsEqualTo(read.Lat).Within(1e-12);
+        // Nor does move mode on and off again, with nothing dragged.
+        rig.Layer.SetAnchorMoveMode(true);
+        rig.Layer.SetAnchorMoveMode(false);
+        rig.Bridge.Frame();
+        await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         if (echoLate) rig.Layer.SetAnchorPosition(read.Lat, read.Lon);
         rig.Bridge.Frame();
         await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
@@ -1140,7 +1279,36 @@ public class AnchorLayerTests
         var moved = session.Layers.Anchor.GetAnchorMovedLatLng()!.Value;
         var want = Projection.ToLatLon(host.Camera.ScreenToWorld(new ScreenPoint(pin.X + 60, pin.Y)));
         await Assert.That(moved.Lon).IsEqualTo(want.Lon).Within(1e-9);
+
+        // Another marker, away from the handle, does not take the anchor.
+        session.Layers.Anchor.SetAnchorMoveMode(false);
+        session.Layers.Anchor.SetAnchorMoveMode(true);
+        var (lat, lon) = Projection.ToLatLon(host.Camera.ScreenToWorld(new ScreenPoint(pin.X - 200, pin.Y)));
+        session.Layers.Waypoints.AddWaypointMarker("buoy", lat, lon, "Buoy", null, false, false);
+        for (int i = 0; i < 20; i++) bridge.StrayFrame();
+        bridge.Pointer(PointerEventType.Down, 8, pin.X - 200, pin.Y, atMs: 1000);
+        bridge.Frame();
+        bridge.Pointer(PointerEventType.Move, 8, pin.X - 150, pin.Y, atMs: 4);
+        bridge.Frame();
+        await Assert.That(session.Layers.Anchor.GetAnchorMovedLatLng()).IsNull();
         session.Dispose();
+    }
+
+    [Test]
+    public async Task A_Press_Right_After_Move_Mode_Went_Off_Does_Not_Take_The_Anchor()
+    {
+        var rig = new Rig();
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
+        rig.Bridge.Settle();
+
+        var center = rig.Host.Camera.Center;
+        rig.Layer.SetAnchorMoveMode(false);
+        rig.DragFrom(500, 380, 60, 0);
+
+        // The chart is panned instead, and the pin with it.
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
+        await Assert.That(rig.Host.Camera.Center.X).IsLessThan(center.X);
     }
 
     [Test]
@@ -1155,6 +1323,12 @@ public class AnchorLayerTests
         await Assert.That(rig.Host.HitTest(new ScreenPoint(510, 380), PointerKind.Touch).Target.Batch).IsEqualTo(rig.F.Handle);
 
         rig.Layer.SetAnchorMoveMode(false);
+        await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 380), PointerKind.Touch).IsHit).IsFalse();
+
+        // The handle of the watch that is gone says nothing about the next.
+        rig.Layer.ClearAnchor();
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 380), PointerKind.Touch).IsHit).IsFalse();
     }
 
@@ -1326,6 +1500,7 @@ public class AnchorLayerTests
         rig.Drop(500, 380, radius: 20);
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
         rig.Boat(570, 430);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
 
@@ -1333,6 +1508,8 @@ public class AnchorLayerTests
         var nightDrag = new Rgba(200, 20, 20, 255);
         rig.Bridge.Colors[AnchorLook.OkToken] = nightOk.Packed;
         rig.Bridge.Colors[AnchorLook.DragToken] = nightDrag.Packed;
+        var nightAmber = new Rgba(120, 80, 0, 255);
+        rig.Bridge.Colors[AnchorLook.AmberToken] = nightAmber.Packed;
         rig.Host.Theme.Refresh();
         rig.Run();
 
@@ -1340,6 +1517,7 @@ public class AnchorLayerTests
         await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(nightOk);
         await Assert.That(rig.LineColor(rig.F.Line)).IsEqualTo(nightOk.WithOpacity(AnchorLook.LineOpacity));
         await Assert.That(rig.LineColor(rig.Trail)).IsEqualTo(nightOk.WithOpacity(AnchorLook.TrailOpacity));
+        await Assert.That(rig.SpriteOf(rig.F.Handle, 1).Stroked).IsEqualTo(nightAmber);
     }
 
     [Test]
@@ -1511,6 +1689,8 @@ public class AnchorLayerTests
         rig.DragFrom(500, 380, 30, 0, lift: false);
 
         rig.Layer.Dispose();
+        // To take the watch off the screen.
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Pointer(PointerEventType.Move, 7, 600, 380, atMs: 4);
         rig.Bridge.Frame();
         rig.Host.OnCancelInput(rig.Bridge.Clock);
@@ -1519,5 +1699,78 @@ public class AnchorLayerTests
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Host.Labels!.SourceCount).IsEqualTo(0);
         await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 380), PointerKind.Touch).IsHit).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Trail_Follows_The_Anchor_Into_The_Copy_Half_A_World_Away()
+    {
+        var rig = new Rig(lat: 0, lon: 0, zoom: 2);
+        rig.Layer.SetAnchor(0, -90, 40, false);
+        rig.Layer.SetBoatPosition(0, -90.01);
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        rig.Layer.SetBoatPosition(0, -90.02);
+        rig.Bridge.Settle();
+        await Assert.That(rig.LineStart(rig.Trail).X).IsLessThan(512.0);
+
+        rig.Layer.SetAnchorPosition(0, 90);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.LineStart(rig.Trail).X).IsGreaterThan(1024.0);
+    }
+
+    [Test]
+    public async Task A_Boat_Just_The_Radius_Away_Is_Inside_The_Circle()
+    {
+        var rig = new Rig();
+        rig.Drop(500, 380, radius: 1);
+        rig.Boat(560, 420);
+        rig.Bridge.Settle();
+        await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
+
+        var (lat, lon) = rig.At(560, 420);
+        var anchor = rig.Layer.Position;
+        rig.Layer.UpdateAnchorRadius(GeoMath.HaversineMeters(lat, lon, anchor.Lat, anchor.Lon));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok);
+    }
+
+    [Test]
+    public async Task The_Dashes_Of_A_Full_Trail_Start_At_Its_Oldest_Point()
+    {
+        var rig = new Rig();
+        rig.Drop(500, 380);
+        for (int i = 0; i < SwingTrail.Capacity; i++)
+        {
+            rig.Boat(500 + i % 2 * 40, 400);
+            rig.Clock.Advance(TimeSpan.FromSeconds(SwingTrail.SampleSeconds));
+        }
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Layer.Trail.Count).IsEqualTo(SwingTrail.Capacity);
+        await Assert.That(rig.LineField(rig.Trail, LineRecord.Length)).IsEqualTo(0f);
+    }
+
+    [Test]
+    public async Task The_Dashes_Are_Not_Restarted_At_Just_The_Restart_Length()
+    {
+        // From the antimeridian, where the world starts, so the second point
+        // lies exactly the restart length along the trail.
+        double second = -180 + 360 * (double)LineRecord.LengthRestartWorld;
+        await Assert.That(Projection.ToWorld(0, second).X).IsEqualTo((double)LineRecord.LengthRestartWorld);
+        var rig = new Rig(lat: 0, lon: -179.99);
+        rig.Layer.SetAnchor(0, -179.999, 40, false);
+        rig.Layer.SetBoatPosition(0, -180);
+        rig.Clock.Advance(TimeSpan.FromSeconds(10));
+        rig.Layer.SetBoatPosition(0, second);
+        rig.Bridge.Settle();
+
+        // The first point grows older than the window.
+        rig.Clock.Advance(TimeSpan.FromMinutes(SwingTrail.WindowMinutes) - TimeSpan.FromSeconds(9));
+        rig.Layer.SetBoatPosition(0, -179.99);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Layer.Trail.First).IsEqualTo(1L);
+        await Assert.That(rig.LineField(rig.Trail, LineRecord.Length)).IsEqualTo(LineRecord.LengthRestartWorld);
     }
 }

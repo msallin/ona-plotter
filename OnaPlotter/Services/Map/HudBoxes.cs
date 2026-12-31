@@ -47,9 +47,7 @@ public sealed class HudBoxes
         if (resized || !FreeArea.IsFree(measured, Covered) || Area(_largest) >= BetterBy * Area(Covered)) Covered = _largest;
     }
 
-    /// <summary>Whether the free part can grow where it is
-    /// (<see cref="Settle"/>).</summary>
-    public bool CanSettle => _largest != Covered
+    private bool CanSettle => _largest != Covered
         && _largest.Left <= Covered.Left && _largest.Top <= Covered.Top
         && _largest.Right <= Covered.Right && _largest.Bottom <= Covered.Bottom;
 

@@ -203,6 +203,110 @@ public class RouteForecastServiceTests
         await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
     }
 
+    private const string Other = "/resources/routes/r2";
+
+    [Test]
+    public async Task AnotherRouteThatCannotBeRead_IsNotPlannedOnTheLastOnesPoints()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+        rig.Routes.CoordsByHref[Other] = null;
+        Activate(rig.Client, 1, Other);
+
+        await rig.Tick();
+        await Assert.That(rig.Service.Legs).IsEmpty();
+
+        // Nor while it waits to ask again.
+        rig.Time.Advance(TimeSpan.FromSeconds(10));
+        await rig.Tick();
+        await Assert.That(rig.Service.Legs).IsEmpty();
+
+        rig.Routes.CoordsByHref[Other] = Coords;
+        rig.Time.Advance(RouteForecastService.CoordinatesRetry - TimeSpan.FromSeconds(10));
+        await rig.Tick();
+        await Assert.That(rig.Service.Legs.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task CancelledWhileAnotherRouteIsRead_ItIsNotPlannedOnTheLastOnesPoints()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+        rig.Routes.CoordsByHref[Other] = Coords;
+        Activate(rig.Client, 1, Other);
+        using var cts = new CancellationTokenSource();
+        rig.Routes.GeometryHook = () => cts.CancelAsync();
+
+        await rig.Service.TickAsync(mayFetch: true, cts.Token);
+
+        await Assert.That(rig.Service.Href).IsEqualTo(Href);
+    }
+
+    [Test]
+    public async Task APointPastTheEndOfTheRoute_HasNoLegs()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+
+        rig.Client.Data.Apply("navigation.course.activeRoute.pointIndex", Coords.Length);
+        await rig.Tick();
+
+        await Assert.That(rig.Service.Legs).IsEmpty();
+    }
+
+    [Test]
+    public async Task ADroppedForecast_IsNeitherReversedNorOffline()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1, reverse: true);
+        await rig.Tick(mayFetch: false);
+        await Assert.That(rig.Service.Reverse).IsTrue();
+
+        rig.Service.RouteChanged("r1");
+
+        await Assert.That((rig.Service.Reverse, rig.Service.OfflineSinceFetchUtc)).IsEqualTo((false, (DateTime?)null));
+    }
+
+    [Test]
+    public async Task AfterAClear_TheNextPlanIsNotShownAsOfflineWhileItIsFetched()
+    {
+        var rig = Create();
+        Activate(rig.Client, 1);
+        await rig.Tick();
+        await rig.Tick(mayFetch: false);
+        rig.Time.Advance(RouteForecastService.ReplanInterval);
+        await rig.Tick(mayFetch: false);
+        await Assert.That(rig.Service.OfflineSinceFetchUtc).IsNotNull();
+        rig.Service.Clear();
+        List<DateTime?> shown = [];
+        rig.Service.Changed += () => shown.Add(rig.Service.OfflineSinceFetchUtc);
+
+        await rig.Tick();
+
+        await Assert.That(shown).IsNotEmpty();
+        await Assert.That(shown.All(since => since is null)).IsTrue();
+    }
+
+    [Test]
+    public async Task TheSamePlanAgain_TellsNobody()
+    {
+        // Without a speed there is no ETA that moves on with the clock.
+        var rig = Create(speedMs: null);
+        rig.Client.Data.ApplyPosition(53.95, 11.0);
+        Activate(rig.Client, 1);
+        await rig.Tick(mayFetch: false);
+        int raised = rig.Raised;
+
+        rig.Time.Advance(RouteForecastService.ReplanInterval);
+        rig.Client.Data.ApplyPosition(53.95, 11.0);
+        await rig.Tick(mayFetch: false);
+
+        await Assert.That(rig.Raised).IsEqualTo(raised);
+    }
+
     [Test]
     [Arguments(true)]  // the provider fails
     [Arguments(false)] // known to fail: not asked
@@ -287,7 +391,7 @@ public class RouteForecastServiceTests
     {
         var rig = Create();
         Activate(rig.Client, 1);
-        var pending = rig.Weather.Pending = new TaskCompletionSource();
+        var pending = rig.Weather.Pending = new HeldAnswers();
 
         var tick = rig.Tick();
 
@@ -399,6 +503,7 @@ public class RouteForecastServiceTests
         RouteWaypointEta At(double hours) => new(0, 0, 0, now.AddHours(hours));
 
         await Assert.That(RouteForecastService.CountFor([At(3)], now)).IsEqualTo(36);
+        await Assert.That(RouteForecastService.CountFor([At(3), At(50)], now)).IsEqualTo(52);
         await Assert.That(RouteForecastService.CountFor([At(40.2)], now)).IsEqualTo(43);
         await Assert.That(RouteForecastService.CountFor([At(100)], now)).IsEqualTo(72);
         await Assert.That(RouteForecastService.CountFor([new RouteWaypointEta(0, 0, 0, null)], now)).IsEqualTo(36);

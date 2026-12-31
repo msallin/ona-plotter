@@ -1,5 +1,6 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Anchor;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine.Layers.Anchor;
 
@@ -33,6 +34,11 @@ public class SwingTrailTests
         await Assert.That(trail.Count).IsEqualTo(1);
         await Assert.That(trail.DirtyFrom).IsEqualTo(0L);
         await Assert.That(trail[0]).IsEqualTo(Wrapped(Lat + 2 * Metre, Lon));
+
+        // Due east or due north alone is a move too.
+        await Assert.That(trail.Add(Lat + 2 * Metre, Lon + 2 * Metre, At(3))).IsTrue();
+        await Assert.That(trail.Add(Lat + 4 * Metre, Lon + 2 * Metre, At(4))).IsTrue();
+        await Assert.That(trail.Add(Lat + 2 * Metre, Lon, At(5))).IsTrue();
 
         // Ten seconds after the newest point's sample: a new point.
         trail.TakeDirty();
@@ -88,5 +94,17 @@ public class SwingTrailTests
     {
         var w = Projection.ToWorld(lat, lon);
         return new WorldPoint(Projection.WrapX(w.X), w.Y);
+    }
+
+    [Test]
+    public async Task A_Move_Of_Just_The_Least_Distance_Moves_The_Newest_Point()
+    {
+        // Half a metre to the bit.
+        const double halfMetre = 4.496608029593653e-06;
+        await Assert.That(GeoMath.HaversineMeters(0, 8, halfMetre, 8)).IsEqualTo(SwingTrail.TailEpsilonMeters);
+        var trail = new SwingTrail(Hz);
+        trail.Add(0, 8, At(0));
+
+        await Assert.That(trail.Add(halfMetre, 8, At(1))).IsTrue();
     }
 }
