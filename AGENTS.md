@@ -252,8 +252,9 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
 ## Testing
 
 CI runs all of it but the browser fuzz. A new Playwright spec goes into a
-list of the `e2e` jobs in `.github/workflows/ci.yml`; a node test fails while one
-is missing. Locally, run what your change touches.
+list of the `e2e` jobs in `.github/workflows/ci.yml`, one that reaches a real
+server into `LIVE`; a node test fails while one is missing. Locally, run what
+your change touches.
 
 | Surface | Where | For |
 |---|---|---|
@@ -315,8 +316,10 @@ BASE_URL=http://localhost:5282 FUZZ_CLICKS=200 npm run test:fuzz
   errors, and find the chart through the `data-ona-*` hooks and the test handle,
   never CSS classes (`OnaPlotter.UiTests/README.md`).
 - A spec sees an empty Signal K server of its own (`server: 'quiet'`), and serves
-  what it needs itself; `live` and `write` reach the real one and are for the
-  specs a node test lists (README "The server of a test").
+  what it needs itself; `live` and `write` reach the real one, which one Chromium
+  leg of CI has (README "The server of a test").
+- On WebKit a feature has one test that draws it, one of its input and one of its
+  layout; the others are Chromium only.
 - A crash the fuzzer finds becomes a named smoke test, once its root cause is
   fixed.
 
