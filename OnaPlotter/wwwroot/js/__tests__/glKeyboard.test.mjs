@@ -69,7 +69,9 @@ test('Escape inside a popup or a question is its own; elsewhere, and any other k
     const outside = { tagName: 'BUTTON', closest: () => null };
     assert.equal(keyAction({ key: 'Escape', target: inside }, ['escape']), null);
     assert.deepEqual(keyAction({ key: 'Escape', target: outside }, ['escape']), { key: 'escape', shift: false });
-    assert.deepEqual(keyAction({ key: 'Escape', target: {} }, ['escape']), { key: 'escape', shift: false });
+    for (const target of [{}, null]) {
+        assert.deepEqual(keyAction({ key: 'Escape', target }, ['escape']), { key: 'escape', shift: false });
+    }
     assert.deepEqual(keyAction({ key: 'f', target: inside }, ['f']), { key: 'f', shift: false });
 });
 

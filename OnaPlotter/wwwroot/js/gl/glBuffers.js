@@ -61,10 +61,10 @@ export function splitRuns(batch, ints, floats, records, pool) {
         if (id > ATLAS_TEXTURE) {
             const slot = pool.slot(id);
             page = slot < 0 ? RUN_MISSING : Math.floor(slot / SLOT_PAGE);
-            layer = slot < 0 ? 0 : slot % SLOT_PAGE;
+            layer = slot % SLOT_PAGE;
         }
         floats[at] = layer;
-        if (n > 0 && runs[(n - 1) * 3 + 2] === page) {
+        if (runs[(n - 1) * 3 + 2] === page) {
             runs[(n - 1) * 3 + 1]++;
             continue;
         }
@@ -145,18 +145,17 @@ export function createBatchStore(gl, programs, pool) {
 
     function buildVao(batch) {
         const program = programFor(programs, batch.kind);
-        if (batch.vao) gl.deleteVertexArray(batch.vao);
+        gl.deleteVertexArray(batch.vao);
         batch.vao = gl.createVertexArray();
         gl.bindVertexArray(batch.vao);
         if (program.corner >= 0) {
             gl.bindBuffer(gl.ARRAY_BUFFER, batch.kind === BATCH_LINES ? programs.lineCorners : programs.quadCorners);
             gl.enableVertexAttribArray(program.corner);
             gl.vertexAttribPointer(program.corner, 2, gl.FLOAT, false, 0, 0);
-            gl.vertexAttribDivisor(program.corner, 0);
         }
         bindInstanceAttributes(program, batch.buffer, 0, true);
         // The VAO keeps its index buffer.
-        if (batch.kind === BATCH_INDEXED_TRIANGLES) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.indices);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.indices);
         gl.bindVertexArray(null);
         batch.vaoKind = batch.kind;
         batch.pointedAt = 0;
@@ -227,8 +226,8 @@ export function createBatchStore(gl, programs, pool) {
             const batch = batches.get(handle);
             if (!batch) return;
             gl.deleteBuffer(batch.buffer);
-            if (batch.indices) gl.deleteBuffer(batch.indices);
-            if (batch.vao) gl.deleteVertexArray(batch.vao);
+            gl.deleteBuffer(batch.indices);
+            gl.deleteVertexArray(batch.vao);
             batches.delete(handle);
         },
 
@@ -260,7 +259,6 @@ export function createBatchStore(gl, programs, pool) {
 
         destroy() {
             for (const handle of [...batches.keys()]) this.remove(handle);
-            this.forgetAll();
         },
     };
 }

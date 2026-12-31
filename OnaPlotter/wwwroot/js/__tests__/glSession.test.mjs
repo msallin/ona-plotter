@@ -32,6 +32,7 @@ test('a late unmount with the old handle leaves the new renderer alone', () => {
     assert.equal(s.current.name, 'b');
     s.release(b);
     s.release(b);
+    s.release(0);
 
     assert.deepEqual(log, ['unmount a', 'unmount b']);
     assert.equal(s.current, null);

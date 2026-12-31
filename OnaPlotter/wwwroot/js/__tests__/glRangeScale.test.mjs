@@ -12,9 +12,9 @@ class El {
         this.className = className;
         this.parentEl = parent;
         this.children = [];
-        this.style = {};
-        this.title = '';
         this.writes = 0;
+        this.style = this.counted({});
+        this._title = '';
         this._text = '';
         const classes = new Set();
         this.classList = {
@@ -24,8 +24,14 @@ class El {
             contains: (c) => classes.has(c),
         };
     }
+    /** `target`, each write to it counted as one to this element. */
+    counted(target) {
+        return new Proxy(target, { set: (t, k, v) => { t[k] = v; this.writes++; return true; } });
+    }
     get textContent() { return this._text; }
     set textContent(v) { this._text = v; this.writes++; }
+    get title() { return this._title; }
+    set title(v) { this._title = v; this.writes++; }
     append(...els) {
         for (const e of els) {
             e.parentEl = this;
@@ -48,7 +54,10 @@ function page({ viewport = true } = {}) {
     const root = new El('map-viewport');
     const map = new El('', viewport ? root : null);
     const doc = {
-        createElement: () => new El(),
+        createElement: (tag) => {
+            assert.match(tag, /^(div|span)$/);
+            return new El();
+        },
         getElementById: (id) => (id === 'mapDiv' ? map : null),
     };
     return { root, map, doc };
@@ -88,10 +97,17 @@ test('update writes the reading once, and only what changed', () => {
     assert.equal(chip.title, 'Range: 0.5 nm - Zoom 14.5');
 
     update(id, '0.5 nm', 118, 14.5);
+    const writes = () => [label, bar, zoom, chip].map((e) => e.writes);
+    assert.deepEqual(writes(), [1, 1, 1, 1]);
     update(id, '0.5 nm', 120, 14.5);
-    assert.equal(label.writes, 1);
-    assert.equal(zoom.writes, 1);
     assert.equal(bar.style.width, '120px');
+    assert.deepEqual(writes(), [1, 2, 1, 1]);
+    // The title follows either of its two values.
+    update(id, '1 nm', 120, 14.5);
+    assert.equal(chip.title, 'Range: 1 nm - Zoom 14.5');
+    update(id, '1 nm', 120, 13);
+    assert.equal(chip.title, 'Range: 1 nm - Zoom 13');
+    assert.deepEqual(writes(), [2, 2, 2, 3]);
     unmount(id);
 });
 
@@ -109,17 +125,20 @@ test('show cancels a fade; linger fades after its time; the page flag hides it',
         show(id);
         mock.timers.tick(200);
         assert.equal(chip.classList.contains('visible'), true);
+        // The last of two lingers counts.
         linger(id, 700);
-        mock.timers.tick(700);
+        mock.timers.tick(600);
+        linger(id, 700);
+        mock.timers.tick(600);
+        assert.equal(chip.classList.contains('visible'), true);
+        mock.timers.tick(100);
         assert.equal(chip.classList.contains('visible'), false);
 
         setHidden(id, true);
         assert.equal(chip.classList.contains('ona-range-scale-hidden'), true);
         setHidden(id, false);
         assert.equal(chip.classList.contains('ona-range-scale-hidden'), false);
-        linger(id, 700);
         unmount(id);
-        mock.timers.tick(700);
     } finally {
         mock.timers.reset();
     }

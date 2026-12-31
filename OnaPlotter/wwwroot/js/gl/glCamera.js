@@ -44,8 +44,7 @@ export function worldToClip(cam, ox, oy, out) {
 /** Wraps a longitude to [-180, 180) (in range: returned as is). */
 function wrapLon(lon) {
     if (lon >= -180 && lon < 180) return lon;
-    const w = ((lon + 180) % 360 + 360) % 360 - 180;
-    return w === 0 ? 0 : w;
+    return ((lon + 180) % 360 + 360) % 360 - 180;
 }
 
 /**
@@ -59,9 +58,7 @@ export function cameraToHandle(cam, out) {
     out[0] = Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
     out[1] = wrapLon(cam[CAM_CENTER_X] * 360 - 180);
     out[2] = Math.log2(cam[CAM_SCALE] / 256);
-    let bearing = Math.atan2(cam[CAM_SIN], cam[CAM_COS]) * 180 / Math.PI;
-    if (bearing < 0) bearing += 360;
-    out[3] = bearing >= 360 ? 0 : bearing;
+    out[3] = (Math.atan2(cam[CAM_SIN], cam[CAM_COS]) * 180 / Math.PI + 360) % 360;
 }
 
 // Projection.MaxLatitude: the Mercator world's edge.

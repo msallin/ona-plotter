@@ -34,8 +34,7 @@ export function createChrome(container, doc, onZoom, css = globalThis) {
     // The zoom bar, once C# sets its state.
     let zoomIn = null;
     let zoomOut = null;
-    let canZoomIn = false;
-    let canZoomOut = false;
+    let canZoomIn, canZoomOut;
     const onIn = (e) => { e.preventDefault(); e.stopPropagation(); if (canZoomIn) onZoom(1); };
     const onOut = (e) => { e.preventDefault(); e.stopPropagation(); if (canZoomOut) onZoom(-1); };
     function addZoomBar() {

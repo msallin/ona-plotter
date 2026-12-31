@@ -38,8 +38,7 @@ export function createTilePool(gl, maxLayers) {
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
         gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
         gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.RGBA8, cls.w, cls.h, cls.layers);
-        const free = new Int32Array(cls.layers);
-        for (let i = 0; i < cls.layers; i++) free[i] = cls.layers - 1 - i;
+        const free = Int32Array.from({ length: cls.layers }, (_, i) => i);
         const page = { id: nextPage++, layers: cls.layers, cls, texture, free, freeCount: cls.layers };
         pages.set(page.id, page);
         cls.pages.push(page);
@@ -67,10 +66,10 @@ export function createTilePool(gl, maxLayers) {
         add(id, bitmap) {
             if (gl.isContextLost()) return null;
             // A reload of a tile the pool holds: its old layer goes first.
-            if (slots.has(id)) this.free(id);
+            this.free(id);
             const w = bitmap.width;
             const h = bitmap.height;
-            const key = w * 65536 + h;
+            const key = `${w}x${h}`;
             let cls = classes.get(key);
             if (!cls) {
                 cls = { w, h, layers: layersFor(w, h), pages: [] };
@@ -126,7 +125,7 @@ export function createTilePool(gl, maxLayers) {
         },
 
         destroy() {
-            for (const page of [...pages.values()]) removePage(page);
+            for (const page of pages.values()) gl.deleteTexture(page.texture);
             this.reset();
         },
     };

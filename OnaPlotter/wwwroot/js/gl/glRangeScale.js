@@ -33,7 +33,7 @@ export function mount(elementId, doc = globalThis.document) {
     zoom.className = 'ona-range-scale-zoom';
     el.append(label, bar, zoom);
     parent.append(el);
-    chip = { id: ++lastId, el, label, bar, zoom, timer: null, shown: { label: null, width: null, zoom: null } };
+    chip = { id: ++lastId, el, label, bar, zoom, timer: null, shown: {} };
     return chip.id;
 }
 
@@ -64,7 +64,7 @@ export function update(id, label, widthPx, zoom) {
 export function show(id) {
     const c = current(id);
     if (!c) return;
-    clearTimer(c);
+    clearTimeout(c.timer);
     c.el.classList.add('visible');
 }
 
@@ -72,7 +72,7 @@ export function show(id) {
 export function linger(id, ms) {
     const c = current(id);
     if (!c) return;
-    clearTimer(c);
+    clearTimeout(c.timer);
     c.timer = setTimeout(() => c.el.classList.remove('visible'), ms);
 }
 
@@ -87,14 +87,6 @@ export function setHidden(id, hidden) {
 export function unmount(id) {
     const c = current(id);
     if (!c) return;
-    clearTimer(c);
     c.el.remove();
     chip = null;
-}
-
-function clearTimer(c) {
-    if (c.timer !== null) {
-        clearTimeout(c.timer);
-        c.timer = null;
-    }
 }

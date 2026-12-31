@@ -8,7 +8,7 @@
 // group gets the next slice of the depth range, below every earlier one,
 // so it always passes over what was drawn before; inside the slice a
 // fragment goes deeper the more it covers (lines), or all equally deep
-// (tiles, fills), and the depth test LESS lets no weaker-or-equal fragment
+// (tiles, fills), and the depth test (LESS, the default) lets no weaker-or-equal fragment
 // blend over a stronger one. Interiors therefore blend once, as an SVG
 // stroke with stroke-opacity does, and a layer's tint alpha is a layer
 // opacity; only an anti-aliased fringe can take a stronger fragment over
@@ -45,7 +45,7 @@ import {
     BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES, UNIT_TILES, UNIT_TEXTURES,
     RADAR_MAX_PARTS, programFor,
 } from './glPrograms.js';
-import { RUN_ATLAS, RUN_MISSING } from './glBuffers.js';
+import { RUN_ATLAS } from './glBuffers.js';
 import {
     worldToClip, snapToDevicePixels, CAM_LENGTH, CAM_SCALE, CAM_WIDTH, CAM_SIN, CAM_COS,
 } from './glCamera.js';
@@ -116,8 +116,8 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         if (program.frame === frameId) return;
         program.frame = frameId;
         const u = program.uniforms;
-        if (u.u_frame !== null) gl.uniform4fv(u.u_frame, frameUniform);
-        if (u.u_cam !== null) gl.uniform4fv(u.u_cam, camUniform);
+        gl.uniform4fv(u.u_frame, frameUniform);
+        gl.uniform4fv(u.u_cam, camUniform);
     }
 
     // What every batch sets: its program, matrix, depth slice (top `hi`),
@@ -156,8 +156,8 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
             const rim = casingWidth(batch);
             if (rim === 0) continue;
             const u = prepare(programs, batch, hi);
+            // u_casing is set: its line has been drawn.
             gl.uniform2f(u.u_rim, rim, 1);
-            gl.uniform4fv(u.u_casing, casing);
             gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
         }
     }
@@ -182,12 +182,10 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         camUniform[2] = snapped[CAM_SCALE];
         gl.viewport(0, 0, width, height);
         gl.clearColor(background[0], background[1], background[2], 1);
-        gl.clearDepth(1);
         gl.depthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.BLEND);
         gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-        gl.depthFunc(gl.LESS);
         gl.disable(gl.DEPTH_TEST);
         gl.activeTexture(gl.TEXTURE0 + UNIT_ATLAS);
         gl.bindTexture(gl.TEXTURE_2D, atlas);
@@ -197,20 +195,20 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         gl.bindTexture(gl.TEXTURE_2D, names);
         gl.activeTexture(gl.TEXTURE0 + UNIT_TILES);
         let depthOn = false;
-        let lastGroup = -2;
+        let lastGroup = null;
         let groups = 0;
         let hi = 1;
         // Where in the draw order the group that still lacks its rims began.
-        let casingFrom = -1;
+        let casingFrom = null;
         const order = store.order;
         const n = store.orderLength;
         for (let i = 0; i < n; i++) {
             const batch = store.get(order[i]);
             if (!batch || batch.count === 0) continue;
             // Before the next group takes its slice or the depth test goes off.
-            if (casingFrom >= 0 && batch.group !== lastGroup) {
+            if (casingFrom !== null && batch.group !== lastGroup) {
                 drawCasing(store, programs, casingFrom, i, hi);
-                casingFrom = -1;
+                casingFrom = null;
             }
             if (batch.group >= 0) {
                 if (!depthOn) {
@@ -229,7 +227,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                     lastGroup = batch.group;
                 }
             } else {
-                lastGroup = -2;
+                lastGroup = null;
                 if (depthOn) {
                     gl.disable(gl.DEPTH_TEST);
                     gl.depthMask(false);
@@ -241,7 +239,6 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 const runs = batch.runs;
                 for (let r = 0; r < batch.runCount; r++) {
                     const page = runs[r * 3 + 2];
-                    if (page === RUN_MISSING) continue;
                     if (page !== RUN_ATLAS) {
                         const texture = pool.page(page);
                         if (texture === null) continue;
@@ -255,7 +252,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 gl.uniform2f(u.u_rim, rim, 0);
                 if (rim > 0) {
                     gl.uniform4fv(u.u_casing, casing);
-                    if (casingFrom < 0) casingFrom = i;
+                    casingFrom ??= i;
                 }
                 gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, batch.count);
             } else if (batch.kind === BATCH_RADAR) {
@@ -271,9 +268,8 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 gl.drawArrays(gl.TRIANGLES, 0, batch.count);
             }
         }
-        if (casingFrom >= 0) drawCasing(store, programs, casingFrom, n, hi);
+        if (casingFrom !== null) drawCasing(store, programs, casingFrom, n, hi);
         gl.bindVertexArray(null);
-        if (depthOn) gl.disable(gl.DEPTH_TEST);
         return groups;
     }
 

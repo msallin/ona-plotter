@@ -54,6 +54,10 @@ test('the test handle reads latitude, wrapped longitude, 256-px zoom and bearing
     cameraToHandle(Float64Array.of(0.5, 0.5, 256 * 2 ** 13, 1, 0, 100, 100), out);
     assert.deepEqual(Array.from(out), [0, 0, 13, 90]);
 
+    // In range it is the camera's to the last bit.
+    cameraToHandle(Float64Array.of(0.123, 0.5, 256, 0, 1, 100, 100), out);
+    assert.equal(out[1], 0.123 * 360 - 180);
+
     // A centre panned a world east folds back into [-180, 180).
     cameraToHandle(Float64Array.of(1.25, 0.5, 512, -1, 0, 100, 100), out);
     assert.equal(out[1], -90);
@@ -102,6 +106,10 @@ test('an unrotated camera is drawn with the pixel grid on device pixels', () => 
         worldToClip(out, corner, 0, m);
         const devicePx = (m[12] + 1) / 2 * cam[5] * dpr;
         assert.ok(Math.abs(devicePx - Math.round(devicePx)) < 1e-6, `corner at ${devicePx} device px`);
+        const row = Math.floor(cam[1] * 2 ** z) / 2 ** z;
+        worldToClip(out, 0, row, m);
+        const deviceY = (1 - m[13]) / 2 * cam[6] * dpr;
+        assert.ok(Math.abs(deviceY - Math.round(deviceY)) < 1e-6, `corner at ${deviceY} device px down`);
         assert.deepEqual(Array.from(out.subarray(2)), Array.from(cam.subarray(2)));
     }
 });
@@ -124,6 +132,9 @@ test('cameraScreenPoint is MapCamera.WorldToScreen of Projection.ToWorld, on the
     const eastUp = Float64Array.from([0.5, 0.5, 256, 1, 0, 256, 256]);
     cameraScreenPoint(eastUp, 0, 90, out);
     assert.ok(Math.abs(out[0] - 128) < 1e-9 && Math.abs(out[1] - 64) < 1e-9, `${out}`);
+    // and north is to the left.
+    cameraScreenPoint(eastUp, 66.51326044311186, 0, out);
+    assert.ok(Math.abs(out[0] - 64) < 1e-9 && Math.abs(out[1] - 128) < 1e-9, `${out}`);
     // A centre near the antimeridian draws 179 W just east of it.
     const dateLine = Float64Array.from([0.999, 0.5, 256 * 1024, 0, 1, 800, 600]);
     cameraScreenPoint(dateLine, 0, -179, out);

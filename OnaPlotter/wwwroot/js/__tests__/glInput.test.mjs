@@ -89,9 +89,16 @@ test('positions are client coordinates minus the canvas box, read on a press, no
     r.canvas.fire('pointermove', ev({ clientX: 120, clientY: 75 }));
     r.canvas.fire('pointermove', ev({ clientX: 125, clientY: 80 }));
 
+    r.canvas.fire('wheel', { deltaY: 100, deltaMode: 0, clientX: 130, clientY: 90, timeStamp: 1 });
+
     assert.deepEqual(r.sent[0].slice(2, 4), [10, 20]);
-    assert.deepEqual(r.sent.at(-1).slice(2, 4), [25, 30]);
-    assert.equal(r.canvas.rectReads, reads, 'moves reuse the cached box');
+    assert.deepEqual(r.sent.slice(-2).map((s) => s.slice(2, 4)), [[25, 30], [30, 40]]);
+    assert.equal(r.canvas.rectReads, reads, 'moves and wheel turns reuse the cached box');
+
+    // The page moved the canvas between two touches.
+    r.canvas.rect = { left: 0, top: 0 };
+    r.canvas.fire('pointerdown', ev({ clientX: 110, clientY: 70 }));
+    assert.deepEqual(r.sent.at(-2).slice(2, 4), [110, 70]);
 });
 
 test('a scroll or a resize marks the box stale; the next event re-reads it', () => {
@@ -111,7 +118,10 @@ test('a scroll or a resize marks the box stale; the next event re-reads it', () 
 
 test('a pointer that enters finds the box where the page has moved it', () => {
     const r = rig();
+    // Under the pointer when the map mounts: no enter comes first.
+    r.canvas.rect = { left: 1, top: 2 };
     r.canvas.fire('pointermove', ev({ pointerType: 'mouse' }));
+    assert.deepEqual(r.sent.at(-1).slice(2, 4), [9, 18]);
     r.canvas.rect = { left: 4, top: 8 };
     r.canvas.fire('pointerenter');
     r.canvas.fire('pointermove', ev({ pointerType: 'mouse' }));
@@ -145,6 +155,7 @@ test('window blur and a hidden page cancel every pointer; a visible page does no
     const r = rig();
     r.win.fire('blur');
     r.doc.fire('visibilitychange');
+    assert.deepEqual(r.sent, [['cancelAll', 999]]);
     r.doc.visibilityState = 'hidden';
     r.doc.fire('visibilitychange');
 
@@ -156,11 +167,12 @@ test('a Ctrl+click on macOS goes as the secondary button; elsewhere, or without 
     mac.canvas.fire('pointerdown', ev({ pointerType: 'mouse', ctrlKey: true, buttons: 1 }));
     mac.canvas.fire('pointerdown', ev({ pointerId: 4, pointerType: 'mouse', buttons: 1 }));
     mac.canvas.fire('pointerdown', ev({ pointerId: 5, pointerType: 'touch', ctrlKey: true, buttons: 1 }));
+    mac.canvas.fire('pointerdown', ev({ pointerId: 6, pointerType: 'mouse', ctrlKey: true, buttons: 4 }));
     const linux = rig({ platform: 'Linux x86_64', userAgent: CHROME });
     linux.canvas.fire('pointerdown', ev({ pointerType: 'mouse', ctrlKey: true, buttons: 1 }));
 
     const downs = (r) => r.sent.filter(s => s[0] === TYPE_DOWN).map(s => s[6]);
-    assert.deepEqual(downs(mac), [2, 1, 1]);
+    assert.deepEqual(downs(mac), [2, 1, 1, 4]);
     assert.deepEqual(downs(linux), [1]);
 });
 
@@ -170,9 +182,11 @@ test('a press on an alarm banner cancels every pointer; one elsewhere does not',
 
     r.doc.fire('pointerdown', { target: on('.alarm-banner-stack'), timeStamp: 4100 });
     r.doc.fire('pointerdown', { target: on('.hud'), timeStamp: 4200 });
-    r.doc.fire('pointerdown', { target: null, timeStamp: 4300 });
+    // The document itself, which has no closest().
+    r.doc.fire('pointerdown', { target: r.doc, timeStamp: 4300 });
 
     assert.deepEqual(r.sent, [['cancelAll', 4100]]);
+    // First of all, and nothing waits for it.
     assert.deepEqual(r.doc.options.get('pointerdown'), { capture: true, passive: true });
     r.input.detach();
     assert.equal(r.doc.listeners.has('pointerdown'), false);
@@ -233,12 +247,16 @@ test('touchmove and the context menu are prevented; a mouse leave ends hover', (
     assert.deepEqual(r.sent, [['leave', 3000]]);
 });
 
-test('a mouse press shows the dragging cursor until it lifts', () => {
+test('a mouse press shows the dragging cursor until it lifts or is taken away; a finger shows none', () => {
     const r = rig();
-    r.canvas.fire('pointerdown', ev({ pointerType: 'mouse' }));
-    assert.ok(r.classes.has('ona-gl-dragging'));
-    r.canvas.fire('pointerup', ev({ pointerType: 'mouse', buttons: 0 }));
+    r.canvas.fire('pointerdown', ev());
     assert.ok(!r.classes.has('ona-gl-dragging'));
+    for (const end of ['pointerup', 'lostpointercapture']) {
+        r.canvas.fire('pointerdown', ev({ pointerType: 'mouse' }));
+        assert.ok(r.classes.has('ona-gl-dragging'));
+        r.canvas.fire(end, ev({ pointerType: 'mouse', buttons: 0 }));
+        assert.ok(!r.classes.has('ona-gl-dragging'), end);
+    }
 });
 
 test('pointer kinds and detach', () => {

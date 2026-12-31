@@ -5,6 +5,7 @@
 
 const watchers = new Map();
 let nextId = 1;
+// The document listened to, while anybody watches.
 let listening = null;
 
 // One watcher that throws never stops the others, nor a watch.
@@ -17,7 +18,7 @@ function tell(onHidden, hidden) {
 }
 
 function notify() {
-    const hidden = !!listening.doc.hidden;
+    const hidden = listening.hidden;
     for (const onHidden of watchers.values()) tell(onHidden, hidden);
 }
 
@@ -25,11 +26,10 @@ function notify() {
 export function watch(onHidden, doc = globalThis.document) {
     const id = nextId++;
     watchers.set(id, onHidden);
-    if (!listening) {
-        listening = { doc };
-        doc.addEventListener('visibilitychange', notify);
-    }
-    tell(onHidden, !!listening.doc.hidden);
+    listening = doc;
+    // Adding the listener it has already is nothing.
+    doc.addEventListener('visibilitychange', notify);
+    tell(onHidden, doc.hidden);
     return id;
 }
 
@@ -37,6 +37,6 @@ export function watch(onHidden, doc = globalThis.document) {
 export function unwatch(id) {
     watchers.delete(id);
     if (watchers.size > 0 || !listening) return;
-    listening.doc.removeEventListener('visibilitychange', notify);
+    listening.removeEventListener('visibilitychange', notify);
     listening = null;
 }

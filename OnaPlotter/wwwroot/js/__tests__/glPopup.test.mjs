@@ -8,7 +8,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { watch, place, readHud, unwatch, ANCHOR, PLACED, SIDE } from '../gl/glPopup.js';
+import { watch, place, readHud, unwatch } from '../gl/glPopup.js';
+
+// The attributes MapPopupHost.razor renders and popups.css reads.
+const ANCHOR = 'data-ona-anchor';
+const PLACED = 'data-ona-placed';
+const SIDE = 'data-ona-side';
 
 class El {
     constructor(rect = { top: 0, bottom: 0, left: 0, right: 0, height: 0 }) {
@@ -20,31 +25,37 @@ class El {
         this.parent = null;
         this.styleProps = new Map();
         this.transformWrites = 0;
+        // Every write to the element.
+        this.writes = 0;
         const self = this;
         this.style = {
             _t: '',
             get transform() { return this._t; },
-            set transform(v) { this._t = v; self.transformWrites++; },
-            setProperty: (k, v) => self.styleProps.set(k, v),
+            set transform(v) { this._t = v; self.transformWrites++; self.writes++; },
+            setProperty: (k, v) => { self.styleProps.set(k, v); self.writes++; },
         };
     }
     getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
-    setAttribute(k, v) { this.attrs.set(k, v); }
+    setAttribute(k, v) { this.attrs.set(k, v); this.writes++; }
     getBoundingClientRect() { return { ...this.rect, width: this.rect.right - this.rect.left }; }
     closest(sel) { return sel === '.map-container' ? this.parent : null; }
     get parentElement() { return this.parent; }
-    querySelectorAll() { return this.children.filter((c) => c.attrs.has(ANCHOR)); }
+    querySelectorAll(sel) { return this.children.filter((c) => c.attrs.has(sel.slice(1, -1))); }
 }
 
 // `mutate(target)` tells the observers of target's child list, as a browser
 // does after a change of its children (one record), and answers how many heard;
-// `mutate(target, 'style')` those of that attribute.
+// `mutate(target, 'style')` those of that attribute. Observing an element's
+// size twice throws: a browser would report it again.
 function env() {
     const resize = [];
     const mutation = [];
     class ResizeObserver {
         constructor(cb) { this.cb = cb; this.observed = new Set(); resize.push(this); }
-        observe(el) { this.observed.add(el); }
+        observe(el) {
+            assert.ok(!this.observed.has(el), 'observed twice');
+            this.observed.add(el);
+        }
         unobserve(el) { this.observed.delete(el); }
         disconnect() { this.observed.clear(); this.disconnected = true; }
     }
@@ -121,9 +132,10 @@ test('the watch reports each box once per size', () => {
     host.children.push(b);
     assert.equal(e.mutate(host), 1);
     assert.ok(sizeObserver.observed.has(b));
-    sizeObserver.cb([{ target: b, borderBoxSize: [{ inlineSize: 240, blockSize: 120 }] }]);
-    sizeObserver.cb([{ target: b, borderBoxSize: [{ inlineSize: 240, blockSize: 120 }] }]);
-    assert.deepEqual(sizes, [[7, 240, 120]]);
+    for (const [inlineSize, blockSize] of [[240, 120], [240, 120], [240, 130], [250, 130]]) {
+        sizeObserver.cb([{ target: b, borderBoxSize: [{ inlineSize, blockSize }] }]);
+    }
+    assert.deepEqual(sizes, [[7, 240, 120], [7, 240, 130], [7, 250, 130]]);
     unwatch(id);
 });
 
@@ -183,6 +195,49 @@ test('the HUD bands are per element, and only a change is told', () => {
     unwatch(id);
 });
 
+test('every HUD element has a band, measured from the chart; one beyond its edge covers nothing', () => {
+    const e = env();
+    const { container, doc } = page();
+    // The chart 1000 x 800, 60 px in and 40 px down the page.
+    container.rect = { top: 40, bottom: 840, left: 60, right: 1060, height: 800 };
+    const add = (name, left, top, right, bottom) => {
+        const el = new El({ left, top, right, bottom, height: bottom - top });
+        el.cls.add(name);
+        container.children.push(el);
+    };
+    container.children.length = 0;
+    add('hud-stack-tl', 70, 50, 170, 90);
+    add('hud-stack-tr', 960, 50, 1050, 100);
+    add('hud-stack-bl', 70, 700, 160, 830);
+    add('hud-stack-br', 900, 710, 1050, 830);
+    add('hud-stack-bc', 400, 720, 700, 830);
+    add('map-controls', 60, 800, 1060, 840);
+    // A second of a kind, while the page changes: the first counts.
+    add('hud-stack-tl', 70, 50, 900, 700);
+    const id = watch('mapDiv', () => {}, () => {}, doc, e);
+    assert.deepEqual(hud(id), [
+        [10, 110, 50], [900, 990, 60], [10, 100, 140], [840, 990, 130], [340, 640, 120], [0, 1000, 40],
+    ]);
+
+    container.children[0].rect = { left: 70, top: 0, right: 170, bottom: 40, height: 40 };
+    e.resize[1].cb();
+    assert.deepEqual(hud(id)[0], NONE);
+    unwatch(id);
+    readHud(id, { set: () => assert.fail('nothing is watched') });
+});
+
+test('a chart that grows changes the bands at its bottom edge', () => {
+    const e = env();
+    const { container, doc } = page();
+    let told = 0;
+    const id = watch('mapDiv', () => {}, () => told++, doc, e);
+    container.rect = { ...container.rect, bottom: 900, height: 900 };
+    for (const observer of e.resize) if (observer.observed.has(container)) observer.cb([]);
+    assert.equal(told, 1);
+    assert.deepEqual(hud(id)[4], [300, 700, 200]);
+    unwatch(id);
+});
+
 test('a HUD element that comes or goes changes its band', () => {
     const e = env();
     const { container, doc, tl } = page();
@@ -206,6 +261,7 @@ test('a HUD element that comes or goes changes its band', () => {
 
     unwatch(id);
     assert.equal(e.mutate(container), 0);
+    assert.ok(hudObserver.disconnected);
 });
 
 test('two bands that change at once are both updated, and told once', () => {
@@ -224,7 +280,7 @@ test('two bands that change at once are both updated, and told once', () => {
 
 test('a stack that goes away and comes back is observed again, and its cards are heard', () => {
     const e = env();
-    const { container, doc, tl } = page();
+    const { container, doc, tl, bc } = page();
     const card = new El({ top: 20, bottom: 60, left: 8, right: 150, height: 40 });
     tl.rect = { ...tl.rect, right: tl.rect.left };
     tl.children.push(card);
@@ -236,6 +292,7 @@ test('a stack that goes away and comes back is observed again, and its cards are
     container.children.splice(at, 1);
     e.mutate(container);
     assert.ok(!hudObserver.observed.has(tl) && !hudObserver.observed.has(card));
+    assert.ok(hudObserver.observed.has(bc), 'the one that stays is still heard');
     assert.deepEqual(hud(id)[0], NONE);
 
     container.children.splice(at, 0, tl);
@@ -307,6 +364,17 @@ test('a HUD element moved without a resize changes its band', () => {
     e.mutate(container, 'style');
     assert.equal(told, 2);
     assert.deepEqual(hud(id)[4], [300, 700, 140]);
+
+    // Along its edge only.
+    bc.rect = { ...bc.rect, left: 290 };
+    e.mutate(container, 'style');
+    assert.equal(told, 3);
+    assert.deepEqual(hud(id)[4], [290, 700, 140]);
+
+    // A stack that goes and a published size, told in one go.
+    container.children.splice(container.children.indexOf(tl), 1);
+    e.mutation[1].cb([{ type: 'attributes', target: container }, { type: 'childList', target: container }]);
+    assert.deepEqual(hud(id)[0], NONE);
     unwatch(id);
 });
 
@@ -324,10 +392,16 @@ test('a place writes the transform, tip and side once each and shows the box', (
     assert.equal(b.getAttribute(SIDE), 'below tip-hidden');
     assert.equal(b.getAttribute(PLACED), '');
 
+    const writes = b.writes;
     place(id, 3, 100, 50, 30, 3);
-    assert.equal(b.transformWrites, 1);
+    assert.equal(b.writes, writes);
+    place(id, 3, 100, 60, 30, 3);
+    assert.equal(b.style.transform, 'translate3d(100px, 60px, 0)');
+    assert.equal(b.writes, writes + 1);
+    place(id, 3, 101, 60, 30, 3);
+    assert.equal(b.style.transform, 'translate3d(101px, 60px, 0)');
     place(id, 3, 101, 50, 30, 1);
-    assert.equal(b.transformWrites, 2);
+    assert.equal(b.transformWrites, 4);
     assert.equal(b.getAttribute(SIDE), 'below');
     place(id, 3, 101, 50, 30, 2);
     assert.equal(b.getAttribute(SIDE), 'tip-hidden');
@@ -336,7 +410,7 @@ test('a place writes the transform, tip and side once each and shows the box', (
         place(id, 3, 101, 50, 30, side);
         assert.equal(b.getAttribute(SIDE), '');
     }
-    assert.equal(b.transformWrites, 2);
+    assert.equal(b.transformWrites, 4);
 
     // Another id, or a stale watch, is ignored.
     place(id, 4, 0, 0, 0, 0);

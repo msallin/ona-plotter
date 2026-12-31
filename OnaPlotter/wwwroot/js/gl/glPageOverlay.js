@@ -8,7 +8,7 @@
 // state.
 
 /** The elements that may cover the chart and take a held finger's press. */
-export const COVERING = '.alarm-banner-stack, .auth-warning-chip';
+const COVERING = '.alarm-banner-stack, .auth-warning-chip';
 
 /**
  * Whether an element matching COVERING is on top at chart point (x, y),
@@ -21,10 +21,10 @@ export function coveredAt(elementId, x, y, doc = globalThis.document) {
     if (!canvas) return false;
     const r = canvas.getBoundingClientRect();
     const el = doc.elementFromPoint(r.left + x, r.top + y);
-    return !!el?.closest?.(COVERING);
+    return !!el?.closest(COVERING);
 }
 
 /** A short buzz where the device has one (navigator.vibrate). */
 export function vibrate(ms, nav = globalThis.navigator) {
-    if (typeof nav?.vibrate === 'function') nav.vibrate(ms);
+    nav.vibrate?.(ms);
 }

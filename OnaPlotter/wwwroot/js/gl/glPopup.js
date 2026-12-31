@@ -28,24 +28,24 @@ import { createMover } from './glTranslate.js';
 import { readHudBox } from '../hudBoxes.js';
 
 /** The box attribute: its id, the one C# places it by. */
-export const ANCHOR = 'data-ona-anchor';
+const ANCHOR = 'data-ona-anchor';
 
 /** Set on a box once placed: until then it is hidden (app.css). */
-export const PLACED = 'data-ona-placed';
+const PLACED = 'data-ona-placed';
 
 /** How a popup sits, space separated: `below` its anchor, its `tip-hidden`;
  *  empty when above it (app.css). */
-export const SIDE = 'data-ona-side';
+const SIDE = 'data-ona-side';
 
 /** The popup host MapPopupHost renders, in the map's upright viewport. */
 const HOST = '[data-ona-popup-host]';
 
 /** The HUD over the chart's top edge: a popup keeps below it. The order here
  *  and in BOTTOM_HUD is C#'s (HudBands). */
-export const TOP_HUD = ['.hud-stack-tl', '.hud-stack-tr'];
+const TOP_HUD = ['.hud-stack-tl', '.hud-stack-tr'];
 
 /** The HUD over the chart's bottom edge: a popup keeps above it. */
-export const BOTTOM_HUD = ['.hud-stack-bl', '.hud-stack-br', '.hud-stack-bc', '.map-controls'];
+const BOTTOM_HUD = ['.hud-stack-bl', '.hud-stack-br', '.hud-stack-bc', '.map-controls'];
 
 // The HUD elements' classes, in band order.
 const HUD_CLASSES = Object.freeze([...TOP_HUD, ...BOTTOM_HUD].map((selector) => selector.slice(1)));
@@ -80,9 +80,9 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
     const w = {
         id: ++lastId, viewport, host, container, onSize, onHud,
         boxes: new Map(),
-        // The element per HUD class, null for one not shown; the elements
-        // observed, each with the findHud pass that last saw it.
-        hudElements: new Array(HUD_CLASSES.length).fill(null), hudObserved: new Map(), hudPass: 0,
+        // The element per HUD class, null for one not shown; and the
+        // elements observed: those and their cards.
+        hudElements: [], hudObserved: new Set(),
         // readHudBox's answer: left, top, right, bottom.
         hudBox: new Float64Array(4),
         bands: new Float64Array(HUD_CLASSES.length * STRIDE),
@@ -106,7 +106,7 @@ export function watch(elementId, onSize, onHud, doc = globalThis.document, env =
         if (records.some(isChildList)) findHud(w);
         updateHud();
     });
-    w.hudMutations.observe(container, { childList: true, attributes: true, attributeFilter: ['style'] });
+    w.hudMutations.observe(container, { childList: true, attributeFilter: ['style'] });
     watching = w;
     scan(w);
     findHud(w);
@@ -172,7 +172,7 @@ function scan(w) {
         const id = Number(el.getAttribute(ANCHOR));
         seen.add(id);
         if (w.boxes.has(id)) continue;
-        w.boxes.set(id, { el, x: null, y: null, tipX: null, side: -1, placed: false, w: -1, h: -1 });
+        w.boxes.set(id, { el, x: null, y: null, tipX: null, side: null, placed: false, w: null, h: null });
         w.sizes.observe(el);
     }
     for (const [id, box] of w.boxes) {
@@ -198,39 +198,22 @@ function report(w, entry) {
 // Finds the HUD elements the page shows now, among the container's own
 // children (hudMutations hears of no other), and observes them and what is
 // in them. Each class takes the first child that has it, in document order,
-// as querySelector(':scope > .class') would; one child may take two.
+// as querySelector(':scope > .class') would; one child may take two. Only
+// what changed is touched: observing an element again reports its size again.
 function findHud(w) {
-    const elements = w.hudElements.fill(null);
-    w.hudPass++;
-    const children = w.container.children;
-    for (let c = 0; c < children.length; c++) {
-        const child = children[c];
-        let isHud = false;
-        for (let slot = 0; slot < HUD_CLASSES.length; slot++) {
-            if (elements[slot] !== null || !child.classList.contains(HUD_CLASSES[slot])) continue;
-            elements[slot] = child;
-            isHud = true;
-        }
-        if (!isHud) continue;
-        see(w, child, true);
-        const cards = child.children;
-        for (let i = 0; i < cards.length; i++) see(w, cards[i], false);
-    }
-    w.hudObserved.forEach((pass, el) => {
-        if (pass === w.hudPass) return;
-        w.hud.unobserve(el);
-        w.hudObserved.delete(el);
-    });
-}
-
-// Observes `el`, a HUD element or a card in one, if it is not yet.
-function see(w, el, isHudElement) {
-    if (!w.hudObserved.has(el)) {
-        w.hud.observe(el);
+    const children = Array.from(w.container.children);
+    w.hudElements = HUD_CLASSES.map((name) => children.find((child) => child.classList.contains(name)) ?? null);
+    const present = new Set();
+    for (const el of w.hudElements) {
+        if (el === null) continue;
+        present.add(el);
         // A card swapped for one as high does not resize its stack.
-        if (isHudElement) w.hudMutations.observe(el, { childList: true });
+        w.hudMutations.observe(el, { childList: true });
+        for (const card of el.children) present.add(card);
     }
-    w.hudObserved.set(el, w.hudPass);
+    for (const el of w.hudObserved) if (!present.has(el)) w.hud.unobserve(el);
+    for (const el of present) if (!w.hudObserved.has(el)) w.hud.observe(el);
+    w.hudObserved = present;
 }
 
 // The HUD bands in CSS px of the chart, outward to whole px: an element's

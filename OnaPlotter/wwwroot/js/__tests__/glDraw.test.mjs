@@ -46,11 +46,11 @@ function rig({ depthBits = 24, maxLayers = 256, casing = new Float32Array(4) } =
     const store = createBatchStore(gl, programs, pool);
     const textures = createTextureStore(gl, 4096);
     const drawer = createDrawer(gl, depthBits, pool, createSlotMatrices(), textures, new Float32Array(3), casing);
-    const atlas = gl.createTexture();
-    const draw = (cam = CAM) => drawer.draw(store, programs, cam, atlas, null, null);
+    const [atlas, glyphs, names] = [1, 2, 3].map(() => gl.createTexture());
+    const draw = (cam = CAM) => drawer.draw(store, programs, cam, atlas, glyphs, names);
     const depth = (d) => d.uniforms.get('u_batch')[0];
     const depthHi = (d) => d.uniforms.get('u_batch')[1];
-    return { gl, programs, store, pool, textures, drawer, draw, atlas, depth, depthHi };
+    return { gl, programs, store, pool, textures, drawer, draw, atlas, glyphs, names, depth, depthHi };
 }
 
 test('batches draw in the order C# sent, each with its own origin in the matrix', () => {
@@ -67,9 +67,91 @@ test('batches draw in the order C# sent, each with its own origin in the matrix'
     // 1/1024 world at 256 * 2^10 px per world is 256 px: 0.5 in clip x.
     assert.ok(Math.abs(d[0].uniforms.get('u_matrix')[12] - 0.5) < 1e-6);
     assert.equal(d[2].uniforms.get('u_matrix')[12], 0);
-    assert.equal(d[1].atlas, r.atlas);
+    assert.deepEqual([0, 2, 9].map((unit) => d[1].textures2d[unit]), [r.atlas, r.glyphs, r.names]);
+    // Premultiplied colour over what is there, on the whole canvas.
+    for (const x of d) {
+        assert.deepEqual(x.blend, [r.gl.ONE, r.gl.ONE_MINUS_SRC_ALPHA]);
+        assert.deepEqual(x.viewport, [0, 0, 1024, 768]);
+    }
     assert.equal(d[2].instances, 1);
     assert.equal(d[0].count, 3);
+});
+
+// Bytes 255, 128, 0, 255: a colour as its records pack it.
+const COLOR = (255 | (128 << 8) | (0 << 16) | (255 << 24)) | 0;
+const COLOR_READ = [1, 128 / 255, 0, 1];
+
+test('each program reads its record\'s fields: per instance for quads, lines and the radar, per vertex for triangles', () => {
+    const r = rig();
+    // Two records whose floats count up, the colour in the last slot.
+    const records = (floats, colorAt, n = 2) => {
+        const f = Float32Array.from({ length: n * floats }, (_, k) => k);
+        const i = new Int32Array(f.buffer);
+        for (let k = 0; k < n; k++) i[k * floats + colorAt] = COLOR;
+        return f;
+    };
+    const quad = records(QUAD_FLOATS, 15);
+    new Int32Array(quad.buffer).set([-1], 0);
+    new Int32Array(quad.buffer).set([-1], QUAD_FLOATS);
+    r.store.upload(1, BATCH_QUADS, 0, -1, 0, 0, byteView(quad));
+    r.store.upload(2, BATCH_LINES, 0, -1, 0, 0, byteView(records(LINE_FLOATS, 8)));
+    r.store.upload(3, BATCH_TRIANGLES, 0, -1, 0, 0, byteView(records(TRI_FLOATS, 2, 3)));
+    r.textures.create(1, 256, 1, FORMAT_RGBA8);
+    r.store.upload(4, BATCH_RADAR, 0, -1, 0, 0, radarRecord(1, 1, [1]));
+    r.store.setOrder(memoryView(Int32Array.of(1, 2, 3, 4)));
+
+    r.draw();
+
+    const [q, l, t, p] = r.gl.draws;
+    const all = (draw, names, vertex, instance) => names.map((name) => draw.read(name, vertex, instance));
+    const corners = (draw) => [0, 1, 2, 3].map((vertex) => draw.read('a_corner', vertex, 1));
+    assert.deepEqual(all(q, ['a_layer', 'a_geo', 'a_px', 'a_rot', 'a_uv', 'a_color'], 3, 1),
+        [[-1], [17, 18, 19, 20], [21, 22, 23, 24], [25, 26], [27, 28, 29, 30], COLOR_READ]);
+    assert.deepEqual(corners(q), [[0, 0], [1, 0], [0, 1], [1, 1]]);
+    assert.deepEqual(all(l, ['a_seg', 'a_len', 'a_style', 'a_color'], 3, 1),
+        [[9, 10, 11, 12], [13], [14, 15, 16], COLOR_READ]);
+    // Along the line, and either side of it.
+    assert.deepEqual(corners(l), [[0, -1], [0, 1], [1, -1], [1, 1]]);
+    assert.deepEqual(all(t, ['a_pos', 'a_color'], 2, 0), [[6, 7], COLOR_READ]);
+    assert.deepEqual(p.read('a_rect'), [-1, -1, 1, 1]);
+    assert.deepEqual(corners(p), corners(q));
+});
+
+test('indexed triangles keep their own indices, also when others come after them', () => {
+    const r = rig();
+    const fill = (indices) => {
+        const block = new Float32Array(2 + 3 * TRI_FLOATS + 2);
+        new Int32Array(block.buffer).set([3, 3]);
+        new Uint16Array(block.buffer).set(indices, 2 * (2 + 3 * TRI_FLOATS));
+        return byteView(block);
+    };
+    const orders = [[0, 1, 2], [2, 1, 0], [1, 0, 2]];
+    r.store.upload(1, BATCH_INDEXED_TRIANGLES, 0, 1, 0, 0, fill(orders[0]));
+    r.store.upload(2, BATCH_INDEXED_TRIANGLES, 0, 1, 0, 0, fill(orders[1]));
+    r.store.setOrder(memoryView(Int32Array.of(1, 2)));
+    r.draw();
+    r.store.upload(3, BATCH_INDEXED_TRIANGLES, 0, 1, 0, 0, fill(orders[2]));
+    r.store.setOrder(memoryView(Int32Array.of(1, 2, 3)));
+    r.gl.draws.length = 0;
+
+    r.draw();
+
+    assert.deepEqual(r.gl.draws.map((d) => d.indices), orders);
+});
+
+test('a shorter order and a batch that shrank draw nothing of before', () => {
+    const r = rig({ maxLayers: 1 });
+    r.store.upload(1, BATCH_QUADS, 0, 4, 0, 0, quads([[11, 1], [12, 1]]));
+    r.store.upload(2, BATCH_LINES, 0, 5, 0, 0, lines());
+    r.store.setOrder(memoryView(Int32Array.of(1, 2)));
+    r.draw();
+    assert.equal(r.gl.draws.length, 3);
+
+    r.gl.draws.length = 0;
+    r.store.upload(1, BATCH_QUADS, 0, 4, 0, 0, quads([[13, 1]]));
+    r.store.setOrder(memoryView(Int32Array.of(1)));
+    r.draw();
+    assert.deepEqual(r.gl.draws.map((d) => d.page), [r.pool.page(3)]);
 });
 
 test('indexed triangles draw through their indices with the triangle program, the parts of a fill in one slice', () => {
@@ -169,10 +251,10 @@ test('a tile let go while its batch is still in the order is skipped, the others
 
 test('coverage groups take descending depth slices; batches of one group share one', () => {
     const r = rig();
-    r.store.upload(1, BATCH_LINES, 0, 7, 0, 0, lines());
-    r.store.upload(2, BATCH_LINES, 0, 7, 0, 0, lines());
+    r.store.upload(1, BATCH_LINES, 0, 0, 0, 0, lines());
+    r.store.upload(2, BATCH_LINES, 0, 0, 0, 0, lines());
     r.store.upload(3, BATCH_QUADS, 0, -1, 0, 0, quads([[-1, 1]]));
-    r.store.upload(4, BATCH_LINES, 0, 8, 0, 0, lines());
+    r.store.upload(4, BATCH_LINES, 0, 2, 0, 0, lines());
     r.store.setOrder(memoryView(Int32Array.of(1, 2, 3, 4)));
 
     const groups = r.draw();
@@ -183,11 +265,20 @@ test('coverage groups take descending depth slices; batches of one group share o
     assert.equal(r.depthHi(d[0]), groupDepthHi(0, perClear));
     assert.equal(r.depthHi(d[1]), groupDepthHi(0, perClear));
     assert.equal(r.depthHi(d[3]), groupDepthHi(1, perClear));
-    assert.ok(groupDepthHi(1, perClear) < groupDepthHi(0, perClear));
+    assert.deepEqual([0, 1, 2].map((n) => groupDepthHi(n, 256)), [1, 255 / 256, 254 / 256]);
+    // Even a full cover of the first group lies behind the next one's top.
+    const [clip, top, slice] = d[0].uniforms.get('u_batch');
+    assert.ok(Math.abs(slice - 1 / perClear) < 1e-9);
+    assert.ok((clip + 1) / 2 < top && (clip + 1) / 2 > r.depthHi(d[3]), `${clip}`);
     assert.deepEqual(d.map((x) => x.depthTest), [true, true, false, true]);
     assert.equal(d[2].depthMask, false);
     // Clear colour and depth once at the start of the frame.
     assert.equal(r.gl.calls.filter((c) => c[0] === 'clear').length, 1);
+
+    // The next frame starts afresh, though this one ended with a group.
+    r.store.setOrder(memoryView(Int32Array.of(3)));
+    r.draw();
+    assert.equal(r.gl.draws.at(-1).depthTest, false);
 });
 
 test('the depth bits size the slices: 256 levels a group, 16 to 1024 groups per clear', () => {
@@ -367,6 +458,18 @@ test('a radar picture binds its table on unit 3, its origins on 4 and its parts 
     assert.equal(r.gl.state.unit, 1);
 });
 
+test('a radar picture in four parts binds six textures and leaves the map\'s names alone', () => {
+    const r = rig();
+    for (let id = 1; id <= 6; id++) r.textures.create(id, 64, 8, FORMAT_RGBA8);
+    r.store.upload(4, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, 2, [3, 4, 5, 6]));
+    r.store.setOrder(memoryView(Int32Array.of(4)));
+
+    r.draw();
+
+    const [d] = r.gl.draws;
+    assert.deepEqual(d.textures2d.slice(3, 10), [...[1, 2, 3, 4, 5, 6].map((id) => r.textures.get(id).texture), r.names]);
+});
+
 test('a radar picture with any texture missing (a restore before the layer made it again) is not drawn at all', () => {
     const r = rig();
     r.textures.create(1, 256, 1, FORMAT_RGBA8);
@@ -426,13 +529,15 @@ test('the rims of a coverage group draw after all its lines, and before the next
     r.store.upload(1, BATCH_LINES, FIRST_CASED_SLOT, 1, 0.5, 0.5, lines(2));
     r.store.upload(2, BATCH_LINES, FIRST_CASED_SLOT, 1, 0.5, 0.5, lines(3));
     r.store.upload(3, BATCH_LINES, FIRST_CASED_SLOT, 2, 0.5, 0.5, lines(4));
-    r.store.setOrder(memoryView(Int32Array.of(1, 2, 3)));
+    r.store.upload(4, BATCH_LINES, 0, -1, 0.5, 0.5, lines(5));
+    r.store.upload(5, BATCH_LINES, 0, -1, 0.5, 0.5, lines(6));
+    r.store.setOrder(memoryView(Int32Array.of(1, 2, 3, 4, 5)));
 
     r.draw();
 
     const d = r.gl.draws;
     assert.deepEqual(d.map((x) => [x.instances, x.uniforms.get('u_rim')[1]]),
-        [[2, 0], [3, 0], [2, 1], [3, 1], [4, 0], [4, 1]]);
+        [[2, 0], [3, 0], [2, 1], [3, 1], [4, 0], [4, 1], [5, 0], [6, 0]]);
     assert.equal(r.depthHi(d[3]), r.depthHi(d[0]), 'the group\'s own slice');
     assert.equal(r.depthHi(d[5]), r.depthHi(d[4]));
 });

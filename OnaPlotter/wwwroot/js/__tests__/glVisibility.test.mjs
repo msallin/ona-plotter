@@ -6,8 +6,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { watch, unwatch } from '../gl/glVisibility.js';
 
-console.error = () => {};
-
 function fakeDocument() {
     const listeners = new Set();
     return {
@@ -37,13 +35,15 @@ test('a watcher hears the state at once and every change, one listener for all, 
     unwatch(idb);
 });
 
-test('a watcher that throws stops neither its watch nor the others', () => {
+test('a watcher that throws is logged and stops neither its watch nor the others', (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
     const doc = fakeDocument();
     const seen = [];
     const bad = watch(() => { throw new Error('boom'); }, doc);
     const good = watch((h) => seen.push(h), doc);
     doc.flip(true);
     assert.deepEqual(seen, [false, true]);
+    assert.equal(logged.mock.callCount(), 2);
     unwatch(bad);
     unwatch(good);
     assert.equal(doc.listeners.size, 0);
