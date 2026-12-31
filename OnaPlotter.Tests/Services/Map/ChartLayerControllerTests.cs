@@ -1397,6 +1397,21 @@ public class ChartLayerControllerTests
     }
 
     [Test]
+    public async Task A_Chart_The_Map_Could_Not_Take_Off_Is_Not_Called_Hidden_By_The_Next_List()
+    {
+        var (ctrl, layers, _, _, errors) = New(new ChartFakeSettings(enabled: ["sk-a", "sk-b"]));
+        await ctrl.RestoreAsync(OnlineList("sk-a", "sk-b"));
+        layers.FailRemoves = 1;
+
+        await ctrl.RestoreAsync(OnlineList("sk-b"));
+        await ctrl.RestoreAsync(OnlineList("sk-b"));
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "sk-b"]);
+        await Assert.That(errors.Count).IsEqualTo(1);
+        await Assert.That(_infos.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Offs_During_The_Seed_Keep_It_Done()
     {
         // The helm switches both defaults off while the seed is being
