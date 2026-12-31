@@ -18,6 +18,14 @@ public class AnchorIdentityTests
     }
 
     [Test]
+    public async Task A_Pin_Exactly_A_Metre_Off_Is_The_Same()
+    {
+        const double latitude = 8.993216059187306e-06; // 1.0 m north of the equator, to the last bit
+        await Assert.That(GeoMath.HaversineMeters(0, 0, latitude, 0)).IsEqualTo(1.0);
+        await Assert.That(AnchorIdentity.IsSamePin(0, 0, latitude, 0)).IsTrue();
+    }
+
+    [Test]
     public async Task A_Pin_On_The_Other_Side_Of_The_Antimeridian_Can_Be_The_Same()
     {
         await Assert.That(AnchorIdentity.IsSamePin(-17, 179.999999, -17, -179.999999)).IsTrue();

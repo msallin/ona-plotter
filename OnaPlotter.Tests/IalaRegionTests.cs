@@ -69,6 +69,11 @@ public class IalaRegionTests
     [Arguments("Vladivostok", 43.1, 131.9, false)]
     [Arguments("Korsakov", 46.6, 142.8, false)]
     [Arguments("Kunashir", 44.0, 145.8, false)]
+    // The edges of a box belong to it: here the Aleutians', which no other touches.
+    [Arguments("south edge", 51.0, 175.0, true)]
+    [Arguments("north edge", 54.0, 175.0, true)]
+    [Arguments("west edge", 52.0, 172.0, true)]
+    [Arguments("east edge", 52.0, 180.0, true)]
     // The rest of the world.
     [Arguments("Hamburg", 53.5, 9.9, false)]
     [Arguments("Cape Town", -33.9, 18.4, false)]

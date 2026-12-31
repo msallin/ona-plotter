@@ -48,7 +48,7 @@ public static class WeatherFormat
     /// <summary>A wind speed in whole units: 7.2 m/s -> "14" (kn); null -> "--".</summary>
     public static string Wind(double? ms, UnitSystem units) =>
         ms is double v && double.IsFinite(v)
-            ? Whole(v, units).ToString("0", CultureInfo.InvariantCulture)
+            ? Whole(v, units).ToString(CultureInfo.InvariantCulture)
             : Unit.Missing;
 
     private static double Whole(double ms, UnitSystem units) => Math.Round(units.Speed.FromSi(ms));
@@ -66,7 +66,7 @@ public static class WeatherFormat
     /// </summary>
     public static string Gust(double? gustMs, double? windMs, UnitSystem units) =>
         IsShownGust(gustMs, windMs, units, out double gust)
-            ? "g" + gust.ToString("0", CultureInfo.InvariantCulture)
+            ? "g" + gust.ToString(CultureInfo.InvariantCulture)
             : "";
 
     /// <summary>CSS class for a gust that <see cref="Gust"/> prints:
@@ -104,7 +104,7 @@ public static class WeatherFormat
         string height = WaveHeight(p, units);
         double? period = p.WaveHeightM is not null ? p.WavePeriodS : p.SwellPeriodS;
         return height.Length > 0 && period is double t && double.IsFinite(t)
-            ? height + " " + Math.Round(t).ToString("0", CultureInfo.InvariantCulture) + " s"
+            ? height + " " + Math.Round(t).ToString(CultureInfo.InvariantCulture) + " s"
             : height;
     }
 

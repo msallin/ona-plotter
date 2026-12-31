@@ -127,6 +127,19 @@ public class TidePredictionTests
     }
 
     [Test]
+    public async Task APublishedLowAtTheEndOfTheWindow_IsIn() =>
+        await Assert.That(TidePrediction.LowWatersAhead(0.3, Now.AddHours(24), null, Now, 24).Count).IsEqualTo(1);
+
+    [Test]
+    public async Task AForecastLowBeforeThePublishedOne_ComesFirst()
+    {
+        var lows = TidePrediction.LowWatersAhead(0.0, Now.AddHours(15.4), UnequalLows, Now, 24);
+
+        await Assert.That(lows.Select(l => l.Level).ToArray()).IsEquivalentTo(new[] { 0.3, 0.0 },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task EqualLows_EarliestWins()
     {
         var f = Forecast(Low(2, 0.2), Low(14, 0.2));
@@ -190,6 +203,13 @@ public class TidePredictionTests
     }
 
     [Test]
+    public async Task ContainsLow_AtTheToleranceAndItsRoundingSlack()
+    {
+        var f = Forecast(Low(3, TidePrediction.MatchLevelToleranceMeters + 1e-9));
+        await Assert.That(TidePrediction.ContainsLow(f, 0, Now.AddHours(3))).IsTrue();
+    }
+
+    [Test]
     public async Task ContainsLow_HighWaterDoesNotMatch()
     {
         var f = Forecast(High(3, 0.3));
@@ -237,6 +257,7 @@ public class TidePredictionTests
     [Arguments(-1.0, null)]
     [Arguments(double.NaN, null)]
     [Arguments(0.0, "0.0 km")]
+    [Arguments(4_000.0, "4.0 km")]
     [Arguments(4_240.0, "4.2 km")]
     [Arguments(9_940.0, "9.9 km")]
     [Arguments(10_000.0, "10 km")]

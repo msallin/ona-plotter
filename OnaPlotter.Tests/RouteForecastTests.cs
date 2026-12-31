@@ -99,6 +99,10 @@ public class RouteForecastTests
     }
 
     [Test]
+    public async Task NoWaypointsAsked_NoPlan() =>
+        await Assert.That(Plan(North(3), max: 0).Count).IsEqualTo(0);
+
+    [Test]
     public async Task LastLeg_OneWaypoint()
     {
         var plan = Plan(North(3), leg: 2);
@@ -153,6 +157,14 @@ public class RouteForecastTests
     }
 
     [Test]
+    public async Task NearestPoint_OfTwoRecordsOfOneTime_IsTheFirst()
+    {
+        WeatherPoint[] points = [new(Now, WindSpeedMs: 1), new(Now, WindSpeedMs: 2), new(Now.AddHours(1), WindSpeedMs: 3)];
+
+        await Assert.That(RouteForecast.NearestPoint(points, Now)!.WindSpeedMs).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task NearestPoint_PastTheForecast_IsNull()
     {
         await Assert.That(RouteForecast.NearestPoint(TwoRecords, Now.AddMinutes(90))).IsNotNull();
@@ -198,6 +210,16 @@ public class RouteForecastTests
         await Assert.That(legs[3].Label).EndsWith("no forecast");
         await Assert.That(legs[0].ShortLabel).IsEqualTo("17 kn");
         await Assert.That(legs[3].ShortLabel).IsNull();
+    }
+
+    [Test]
+    public async Task Combine_AForecastWithoutRecords_IsNoForecast_NotBeyondIt()
+    {
+        var leg = RouteForecast.Combine([new RouteWaypointEta(1, 54.1, 11, Now)], _ => [], Now, TimeZoneInfo.Utc,
+            UnitSystem.NauticalMetric).Single();
+
+        await Assert.That(leg.BeyondForecast).IsFalse();
+        await Assert.That(leg.Label).EndsWith("no forecast");
     }
 
     [Test]

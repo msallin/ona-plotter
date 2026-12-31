@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -460,6 +461,66 @@ public class NavigationDataTests
         nav.ApplyAnchorPosition(47.390000005, 8.540000005);
         nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(12.0));
         await Assert.That(nav.AnchorPeakRadius).IsEqualTo(28.0);
+    }
+
+    // Lies to the pin with a live fix for so long, the plugin saying nothing.
+    private static void SilenceThePlugin(NavigationData nav, FakeTimeProvider clock)
+    {
+        for (int i = 0; i <= InstrumentFreshness.LostAfter.TotalSeconds; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            nav.ApplyPosition(54.0, 11.0);
+        }
+        nav.RefreshFreshness();
+    }
+
+    [Test]
+    public async Task AnArmedAnchor_WhosePluginStopsMeasuring_IsSilent()
+    {
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.0, 11.0);
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply("navigation.anchor.maxRadius", 40.0);
+        nav.ApplyPosition(54.0, 11.0);
+        nav.Apply("navigation.anchor.currentRadius", 5.0);
+        await Assert.That(nav.IsAnchorPluginSilent).IsFalse();
+
+        SilenceThePlugin(nav, clock);
+        await Assert.That(nav.IsAnchorPluginSilent).IsTrue();
+
+        // Another radius is no measurement.
+        nav.Apply("navigation.anchor.maxRadius", 50.0);
+        await Assert.That(nav.IsAnchorPluginSilent).IsTrue();
+    }
+
+    [Test]
+    public async Task AnAnchorThatIsNotArmed_HasNoSilentPlugin()
+    {
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        nav.ApplyPosition(54.0, 11.0);
+        nav.ApplyAnchorPosition(54.0, 11.0);
+
+        SilenceThePlugin(nav, clock);
+
+        await Assert.That(nav.IsAnchorPluginSilent).IsFalse();
+    }
+
+    [Test]
+    public async Task ForgettingTheLastAnchor_KeepsThePeakOfAPinSentAgain()
+    {
+        var nav = new NavigationData(TestClock.New());
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply("navigation.anchor.maxRadius", 40.0);
+        nav.EndConnection();
+        nav.ApplyAnchorPosition(54.0, 11.0);
+        nav.Apply("navigation.anchor.currentRadius", 25.0);
+
+        // The radius alone is still the last connection's.
+        nav.ForgetLastAnchor();
+
+        await Assert.That(nav.AnchorPeakRadius).IsEqualTo(25.0);
     }
 
     // --- Course properties ---

@@ -175,12 +175,25 @@ public class ResourceNormalizerTests
             .IsEqualTo(((string?)null, (string?)null, (string?)null, (string?)null));
     }
 
-    // A peer may write anything where the first polygon should be.
     [Test]
-    public async Task AMultiPolygonThatHoldsNoPolygon_HasNoSecondRing()
+    [Arguments("MultiPolygon", "[[[[0,0],[1,0],[1,1]],[[0,0],[1,0],[1,1]]]]")] // one polygon with a hole
+    [Arguments("Polygon", "[[[0,0],[1,0],[1,1]],[[0,0],[1,0],[1,1]]]")]
+    public async Task APolygonWithAHole_HasMoreThanOneRing(string type, string coordinates)
     {
         var region = ResourceNormalizer.ReadRegion(System.Text.Json.JsonElement.Parse(
-            """{ "feature": { "geometry": { "type": "MultiPolygon", "coordinates": [5] } } }"""));
+            $$$"""{ "feature": { "geometry": { "type": "{{{type}}}", "coordinates": {{{coordinates}}} } } }"""));
+
+        await Assert.That(region.HasMoreThanOneRing).IsTrue();
+    }
+
+    // A peer may write anything where the first polygon should be.
+    [Test]
+    [Arguments("[5]")]
+    [Arguments("[]")]
+    public async Task AMultiPolygonThatHoldsNoPolygon_HasNoSecondRing(string coordinates)
+    {
+        var region = ResourceNormalizer.ReadRegion(System.Text.Json.JsonElement.Parse(
+            $$$"""{ "feature": { "geometry": { "type": "MultiPolygon", "coordinates": {{{coordinates}}} } } }"""));
 
         await Assert.That(region.HasMoreThanOneRing).IsFalse();
     }

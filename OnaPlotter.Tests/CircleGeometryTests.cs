@@ -97,6 +97,10 @@ public class CircleGeometryTests
     }
 
     [Test]
+    public async Task ThreeVertices_MakeARing() =>
+        await Assert.That(CircleGeometry.BuildRing(47.4, 8.5, 500, 3).Length).IsEqualTo(4);
+
+    [Test]
     public async Task GeoJsonOrder_LonComesFirst()
     {
         // GeoJSON order is [lon, lat]; the existing RegionApi pipeline
@@ -108,5 +112,7 @@ public class CircleGeometryTests
         // Vertex 0 (angle 0): pure-north offset, lon ~= 8.5.
         await Assert.That(Math.Abs(ring[0][0] - 8.5) < 0.001).IsTrue();
         await Assert.That(ring[0][1] > 47.4).IsTrue();
+        // The ring runs from the north to the east next.
+        await Assert.That(ring[1][0] > 8.5).IsTrue();
     }
 }
