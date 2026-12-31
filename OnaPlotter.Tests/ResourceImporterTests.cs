@@ -267,10 +267,13 @@ public class ResourceImporterTests
         <?xml version="1.0"?>
         <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
             <trk><name>Stub</name><trkseg><trkpt lat="47" lon="8"/></trkseg></trk>
+            <trk><name>Empty</name></trk>
         </gpx>
         """;
         var result = ResourceImporter.ParseGpx(gpx);
         await Assert.That(result.Routes.Count).IsEqualTo(0);
+        // A track with no point at all has nothing to tell of.
+        await Assert.That(result.Unusable.Single().Item).IsEqualTo("track 'Stub'");
     }
 
     [Test]
@@ -861,11 +864,22 @@ public class ResourceImporterTests
     {
         var parsed = ResourceImporter.ParseGeoJson("""
             [ { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8.5, 47.4], [8.6, 47.5]] } },
-              { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.6, 47.4], [8.6, 47.5]]] } } ]
+              { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [[[8.5, 47.4], [8.6, 47.4], [8.6, 47.5]]] } },
+              { "type": "Feature", "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } } ]
             """);
 
-        await Assert.That((parsed.Routes.Single().Name, parsed.Regions.Single().Name))
-            .IsEqualTo(("Imported route", "Imported region"));
+        await Assert.That((parsed.Routes.Single().Name, parsed.Regions.Single().Name, parsed.Waypoints.Single().Name))
+            .IsEqualTo(("Imported route", "Imported region", "Imported waypoint"));
+        await Assert.That((parsed.TotalCount, parsed.Unusable.Count)).IsEqualTo((3, 0));
+    }
+
+    [Test]
+    public async Task ParseGeoJson_AFeatureWithAMemberCalledFeatures_IsReadAsTheFeature()
+    {
+        var parsed = ResourceImporter.ParseGeoJson(
+            """{ "type": "Feature", "features": [], "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } }""");
+
+        await Assert.That(parsed.Waypoints.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -891,29 +905,10 @@ public class ResourceImporterTests
     // ---------------- Auto-detect Parse ---------------------------
 
     [Test]
-    public async Task Parse_AutoDetectsGpx()
-    {
-        var content = """
-        <?xml version="1.0"?>
-        <gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1">
-            <wpt lat="47.4" lon="8.5"><name>Mark</name></wpt>
-        </gpx>
-        """;
-        var r = ResourceImporter.Parse(content);
-        await Assert.That(r.Waypoints.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Parse_AutoDetectsGeoJson()
-    {
-        var content = """
-        { "type": "Feature",
-          "properties": { "name": "Mark" },
-          "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } }
-        """;
-        var r = ResourceImporter.Parse(content);
-        await Assert.That(r.Waypoints.Count).IsEqualTo(1);
-    }
+    [Arguments("""<gpx xmlns="http://www.topografix.com/GPX/1/1" version="1.1"><wpt lat="47.4" lon="8.5"/></gpx>""")]
+    [Arguments("""{ "type": "Feature", "geometry": { "type": "Point", "coordinates": [8.5, 47.4] } }""")]
+    public async Task Parse_AutoDetectsTheFormat(string content) =>
+        await Assert.That(ResourceImporter.Parse(content).Waypoints.Count).IsEqualTo(1);
 
     [Test]
     [Arguments("not a file")]

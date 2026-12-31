@@ -235,4 +235,53 @@ public class SharedPinTests
         draft.Take(new SharedPin(null, "From A\r\nSand", 47, 8, "From A"));
         await Assert.That(draft.Description).IsEqualTo("From A\r\nSand");
     }
+
+    [Test]
+    public async Task An_Empty_Description_Is_Not_Shared() =>
+        await Assert.That(SharedPin.Text(new SignalkWaypoint { Name = "A", Description = "" }, 47, 8, Nobody))
+            .DoesNotContain("description");
+
+    [Test]
+    [Arguments(Feature, true)]
+    [Arguments("47 38 N", false)]
+    public async Task A_Text_That_Says_It_Is_A_Feature_Is_Known_As_One(string text, bool isOne) =>
+        await Assert.That(SharedPin.HoldsFeature(text)).IsEqualTo(isOne);
+
+    [Test]
+    public async Task The_Longest_Text_Looked_At_Is_Read() =>
+        await Assert.That(SharedPin.TryRead(Feature.PadRight(SharedPin.MaxTextLength), out _)).IsTrue();
+
+    [Test]
+    public async Task What_Is_Not_A_Point_Feature_Beside_One_Is_Passed_Over()
+    {
+        const string Line = """{"type":"Feature","geometry":{"type":"LineString","coordinates":[[8,47],[9,47]]}}""";
+        const string Bare = """{"geometry":{"type":"Point","coordinates":[8,47]}}""";
+
+        await Assert.That(SharedPin.TryRead(Line + Bare + Feature, out var pin)).IsTrue();
+        await Assert.That(pin!.Name).IsEqualTo("Good holding");
+        await Assert.That(SharedPin.TryRead(Bare, out _)).IsFalse();
+    }
+
+    [Test]
+    // No room for both halves of the sign: it goes whole.
+    [Arguments(99, "\U0001F6A2", "")]
+    [Arguments(98, "\U0001F6A2", "\U0001F6A2")]
+    public async Task A_Name_Is_Not_Cut_Inside_A_Character(int before, string sign, string kept)
+    {
+        string text = SharedPin.Text(new SignalkWaypoint { Name = new string('x', before) + sign }, 47, 8, Nobody);
+
+        await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
+        await Assert.That(pin!.Name).IsEqualTo(new string('x', before) + kept);
+    }
+
+    [Test]
+    [Arguments("Anchor \u200b", "Anchor")]
+    [Arguments("\u200b\u202e", null)]
+    public async Task What_Cannot_Be_Seen_Leaves_No_Trace_In_A_Name(string sent, string? read)
+    {
+        string text = SharedPin.Text(new SignalkWaypoint { Name = sent }, 47, 8, Nobody);
+
+        await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
+        await Assert.That(pin!.Name).IsEqualTo(read);
+    }
 }

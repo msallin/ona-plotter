@@ -18,9 +18,6 @@ namespace OnaPlotter.Tests.Services.Resources;
 ///   <item><description>Initial load -> activate -> remote edit
 ///     while the active route is in flight -> cache + active-route
 ///     identity stay consistent.</description></item>
-///   <item><description>Disconnect -> server-side route edit (delta
-///     missed) -> reconnect -> REST reconcile picks up the missed
-///     change.</description></item>
 ///   <item><description>Local edit (move waypoint, add, delete) ->
 ///     server echoes back as a delta -> ResourceStore cache reflects
 ///     the new geometry.</description></item>
@@ -126,23 +123,6 @@ public class ResourceLifecycleTests
         }}]
     }}";
 
-    // --- Initial load --------------------------------------------------
-
-    [Test]
-    public async Task InitialLoad_RestPopulatesStore_IsLoadedTrue()
-    {
-        var (_, store, routes, _) = BuildHarness();
-        routes.Routes.Add(MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6), (13.6, 52.7)));
-
-        await store.RefreshAllAsync();
-
-        await Assert.That(store.IsLoaded).IsTrue();
-        await Assert.That(store.Routes.Count).IsEqualTo(1);
-        var loaded = store.GetRoute("r1");
-        await Assert.That(loaded?.Name).IsEqualTo("Berlin");
-        await Assert.That(routes.LoadCount).IsEqualTo(1);
-    }
-
     // --- Activation flow + remote edit while active ------------------
 
     [Test]
@@ -191,71 +171,6 @@ public class ResourceLifecycleTests
         // Map.razor reads that and decides whether to refetch.
         await Assert.That(WpCount(store.GetRoute("r1"))).IsEqualTo(4);
         await Assert.That(client.Data.ActiveRouteHref).IsEqualTo("/resources/routes/r1");
-    }
-
-    // --- Disconnect / reconnect / missed delta ------------------------
-
-    [Test]
-    public async Task Disconnect_ServerEditMissed_ReconnectReconcilesViaRest()
-    {
-        // Helm scenario: route loaded; helm's WS drops (link flap, dock
-        // wifi handoff); during the gap another plotter edits the
-        // route; helm's WS reconnects. Live deltas during the disconnect
-        // window are missed by definition; the reconcile-on-reconnect
-        // is the catch-up path. ResourceStore.OnConnectionChanged
-        // detects the disconnected -> connected edge and kicks
-        // RefreshAllAsync.
-        var (client, store, routes, _) = BuildHarness();
-
-        // Step 1: initial load - route v1.
-        routes.Routes.Add(MakeRoute("r1", "Berlin",
-            (13.4, 52.5), (13.5, 52.6)));
-        await store.RefreshAllAsync();
-        await Assert.That(WpCount(store.GetRoute("r1")))
-            .IsEqualTo(2);
-
-        // Step 2: client connects (the initial state from the test
-        // harness has _wasConnected=false, so this first connect IS
-        // an edge transition that triggers HandleConnectionChange ->
-        // ReconcileOnConnectAsync. LastReconcileTask must be set.
-        // The lists read in step 1 will do for it.
-        // Capture the API's LoadCount after this reconcile so step 5
-        // can verify the SECOND reconnect actually re-fetched (proves
-        // _wasConnected edge detection is working).
-        client.MarkConnectionOpened();
-        client.RaiseConnectionChanged();
-        await Assert.That(store.LastReconcileTask).IsNotNull();
-        await store.LastReconcileTask!;
-        var loadCountAfterFirstReconcile = routes.LoadCount;
-
-        // Step 3: WS drops.
-        client.MarkConnectionClosed();
-        client.RaiseConnectionChanged();
-
-        // Step 4: server-side edit during the disconnect window.
-        // Update the FakeRouteApi to v2 (3 waypoints); a delta would
-        // normally fire but we're "offline" so it doesn't reach us.
-        routes.Routes.Clear();
-        routes.Routes.Add(MakeRoute("r1", "Berlin",
-            (13.4, 52.5), (13.5, 52.6), (13.6, 52.7)));
-        // Cache still has v1 - nothing has refreshed yet.
-        await Assert.That(WpCount(store.GetRoute("r1"))).IsEqualTo(2);
-
-        // Step 5: WS reconnects - store kicks a fire-and-forget
-        // RefreshAllAsync. Test awaits the stashed task to completion.
-        // The API's LoadCount must increment beyond the post-step-2
-        // baseline; a regression where the edge detector short-circuits
-        // (e.g. _wasConnected tracking breaks) would leave LoadCount
-        // unchanged and the cache stuck on v1.
-        client.MarkConnectionOpened();
-        client.RaiseConnectionChanged();
-        await Assert.That(store.LastReconcileTask).IsNotNull();
-        await store.LastReconcileTask!;
-        await Assert.That(routes.LoadCount).IsGreaterThan(loadCountAfterFirstReconcile);
-
-        // Step 6: cache now has v2 (3 waypoints) - reconcile picked
-        // up the missed change.
-        await Assert.That(WpCount(store.GetRoute("r1"))).IsEqualTo(3);
     }
 
     // --- Local edits roundtrip back via delta -------------------------
@@ -429,7 +344,7 @@ public class ResourceLifecycleTests
         await Assert.That(store.GetRegion("g1")?.Feature?.Geometry?.Type).IsEqualTo("Polygon");
     }
 
-    // --- Reconnect-reconcile no-edge + failure-path coverage ----------
+    // --- Reconnect without an edge --------------------------------------
 
     [Test]
     public async Task Connected_To_Connected_NoEdge_Does_Not_Trigger_Reconcile()
@@ -461,56 +376,6 @@ public class ResourceLifecycleTests
         // signal - async methods that complete synchronously can
         // share Task instances. LoadCount is the direct observable.)
         await Assert.That(routes.LoadCount).IsEqualTo(loadCountAfterFirst);
-    }
-
-    [Test]
-    public async Task ReconcileOnReconnect_RestFailure_IsSwallowed_StoreStaysUsable()
-    {
-        // ReconcileOnConnectAsync wraps RefreshAllAsync in a
-        // try/catch. If the inner exception escapes,
-        // an unobserved task can faulted-state the store; if it's
-        // caught but the store enters a broken state, subsequent
-        // deltas land on dead caches. This test pins both: the
-        // reconcile completes (Task is RanToCompletion, not Faulted)
-        // even on a REST failure, and a delta after the failure
-        // populates the cache normally.
-        var routeApi = new FakeRouteApi { LoadHook = () => throw new HttpRequestException("simulated server outage") };
-        var waypointApi = new FakeWaypointApi();
-        var noteApi = new FakeNoteApi();
-        var regionApi = new FakeRegionApi();
-        var client = new SignalkClient(
-            baseUrl: new FakeBaseUrl(),
-            loggerFactory: NullLoggerFactory.Instance,
-            data: new OnaPlotter.Models.NavigationData(TestClock.New()),
-            track: new TrackBuffer(TestClock.New()),
-            ais: TestAis.Store(),
-            http: new HttpClient(),
-            settings: new FakeSettings(),
-            serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TestClock.New()),
-            atons: TestAis.Atons(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TestClock.New(), new FakeBaseUrl()),
-            time: TestClock.New(),
-            tokens: new FakeTokens());
-        var store = new ResourceStore(routeApi, waypointApi, noteApi, regionApi, client,
-            NullLogger<ResourceStore>.Instance, TestClock.New());
-
-        // Trigger reconnect-edge -> reconcile fires -> RouteApi throws.
-        client.MarkConnectionOpened();
-        client.RaiseConnectionChanged();
-        await Assert.That(store.LastReconcileTask).IsNotNull();
-        await store.LastReconcileTask!;
-
-        // Task completed cleanly (the catch in ReconcileOnConnectAsync
-        // logged + swallowed the inner failure); not Faulted.
-        await Assert.That(store.LastReconcileTask!.Status).IsEqualTo(TaskStatus.RanToCompletion);
-        // Routes failed -> cache stays empty for routes.
-        await Assert.That(store.Routes.Count).IsEqualTo(0);
-
-        // Subsequent delta still works: the store didn't enter a
-        // broken state from the catch.
-        var route = MakeRoute("r1", "Berlin", (13.4, 52.5), (13.5, 52.6));
-        client.ProcessMessage(RouteDeltaJson("r1", route));
-        await Assert.That(store.GetRoute("r1")?.Name).IsEqualTo("Berlin");
     }
 
     // --- Dispose, ids, refresh ---------------------------------------

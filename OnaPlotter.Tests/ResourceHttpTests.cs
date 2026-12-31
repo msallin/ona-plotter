@@ -538,4 +538,19 @@ public partial class ResourceHttpTests
 
         await Assert.That(result.Error!.Length).IsEqualTo(told);
     }
+
+    // What the helm is told of a write that was not sent, or not waited for.
+    [Test]
+    public async Task APut_OfWhatCouldNotBeShown_OrThatIsGivenUp_SaysSo()
+    {
+        var http = ApiTestHelpers.JsonClient(_ => "{}");
+        using var given = new CancellationTokenSource();
+        await given.CancelAsync();
+
+        var unshown = await ResourceHttp.PutResourceAsync<string>(http, Url, new() { ["a"] = 1 }, _ => null, default);
+        var givenUp = await ResourceHttp.PutResourceAsync<string>(http, Url, new() { ["a"] = 1 }, _ => "a", given.Token);
+
+        await Assert.That((unshown.Outcome, unshown.Error)).IsEqualTo((WriteOutcome.Refused, "it would have no usable position"));
+        await Assert.That((givenUp.Outcome, givenUp.Error)).IsEqualTo((WriteOutcome.Unknown, "no answer from the server (given up); it may have been saved"));
+    }
 }

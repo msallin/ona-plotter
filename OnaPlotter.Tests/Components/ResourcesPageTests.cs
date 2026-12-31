@@ -178,6 +178,39 @@ public class ResourcesPageTests
         await Assert.That(cut.Find(".resources-body").TextContent).Contains("No waypoints match the filter.");
     }
 
+    // A route and a region go by their name, a note by its title.
+    [Test]
+    [Arguments("Routes")]
+    [Arguments("Regions")]
+    [Arguments("Notes")]
+    public async Task TheFilter_GoesByWhatTheTabCallsARow(string tab)
+    {
+        var (routes, notes, regions) = (new FakeRouteApi(), new FakeNoteApi(), new FakeRegionApi());
+        for (int i = 1; i <= 7; i++)
+        {
+            routes.Routes.Add(new SignalkRoute
+            {
+                Id = $"r{i}", Name = $"Mark {i}",
+                Feature = new()
+                {
+                    Type = "Feature",
+                    Geometry = new() { Type = "LineString", Coordinates = JsonElement.Parse("[[8,47],[8,47.1]]") },
+                },
+            });
+            notes.Notes.Add(new SignalkNote { Id = $"n{i}", Title = $"Mark {i}", Position = new() { Latitude = 47, Longitude = 8 } });
+            regions.Regions.Add(new SignalkRegion { Id = $"g{i}", Name = $"Mark {i}", OuterRings = [[[47, 8], [47.1, 8], [47.1, 8.1]]] });
+        }
+        // What has no name matches no filter.
+        notes.Notes.Add(new SignalkNote { Id = "n8", Position = new() { Latitude = 47, Longitude = 8 } });
+        using var f = new Fixture(new FakeWaypointApi(), notes, "", routes, regions);
+        var cut = await f.RenderAsync();
+        OpenTab(cut, tab);
+
+        cut.Find(".resources-filter").Input("mark 7");
+
+        await Assert.That(cut.FindAll("tbody tr").Single().TextContent).Contains("Mark 7");
+    }
+
     [Test]
     public async Task TheFilterBox_StaysWhileItFilters_ThoughFewRowsAreLeft()
     {
@@ -742,6 +775,20 @@ public class ResourcesPageTests
 
         await Assert.That(server.Server["w1"].ToJsonString()).IsEqualTo(before);
         await Assert.That(f.Toasts.Active).IsEmpty();
+    }
+
+    [Test]
+    public async Task ARename_StartsFromTheNameThereIs_AnEmptyFieldWithoutOne()
+    {
+        var waypoints = new FakeWaypointApi();
+        waypoints.Waypoints.Add(new SignalkWaypoint { Id = "w1", Latitude = 47.4, Longitude = 8.5 });
+        using var f = new Fixture(waypoints, new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+
+        Click(cut, "Edit");
+
+        await Assert.That((f.Confirmations.PromptedWith, f.Confirmations.ConfirmLabel)).IsEqualTo(("", "Rename"));
     }
 
     [Test]

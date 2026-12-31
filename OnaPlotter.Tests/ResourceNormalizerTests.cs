@@ -67,6 +67,7 @@ public class ResourceNormalizerTests
     // A waypoint without the MOB block must not be taken for a MOB.
     [Test]
     [Arguments("""{"description":"Quiet bay"}""", "Quiet bay", false, false, null)]
+    [Arguments("""{"description":""}""", null, false, false, null)]
     [Arguments("""{"isMob":true,"isActive":true,"mobAlarmId":"alarm-1"}""", null, true, true, "alarm-1")]
     public async Task Waypoint_LiftsDescriptionAndMobMarks_FromFeatureProperties(
         string properties, string? description, bool isMob, bool isActive, string? alarmId)

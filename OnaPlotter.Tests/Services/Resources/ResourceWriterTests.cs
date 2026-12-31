@@ -26,6 +26,86 @@ public class ResourceWriterTests
     private static Task<ResourceWriteResult<SignalkRoute>> Create(ResourceStore store) =>
         store.CreateRouteAsync("r1", (JsonObject)JsonNode.Parse(Route)!);
 
+    private static Task<ResourceWriteResult<SignalkRoute>> Create(ResourceStore store, string name)
+    {
+        var body = (JsonObject)JsonNode.Parse(Route)!;
+        body["name"] = name;
+        return store.CreateRouteAsync("r1", body);
+    }
+
+    private static Task<ResourceWriteResult<SignalkRoute>> Update(ResourceStore store) =>
+        store.UpdateRouteAsync("r1", new RouteChanges(null, null, [], "Away"));
+
+    private static void Tell(ResourceStore store, string name) =>
+        store.HandleResourceDelta("routes", "r1", JsonElement.Parse(Route.Replace("Home", name)));
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task WhatArrivedBeforeTheWriteWasSent_IsNotReadAfterIt(bool isCreate)
+    {
+        var (server, store) = Boat();
+        await using var disposed = store;
+        await Create(store);
+        int reads = 0;
+        server.BeforeRead = () =>
+        {
+            if (reads++ == 0) Tell(store, "Home");
+        };
+
+        var r = isCreate ? await Create(store, "Port") : await Update(store);
+
+        await Assert.That((r.Success, reads)).IsEqualTo((true, 1));
+    }
+
+    [Test]
+    public async Task ACreateSentAgain_DoesNotGoOverAnOlderVersionThatIsThereAgain()
+    {
+        var (server, store) = Boat();
+        await using var disposed = store;
+        await Create(store);
+        var first = server.Server["r1"].ToJsonString();
+        await Create(store, "Port");
+        // Another plotter put the first one back.
+        server.Server["r1"] = JsonNode.Parse(first)!;
+
+        var again = await Create(store, "Starboard");
+
+        await Assert.That((again.Outcome, server.Writes)).IsEqualTo((WriteOutcome.Changed, 2));
+    }
+
+    [Test]
+    public async Task AnUpdate_GivesUpOnAResourceThatChangesAtEveryRead()
+    {
+        var (server, store) = Boat();
+        await using var disposed = store;
+        await Create(store);
+        int reads = 0;
+        server.BeforeRead = () => Tell(store, "Other " + ++reads);
+
+        var r = await Update(store);
+
+        await Assert.That((r.Error, reads, server.Writes))
+            .IsEqualTo(("it keeps being changed on another plotter; this time nothing was written", 3, 1));
+    }
+
+    [Test]
+    public async Task AReadThatNothingArrivedDuring_IsTaken_AlsoAfterOneThatSomethingDid()
+    {
+        var (server, store) = Boat();
+        await using var disposed = store;
+        await Create(store);
+        server.DuringTheNextRead(() =>
+        {
+            Tell(store, "Other");
+            server.Server["r1"] = JsonNode.Parse(Route.Replace("Home", "Third"))!;
+        });
+
+        var r = await Update(store);
+
+        await Assert.That((r.Success, server.Writes)).IsEqualTo((true, 2));
+    }
+
     [Test]
     public async Task ACreateSentAgain_AfterTheResourceWasDeletedThere_MakesItAnew()
     {
@@ -111,5 +191,25 @@ public class ResourceWriterTests
 
         await Assert.That((r.Outcome, r.Error)).IsEqualTo(
             (WriteOutcome.Refused, "the server did not send it; this time nothing was written"));
+    }
+
+    // The list was asked for first, so it may be older than what the write read.
+    [Test]
+    public async Task WhatAWriteReadWhileAListWasAskedFor_StandsOverThatList()
+    {
+        var (server, store) = Boat();
+        await using var disposed = store;
+        await Create(store);
+        var list = new TaskCompletionSource();
+        server.BeforeList = () => list.Task;
+        var refresh = store.RefreshAllAsync();
+        server.Server["r1"] = JsonNode.Parse(Route.Replace("Home", "Newer"))!;
+        server.Refuse = HttpStatusCode.InternalServerError;
+
+        await Update(store);
+        list.SetResult();
+        await refresh;
+
+        await Assert.That(store.GetRoute("r1")?.Name).IsEqualTo("Newer");
     }
 }

@@ -220,8 +220,8 @@ public static class CoordinateParser
     /// <param name="Mark">'°', '\'' or '"' after it, or default.</param>
     /// <param name="Start">Whether the second half of a pair may start with
     /// it.</param>
-    private readonly record struct Token(TokenKind Kind, char Symbol, double Value, int WholeDigits, bool HasFraction,
-        char Mark, HalfStart Start);
+    private readonly record struct Token(TokenKind Kind, HalfStart Start, char Symbol = default, double Value = 0,
+        int WholeDigits = 0, bool HasFraction = false, char Mark = default);
 
     private static bool TryTokenize(ReadOnlySpan<char> text, int dividingComma, Span<Token> tokens, out int count,
         out CoordinateError error)
@@ -246,8 +246,8 @@ public static class CoordinateParser
                 bool hasFraction = i < text.Length && (IsPoint(text[i]) || (text[i] == ',' && i != dividingComma))
                     && IsDigitAt(text, i + 1);
                 var fraction = hasFraction ? ReadFraction(text, ref i) : default;
-                tokens[count++] = new Token(TokenKind.Number, default, ToNumber(text.Slice(start, whole), fraction), whole,
-                    hasFraction, default, next);
+                tokens[count++] = new Token(TokenKind.Number, next, Value: ToNumber(text.Slice(start, whole), fraction),
+                    WholeDigits: whole, HasFraction: hasFraction);
                 next = HalfStart.AfterMark;
             }
             else if (MarkOf(text, i, out int markLength) is var mark and not default(char))
@@ -271,7 +271,7 @@ public static class CoordinateParser
                 char letter = char.ToUpperInvariant(c);
                 if (letter == 'O') error = CoordinateError.LetterO;
                 if (letter is not ('N' or 'S' or 'E' or 'W')) return false;
-                tokens[count++] = new Token(TokenKind.Letter, letter, 0, 0, false, default, HalfStart.Yes);
+                tokens[count++] = new Token(TokenKind.Letter, HalfStart.Yes, letter);
                 next = HalfStart.Yes;
                 i++;
             }
@@ -279,7 +279,7 @@ public static class CoordinateParser
             {
                 // A number has one decimal comma.
                 if (i != dividingComma && MayBeDecimalComma(text, i)) return false;
-                tokens[count++] = new Token(TokenKind.Separator, default, 0, 0, false, default, HalfStart.No);
+                tokens[count++] = new Token(TokenKind.Separator, HalfStart.No);
                 next = HalfStart.Yes;
                 i++;
             }
@@ -290,10 +290,10 @@ public static class CoordinateParser
                 if (next == HalfStart.Yes)
                 {
                     if (c == ':') return false;
-                    tokens[count++] = new Token(TokenKind.Sign, c == '+' ? '+' : '-', 0, 0, false, default, HalfStart.Yes);
+                    tokens[count++] = new Token(TokenKind.Sign, HalfStart.Yes, c == '+' ? '+' : '-');
                     next = HalfStart.No;
                 }
-                else if (c == '+' || tokens[count - 1].Kind != TokenKind.Number) return false;
+                else if (c == '+') return false;
                 else next = c == ':' ? HalfStart.No : HalfStart.AfterDash;
                 i++;
             }
@@ -360,18 +360,14 @@ public static class CoordinateParser
     // "47,38,3,30". What each comma is, is anyone's guess.
     private static bool HasListOfNumbers(ReadOnlySpan<char> text)
     {
-        int digits = 0;
+        // Digits follow each such comma, so a second one ends a number of them.
         bool isAfterComma = false;
         for (int i = 0; i < text.Length; i++)
         {
-            if (char.IsAsciiDigit(text[i])) digits++;
-            else if (MayBeDecimalComma(text, i))
-            {
-                if (isAfterComma && digits > 0) return true;
-                isAfterComma = true;
-                digits = 0;
-            }
-            else isAfterComma = false;
+            if (char.IsAsciiDigit(text[i])) continue;
+            if (!MayBeDecimalComma(text, i)) isAfterComma = false;
+            else if (isAfterComma) return true;
+            else isAfterComma = true;
         }
         return false;
     }
@@ -428,7 +424,6 @@ public static class CoordinateParser
             return false;
         }
         Span<double> parts = stackalloc double[MaxParts];
-        parts.Clear();
         bool isRunTogether = false;
         for (int i = 0; i < tokens.Length; i++)
         {

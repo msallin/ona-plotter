@@ -274,6 +274,9 @@ public class WaypointLayerTests
         var rig = new Rig();
         rig.Add("mob1", 300, 300, mob: true, active: true);
         rig.Add("mob2", 700, 300, mob: true, active: true);
+        rig.Add("w1", 300, 100, "Buoy A");
+        rig.Add("w2", 700, 100, "Buoy B");
+        rig.Add("w3", 300, 500, "Buoy C");
         var (lat, lon) = rig.At(500, 600);
         rig.Layer.SetBoatPosition(lat, lon);
         rig.Bridge.Frame();
@@ -287,6 +290,8 @@ public class WaypointLayerTests
         await Assert.That(rig.Records(rig.Layer.Overlay.Lines).Length).IsEqualTo(2 * LineRecord.Floats);
         await Assert.That(rig.Source.DangerCount).IsEqualTo(4);
         await Assert.That(rig.Placed.Count(p => p.Priority == LabelPriority.Distress)).IsEqualTo(4);
+        // The labels are told apart by their keys.
+        await Assert.That(rig.Source.LabelCandidates.ToArray().Select(c => c.Key).Distinct().Count()).IsEqualTo(7);
     }
 
     [Test]
@@ -468,7 +473,7 @@ public class WaypointLayerTests
         await Assert.That(rig.Bridge.Log).DoesNotContain("upload " + overlay.Fills.Value);
         // Due north of the boat, a few hundred metres off: the bearing label halfway.
         var mid = rig.Placed.Single(p => p.Text.Contains("°T", StringComparison.Ordinal));
-        await Assert.That(mid.Text).StartsWith("0°T / 0.");
+        await Assert.That(mid.Text).IsEqualTo("0°T / 0.15 nm");
         await IsAt(rig.Host.Camera.WorldToScreen(mid.Anchor), 400, 400);
 
         rig.Layer.SetBoatPosition(null, null);
@@ -782,11 +787,26 @@ public class WaypointLayerTests
         rig.Bridge.Frame();
 
         rig.Layer.Dispose();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Host.Labels!.SourceCount).IsEqualTo(0);
         await Assert.That(rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Touch).IsHit).IsFalse();
+    }
+
+    [Test]
+    public async Task Names_That_Left_Are_No_Longer_Offered()
+    {
+        var rig = new Rig();
+        for (int i = 0; i < 10; i++) rig.Add("w" + i, 50 + i * 70, 300, "Buoy " + i);
+        rig.Bridge.Settle();
+
+        for (int i = 0; i < 5; i++) rig.Layer.RemoveWaypointMarker("w" + i);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Source.LabelCandidates.ToArray().Select(c => c.Text).Order())
+            .IsEquivalentTo(["Buoy 5", "Buoy 6", "Buoy 7", "Buoy 8", "Buoy 9"]);
     }
 
     [Test]

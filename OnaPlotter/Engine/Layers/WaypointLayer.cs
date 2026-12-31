@@ -168,10 +168,10 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
 
     private readonly CameraOrigin _cameraOrigin = new();
     private DrawnCopies _copies;
-    private bool _pinsDirty = true;
-    private bool _circlesDirty = true;
-    private bool _linesDirty = true;
-    private bool _candidatesDirty = true;
+    private bool _pinsDirty;
+    private bool _circlesDirty;
+    private bool _linesDirty;
+    private bool _candidatesDirty;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
 
@@ -500,11 +500,8 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     // characters none of the recent texts holds.
     private void UpdateLineText(WaypointPin pin)
     {
-        if (_boat is not { } boat)
-        {
-            pin.LineText = "";
-            return;
-        }
+        // Without a fix no line label is offered, so the text may stay.
+        if (_boat is not { } boat) return;
         double bearing = GeoMath.BearingDeg(boat.Lat, boat.Lon, pin.Lat, pin.Lon);
         double meters = GeoMath.HaversineMeters(boat.Lat, boat.Lon, pin.Lat, pin.Lon);
         MobText.TryWriteBearing(_text, bearing, meters, _distanceUnit, out int written);

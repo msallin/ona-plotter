@@ -112,11 +112,14 @@ public class PlaceSearchCacheTests
     }
 
     [Test]
-    public async Task AStoredPositionThatIsNone_CountsAsNotKnown()
+    [Arguments("1e999", "22.9")]
+    [Arguments("59.8", "1e999")]
+    public async Task AStoredPositionThatIsNone_CountsAsNotKnown(string lat, string lon)
     {
         var kv = new InMemoryKv();
         kv.Values[PlaceSearchCache.StorageKey] =
-            """[{"Query":"hanko","Results":[{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"Photon"}],"Lat":1e999,"Lon":22.9}]""";
+            """[{"Query":"hanko","Results":[{"Name":"Hanko","DisplayLabel":"Hanko","Lat":59.8,"Lon":22.9,"Source":"Photon"}],"Lat":"""
+            + $"{lat},\"Lon\":{lon}}}]";
         var cache = new PlaceSearchCache(kv, NullLogger<PlaceSearchCache>.Instance);
 
         await Assert.That(await cache.TryGetAsync("Hanko", (0, 0))).IsNotNull();

@@ -53,11 +53,15 @@ internal sealed class FakeConfirmationService : IConfirmationService
     /// this - false means return null regardless.</summary>
     public string? AutoPromptValue { get; set; }
 
+    /// <summary>What the last prompt's field held.</summary>
+    public string? PromptedWith { get; private set; }
+
     public Task<string?> PromptAsync(string message, string initialValue = "",
         string? confirmLabel = null, string? cancelLabel = null)
     {
         CallCount++;
         LastMessage = message;
+        PromptedWith = initialValue;
         ConfirmLabel = confirmLabel;
         CancelLabel = cancelLabel;
         return Task.FromResult(AutoConfirm ? AutoPromptValue : null);

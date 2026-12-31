@@ -179,7 +179,7 @@ public sealed record SharedPin(string? Name, string? Description, double Lat, do
             bool isSpace = Rune.IsWhiteSpace(rune) || Rune.GetUnicodeCategory(rune)
                 is UnicodeCategory.Control or UnicodeCategory.Format;
             if (isSpace && (line.Length == 0 || line[^1] == ' ')) continue;
-            if (line.Length + (isSpace ? 1 : rune.Utf16SequenceLength) > longest) break;
+            if (line.Length + rune.Utf16SequenceLength > longest) break;
             if (isSpace) line.Append(' ');
             else line.Append(rune.ToString());
         }

@@ -185,9 +185,12 @@ public class ResourceExporterTests
     }
 
     [Test]
-    public async Task RouteGeoJson_WithoutPointMeta_HasNoCoordinatesMeta()
+    [Arguments(null)]
+    // Numbered names and another client's keys say nothing about a point.
+    [Arguments("""[{"name":"WP1"},{"href":"/resources/waypoints/x"}]""")]
+    public async Task RouteGeoJson_WithoutPointMeta_HasNoCoordinatesMeta(string? meta)
     {
-        var route = MakeRoute("Plain", "d", [[8.5, 47.4], [8.6, 47.5]]);
+        var route = MakeRoute("Plain", "d", [[8.5, 47.4], [8.6, 47.5]], meta);
 
         var json = ResourceExporter.RouteGeoJson(route)!;
 
@@ -215,19 +218,12 @@ public class ResourceExporterTests
     }
 
     [Test]
-    public async Task RouteGeoJson_NumberedNamesOnly_HasNoCoordinatesMeta()
-    {
-        var route = MakeRoute("Plain", "d", [[8.5, 47.4], [8.6, 47.5]],
-            """[{"name":"WP1"},{"href":"/resources/waypoints/x"}]""");
-
-        await Assert.That(ResourceExporter.RouteGeoJson(route)!).DoesNotContain("coordinatesMeta");
-    }
-
-    [Test]
-    public async Task WaypointGeoJson_DescriptionOnlyWhenPresent()
+    [Arguments(null)]
+    [Arguments("")]
+    public async Task WaypointGeoJson_DescriptionOnlyWhenPresent(string? none)
     {
         var w = new SignalkWaypoint { Name = "A", Description = "Sand", Latitude = 47.2, Longitude = 8.7 };
-        var bare = new SignalkWaypoint { Name = "B", Latitude = 47.2, Longitude = 8.7 };
+        var bare = new SignalkWaypoint { Name = "B", Description = none, Latitude = 47.2, Longitude = 8.7 };
 
         using var doc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(w, Nobody)!);
         await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("description").GetString())
@@ -301,6 +297,7 @@ public class ResourceExporterTests
     {
         var route = MakeRoute("", null, [[8.5, 47.4], [8.6, 47.5]]);
         route.Name = null;
+        var note = new SignalkNote { Position = new NotePosition { Latitude = 47.3, Longitude = 8.6 } };
         var waypoint = new SignalkWaypoint { Latitude = 47.2, Longitude = 8.7 };
         var region = new SignalkRegion { OuterRings = [[[47.0, 8.0], [47.1, 8.0], [47.1, 8.1]]] };
 
@@ -312,8 +309,36 @@ public class ResourceExporterTests
         })
         {
             using var doc = JsonDocument.Parse(json);
-            await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("name").GetString()).IsEqualTo("");
+            var properties = doc.RootElement.GetProperty("properties");
+            await Assert.That(doc.RootElement.GetProperty("type").GetString()).IsEqualTo("Feature");
+            await Assert.That(properties.GetProperty("name").GetString()).IsEqualTo("");
         }
+
+        using var noted = JsonDocument.Parse(ResourceExporter.NoteGeoJson(note)!);
+        var texts = noted.RootElement.GetProperty("properties");
+        await Assert.That(noted.RootElement.GetProperty("type").GetString()).IsEqualTo("Feature");
+        await Assert.That((texts.GetProperty("title").GetString(), texts.GetProperty("description").GetString()))
+            .IsEqualTo(("", ""));
+        foreach (var json in new[] { ResourceExporter.RouteGeoJson(route)!, ResourceExporter.RegionGeoJson(region)! })
+        {
+            using var doc = JsonDocument.Parse(json);
+            await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("description").GetString()).IsEqualTo("");
+        }
+    }
+
+    // Coordinate metadata of another client may stop before the line does, and
+    // its blank descriptions say nothing.
+    [Test]
+    public async Task RouteGeoJson_PointDataThatStopsShortOrIsBlank_AddsNoDescription()
+    {
+        var route = MakeRoute("Short", null, [[8.5, 47.4], [8.6, 47.5], [8.7, 47.6]],
+            """[{"name":"Buoy A","description":"  "}]""");
+
+        using var doc = JsonDocument.Parse(ResourceExporter.RouteGeoJson(route)!);
+        var meta = doc.RootElement.GetProperty("properties").GetProperty("coordinatesMeta");
+
+        await Assert.That(meta.GetArrayLength()).IsEqualTo(3);
+        await Assert.That(meta.EnumerateArray().Any(entry => entry.TryGetProperty("description", out _))).IsFalse();
     }
 
     [Test]
@@ -443,6 +468,7 @@ public class ResourceExporterTests
         };
         var json = ResourceExporter.RegionGeoJson(region)!;
         using var doc = JsonDocument.Parse(json);
+        await Assert.That(doc.RootElement.GetProperty("type").GetString()).IsEqualTo("Feature");
         await Assert.That(doc.RootElement.GetProperty("geometry").GetProperty("type").GetString())
             .IsEqualTo("MultiPolygon");
     }
@@ -597,7 +623,7 @@ public class ResourceExporterTests
     }
 
     [Test]
-    public async Task TripGpx_NullWhenFewerThanTwoPoints()
+    public async Task ATripOfFewerThanTwoPoints_IsNotExported()
     {
         // Single fix isn't a track. Pin: caller-side UI shouldn't
         // offer Export on these, but the helper guards defensively
@@ -608,6 +634,13 @@ public class ResourceExporterTests
         };
         await Assert.That(ResourceExporter.TripGpx("Solo", single)).IsNull();
         await Assert.That(ResourceExporter.TripGpx("Solo", [])).IsNull();
+        var segment = new TrackSegment(
+            StartUtc: t0, EndUtc: t0,
+            StartLat: 0, StartLon: 0, EndLat: 0, EndLon: 0,
+            DistanceMetres: 0,
+            SogAvgMs: null, SogMaxMs: null, SogMinMs: null,
+            WindSpeedAvgMs: null, FirstPoint: 0, PointCount: 1, IsStationary: true);
+        await Assert.That(ResourceExporter.TripGeoJson("Solo", segment, single)).IsNull();
     }
 
     [Test]
@@ -645,22 +678,8 @@ public class ResourceExporterTests
         await Assert.That(json).Contains("\"twsAvgMs\": 5.5");
         await Assert.That(json).Contains("\"isStationary\": false");
         await Assert.That(json).Contains("\"pointCount\": 2");
-    }
-
-    [Test]
-    public async Task TripGeoJson_NullWhenFewerThanTwoPoints()
-    {
-        var t0 = TestClock.FixedUtcNow;
-        var seg = new TrackSegment(
-            StartUtc: t0, EndUtc: t0,
-            StartLat: 0, StartLon: 0, EndLat: 0, EndLon: 0,
-            DistanceMetres: 0,
-            SogAvgMs: null, SogMaxMs: null, SogMinMs: null,
-            WindSpeedAvgMs: null, FirstPoint: 0, PointCount: 1, IsStationary: true);
-        await Assert.That(ResourceExporter.TripGeoJson("X", seg, [])).IsNull();
-        await Assert.That(ResourceExporter.TripGeoJson("X", seg, [
-            new TrackPoint(t0, 0, 0, null, null, null, null, null, null)
-        ])).IsNull();
+        await Assert.That(json).Contains("\"startUtc\": \"2026-04-30T12:00:00.0000000Z\"");
+        await Assert.That(json).Contains("\"endUtc\": \"2026-04-30T12:10:00.0000000Z\"");
     }
 
     // ---------------- helpers ---------------------------------------

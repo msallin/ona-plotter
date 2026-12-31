@@ -87,4 +87,14 @@ public class WaypointLabelsTests
 
         await Assert.That(Pushed.Length).IsEqualTo(2);
     }
+
+    [Test]
+    public async Task A_Forecast_As_Far_Off_As_Is_Still_The_Same_Place_Is_Shown()
+    {
+        _labels.SetForecast(Href, false, [Leg(0, 1e-7, 0), Leg(1, 0, 1e-7)]);
+
+        _labels.Push(Href, Plain with { Coords = [[0, 0], [0, 0]] });
+
+        await Assert.That(Pushed.Single().Select(label => label!.Full!)).IsEquivalentTo(["14:20", "14:20"]);
+    }
 }

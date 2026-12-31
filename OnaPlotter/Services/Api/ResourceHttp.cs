@@ -71,8 +71,8 @@ internal static class ResourceHttp
         HttpClient http, string url, ILogger logger, JsonTypeInfo<Dictionary<string, T>> type,
         CancellationToken ct = default, TimeSpan? timeout = null)
     {
-        var result = await GetJsonAsync(http, url, logger, type, ct, timeout);
-        return result.Success ? result.Value : null;
+        // A failure has no value.
+        return (await GetJsonAsync(http, url, logger, type, ct, timeout)).Value;
     }
 
     /// <summary>
@@ -379,7 +379,7 @@ internal static class ResourceHttp
         {
             // Non-JSON body - trim and cap to keep a wild 4k
             // HTML error page from blowing a toast popover.
-            return body.Length > 200 ? body[..200] : body;
+            return body[..Math.Min(body.Length, 200)];
         }
     }
 

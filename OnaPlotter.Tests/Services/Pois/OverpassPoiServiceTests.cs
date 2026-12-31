@@ -34,7 +34,8 @@ public class OverpassPoiServiceTests
         // circuit before allocating an HTTP request.
         var svc = NewService(new ThrowingHandler());
         var pois = await svc.FetchAsync(40, -75, 41, -74, Cat());
-        await Assert.That(pois!.Pois).IsEmpty();
+        // All there is to find, so that nothing is asked again.
+        await Assert.That((pois!.Pois.Count, pois.Complete)).IsEqualTo((0, true));
     }
 
     [Test]
@@ -127,6 +128,18 @@ public class OverpassPoiServiceTests
     }
 
     [Test]
+    public async Task TheQuery_IsSentAsTheFormFieldOverpassReads()
+    {
+        var held = new HeldHandler();
+        var fetch = NewService(held).FetchAsync(40, -75, 41, -74, Cat(MarinePoiCategory.Marina));
+        held.Answer("""{"elements":[],"remark":"a note of the server"}""");
+
+        // A remark that tells of no error takes nothing from the answer.
+        await Assert.That((await fetch.WaitAsync(Bound))!.Complete).IsTrue();
+        await Assert.That(held.Sent).StartsWith("data=%5Bout%3Ajson%5D");
+    }
+
+    [Test]
     public async Task QueryThatRanOutOfTime_ReturnsWhatItFound_AsIncomplete()
     {
         // Overpass reports it in a 200 answer with what it had by then.
@@ -212,11 +225,16 @@ public class OverpassPoiServiceTests
     {
         private readonly TaskCompletionSource<HttpResponseMessage> _answer = new();
 
+        public string? Sent { get; private set; }
+
         public void Answer(string body) => Answer(new StringContent(body));
 
         public void Answer(HttpContent content) => _answer.SetResult(new(HttpStatusCode.OK) { Content = content });
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            => _answer.Task.WaitAsync(ct);
+        {
+            Sent = request.Content!.ReadAsStringAsync(ct).Result;
+            return _answer.Task.WaitAsync(ct);
+        }
     }
 }
