@@ -24,7 +24,7 @@ namespace OnaPlotter.Services.Map;
 /// The server repeats old news to a new connection, and a plugin that starts again
 /// lacks charts for a while. So a chart goes only when it was told to be gone and
 /// two lists asked for after that, <see cref="ConfirmDelay"/> apart, lack it too; a
-/// failed fetch is no list.</para>
+/// failed fetch is no list. A connect edge takes up what is not settled yet.</para>
 ///
 /// <para>Raises <see cref="Changed"/> when <see cref="Charts"/> changes;
 /// <see cref="ChartListMerge.Apply"/> decides which answer is kept.
@@ -87,7 +87,7 @@ public sealed class ChartCatalog : IDisposable
 
     /// <param name="Before">The last fetch sent before the news, whose answer can
     /// still list the chart.</param>
-    /// <param name="LackedAt">When a list first lacked it
+    /// <param name="LackedAt">When the first list that lacked it was asked for
     /// (<see cref="TimeProvider.GetTimestamp"/>).</param>
     private readonly record struct ToldGone(long Before, long? LackedAt = null);
 
@@ -114,7 +114,7 @@ public sealed class ChartCatalog : IDisposable
     /// so tests can await it.</summary>
     internal Task Session { get; private set; } = Task.CompletedTask;
 
-    /// <summary>The fetch that news of a chart started, for tests.</summary>
+    /// <summary>The fetches that news of a chart started, for tests.</summary>
     internal Task News { get; private set; } = Task.CompletedTask;
 
     /// <summary>
@@ -173,8 +173,14 @@ public sealed class ChartCatalog : IDisposable
         // The page can leave while the client tells the edge to those before us.
         if (_disposed) return;
         // There is a session from the start until Dispose.
-        if (!_client.IsConnected) _session!.Cancel();
-        else BeginSession();
+        if (!_client.IsConnected)
+        {
+            _session!.Cancel();
+            return;
+        }
+        BeginSession();
+        // The retries after the news may have run out while the server was away.
+        if (_toldGone.Count > 0) BeginNews();
     }
 
     // The first list, while it is still out, brings them itself.
@@ -194,6 +200,11 @@ public sealed class ChartCatalog : IDisposable
             // A list still out can bring another state of it.
             if (_out.Count == 0 && Charts.Any(held => ChartListMerge.SameChart(held, told))) return;
         }
+        BeginNews();
+    }
+
+    private void BeginNews()
+    {
         if (_newsPending) return;
         _newsPending = true;
         EndNews();
@@ -208,7 +219,7 @@ public sealed class ChartCatalog : IDisposable
         _newsWaits = null;
     }
 
-    /// <summary>Later news cancels only the waits, as in
+    /// <summary>Later news or a connect edge cancels only the waits, as in
     /// <see cref="RunSessionAsync"/>.</summary>
     private async Task FetchNewsAsync(CancellationToken waits)
     {
@@ -226,7 +237,7 @@ public sealed class ChartCatalog : IDisposable
         }
         catch (OperationCanceledException) when (waits.IsCancellationRequested)
         {
-            // Later news took over, or the page left.
+            // Later news or a connect edge took over, or the page left.
         }
         catch (Exception ex)
         {
@@ -302,6 +313,7 @@ public sealed class ChartCatalog : IDisposable
     private async Task<bool> FetchAsync(CancellationToken ct)
     {
         long seq = ++_sentSeq;
+        long sentAt = _time.GetTimestamp();
         _out.Add(seq);
         ChartAnswer fetched;
         try
@@ -323,7 +335,7 @@ public sealed class ChartCatalog : IDisposable
         if (!serverAnswer || seq > _heldServerSeq)
         {
             if (serverAnswer) _heldServerSeq = seq;
-            Take(WithoutGone(fetched, seq), fetched);
+            Take(WithoutGone(fetched, seq, sentAt), fetched);
             if (!fetched.Failed) LogKept(fetched.Count);
         }
         _firstLoad.TrySetResult();
@@ -340,9 +352,9 @@ public sealed class ChartCatalog : IDisposable
     }
 
     /// <summary>The charts held, without those told to be gone that
-    /// <paramref name="answer"/>, of the fetch <paramref name="seq"/>, is the second
-    /// list to lack.</summary>
-    private IReadOnlyList<SignalkChart> WithoutGone(ChartAnswer answer, long seq)
+    /// <paramref name="answer"/>, of the fetch <paramref name="seq"/> sent at
+    /// <paramref name="sentAt"/>, is the second list to lack.</summary>
+    private IReadOnlyList<SignalkChart> WithoutGone(ChartAnswer answer, long seq, long sentAt)
     {
         if (answer.Failed || _toldGone.Count == 0) return Charts;
         var gone = new HashSet<string>(StringComparer.Ordinal);
@@ -354,8 +366,8 @@ public sealed class ChartCatalog : IDisposable
                 // A list sent before the news and still out can bring it.
                 if (!_out.Any(sent => sent <= told.Before)) _toldGone.Remove(id);
             }
-            else if (told.LackedAt is not { } at) _toldGone[id] = told with { LackedAt = _time.GetTimestamp() };
-            else if (_time.GetElapsedTime(at) >= ConfirmDelay - ConfirmTolerance)
+            else if (told.LackedAt is not { } at) _toldGone[id] = told with { LackedAt = sentAt };
+            else if (_time.GetElapsedTime(at, sentAt) >= ConfirmDelay - ConfirmTolerance)
             {
                 _toldGone.Remove(id);
                 gone.Add(id);
