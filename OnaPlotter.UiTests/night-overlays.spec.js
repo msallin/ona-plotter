@@ -5,7 +5,7 @@
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test night-overlays.spec.js --project webkit
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { CORS_HEADERS, openChartWith } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { MAP_ONLY, halfPng, shareOf, solidPng } from './chartPixels.js';
@@ -45,7 +45,8 @@ test.describe('Night mode over the base chart', () => {
     });
 });
 
-test('a rain radar tick before the chart is there does not stay', async ({ page }) => {
+test('a rain radar tick before the chart is there does not stay', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     let asked = 0;
     let release;
     const held = new Promise((resolve) => { release = resolve; });

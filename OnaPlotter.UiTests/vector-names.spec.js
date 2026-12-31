@@ -2,7 +2,7 @@
 //   - a town's on land and a bay's on water, at their places, and a marina's
 //     only close up;
 //   - none where a chart of images lies over the map, until it is off again;
-//   - there also while the names of vessels and marks are switched off;
+//   - there also once the names of vessels and marks are switched off;
 //   - none under the own boat;
 //   - in the colours of the night;
 //   - back after a lost and restored GPU context, without a request.
@@ -11,7 +11,7 @@
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test vector-names.spec.js
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { CORS_HEADERS, centreOn, controllableStream, openChartWith } from './helpers.js';
 import { drawnAround, loseAndRestoreContext, solidPng, startAt, withoutChrome } from './chartPixels.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
@@ -20,6 +20,8 @@ import { vectorTile } from './vectorTile.js';
 
 const ZOOM = 14;
 const TILE_ZOOM = ZOOM - 1;
+// The tiles of the view and of the rings round it, at the projects' 1280 x 720.
+const VIEW_TILES = 81;
 // LabelLooks' ink on the light theme.
 const INK = '#2b2b2b', WATER_INK = '#24516e';
 
@@ -43,6 +45,29 @@ const PLACES = {
     // Its name has the anchor before it, which leaves thinner letters around the middle.
     marina: { ...MARINA.at, color: INK, tolerance: 60 },
 };
+
+// Another vessel, on land clear of the names.
+const VESSEL = at(0.85, 0.85);
+
+function streamVessel(page) {
+    return page.routeWebSocket(/\/signalk\/v1\/stream/, (ws) => {
+        const timer = setInterval(() => ws.send(JSON.stringify({
+            context: 'vessels.urn:mrn:imo:mmsi:211999990',
+            updates: [{
+                $source: 'mock', timestamp: new Date().toISOString(),
+                values: [{ path: '', value: { name: 'Testschiff', mmsi: '211999990' } }, { path: 'navigation.position', value: VESSEL }],
+            }],
+        })), 500);
+        ws.onClose(() => clearInterval(timer));
+    });
+}
+
+/** How much is written beside the vessel: the pixels of its name's ink. */
+const vesselInk = page => withoutChrome(page, async () => {
+    const [{ colored }] = await drawnAround(page, page.locator('[data-ona-map] canvas'), null,
+        [{ ...VESSEL, color: INK, dx: 46, half: 20 }], null, 20, 0);
+    return colored;
+});
 
 /** Which of the names are drawn, by their ink. */
 const seen = page => withoutChrome(page, async () => {
@@ -87,9 +112,15 @@ async function openNamedMap(page, { charts = {}, boat = null } = {}) {
 }
 
 test.describe('The names of the vector base map', () => {
-    test('are at their places, from their zoom on', async ({ page }) => {
+    test('are at their places, from their zoom on, with the vessels\' names off too', async ({ page }) => {
+        await streamVessel(page);
         await openNamedMap(page);
         await expectNames(page, ['town', 'bay']);
+        await expect.poll(() => vesselInk(page), { timeout: 10_000, message: 'the vessel\'s name' }).toBeGreaterThan(10);
+        await (await openLayersAt(page, 'Misc', 'AIS labels')).locator('input').setChecked(false);
+        await toggleLayers(page);
+        await expect.poll(() => vesselInk(page), { timeout: 10_000, message: 'the vessel\'s name gone' }).toBe(0);
+        await expectNames(page, ['town', 'bay'], 'the map\'s names stay');
         await centreOn(page, MIDDLE, 15);
         await expectNames(page, ['town', 'bay', 'marina']);
         // The bay is shorter than its name, and the marina where the town is.
@@ -99,63 +130,52 @@ test.describe('The names of the vector base map', () => {
         await expectNames(page, []);
     });
 
-    test('leave a chart of images to its own names', async ({ page }) => {
-        const east = [at(0.51, 0.99), at(0.99, 0.01)];
-        await page.route(/\/signalk\/chart-tiles\//, route =>
-            route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng([250, 250, 250]) }));
-        await openNamedMap(page, {
-            charts: {
-                harbour: {
-                    identifier: 'harbour', name: 'Harbour', type: 'tilelayer', format: 'png', minzoom: 1, maxzoom: 18,
-                    bounds: [east[0].longitude, east[0].latitude, east[1].longitude, east[1].latitude],
-                    tilemapUrl: '/signalk/chart-tiles/harbour/{z}/{x}/{y}',
+    test.describe('beyond what WebKit looks at', () => {
+        test.beforeEach(({ browserName }) => chromiumOnly(browserName, SHORT_RUN));
+
+        test('leave a chart of images to its own names', async ({ page }) => {
+            const east = [at(0.51, 0.99), at(0.99, 0.01)];
+            await page.route(/\/signalk\/chart-tiles\//, route =>
+                route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng([250, 250, 250]) }));
+            await openNamedMap(page, {
+                charts: {
+                    harbour: {
+                        identifier: 'harbour', name: 'Harbour', type: 'tilelayer', format: 'png', minzoom: 1, maxzoom: 18,
+                        bounds: [east[0].longitude, east[0].latitude, east[1].longitude, east[1].latitude],
+                        tilemapUrl: '/signalk/chart-tiles/harbour/{z}/{x}/{y}',
+                    },
                 },
-            },
+            });
+            // Drawn from tiles of its own zoom: those the land is on alone.
+            await expectNames(page, ['bay']);
+            await page.locator('.chart-quick-chip', { hasText: 'Harbour' }).click();
+            await expectNames(page, ['town', 'bay']);
         });
-        // Drawn from tiles of its own zoom: those the land is on alone.
-        await expectNames(page, ['bay']);
-        await page.locator('.chart-quick-chip', { hasText: 'Harbour' }).click();
-        await expectNames(page, ['town', 'bay']);
-    });
 
-    test('stay while the vessels\' names are off', async ({ page }) => {
-        await openNamedMap(page);
-        await expectNames(page, ['town', 'bay']);
-        await (await openLayersAt(page, 'Misc', 'AIS labels')).locator('input').setChecked(false);
-        await toggleLayers(page);
-        // Time for what the switch hides to go.
-        await page.waitForTimeout(1_000);
-        await expectNames(page, ['town', 'bay']);
-    });
+        test('make room for the own boat', async ({ page }) => {
+            await openNamedMap(page, { boat: TOWN.at });
+            await expectNames(page, ['bay']);
+        });
 
-    test('make room for the own boat', async ({ page }) => {
-        await openNamedMap(page, { boat: TOWN.at });
-        await expectNames(page, ['bay']);
-    });
+        test('take the colours of the night', async ({ page }) => {
+            await openNamedMap(page);
+            await expectNames(page, ['town', 'bay']);
+            await page.locator('.topbar-night-btn').click();
+            await expect.poll(() => withoutChrome(page, async () => {
+                // --map-name-ink over the dark land.
+                const places = [PLACES.town, PLACES.bay].map(p => ({ ...p, color: '#d07060', tolerance: 60 }));
+                const found = await drawnAround(page, page.locator('[data-ona-map] canvas'), null, places, null, 14, 0);
+                return found.map(f => f.colored >= 12);
+            }), { timeout: 10_000, message: 'red names on the dark map' }).toEqual([true, true]);
+        });
 
-    test('take the colours of the night', async ({ page }) => {
-        await openNamedMap(page);
-        await expectNames(page, ['town', 'bay']);
-        await page.locator('.topbar-night-btn').click();
-        await expect.poll(() => withoutChrome(page, async () => {
-            // --map-name-ink over the dark land.
-            const places = [PLACES.town, PLACES.bay].map(p => ({ ...p, color: '#d07060', tolerance: 60 }));
-            const found = await drawnAround(page, page.locator('[data-ona-map] canvas'), null, places, null, 14, 0);
-            return found.map(f => f.colored >= 12);
-        }), { timeout: 10_000, message: 'red names on the dark map' }).toEqual([true, true]);
-    });
-
-    test('come back after a lost GPU context without a request', async ({ page }) => {
-        const served = await openNamedMap(page);
-        await expectNames(page, ['town', 'bay']);
-        await expect.poll(async () => {
-            const before = served.tiles;
-            await page.waitForTimeout(1_000);
-            return served.tiles === before;
-        }, { timeout: 30_000 }).toBe(true);
-        const asked = served.tiles;
-        await loseAndRestoreContext(page);
-        await expectNames(page, ['town', 'bay']);
-        expect(served.tiles).toBe(asked);
+        test('come back after a lost GPU context without a request', async ({ page }) => {
+            const served = await openNamedMap(page);
+            await expectNames(page, ['town', 'bay']);
+            await expect.poll(() => served.tiles, { timeout: 30_000, message: 'the tiles beside the view too' }).toBe(VIEW_TILES);
+            await loseAndRestoreContext(page);
+            await expectNames(page, ['town', 'bay']);
+            expect(served.tiles, 'no tile asked for again').toBe(VIEW_TILES);
+        });
     });
 });

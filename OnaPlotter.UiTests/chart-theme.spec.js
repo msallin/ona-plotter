@@ -9,7 +9,7 @@
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test chart-theme.spec.js
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { CORS_HEADERS, centreOn, drawnCamera, openChartWith, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
@@ -76,11 +76,11 @@ const radio = (page, name) => themes(page).getByRole('radio', { name, exact: tru
 const chip = (page, name) => themes(page).getByText(name, { exact: true });
 const night = page => page.locator('.topbar-night-btn');
 
-async function expectColors(page, colors, at = places, tolerance = 2) {
+async function expectColors(page, colors, at = places, tolerance = 2, message = `the colours ${JSON.stringify(colors)}`) {
     await expect.poll(async () => {
         const seen = await colorsAt(page, map(page), at);
         return seen.every((c, i) => near(c, colors[i], tolerance)) ? 'as expected' : JSON.stringify(seen);
-    }, { timeout: 30_000, message: `the colours ${JSON.stringify(colors)}` }).toBe('as expected');
+    }, { timeout: 30_000, message }).toBe('as expected');
 }
 
 /** Opens the chart page on the middle of the tile, in the app's theme `app`
@@ -114,86 +114,42 @@ async function choose(page, name) {
 }
 
 test.describe('The chart theme', () => {
-    test('is dark on a light page, the legend with it', async ({ page }) => {
-        await open(page);
-        await expectColors(page, PALETTES.light);
-        await choose(page, 'Dark');
-        await expectColors(page, PALETTES.dark);
-        await expect(page.locator('html')).toHaveClass(/theme-effective-light/);
-        await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'dark');
-        await openLayersAt(page, 'Charts', 'NOAA ENC');
-        // Its swatches run from what dries to the unsurveyed; the fifth is the deep water.
-        await expect(page.locator('.chart-depth-legend .depth-swatch').nth(4)).toHaveCSS('background-color', 'rgb(10, 15, 19)');
-    });
-
-    test('is high contrast on a dark page, with the region drawn in its ink', async ({ page }) => {
-        await open(page, { app: 'dark', chart: 'high-contrast', regions: { harbour: region } });
-        await expectColors(page, PALETTES['high-contrast'].slice(1), places.slice(1));
-        await expect(page.locator('html')).not.toHaveClass(/theme-effective-light/);
-
-        // The edge is a few px wide, so one of a row across it is in its ink.
-        const across = Array.from({ length: 11 }, (_, i) => pointIn(ZOOM, tile.x, tile.y, 1 / 12 + (i - 5) / 256));
-        await expect.poll(async () => (await colorsAt(page, map(page), across)).some(c => near(c, REGION_EDGE, 24)),
-            { timeout: 30_000, message: 'the region edge' }).toBe(true);
-    });
-
-    test('gives way to night mode and returns after it', async ({ page }) => {
+    test('gives way to night mode, is chosen with the arrow keys and is kept over a reload', async ({ page }) => {
         await open(page, { chart: 'high-contrast' });
         await expectColors(page, PALETTES['high-contrast']);
 
         await night(page).click();
-        await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'night');
+        await expect(canvas(page), 'night goes first').toHaveAttribute('data-chart-theme', 'night');
         await expect.poll(async () => Math.max(...(await colorsAt(page, map(page), places)).map(([r, g, b]) => r + g + b)),
-            { timeout: 30_000 }).toBeLessThan(250);
+            { timeout: 30_000, message: 'all dim' }).toBeLessThan(250);
         await openLayersAt(page, 'Charts', 'NOAA ENC');
-        await expect(page.locator('.chart-theme-night')).toContainText('Your choice returns');
-        await expect(radio(page, 'High contrast')).toBeChecked();
+        await expect(page.locator('.chart-theme-night'), 'the choice is said to return').toContainText('Your choice returns');
+        await expect(radio(page, 'High contrast'), 'the choice stays ticked at night').toBeChecked();
         await toggleLayers(page);
 
         await night(page).click();
-        await expectColors(page, PALETTES['high-contrast']);
-    });
+        await expectColors(page, PALETTES['high-contrast'], places, 2, 'the choice after the night');
 
-    test('is chosen with the arrow keys, which leave the chart where it is', async ({ page }) => {
-        await open(page, { chart: 'dark' });
+        await choose(page, 'Dark');
         await openLayersAt(page, 'Charts', 'NOAA ENC');
         await expect(page.locator('html')).toHaveAttribute('data-ona-key-shortcuts', 'on');
         const before = await drawnCamera(page);
         await radio(page, 'Dark').focus();
         await page.keyboard.press('ArrowRight');
-
-        await expect(radio(page, 'Light')).toBeChecked();
-        await expect(radio(page, 'Light')).toBeFocused();
-        await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'light');
-        expect(await drawnCamera(page)).toEqual(before);
+        await expect(radio(page, 'Light'), 'the next choice by the arrow key').toBeChecked();
+        await expect(radio(page, 'Light'), 'the focus with it').toBeFocused();
+        await expect(canvas(page), 'the chart follows').toHaveAttribute('data-chart-theme', 'light');
+        expect(await drawnCamera(page), 'the chart stays where it is').toEqual(before);
         const box = await chip(page, 'Light').boundingBox();
-        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
-    });
-
-    test('is kept over a reload', async ({ page }) => {
-        await open(page);
-        await choose(page, 'Dark');
-        await expectColors(page, PALETTES.dark);
+        expect(Math.min(box.width, box.height), 'the size of a choice').toBeGreaterThanOrEqual(44);
+        await page.keyboard.press('ArrowLeft');
+        await expect(canvas(page), 'and back').toHaveAttribute('data-chart-theme', 'dark');
 
         await page.reload();
         await waitForMapReady(page);
         await centreOn(page, middle, ZOOM);
-        await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'dark');
-        await expectColors(page, PALETTES.dark);
-    });
-
-    test('leaves a chart of images as it is', async ({ page }) => {
-        const at = [middle];
-        await open(page, { on: ['osm', 'harbour'], charts: { harbour: HARBOUR } });
-        // Waited for, or the bare base map would pass before the images came.
-        await expectColors(page, [RASTER_OVER_BASE], at);
-        for (const name of ['Dark', 'High contrast']) {
-            await openLayersAt(page, 'Charts', 'Quay');
-            await chip(page, name).click();
-            await toggleLayers(page);
-            await expect(canvas(page)).toHaveAttribute('data-chart-theme', name === 'Dark' ? 'dark' : 'high-contrast');
-            await expectColors(page, [RASTER_OVER_BASE], at);
-        }
+        await expect(canvas(page), 'kept over a reload').toHaveAttribute('data-chart-theme', 'dark');
+        await expectColors(page, PALETTES.dark, places, 2, 'the colours kept over a reload');
     });
 
     test('is what the History page draws in', async ({ page }) => {
@@ -206,5 +162,46 @@ test.describe('The chart theme', () => {
         await page.goto('history');
         const history = page.locator('#historyMapDiv canvas');
         await expect(history).toHaveAttribute('data-chart-theme', 'high-contrast', { timeout: 30_000 });
+    });
+
+    test.describe('beyond what WebKit looks at', () => {
+        test.beforeEach(({ browserName }) => chromiumOnly(browserName, SHORT_RUN));
+
+        test('is dark on a light page, the legend with it', async ({ page }) => {
+            await open(page);
+            await expectColors(page, PALETTES.light);
+            await choose(page, 'Dark');
+            await expectColors(page, PALETTES.dark);
+            await expect(page.locator('html')).toHaveClass(/theme-effective-light/);
+            await expect(canvas(page)).toHaveAttribute('data-chart-theme', 'dark');
+            await openLayersAt(page, 'Charts', 'NOAA ENC');
+            // Its swatches run from what dries to the unsurveyed; the fifth is the deep water.
+            await expect(page.locator('.chart-depth-legend .depth-swatch').nth(4)).toHaveCSS('background-color', 'rgb(10, 15, 19)');
+        });
+
+        test('is high contrast on a dark page, with the region drawn in its ink', async ({ page }) => {
+            await open(page, { app: 'dark', chart: 'high-contrast', regions: { harbour: region } });
+            await expectColors(page, PALETTES['high-contrast'].slice(1), places.slice(1));
+            await expect(page.locator('html')).not.toHaveClass(/theme-effective-light/);
+
+            // The edge is a few px wide, so one of a row across it is in its ink.
+            const across = Array.from({ length: 11 }, (_, i) => pointIn(ZOOM, tile.x, tile.y, 1 / 12 + (i - 5) / 256));
+            await expect.poll(async () => (await colorsAt(page, map(page), across)).some(c => near(c, REGION_EDGE, 24)),
+                { timeout: 30_000, message: 'the region edge' }).toBe(true);
+        });
+
+        test('leaves a chart of images as it is', async ({ page }) => {
+            const at = [middle];
+            await open(page, { on: ['osm', 'harbour'], charts: { harbour: HARBOUR } });
+            // Waited for, or the bare base map would pass before the images came.
+            await expectColors(page, [RASTER_OVER_BASE], at);
+            for (const name of ['Dark', 'High contrast']) {
+                await openLayersAt(page, 'Charts', 'Quay');
+                await chip(page, name).click();
+                await toggleLayers(page);
+                await expect(canvas(page)).toHaveAttribute('data-chart-theme', name === 'Dark' ? 'dark' : 'high-contrast');
+                await expectColors(page, [RASTER_OVER_BASE], at);
+            }
+        });
     });
 });
