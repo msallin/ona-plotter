@@ -123,13 +123,22 @@ public sealed class RouteApi : IRouteApi
             var storedPoints = storedCoords.ToLineString();
             // The stored points are the readable ones of the coordinates.
             var readable = storedCoords.ReadableLineStringIndices();
-            var storedAt = StoredIndices(readable, storedPoints, coords);
+            var storedMeta = RoutePointMetaMerge.ForParsedRoute(stored);
+            // Where the positions read the same both ways, the names tell
+            // which way the helm has them.
+            var pointAt = StoredPoints.Match(storedPoints, coords, at =>
+                RoutePointLabels.CountAlike(RoutePointMetaMerge.Apply(storedMeta, at, at.Length), pointMeta, at.Length));
+            // A point still there keeps its coordinate (its altitude) and
+            // coordinatesMeta entry (its href, other clients' keys); a moved
+            // or added one has none, since a waypoint reference for the old
+            // spot would now be wrong.
+            var storedAt = Array.ConvertAll(pointAt, i => i < 0 ? -1 : readable[i]);
             startMoved = readable is not [0, ..] || !SamePoint(storedPoints[0], coords[0]);
             endMoved = readable.Length == 0 || readable[^1] != storedCoords.GetArrayLength() - 1
                 || !SamePoint(storedPoints[^1], coords[^1]);
             geometry = GeoJsonBuilder.LineString(coords, StoredPoints.At(storedCoords, storedAt));
             entries = GeoJsonBuilder.RoutePointEntries(coords.Length,
-                PointMeta(stored.Feature?.Properties?.PointMeta, storedAt, pointMeta),
+                PointMeta(storedMeta, pointAt, pointMeta),
                 StoredPoints.At(stored.Feature?.Properties?.CoordinatesMeta, storedAt));
         }
         var body = ResourceBodyMerge.Merge(stored, GeoJsonBuilder.RouteEditBody(
@@ -155,25 +164,11 @@ public sealed class RouteApi : IRouteApi
         for (int i = 0; i < meta.Length; i++)
         {
             int at = storedAt[i];
-            meta[i] = at >= 0
-                ? at < (stored?.Length ?? 0) ? stored![at] : null
+            meta[i] = at >= 0 ? stored?[at]
                 : i < (edited?.Count ?? 0) ? edited![i] : null;
         }
         return meta;
     }
-
-    /// <summary>For each edited point, the index in the stored coordinates of
-    /// the point at the same position, -1 without one: a point still there
-    /// keeps its coordinate (its altitude) and coordinatesMeta entry (its
-    /// href, other clients' keys); a moved or added point has none, since a
-    /// waypoint reference for the old spot would now be wrong.
-    /// <code>
-    /// stored [A(8,47), B(9,48)], edited [(8,47), (8.5,47.5), (9,48)] -> [0, -1, 1]
-    /// </code></summary>
-    /// <param name="readable">The index of each stored point in the stored
-    /// coordinates.</param>
-    private static int[] StoredIndices(int[] readable, double[][] storedPoints, double[][] edited) =>
-        Array.ConvertAll(StoredPoints.Match(storedPoints, edited), i => i < 0 ? -1 : readable[i]);
 
     // [lat, lon] pairs; exact, since an unmoved point comes back
     // from the editor as the same doubles it was loaded with.

@@ -26,12 +26,19 @@ internal static class StoredPoints
     /// point comes back as the doubles it was loaded with. A spot passed more
     /// than once is matched in the order passed, or in the opposite order when
     /// that fits better (a reversed route). Where the positions alone cannot
-    /// tell two visits apart (one of them was removed with what lay between),
-    /// it is the earlier one: the same spot, so nothing of another place.
+    /// tell two visits apart (one of them was removed with what lay between, or
+    /// the points read the same both ways), <paramref name="countAlike"/>
+    /// decides, or else it is the earlier one: the same spot, so nothing of
+    /// another place.
     /// <code>
     /// stored [A, B, C, B, D], edited [A, C, B, X, D] -> [0, 2, 3, -1, 4]
     /// </code></summary>
-    public static int[] Match(double[][] stored, double[][] edited)
+    /// <param name="stored">The stored points.</param>
+    /// <param name="edited">The edited ones.</param>
+    /// <param name="countAlike">For the indices of one direction, how many
+    /// edited points are like the stored ones there in what else is known of
+    /// them. Asked only when both directions fit equally well.</param>
+    public static int[] Match(double[][] stored, double[][] edited, Func<int[], int>? countAlike = null)
     {
         var visits = new Dictionary<(double, double), List<int>>(stored.Length);
         bool repeats = false;
@@ -49,7 +56,10 @@ internal static class StoredPoints
         var (forward, inOrder) = Pass(visits, edited, -1, 1);
         if (!repeats) return forward;
         var (backward, inOppositeOrder) = Pass(visits, edited, stored.Length, -1);
-        return inOppositeOrder > inOrder ? backward : forward;
+        bool isReversed = inOppositeOrder == inOrder && countAlike is not null
+            ? countAlike(backward) > countAlike(forward)
+            : inOppositeOrder > inOrder;
+        return isReversed ? backward : forward;
     }
 
     /// <summary>The items of a stored array at <paramref name="indices"/>;

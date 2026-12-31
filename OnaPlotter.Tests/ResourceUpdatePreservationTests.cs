@@ -616,8 +616,44 @@ public class ResourceUpdatePreservationTests
         await Assert.That($"[{string.Join(',', entries)}]").IsEqualTo(expected);
     }
 
+    // The positions of A-B-A read the same in both directions: only the names
+    // tell which one the helm has.
+    [Test]
+    // Reversed.
+    [Arguments("Out - Home", "Home - Out", "Home WP2 Out", "[3,2,1]")]
+    // Not reversed, and another client renamed a point meanwhile.
+    [Arguments("Start - Home", "Out - Home", "Start WP2 Home", "[1,2,3]")]
+    // Numbered names belong to the place in the order, not to the point.
+    [Arguments("WP1 WP2 WP3", "WP3 WP2 WP1", "WP1 WP2 WP3", "[1,2,3]")]
+    [Arguments("- - -", null, "WP1 WP2 WP3", "[1,2,3]")]
+    public async Task Route_ThatReadsTheSameBothWays_IsSavedInTheDirectionOfItsNames(
+        string stored, string? edited, string names, string order)
+    {
+        string meta = string.Join(',', stored.Split(' ').Select((name, i) =>
+            name == "-" ? $$"""{ "x": {{i + 1}} }""" : $$"""{ "x": {{i + 1}}, "name": "{{name}}" }"""));
+        // The first position cannot be read: the edit leaves it out.
+        var server = new Server($$"""
+            { "r1": { "name": "Passage", "feature": { "type": "Feature",
+                "geometry": { "type": "LineString", "coordinates": [["bad"],[8,47,1],[9,48,2],[8,47,3]] },
+                "properties": { "coordinatesMeta": [{ "name": "Bad" },{{meta}}] } } } }
+            """);
+        var api = new RouteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+        var route = (await api.GetAllAsync()).Single();
+
+        await api.UpdateAsync(route, MovedTo(route, [[47, 8], [48, 9], [47, 8]],
+            edited?.Split(' ').Select(name => name == "-" ? null : new RoutePointMeta(name, null)).ToArray()));
+
+        var feature = server.Put.GetProperty("feature");
+        var altitudes = feature.GetProperty("geometry").GetProperty("coordinates").EnumerateArray().Select(p => p[2].GetInt32());
+        var entries = feature.GetProperty("properties").GetProperty("coordinatesMeta").EnumerateArray().ToArray();
+        await Assert.That(string.Join(' ', entries.Select(e => e.GetProperty("name").GetString()))).IsEqualTo(names);
+        await Assert.That($"[{string.Join(',', altitudes)}]").IsEqualTo(order);
+        await Assert.That($"[{string.Join(',', entries.Select(e => e.GetProperty("x").GetInt32()))}]").IsEqualTo(order);
+    }
+
     // The same spot twice in a row is two visits, matched in either direction;
-    // where both directions fit as well, the order as stored wins.
+    // where both directions fit as well, and nothing else tells them apart, the
+    // order as stored wins.
     [Test]
     [Arguments("A B B C", "A B B C", "0 1 2 3")]
     [Arguments("A B B C", "C B B A", "3 2 1 0")]

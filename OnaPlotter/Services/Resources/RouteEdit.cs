@@ -15,6 +15,7 @@ public sealed class RouteEdit
 {
     private string? _openedName;
     private double[][]? _openedCoords;
+    private IReadOnlyList<RoutePointMeta?>? _openedPointMeta;
     // Whether a save writes the points although the helm changed none.
     private bool _mustWriteCoords;
     // The saves over the route the server may have stored, as far as this app
@@ -47,6 +48,7 @@ public sealed class RouteEdit
         _openedCoords = coords;
         _mustWriteCoords = leavesOut;
         SourceMeta = RoutePointMetaMerge.ForParsedRoute(route);
+        _openedPointMeta = SourceMeta;
         Description = route.EffectiveDescription;
     }
 
@@ -60,6 +62,8 @@ public sealed class RouteEdit
         // The draft's meta is lined up with its coords, which load as the
         // edit's source geometry (origins 0..n-1).
         SourceMeta = draft.PointMeta;
+        // Where the draft's save changed them, it writes the points anyway.
+        _openedPointMeta = SourceMeta;
         Description = draft.Description;
         DraftId = draft.Id;
         HasDraft = true;
@@ -123,19 +127,20 @@ public sealed class RouteEdit
     /// <summary>Whether ending the edit loses something: the helm changed it,
     /// or a save of it, a copy too, did not get through. Points that could not
     /// be read are no loss: they are still on the server.</summary>
-    public bool IsUnsaved(string name, double[][] coords) =>
-        HasDraft || _sent.Count > 0 || _sentNew.Count > 0 || IsChanged(name, coords);
+    public bool IsUnsaved(string name, double[][] coords, IReadOnlyList<RoutePointMeta?>? pointMeta) =>
+        HasDraft || _sent.Count > 0 || _sentNew.Count > 0 || IsChanged(name, coords, pointMeta);
 
     /// <summary>Whether the helm changed the route since the edit started, or
     /// was last saved.</summary>
-    public bool IsChanged(string name, double[][] coords) => name != _openedName || !IsOpened(coords);
+    public bool IsChanged(string name, double[][] coords, IReadOnlyList<RoutePointMeta?>? pointMeta) =>
+        name != _openedName || !IsOpened(coords, pointMeta);
 
     /// <summary>What to write over the stored route for the values the helm
     /// has now. A value the helm did not change is left out, so that another
     /// client's change to it stands.</summary>
     public RouteChanges Changes(string name, double[][] coords, IReadOnlyList<RoutePointMeta?>? pointMeta)
     {
-        bool writesCoords = _mustWriteCoords || _sent.Exists(s => s.Coords is not null) || !IsOpened(coords);
+        bool writesCoords = _mustWriteCoords || _sent.Exists(s => s.Coords is not null) || !IsOpened(coords, pointMeta);
         return new RouteChanges(writesCoords ? coords : null, writesCoords ? pointMeta : null,
             KnownCoords(_openedCoords, _sent.ConvertAll(s => s.Coords)),
             _sent.Exists(s => s.Name is not null) || name != _openedName ? name : null);
@@ -155,7 +160,11 @@ public sealed class RouteEdit
         return known;
     }
 
-    private bool IsOpened(double[][] coords) => _openedCoords is not null && StoredPoints.Same(coords, _openedCoords);
+    // The positions of an out-and-back route are the same once it is reversed:
+    // only what the points are called tells.
+    private bool IsOpened(double[][] coords, IReadOnlyList<RoutePointMeta?>? pointMeta) =>
+        _openedCoords is not null && StoredPoints.Same(coords, _openedCoords)
+        && RoutePointLabels.CountAlike(pointMeta, _openedPointMeta, coords.Length) == coords.Length;
 
     /// <summary>Call before <paramref name="changes"/> are sent: from then on
     /// the server may have them. Nothing is sent of empty ones.</summary>
@@ -292,13 +301,14 @@ public sealed class RouteEdit
     /// <summary>Call when the server has stored these values as
     /// <paramref name="routeId"/>: the edit goes on from them, and the next
     /// save writes over that route.</summary>
-    public void Stored(string routeId, string name, double[][] coords)
+    public void Stored(string routeId, string name, double[][] coords, IReadOnlyList<RoutePointMeta?>? pointMeta)
     {
         // The next copy is one of the route just made.
         if (routeId != Original?.Id) Original = null;
         RouteId = routeId;
         _openedName = name;
         _openedCoords = coords;
+        _openedPointMeta = pointMeta;
         _mustWriteCoords = false;
         _sent.Clear();
         // A copy without an answer keeps its place.
@@ -328,7 +338,7 @@ public sealed class RouteEdit
         }
         if (isLatest)
         {
-            Stored(routeId, draft.Name!, draft.Coords);
+            Stored(routeId, draft.Name!, draft.Coords, draft.PointMeta);
             return true;
         }
         if (RouteId is null && routeId == NewId)

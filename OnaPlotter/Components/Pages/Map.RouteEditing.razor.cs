@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -36,9 +37,10 @@ public partial class Map
     // first read.
     private int[]? _routeEditOrigins;
     private bool _routeEditCanUndo;
-    // Per-row text of the edit panel's waypoint list: the source meta
-    // mapped onto the live geometry, refreshed with the drawing. Null
-    // when the route carries no point names / descriptions.
+    // Their names and descriptions; null when the source route has none.
+    private RoutePointMeta?[]? _routeEditPointMeta;
+    // The same as the per-row text of the edit panel's waypoint list; null
+    // when none of them has any.
     private string?[]? routeEditPointLabels;
 
     // --- Route Editing --------------------------------------------------
@@ -73,6 +75,7 @@ public partial class Map
         routeEditCoords = coords;
         _routeEditOrigins = null;
         _routeEditCanUndo = false;
+        _routeEditPointMeta = edit.SourceMeta;
         routeEditPointLabels = null;
         routeEditStats = RouteStats(coords);
         return OpenDrawing("route", () =>
@@ -92,16 +95,20 @@ public partial class Map
     private async Task<bool> CancelRouteEdit(RouteEdit edit)
     {
         if (!await MayEndEditAsync("route", RouteSaves, edit, () => _routeEdit,
-                () => edit.IsUnsaved(routeEditName, routeEditCoords),
+                () => IsUnsaved(edit),
                 () => $"{routeEditCoords.Length} waypoints")) return false;
         if (!ReferenceEquals(_routeEdit, edit)) return true;
-        int discarded = edit.IsUnsaved(routeEditName, routeEditCoords) ? routeEditCoords.Length : 0;
+        int discarded = IsUnsaved(edit) ? routeEditCoords.Length : 0;
         await EndRouteEditForGoodAsync(edit);
         // Shorter than the default: the helm just confirmed it.
         if (discarded > 0)
             Toasts.Show($"Route edit cancelled ({discarded} waypoints discarded)", ToastLevel.Info, durationSec: 2);
         return true;
     }
+
+    /// <summary>Whether ending <paramref name="edit"/>, the open one, loses
+    /// something, as of the last read of the drawing.</summary>
+    private bool IsUnsaved(RouteEdit edit) => edit.IsUnsaved(routeEditName, routeEditCoords, _routeEditPointMeta);
 
     /// <summary>Ends <paramref name="edit"/>, the open one, and drops its
     /// draft, which no start is to offer: held until it is gone.</summary>
@@ -131,6 +138,7 @@ public partial class Map
         _routeEditHold!.Dispose();
         routeEditCoords = [];
         _routeEditOrigins = null;
+        _routeEditPointMeta = null;
         routeEditPointLabels = null;
         Attempt("Close the route drawing", () =>
         {
@@ -288,15 +296,20 @@ public partial class Map
             routeEditStats = RouteStats(state.Coords);
         }
         _routeEditOrigins = state.Origins;
-        // The names of the source route's points follow them through the edit.
-        routeEditPointLabels = edit.SourceMeta is { } meta
-            && RoutePointLabels.Build(
-                RoutePointMetaMerge.Apply(meta, state.Origins, state.Coords.Length), state.Coords.Length) is var labels
+        _routeEditPointMeta = PointMetaOf(edit, state);
+        routeEditPointLabels = _routeEditPointMeta is { } meta
+            && RoutePointLabels.Build(meta, state.Coords.Length) is var labels
             && RoutePointLabels.Any(labels)
                 ? labels
                 : null;
         StateHasChanged();
     }
+
+    /// <summary>The names and descriptions of the drawn points: those of the
+    /// source route follow its points through moves, inserts, deletes and
+    /// reverse.</summary>
+    private static RoutePointMeta?[]? PointMetaOf(RouteEdit edit, RouteEditState drawn) =>
+        RoutePointMetaMerge.Apply(edit.SourceMeta, drawn.Origins, drawn.Coords.Length);
 
     private void RemoveRouteWaypoint(int index) => ChangeDrawing(edit => edit.RemoveRouteEditWaypoint(index));
 
@@ -407,9 +420,7 @@ public partial class Map
         }
         string? existingId = asCopy ? null : edit.RouteId;
         string name = edit.NameToSave(routeEditName, asCopy, DefaultRouteName);
-        // The names and descriptions of the points follow them through moves,
-        // inserts, deletes and reverse.
-        var pointMeta = RoutePointMetaMerge.Apply(edit.SourceMeta, drawn.Origins, coords.Length);
+        var pointMeta = PointMetaOf(edit, drawn);
         var changes = existingId is null
             ? edit.NewRoute(name, coords, pointMeta)
             : edit.Changes(name, coords, pointMeta);
@@ -476,7 +487,7 @@ public partial class Map
         {
             _routeStored = true;
             isDraftStored = edit.HasDraft;
-            edit.Stored(route.Id, save.Name, save.Coords);
+            edit.Stored(route.Id, save.Name, save.Coords, save.PointMeta);
             if (ReferenceEquals(_routeEdit, edit) && routeEditName == save.EnteredName) routeEditName = save.Name;
         }
         if (isDraftStored) await ClearRouteDraftAsync(edit.DraftId);
@@ -567,7 +578,7 @@ public partial class Map
     {
         if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
         MirrorRoute(edit);
-        if (edit.IsChanged(routeEditName, routeEditCoords)) return ChangedWhileSaving("route");
+        if (edit.IsChanged(routeEditName, routeEditCoords, _routeEditPointMeta)) return ChangedWhileSaving("route");
         EndRouteEdit();
         return null;
     }

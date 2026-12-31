@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Bunit;
 using Microsoft.JSInterop;
 using OnaPlotter.Services;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -194,6 +195,34 @@ public class MapPageRouteDraftTests
 
         await Assert.That(created).IsEquivalentTo(["Night run"]);
         await Assert.That(page.Told).DoesNotContain(m => m.Contains("original route"));
+    }
+
+    /// <summary>Its points read the same both ways, so only the names of the
+    /// draft tell that the helm had reversed it.</summary>
+    [Test]
+    public async Task A_Restored_Draft_Of_A_Reversed_Out_And_Back_Route_Is_Saved_With_Its_Names_Reversed()
+    {
+        var draft = Draft("d1", "Buoy run");
+        draft["routeId"] = "r1";
+        draft["openedName"] = "Buoy run";
+        draft["coords"] = JsonNode.Parse("[[47.0,8.0],[47.1,8.1],[47.0,8.0]]");
+        draft["openedCoords"] = draft["coords"]!.DeepClone();
+        draft["pointMeta"] = JsonNode.Parse("""[{"name":"Home"},{"name":"Buoy"},{"name":"Out"}]""");
+        draft["writesCoords"] = true;
+        await using var page = new MapPageFixture(keepsResources: true) { Storage = Storage(draft) };
+        page.Confirmations.AutoChooseValue = "Restore";
+        var routes = page.Kept("routes");
+        routes.Server["r1"] = JsonNode.Parse("""
+            { "name": "Buoy run", "feature": { "type": "Feature",
+                "geometry": { "type": "LineString", "coordinates": [[8.0,47.0],[8.1,47.1],[8.0,47.0]] },
+                "properties": { "coordinatesMeta": [{"name":"Out"},{"name":"Buoy"},{"name":"Home"}] } } }
+            """)!;
+        await page.RenderAsync();
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(routes.Sent.Single().Body["feature"]!["properties"]!["coordinatesMeta"]!.AsArray()
+            .Select(m => m!["name"]!.GetValue<string>())).IsEquivalentTo(["Home", "Buoy", "Out"], CollectionOrdering.Matching);
     }
 
     /// <summary>The browser's storage, with what can go wrong with

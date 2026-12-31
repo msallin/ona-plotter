@@ -61,6 +61,29 @@ public class RoutePointLabelsTests
     }
 
     [Test]
+    [Arguments("Buoy A", "Leave to port", " Buoy A ", "Leave to port", 1)]
+    [Arguments("Buoy A", null, "Buoy B", null, 0)]
+    [Arguments("Buoy A", "Leave to port", "Buoy A", null, 0)]
+    [Arguments("WP1", null, "WP3", " ", 1)]
+    [Arguments("WP1", "Lit", "WP3", "Unlit", 0)]
+    public async Task PointsAreAlike_WhenTheyReadTheSame(string name, string? description, string otherName,
+        string? otherDescription, int alike)
+    {
+        await Assert.That(RoutePointLabels.CountAlike([new(name, description)], [new(otherName, otherDescription)], 1))
+            .IsEqualTo(alike);
+    }
+
+    [Test]
+    public async Task PointsOfAMissingOrShorterList_AreLikeThoseWithoutAName()
+    {
+        RoutePointMeta?[] meta = [new("Out", null), new("WP2", null), null];
+
+        await Assert.That(RoutePointLabels.CountAlike(meta, null, 3)).IsEqualTo(2);
+        await Assert.That(RoutePointLabels.CountAlike([meta[0]], meta, 3)).IsEqualTo(3);
+        await Assert.That(RoutePointLabels.CountAlike(null, null, 3)).IsEqualTo(3);
+    }
+
+    [Test]
     public async Task Any_TrueWhenOneLabelSet()
     {
         await Assert.That(RoutePointLabels.Any([null, "x"])).IsTrue();

@@ -23,11 +23,22 @@ public class RouteEditTests
     private static readonly double[][] MovedAgain = [[47.4, 8.5], [47.5, 8.8]];
     private static readonly double[][] Theirs = [[47.4, 8.5], [47.45, 8.4], [47.5, 8.6]];
 
-    private static string Route(string name, double[][] coords, string description = "Mind the ferry") => $$"""
+    // There and back over the same place: reversed, only the names move.
+    private static readonly double[][] OutAndBack = [[47.4, 8.5], [47.5, 8.6], [47.4, 8.5]];
+    private const string OutToHome = """[{"name":"Out"},{"name":"Buoy"},{"name":"Home"}]""";
+    private static readonly RoutePointMeta?[] Mole = [null, new("Mole", null)];
+
+    private static string Route(string name, double[][] coords, string description = "Mind the ferry",
+        string pointMeta = "null") => $$"""
         { "name": "{{name}}", "description": "{{description}}",
-          "feature": { "type": "Feature", "geometry": { "type": "LineString",
-            "coordinates": {{JsonSerializer.Serialize(coords.Select(c => new[] { c[1], c[0] }))}} } } }
+          "feature": { "type": "Feature", "properties": { "coordinatesMeta": {{pointMeta}} },
+            "geometry": { "type": "LineString",
+              "coordinates": {{JsonSerializer.Serialize(coords.Select(c => new[] { c[1], c[0] }))}} } } }
         """;
+
+    /// <summary>The points' names and descriptions once the helm has reversed
+    /// the route.</summary>
+    private static RoutePointMeta?[]? Reversed(RouteEdit edit) => edit.SourceMeta?.Reverse().ToArray();
 
     /// <summary>The routes of a signalk-server, and an app on it.</summary>
     private sealed class Boat : FakeResourceServer, IAsyncDisposable
@@ -57,9 +68,10 @@ public class RouteEditTests
             return new(route, route.Feature!.Geometry!.Coordinates.ToLineString());
         }
 
-        public async Task<ResourceWriteResult<SignalkRoute>> Save(RouteEdit edit, string name, double[][] coords)
+        public async Task<ResourceWriteResult<SignalkRoute>> Save(RouteEdit edit, string name, double[][] coords,
+            RoutePointMeta?[]? pointMeta = null)
         {
-            var changes = edit.Changes(name, coords, null);
+            var changes = edit.Changes(name, coords, pointMeta);
             edit.Sending(changes);
             var r = await Store.UpdateRouteAsync(edit.RouteId!, changes);
             edit.Answered(changes, r.Outcome);
@@ -75,6 +87,9 @@ public class RouteEditTests
 
         public string Name(string id = Id) => Server[id]["name"]!.GetValue<string>();
 
+        public string PointNames() => string.Join(' ', Server[Id]["feature"]!["properties"]!["coordinatesMeta"]!.AsArray()
+            .Select(p => p!["name"]!.GetValue<string>()));
+
         /// <summary>The longitudes of the stored points.</summary>
         public string Longitudes(string id = Id) =>
             string.Join(' ', Server[id]["feature"]!["geometry"]!["coordinates"]!.AsArray().Select(p => p![0]!.ToJsonString()));
@@ -88,9 +103,8 @@ public class RouteEditTests
 
     private static RouteDraft Draft(RouteEdit edit, double[][]? coords = null)
     {
-        RoutePointMeta?[] meta = [null, new RoutePointMeta("Mole", null)];
-        return edit.Draft(edit.RouteId, "Run", coords ?? Moved, meta,
-            edit.RouteId is null ? edit.NewRoute("Run", coords ?? Moved, meta) : edit.Changes("Run", coords ?? Moved, meta),
+        return edit.Draft(edit.RouteId, "Run", coords ?? Moved, Mole,
+            edit.RouteId is null ? edit.NewRoute("Run", coords ?? Moved, Mole) : edit.Changes("Run", coords ?? Moved, Mole),
             new DateTime(2026, 4, 25, 12, 0, 0, DateTimeKind.Utc));
     }
 
@@ -140,7 +154,7 @@ public class RouteEditTests
         await Assert.That(r.Outcome).IsEqualTo(WriteOutcome.Gone);
         await Assert.That((boat.Writes, edit.RouteId, edit.Description)).IsEqualTo((0, null, "Mind the ferry"));
         // Even the opened points are nowhere but in the edit now.
-        await Assert.That(edit.IsUnsaved("Run", Opened)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", Opened, null)).IsTrue();
         await Assert.That(boat.Store.GetRoute(Id)).IsNull();
     }
 
@@ -158,7 +172,7 @@ public class RouteEditTests
         boat.Refuse = null;
 
         // Going back to the opened values is a change by now.
-        await Assert.That(edit.IsUnsaved("Run", Opened)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", Opened, null)).IsTrue();
         await Assert.That((await boat.Save(edit, "Run", MovedAgain)).Success).IsTrue();
 
         await Assert.That((boat.Name(), boat.Longitudes())).IsEqualTo(("Run", "8.5 8.8"));
@@ -172,6 +186,59 @@ public class RouteEditTests
 
         await Assert.That(new RouteEdit(route, Opened).Changes("Run", Opened, null).IsEmpty).IsTrue();
         await Assert.That(new RouteEdit(route, Opened, leavesOut: true).Changes("Run", Opened, null).Coords).IsNotNull();
+    }
+
+    [Test]
+    public async Task AReversedOutAndBackRoute_IsChanged_AndIsNotOnceItIsReversedBackOrStored()
+    {
+        await using var boat = await Boat.LoadedAsync(Route("Run", OutAndBack, pointMeta: OutToHome));
+        var edit = boat.Open();
+        var (opened, reversed) = (edit.SourceMeta, Reversed(edit));
+
+        await Assert.That(edit.IsChanged("Run", OutAndBack, reversed)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", OutAndBack, reversed)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", OutAndBack, opened)).IsFalse();
+        await Assert.That(edit.Changes("Run", OutAndBack, opened).IsEmpty).IsTrue();
+
+        await Assert.That((await boat.Save(edit, "Run", OutAndBack, reversed)).Success).IsTrue();
+        await Assert.That(boat.PointNames()).IsEqualTo("Home Buoy Out");
+
+        edit.Stored(Id, "Run", OutAndBack, reversed);
+        await Assert.That(edit.IsUnsaved("Run", OutAndBack, reversed)).IsFalse();
+        await Assert.That(edit.IsUnsaved("Run", OutAndBack, opened)).IsTrue();
+    }
+
+    [Test]
+    // Without names, and with what the panel does not show.
+    [Arguments("null")]
+    [Arguments("""[{"name":"WP1"},{"name":"WP2"},{"name":"WP3"}]""")]
+    [Arguments("""[{"href":"/resources/waypoints/a"},null,null]""")]
+    public async Task AReversedOutAndBackRouteWithoutNames_IsUnchanged(string pointMeta)
+    {
+        await using var boat = await Boat.LoadedAsync(Route("Run", OutAndBack, pointMeta: pointMeta));
+        var edit = boat.Open();
+
+        await Assert.That(edit.IsUnsaved("Run", OutAndBack, Reversed(edit))).IsFalse();
+        await Assert.That(edit.Changes("Run", OutAndBack, Reversed(edit)).IsEmpty).IsTrue();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AnOutAndBackRouteReversedBack_AfterASaveWithoutAnAnswer_HasItsOpenedNames(bool stored)
+    {
+        await using var boat = await Boat.LoadedAsync(Route("Run", OutAndBack, pointMeta: OutToHome));
+        var edit = boat.Open();
+        if (stored) boat.BeforeAnswer = () => throw new HttpRequestException("reset");
+        else boat.Refuse = HttpStatusCode.BadGateway;
+        await boat.Save(edit, "Run", OutAndBack, Reversed(edit));
+        await Assert.That(boat.PointNames()).IsEqualTo(stored ? "Home Buoy Out" : "Out Buoy Home");
+        boat.BeforeAnswer = null;
+        boat.Refuse = null;
+
+        await Assert.That((await boat.Save(edit, "Run", OutAndBack, edit.SourceMeta)).Success).IsTrue();
+
+        await Assert.That(boat.PointNames()).IsEqualTo("Out Buoy Home");
     }
 
     [Test]
@@ -219,7 +286,7 @@ public class RouteEditTests
         await Assert.That(boat.Server[r.Value!.Id]["plannedBy"]!.GetValue<string>()).IsEqualTo("other-client");
         await Assert.That((boat.Name(r.Value.Id), boat.Longitudes(r.Value.Id))).IsEqualTo(("Run (copy)", "8.5 8.7"));
         // The next copy is one of the route just made.
-        edit.Stored(r.Value.Id, "Run (copy)", Moved);
+        edit.Stored(r.Value.Id, "Run (copy)", Moved, null);
         await Assert.That(edit.OriginalId).IsEqualTo(r.Value.Id);
         await Assert.That(edit.Original).IsNull();
     }
@@ -303,10 +370,10 @@ public class RouteEditTests
         var draft = Draft(edit);
         await boat.Save(edit, "Run", Moved);
         if (restored) edit = new RouteEdit(draft);
-        else edit.Stored(Id, "Run", Moved);
+        else edit.Stored(Id, "Run", Moved, null);
 
         // The copy is still to lose, and nothing of the route itself.
-        if (!restored) await Assert.That((edit.IsUnsaved("Run", Moved), edit.IsChanged("Run", Moved))).IsEqualTo((true, false));
+        if (!restored) await Assert.That((edit.IsUnsaved("Run", Moved, null), edit.IsChanged("Run", Moved, null))).IsEqualTo((true, false));
         var r = await boat.SaveNew(edit, "Dash", MovedAgain);
 
         await Assert.That(boat.Server.Keys).IsEquivalentTo([Id, r.Value!.Id]);
@@ -362,7 +429,7 @@ public class RouteEditTests
         await boat.SaveNew(edit, "Dash", Moved);
 
         await Assert.That((boat.Server.Count, edit.IsOriginalLost)).IsEqualTo((1, true));
-        edit.Stored(edit.NewId, "Dash", Moved);
+        edit.Stored(edit.NewId, "Dash", Moved, null);
         await Assert.That(edit.IsOriginalLost).IsFalse();
     }
 
@@ -410,7 +477,7 @@ public class RouteEditTests
             edit.DraftKept();
         }
         if (isLate) edit.StoredLate(draft, first.Value!.Id, isCopy: true);
-        else edit.Stored(first.Value!.Id, "Dash", Moved);
+        else edit.Stored(first.Value!.Id, "Dash", Moved, null);
         await Assert.That((edit.KeptDraft is not null, edit.KeptDraft?.NewRoute)).IsEqualTo((routeSavedSince, null));
 
         var second = await boat.SaveNew(edit, "Dash", MovedAgain);
@@ -468,17 +535,17 @@ public class RouteEditTests
     {
         var edit = NewEdit();
 
-        await Assert.That(edit.IsUnsaved("Run", [[47.4, 8.5], [47.5, 8.6]])).IsFalse();
-        await Assert.That(edit.IsUnsaved("Dash", Opened)).IsTrue();
-        await Assert.That(edit.IsUnsaved("Run", Moved)).IsTrue();
-        await Assert.That(edit.IsUnsaved("Run", [Opened[0]])).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", [[47.4, 8.5], [47.5, 8.6]], null)).IsFalse();
+        await Assert.That(edit.IsUnsaved("Dash", Opened, null)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", Moved, null)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", [Opened[0]], null)).IsTrue();
 
         edit.DraftKept();
-        await Assert.That(edit.IsUnsaved("Run", Opened)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", Opened, null)).IsTrue();
 
-        edit.Stored(Id, "Dash", Moved);
-        await Assert.That(edit.IsUnsaved("Dash", Moved)).IsFalse();
-        await Assert.That(edit.IsUnsaved("Run", Opened)).IsTrue();
+        edit.Stored(Id, "Dash", Moved, null);
+        await Assert.That(edit.IsUnsaved("Dash", Moved, null)).IsFalse();
+        await Assert.That(edit.IsUnsaved("Run", Opened, null)).IsTrue();
     }
 
     [Test]
@@ -487,9 +554,9 @@ public class RouteEditTests
         var edit = new RouteEdit(new SignalkRoute { Id = Id, Name = "Run" }, Opened, leavesOut: true);
         edit.Sending(edit.Changes("Run", Moved, null));
 
-        edit.Stored(Id, "Run", Moved);
+        edit.Stored(Id, "Run", Moved, null);
 
-        await Assert.That(edit.IsUnsaved("Run", Moved)).IsFalse();
+        await Assert.That(edit.IsUnsaved("Run", Moved, null)).IsFalse();
         await Assert.That(edit.Changes("Dash", Moved, null).Coords).IsNull();
     }
 
@@ -503,7 +570,7 @@ public class RouteEditTests
 
         await Assert.That((edit.RouteId, edit.DraftId, edit.Description, edit.SourceMeta![1]!.Name))
             .IsEqualTo((Id, draft.Id, "Mind the ferry", "Mole"));
-        await Assert.That(edit.IsUnsaved("Run", Moved)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", Moved, null)).IsTrue();
         await Assert.That(edit.HasDraft).IsTrue();
         // The save the draft was kept for got through.
         boat.Server[Id] = JsonNode.Parse(Route("Run", Moved))!;
@@ -595,7 +662,7 @@ public class RouteEditTests
         await Assert.That(edit.StoredLate(draft, "r9", isCopy: false)).IsTrue();
 
         await Assert.That(edit.RouteId).IsEqualTo("r9");
-        await Assert.That(edit.IsUnsaved("Run", Moved)).IsFalse();
+        await Assert.That(edit.IsUnsaved("Run", Moved, Mole)).IsFalse();
     }
 
     [Test]
@@ -622,7 +689,7 @@ public class RouteEditTests
 
         await Assert.That(changes.Name).IsEqualTo("Dash");
         await Assert.That(changes.Coords).IsSameReferenceAs(Moved);
-        await Assert.That(named.IsChanged("Run", Moved)).IsTrue();
+        await Assert.That(named.IsChanged("Run", Moved, null)).IsTrue();
         // No name was written, so none has to be written again.
         var unopened = new RouteEdit(new RouteDraft(Id, null, Moved, "", OpenedName: ""));
         await Assert.That(unopened.Changes("", Moved, null).Name).IsNull();
@@ -631,19 +698,20 @@ public class RouteEditTests
     [Test]
     public async Task ASaveOfTheNameOnly_AddsNoPointsToThoseTheServerMayHave()
     {
-        var edit = NewEdit();
-        var renamed = edit.Changes("Dash", Opened, null);
+        await using var boat = await Boat.LoadedAsync(Route("Run", Opened, pointMeta: """[null,{"name":"Mole"}]"""));
+        var edit = boat.Open();
+        var named = edit.SourceMeta;
+        var renamed = edit.Changes("Dash", Opened, named);
         edit.Sending(renamed);
         edit.Answered(renamed, WriteOutcome.Unknown);
 
-        await Assert.That(edit.Changes("Dash", Opened, [null, new RoutePointMeta("Mole", null)]).PointMeta).IsNull();
-        RoutePointMeta?[] named = [null, new RoutePointMeta("Mole", null)];
+        await Assert.That(edit.Changes("Dash", Opened, named).PointMeta).IsNull();
         var next = edit.Changes("Dash", Moved, named);
 
         // Points that are written go with their names.
         await Assert.That(next.PointMeta).IsSameReferenceAs(named);
         await Assert.That(next.KnownCoords.Count).IsEqualTo(1);
-        await Assert.That(next.KnownCoords[0]).IsSameReferenceAs(Opened);
+        await Assert.That(StoredPoints.Same(next.KnownCoords[0], Opened)).IsTrue();
     }
 
     [Test]
@@ -697,7 +765,7 @@ public class RouteEditTests
 
         edit.Sending(edit.Changes("Run", Opened, null));
 
-        await Assert.That(edit.IsUnsaved("Run", Opened)).IsFalse();
+        await Assert.That(edit.IsUnsaved("Run", Opened, null)).IsFalse();
     }
 
     [Test]
@@ -745,7 +813,7 @@ public class RouteEditTests
         await Assert.That(edit.StoredLate(draft, "r9", isCopy: true)).IsTrue();
 
         await Assert.That((edit.RouteId, edit.HasDraft)).IsEqualTo((Id, false));
-        await Assert.That(edit.IsUnsaved("Run", Moved)).IsTrue();
+        await Assert.That(edit.IsUnsaved("Run", Moved, null)).IsTrue();
     }
 
     [Test]
