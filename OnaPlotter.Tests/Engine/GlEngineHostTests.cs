@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
@@ -353,6 +354,8 @@ public class GlEngineHostTests
         }
         await Assert.That(steps.Count).IsEqualTo(7);
         await Assert.That(steps[^1] - steps[^2]).IsEqualTo(16);
+        // With the next frame coming, no timer is set for the pulse.
+        await Assert.That(rig.Host.WakeDueMs).IsNull();
 
         // The finger off, it is back at its own pace.
         rig.Bridge.Pointer(PointerEventType.Cancel, 1, 200, 100);
@@ -542,14 +545,17 @@ public class GlEngineHostTests
     }
 
     [Test]
-    public async Task A_Reply_Restarts_The_Stall_Window()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Reply_Restarts_The_Stall_Window(bool failed)
     {
         var rig = new Rig();
         rig.Bridge.Frame();
         double stallAt = rig.Bridge.WakeDueAt!.Value;
         var first = rig.Bridge.Pending.Keys.First();
         rig.Bridge.Clock = stallAt - 100;
-        rig.Host.OnTileLoaded(first, 256, 256, rig.Bridge.Clock);
+        if (failed) rig.Host.OnTileFailed(first, 404, rig.Bridge.Clock);
+        else rig.Host.OnTileLoaded(first, 256, 256, rig.Bridge.Clock);
         rig.Bridge.Pending.Remove(first);
         rig.Bridge.Frame(0);
 
@@ -585,6 +591,22 @@ public class GlEngineHostTests
         rig.Bridge.FireWake();
         rig.Bridge.Frame(0);
         await Assert.That(rig.Bridge.Log.Count(e => e == "health stalled")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Page_Shown_Again_Counts_The_Stall_Window_From_Then()
+    {
+        // The browser held back every timer and frame while hidden.
+        var rig = new Rig();
+        rig.Bridge.Frame();
+        rig.Host.SetPageHidden(true);
+        rig.Bridge.Clock += 2 * 3_600_000;
+
+        rig.Host.SetPageHidden(false);
+        rig.Bridge.Frame(0);
+
+        await Assert.That(rig.Bridge.Log).DoesNotContain("health stalled");
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.StallTimeoutMs);
     }
 
     [Test]
@@ -761,7 +783,20 @@ public class GlEngineHostTests
         await Assert.That(failed).IsEqualTo(1);
         await Assert.That(rig.Bridge.ContextRestores).IsEqualTo(1);
         await Assert.That(rig.Bridge.WakeDelayMs).IsNull();
+        await Assert.That(rig.Host.WakeDueMs).IsNull();
         await Assert.That(rig.Health.HasFailed).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Context_Lost_Long_After_The_Last_Frame_Has_Its_Whole_Deadline()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        rig.Bridge.Clock += 3_600_000;
+
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.ContextRestoreTimeoutMs);
     }
 
     [Test]
@@ -777,6 +812,8 @@ public class GlEngineHostTests
 
         await Assert.That(rig.Host.IsContextLost).IsFalse();
         await Assert.That(rig.Health.HasFailed).IsFalse();
+        // No restore deadline is left behind.
+        await Assert.That(rig.Bridge.WakeDelayMs).IsNull();
         // The next loss gets the full treatment again.
         rig.Bridge.RaisesContextEvents = false;
         rig.Host.OnContextLost(rig.Bridge.Clock);
@@ -886,12 +923,14 @@ public class GlEngineHostTests
         int draws = rig.Bridge.Draws;
 
         rig.Host.OnContextRestored(rig.Bridge.Clock);
+        for (int i = 1; i < GlEngineHost.RecoveryDraws; i++) rig.Bridge.Frame();
         await Assert.That(recovered).IsEqualTo(0);
-        rig.Bridge.Settle();
+        rig.Bridge.Frame();
 
         await Assert.That(recovered).IsEqualTo(1);
         await Assert.That(rig.Health.HasFailed).IsFalse();
-        await Assert.That(rig.Bridge.Draws - draws).IsGreaterThanOrEqualTo(GlEngineHost.RecoveryDraws);
+        await Assert.That(rig.Bridge.Draws - draws).IsEqualTo(GlEngineHost.RecoveryDraws);
+        rig.Bridge.Settle();
         // A later failure is told again.
         int failed = 0;
         rig.Health.Failed += () => failed++;
@@ -1076,10 +1115,23 @@ public class GlEngineHostTests
         rig.Bridge.Pointer(PointerEventType.Move, 5, 50, 50, PointerKind.Touch, buttons: 1);
         rig.Bridge.Pointer(PointerEventType.Move, 6, 60, 60, PointerKind.Pen, buttons: 0);
         rig.Bridge.Frame();
+        // The wheel turns under the hovering mouse; a press ends the hover.
+        rig.Bridge.Pointer(PointerEventType.Wheel, 1, 11, 21, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
+        await Assert.That(hovers.Count).IsEqualTo(1);
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 11, 21, PointerKind.Mouse);
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 11, 21, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
+        await Assert.That(hovers[^1]).IsNull();
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 12, 22, PointerKind.Mouse, buttons: 0);
+        rig.Bridge.Frame();
+        rig.Bridge.Settle();
+
         rig.Host.OnPointerLeave(rig.Bridge.Clock);
         rig.Bridge.Frame();
 
-        await Assert.That(hovers).IsEquivalentTo(new ScreenPoint?[] { new ScreenPoint(11, 21), null }, CollectionOrdering.Matching);
+        await Assert.That(hovers).IsEquivalentTo(
+            new ScreenPoint?[] { new ScreenPoint(11, 21), null, new ScreenPoint(12, 22), null }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -1271,12 +1323,15 @@ public class GlEngineHostTests
     {
         var rig = new Rig();
         rig.Settle();
-        for (int i = 0; i < GlEngineHost.MaxPendingPointerRecords + 50; i++)
+        for (int i = 1; i < GlEngineHost.MaxPendingPointerRecords; i++)
             rig.Bridge.Pointer(PointerEventType.Move, 1, i, 0, PointerKind.Mouse, buttons: 0);
+        // The last record there is room for, and one past it.
+        rig.Bridge.Pointer(PointerEventType.Down, 2, 300, 300);
+        rig.Bridge.Pointer(PointerEventType.Up, 2, 300, 300, buttons: 0);
 
         rig.Bridge.Frame();
 
-        await Assert.That(rig.Host.Gestures.MalformedRecords).IsEqualTo(0);
+        await Assert.That(rig.Host.Gestures.IsIdle).IsFalse();
     }
 
     [Test]
@@ -1428,6 +1483,9 @@ public class GlEngineHostTests
 
         await Assert.That(failed).IsEqualTo(1);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        // What changes next is tried again.
+        rig.Host.Redraw();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
     }
 
     [Test]
@@ -1687,7 +1745,7 @@ public class GlEngineHostTests
     }
 
     [Test]
-    public async Task MoveCamera_Stops_A_Coast_Moves_Settles_And_Asks_For_A_Frame()
+    public async Task MoveCamera_Moves_Settles_And_Asks_For_A_Frame()
     {
         var rig = new Rig();
         rig.Settle();
@@ -1911,6 +1969,74 @@ public class GlEngineHostTests
     }
 
     [Test]
+    public async Task A_Redraw_Asked_By_The_Listener_Of_The_First_Frame_Is_Made()
+    {
+        var rig = new Rig();
+        int draws = 0;
+        rig.Health.FirstFrame += () =>
+        {
+            draws = rig.Bridge.Draws;
+            rig.Host.Redraw();
+        };
+        rig.Bridge.Frame();
+
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.Draws).IsEqualTo(draws + 1);
+    }
+
+    [Test]
+    public async Task A_Stall_Told_Before_The_Page_Was_Hidden_Is_Told_Again_After_It_Is_Shown()
+    {
+        var rig = new Rig();
+        rig.Bridge.Frame();
+        rig.Bridge.FireWake();
+        rig.Bridge.Frame(0);
+        rig.Host.SetPageHidden(true);
+
+        rig.Host.SetPageHidden(false);
+        rig.Bridge.Frame(0);
+        rig.Bridge.FireWake();
+        rig.Bridge.Frame(0);
+
+        await Assert.That(rig.Bridge.Log.Count(e => e == "health stalled")).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Context_Lost_While_The_Page_Was_Hidden_Has_Its_Deadline_From_The_Show()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        rig.Bridge.RaisesContextEvents = false;
+        rig.Host.SetPageHidden(true);
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+        // No timer ran and no frame came while it was hidden.
+        rig.Bridge.Clock += 2 * 3_600_000;
+
+        rig.Host.SetPageHidden(false);
+
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.ContextRestoreTimeoutMs);
+    }
+
+    [Test]
+    public async Task A_Cancelled_Finger_Has_A_Chart_That_Stopped_Drawing_Tried_Again()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 300, 300);
+        rig.Bridge.Frame();
+        rig.Bridge.ThrowOnDraw = true;
+        rig.Host.Redraw();
+        for (int i = 0; i < GlEngineHost.MaxFailedFrames; i++)
+            await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        rig.Host.OnCancelInput(rig.Bridge.Clock);
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    [Test]
     public async Task Uploads_That_Keep_Failing_Stop_Asking_For_Frames()
     {
         var rig = new Rig();
@@ -1924,6 +2050,168 @@ public class GlEngineHostTests
             await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
 
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
+    public async Task The_Last_Batch_Leaves_The_Picture_Though_The_Draw_Order_Was_Refused_Once()
+    {
+        var rig = new Rig(withLayer: false);
+        var track = rig.Host.Scene.Create(SceneSlot.Tracks, BatchKind.Lines);
+        rig.Host.Scene.Set(track, default, new float[LineRecord.Floats]);
+        rig.Settle();
+        rig.Host.Scene.Destroy(track);
+        rig.Bridge.ThrowOnDrawOrder = true;
+        rig.Host.RequestFrame();
+        await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnDrawOrder = false;
+        int draws = rig.Bridge.Draws;
+
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.Draws).IsEqualTo(draws + 1);
+        await Assert.That(rig.Bridge.DrawOrder).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Stage_Added_At_Rest_Gets_Its_Frame()
+    {
+        var rig = new Rig();
+        rig.Settle();
+
+        rig.Host.AddStage(FramePhase.Layers, new ActionStage(_ => { }));
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+    }
+
+    private sealed class WakeAt(Func<double> at) : IWakeSource
+    {
+        public double? NextWakeMs => at();
+    }
+
+    [Test]
+    public async Task Work_Already_Due_At_A_Frame_Arms_No_Timer()
+    {
+        // A timer for the frame's own time would run frame after frame.
+        var rig = new Rig();
+        rig.Settle();
+        double frameAt = 0;
+        rig.Host.AddStage(FramePhase.Input, new ActionStage(t => frameAt = t));
+        rig.Host.AddWakeSource(new WakeAt(() => frameAt));
+
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.WakeDueAt).IsNull();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
+    public async Task Labels_Changed_After_Their_Turn_Get_The_Next_Frame_Until_The_Frames_Keep_Failing()
+    {
+        var rig = new Rig(labels: new FakeLabelMetrics());
+        var label = LabelTestSupport.At(rig.Host.Camera, 1, LabelPriority.Danger, 300, 300);
+        var source = new FakeLabelSource(label);
+        rig.Host.AddLabelSource(source);
+        rig.Settle();
+        bool fail = false;
+        rig.Host.AddStage(FramePhase.Tiles, new ActionStage(_ =>
+        {
+            source.Set(label);
+            if (fail) throw new InvalidOperationException("layer");
+        }));
+
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+
+        fail = true;
+        for (int i = 0; i < GlEngineHost.MaxFailedFrames; i++)
+            await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Bridge.WakeDueAt).IsNull();
+    }
+
+    private sealed class SwitchedSource : IHitSource
+    {
+        public bool Broken { get; set; } = true;
+
+        public void Test(HitTester tester)
+        {
+            if (Broken) throw new InvalidOperationException("broken layer");
+        }
+    }
+
+    [Test]
+    public async Task A_Hit_Source_That_Fails_Is_Logged_Once_Until_It_Works_Again()
+    {
+        var rig = new Rig();
+        var source = new SwitchedSource();
+        rig.Host.AddHitSource(source);
+        int Logged() => rig.Logger.Entries.Count(e => e.Message.Contains("hit test", StringComparison.Ordinal));
+        void Test() => rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Mouse);
+
+        Test();
+        Test();
+        await Assert.That(Logged()).IsEqualTo(1);
+        source.Broken = false;
+        Test();
+        source.Broken = true;
+        Test();
+        await Assert.That(Logged()).IsEqualTo(2);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Zoom_Button_Or_A_Camera_Move_Of_The_Page_Stops_A_Coast(bool button)
+    {
+        var rig = new Rig();
+        rig.Settle();
+        Coast(rig);
+        await Assert.That(rig.Host.Gestures.IsIdle).IsFalse();
+
+        if (button) rig.Host.OnZoomButton(1);
+        else rig.Host.MoveCamera(static (c, z) => c.SetZoom(z), 11.0);
+
+        await Assert.That(rig.Host.Gestures.IsIdle).IsTrue();
+    }
+
+    private static void Coast(Rig rig)
+    {
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 500, 300);
+        rig.Bridge.Frame();
+        for (int i = 1; i <= 4; i++)
+        {
+            rig.Bridge.Pointer(PointerEventType.Move, 1, 500 - i * 40, 300);
+            rig.Bridge.Frame();
+        }
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 340, 300, buttons: 0);
+        rig.Bridge.Frame();
+    }
+
+    [Test]
+    public async Task A_Viewport_Resized_Under_A_Finger_Gets_Its_Rings_At_Once()
+    {
+        // Room for a small screen's ring, none for this one's.
+        var rig = new Rig(cacheTiles: 30);
+        rig.Settle();
+        await Assert.That(rig.Host.Frame.Charts.Single().Rings).IsEqualTo(0);
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 100, 100);
+        rig.Bridge.Frame();
+
+        rig.Host.OnResize(256, 256, 1);
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Host.Frame.Charts.Single().Rings).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task The_End_Of_A_Camera_Run_Asks_For_A_Frame()
+    {
+        var rig = new Rig();
+        rig.Settle();
+
+        rig.Host.OnCameraEnd();
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
     }
 
     [Test]
@@ -2051,8 +2339,11 @@ public class GlEngineHostTests
     public async Task A_Slot_Chain_Of_No_Scene_Slot_Throws_And_Sends_Nothing(int slot)
     {
         var rig = new Rig();
+        var unmounted = new GlEngineHost(new FakeGlBridge(), new MapEngineHealth(), TileBudget.For(false), new RecordingLogger<GlEngineHostTests>());
 
         await Assert.That(() => rig.Host.SetSlotColorMatrix((SceneSlot)slot, ColorMatrixLayout.Identity)).Throws<ArgumentException>();
+        // Before the mount too: the mistake is the caller's either way.
+        await Assert.That(() => unmounted.SetSlotColorMatrix((SceneSlot)slot, ColorMatrixLayout.Identity)).Throws<ArgumentException>();
         await Assert.That(rig.Bridge.SlotMatrixSets).IsEqualTo(0);
     }
 

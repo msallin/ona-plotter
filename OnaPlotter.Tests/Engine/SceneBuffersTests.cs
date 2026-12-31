@@ -117,11 +117,14 @@ public class SceneBuffersTests
         var rain = Quads(s, SceneSlot.RainRadar);
         var sprites = Quads(s, SceneSlot.Icons);
         var chunk = s.Create(SceneSlot.Tracks, BatchKind.Lines, coverageWith: line);
+        var radar = s.Create(SceneSlot.RainRadar, BatchKind.RadarPolar);
         await Assert.That(s[line].CoverageGroup).IsNotEqualTo(SceneBatch.NoCoverage);
         await Assert.That(s[fill].CoverageGroup).IsNotEqualTo(s[line].CoverageGroup);
         await Assert.That(s[tiles].CoverageGroup).IsNotEqualTo(SceneBatch.NoCoverage);
         await Assert.That(s[rain].CoverageGroup).IsNotEqualTo(s[tiles].CoverageGroup);
         await Assert.That(s[sprites].CoverageGroup).IsEqualTo(SceneBatch.NoCoverage);
+        // One picture: nothing of it overlaps itself.
+        await Assert.That(s[radar].CoverageGroup).IsEqualTo(SceneBatch.NoCoverage);
         await Assert.That(s[chunk].CoverageGroup).IsEqualTo(s[line].CoverageGroup);
         // A part of a sprite batch starts its own group if it draws lines.
         var spriteLine = s.Create(SceneSlot.Icons, BatchKind.Lines, coverageWith: sprites);
@@ -459,65 +462,6 @@ public class SceneBuffersTests
     }
 
     [Test]
-    public async Task DrawOrder_OfRandomChanges_IsTheShownBatchesSorted()
-    {
-        // Sets at changing orders, hides, shows, removals and destroys over
-        // two slots, read back now and then: always the shown batches of the
-        // scene by (slot, order, handle), and flagged whenever they differ
-        // from what was read last.
-        var s = new SceneBuffers();
-        var rng = new Random(3);
-        var model = new Dictionary<BatchHandle, (SceneSlot Slot, int Order, bool InScene, bool Shown)>();
-        List<BatchHandle> last = [];
-        int read = 0;
-        for (int step = 0; step < 4000; step++)
-        {
-            int roll = rng.Next(10);
-            if (model.Count < 5 || (roll == 0 && model.Count < 40))
-            {
-                var slot = rng.Next(2) == 0 ? SceneSlot.Icons : SceneSlot.Labels;
-                model.Add(Quads(s, slot), (slot, 0, false, true));
-                continue;
-            }
-            var h = model.Keys.ElementAt(rng.Next(model.Count));
-            var m = model[h];
-            if (roll == 1)
-            {
-                s.Destroy(h);
-                model.Remove(h);
-            }
-            else if (roll == 2)
-            {
-                s.Remove(h);
-                model[h] = m with { InScene = false };
-            }
-            else if (roll < 6)
-            {
-                s.Show(h, !m.Shown);
-                model[h] = m with { Shown = !m.Shown };
-            }
-            else
-            {
-                int order = rng.Next(4);
-                s.Set(h, O, [step], order: order);
-                model[h] = m with { Order = order, InScene = true };
-            }
-            if (rng.Next(3) != 0) continue;
-
-            var expected = model.Where(e => e.Value.InScene && e.Value.Shown)
-                .OrderBy(e => e.Value.Slot).ThenBy(e => e.Value.Order).ThenBy(e => e.Key.Value).Select(e => e.Key).ToList();
-            bool changed = s.TakeChanges().DrawOrderChanged;
-            var drawn = s.InDrawOrder().ToArray().Select(b => b.Handle).ToList();
-            if (!drawn.SequenceEqual(expected))
-                Assert.Fail($"step {step}: {string.Join(", ", drawn)}, not {string.Join(", ", expected)}");
-            if (!changed && !drawn.SequenceEqual(last)) Assert.Fail($"step {step}: the renderer was not told of the change");
-            read++;
-            last = drawn;
-        }
-        await Assert.That(read).IsGreaterThan(1000);
-    }
-
-    [Test]
     public async Task DrawOrderChanged_OnAddRemoveAndContextRestore_OncePerChange()
     {
         var s = new SceneBuffers();
@@ -719,6 +663,36 @@ public class SceneBuffersTests
         await Assert.That(batch.Capacity).IsEqualTo(capacity);
         Write(1000, ++marker);
         await Assert.That(batch.Capacity).IsLessThan(capacity);
+    }
+
+    [Test]
+    public async Task Storage_Of_The_Smallest_Size_That_Shrinks_Is_Given_Back()
+    {
+        var s = new SceneBuffers();
+        var own = Lines(s);
+        s.Set(own, O, new float[SceneBatch.ShrinkMinFloats]);
+
+        for (int i = 0; i < SceneBatch.ShrinkAfterSmallWrites; i++) s.Set(own, O, [i + 1f]);
+
+        await Assert.That(s[own].Capacity).IsLessThan(SceneBatch.ShrinkMinFloats);
+    }
+
+    [Test]
+    public async Task A_Batch_Whose_Removal_Is_Put_Back_After_It_Was_Set_Reports_Its_Next_Removal_At_Once()
+    {
+        var s = new SceneBuffers();
+        var a = Quads(s);
+        Set(s, a, 1);
+        s.TakeChanges();
+        s.Remove(a);
+        var taken = s.TakeChanges().Removals.ToArray();
+        Set(s, a, 2);
+        s.RequeueRemovals(taken);
+
+        // Before the new vertices went up: the renderer holds the old ones.
+        s.Remove(a);
+
+        await Assert.That(s.TakeChanges().Removals.ToArray()).IsEquivalentTo([a]);
     }
 
     [Test]

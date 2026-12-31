@@ -23,11 +23,14 @@ public class ChartOrientationTests
         await Assert.That(ChartOrientation.Parse(mode)).IsEqualTo(expected);
     }
 
+    // The names are what browsers hold in their storage.
     [Test]
-    public async Task A_Persisted_Mode_Is_Read_Back_As_Itself()
+    [Arguments(OrientationMode.North, "north")]
+    [Arguments(OrientationMode.Course, "course")]
+    [Arguments(OrientationMode.Head, "head")]
+    public async Task A_Mode_Is_Persisted_By_Its_Name(OrientationMode mode, string name)
     {
-        foreach (var mode in Enum.GetValues<OrientationMode>())
-            await Assert.That(ChartOrientation.Parse(ChartOrientation.Persisted(mode))).IsEqualTo(mode);
+        await Assert.That(ChartOrientation.Persisted(mode)).IsEqualTo(name);
     }
 
     [Test]

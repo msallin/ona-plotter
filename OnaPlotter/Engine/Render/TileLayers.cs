@@ -178,7 +178,6 @@ public sealed class TileLayers
             Opacity = opacity, Tint = Rgba.White.WithOpacity(opacity), Tiles = tiles, Style = style,
         });
         HasVector |= style is not null;
-        _ringsStale = true;
         _activeStale = true;
         return batch;
     }

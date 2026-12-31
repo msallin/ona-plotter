@@ -196,7 +196,8 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
         // Placed as a new one, also at another point of the same feature.
         box.Placed = null;
         box.Side = null;
-        box.PanDue = !box.IsTooltip && box.Width >= 0;
+        // Taken up once the box is measured.
+        box.PanDue = !box.IsTooltip;
         box.Feature = feature;
         TellView();
         Post(box.Id, content);
@@ -282,7 +283,6 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     {
         var box = id == _popup.Id ? _popup : id == _tooltip.Id ? _tooltip : null;
         if (_disposed || box?.Feature is null || !double.IsFinite(width) || !double.IsFinite(height)) return;
-        if (box.Width < 0) box.PanDue = !box.IsTooltip;
         box.Width = Math.Max(0, width);
         box.Height = Math.Max(0, height);
         box.Placed = null;

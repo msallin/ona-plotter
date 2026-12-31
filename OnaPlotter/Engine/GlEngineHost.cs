@@ -364,7 +364,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             }
         }
         if (!failed) _hitFailure.Recover();
-        _eventQuery = _raising ? query : null;
+        // Read only while an event is raised, which clears it first.
+        _eventQuery = query;
         return _hits.Result;
     }
 
@@ -704,7 +705,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             // lost and no GPU buffer leaks.
             Scene.RequeueRemovals(removals[removed..]);
             Scene.MarkAllDirty();
-            _dirty = true;
             throw;
         }
         _dirty = true;
@@ -977,7 +977,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _lost = false;
         _wake.Clear();
         _restoreAttempted = false;
-        AdvanceClock(nowMs);
         Atlas.Invalidate();
         Scene.MarkAllDirty();
         Frame.Invalidate();

@@ -183,7 +183,8 @@ public sealed class SceneBatch
     // The consumer knows this batch (it took an upsert of it, or the batch
     // was removed and set again before the next take), so its removal must
     // be reported: the renderer holds a buffer for it, and a context loss
-    // empties the GPU but not this flag.
+    // empties the GPU but not this flag. Read only while in the scene and set
+    // on the way in.
     internal bool Announced;
 
     // Bitwise comparison of the used floats: vectorised (float's own
@@ -559,7 +560,6 @@ public sealed class SceneBuffers
         _inScene--;
         // A batch set and removed in the same frame never reached the GPU.
         if (batch.Announced) _removed.Add(batch.Handle.Value);
-        batch.Announced = false;
         batch.Pending = PendingUpload.Nothing;
         Undirty(batch);
         batch.Detach(keepStorage);
@@ -605,7 +605,7 @@ public sealed class SceneBuffers
         {
             if (b.InScene) Pend(b, PendingUpload.Data);
         }
-        _drawOrderUnsent = _inScene > 0;
+        _drawOrderUnsent = true;
     }
 
     /// <summary>The batches drawn (in the scene and shown) in draw order

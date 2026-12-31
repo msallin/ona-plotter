@@ -162,6 +162,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool ThrowOnResolveColor { get; set; }
     public bool ThrowOnRequestFrame { get; set; }
     public bool ThrowOnAttribution { get; set; }
+    public bool ThrowOnTakeTileBytes { get; set; }
 
     /// <summary>Runs once an attribution line was taken.</summary>
     public Action? AfterAttribution { get; set; }
@@ -343,6 +344,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool TakeTileBytes(int id, Span<byte> into)
     {
         TileFileSpans.Add(into.Length);
+        if (ThrowOnTakeTileBytes) throw new InvalidOperationException("takeTileBytes failed");
         if (!TileFiles.Remove(id, out var file) || into.Length != file.Length) return false;
         file.CopyTo(into);
         return true;

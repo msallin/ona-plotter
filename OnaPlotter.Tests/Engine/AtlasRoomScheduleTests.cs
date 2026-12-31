@@ -65,15 +65,94 @@ public class AtlasRoomScheduleTests
         await Assert.That(third).IsFalse();
     }
 
+    // Quiet is a second (as long as the hold) past the interval and the hold.
     [Test]
-    public async Task A_Spell_Just_Short_Of_Quiet_Keeps_The_Long_Interval()
+    [Arguments(-1, false)]
+    [Arguments(0, true)]
+    public async Task The_Interval_Is_Short_Again_Only_A_Quiet_Spell_After_A_Compaction(int late, bool quiet)
     {
-        // Quiet is a second (as long as the hold) past the interval and the hold.
         var room = new AtlasRoomSchedule();
-        double now = BackOff(room) + Overflow + 2 * Hold - 1;
+        double now = BackOff(room) + Overflow + 2 * Hold + late;
 
         await Assert.That(Compacts(room, now)).IsTrue();
-        await Assert.That(Compacts(room, now + Overflow - 1)).IsFalse();
+        await Assert.That(Compacts(room, now + Interval)).IsEqualTo(quiet);
+    }
+
+    // A trial that leads to no compaction holds the next one, and the spell is
+    // quiet only a second past that hold.
+    [Test]
+    [Arguments(999, false)]
+    [Arguments(1000, true)]
+    public async Task The_Interval_Is_Short_Again_Only_A_Quiet_Spell_After_A_Trial(int after, bool quiet)
+    {
+        var room = new AtlasRoomSchedule();
+        double last = BackOff(room);
+        double trial = last + Overflow + Hold;
+        room.TrialStarts(trial);
+        double now = trial + Hold + after;
+
+        await Assert.That(Compacts(room, now)).IsTrue();
+        await Assert.That(Compacts(room, now + Interval)).IsEqualTo(quiet);
+    }
+
+    [Test]
+    public async Task A_Compaction_That_Leaves_As_Many_Urgent_Labels_Out_Waits_For_The_Overflow_Interval()
+    {
+        var room = new AtlasRoomSchedule();
+        var urgent = new LabelTally(1, 1, 0);
+        await Assert.That(room.MayCompact(0, urgent, urgent)).IsTrue();
+
+        await Assert.That(room.MayCompact(Overflow - 1, urgent, urgent)).IsFalse();
+        await Assert.That(room.DueAtMs).IsEqualTo(Overflow);
+    }
+
+    [Test]
+    public async Task Compactions_That_Still_Leave_Danger_Labels_Out_Are_A_Hold_Apart()
+    {
+        var room = new AtlasRoomSchedule();
+        var waiting = new LabelTally(0, 2, 0);
+        var missed = new LabelTally(0, 1, 0);
+        await Assert.That(room.MayCompact(0, waiting, missed)).IsTrue();
+
+        await Assert.That(room.MayCompact(Hold - 1, waiting, missed)).IsFalse();
+        await Assert.That(room.DueAtMs).IsEqualTo(Hold);
+        await Assert.That(room.MayCompact(Hold, waiting, missed)).IsTrue();
+    }
+
+    // Only a compaction that takes some Danger label in and leaves others out
+    // holds the next such one.
+    [Test]
+    [Arguments(1, 1, "an urgent label left out, none taken in")]
+    [Arguments(1, 0, "every urgent label taken in")]
+    public async Task Nothing_Else_Holds_The_Next_Danger_Compaction(int waits, int left, string _)
+    {
+        var room = new AtlasRoomSchedule();
+        await Assert.That(room.MayCompact(0, new LabelTally(0, waits, 1), new LabelTally(0, left, 0))).IsTrue();
+
+        await Assert.That(room.MayCompact(1, new LabelTally(0, 2, 0), new LabelTally(0, 1, 0))).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Compaction_For_Urgent_Labels_Does_Not_Lengthen_The_Interval()
+    {
+        var room = new AtlasRoomSchedule();
+        await Assert.That(room.MayCompact(0, new LabelTally(0, 1, 0), None)).IsTrue();
+
+        await Assert.That(room.MayCompact(Interval, One, None)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Due_Time_Only_Moves_Earlier_Until_The_Next_Trial()
+    {
+        var room = new AtlasRoomSchedule();
+        room.TrialStarts(0);
+        await Assert.That(room.IsHeld(Hold)).IsFalse();
+        await Assert.That(room.MayCompact(0, One, None)).IsTrue();
+        room.WaitForHold();
+
+        await Assert.That(room.MayCompact(1, One, One)).IsFalse();
+
+        await Assert.That(room.DueAtMs).IsEqualTo(Hold);
     }
 
     [Test]

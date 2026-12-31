@@ -194,6 +194,21 @@ public class ChartLimitsTests
         await Assert.That(await rig.Told()).IsEquivalentTo([Enlarged(4)]);
     }
 
+    // Where the finer tile has nothing the coarser one shows under it, and
+    // the other way round.
+    [Test]
+    public async Task A_Point_Is_The_Charts_Where_Any_Tile_It_Draws_Has_An_Area_There()
+    {
+        var rig = new S57Rig { Server = (z, _, _) => z == 12 ? Depths(0.5) : new MvtWriter().ToArray() }.Settle();
+        var enc = rig.Host.Tiles.Layers[0];
+        double n = 1 << 12, x = Math.Floor(Center.X * n), y = Math.Floor(Center.Y * n);
+        var west = new WorldPoint((x + 0.25) / n, (y + 0.5) / n);
+        var east = new WorldPoint((x + 0.75) / n, (y + 0.5) / n);
+
+        await Assert.That(rig.Host.Tiles.DrawnTo(enc, west)).IsGreaterThan(west.Y);
+        await Assert.That(rig.Host.Tiles.DrawnTo(enc, east)).IsEqualTo(east.Y);
+    }
+
     // The middle of every column is hidden, or not on screen, and a part is not.
     [Test]
     [Arguments(0.6, false)]

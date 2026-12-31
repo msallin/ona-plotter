@@ -95,16 +95,25 @@ public class GlEngineHostBytesTests
     }
 
     [Test]
-    public async Task A_File_The_Renderer_Does_Not_Have_After_All_Is_Asked_For_Again()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_File_The_Renderer_Does_Not_Hand_Over_Is_Asked_For_Again(bool throws)
     {
         var rig = new Rig();
         int id = rig.Bridge.Pending.Keys.First();
         var key = rig.Pending(id);
         rig.Bridge.Pending.Clear();
-        rig.Bridge.Events!.OnTileBytesReady(id, 100, rig.Bridge.Clock);
+        rig.Bridge.ThrowOnTakeTileBytes = throws;
+        double stallAt = rig.Bridge.WakeDueAt!.Value;
+        rig.Bridge.Clock = stallAt - 100;
+        if (throws) await Assert.That(() => rig.Bridge.Events!.OnTileBytesReady(id, 100, rig.Bridge.Clock)).Throws<InvalidOperationException>();
+        else rig.Bridge.Events!.OnTileBytesReady(id, 100, rig.Bridge.Clock);
         await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
         await Assert.That(rig.Host.Frame.StateOf(key)).IsEqualTo(TileState.Pending);
-        rig.Bridge.Frame();
+        rig.Bridge.Frame(0);
+        // It was an answer too: at the old stall deadline nothing is due.
+        rig.Bridge.FireWake();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         rig.Bridge.FireWake();
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.Pending.Keys.Select(rig.Pending)).IsEquivalentTo([key]);

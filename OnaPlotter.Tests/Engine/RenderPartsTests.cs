@@ -84,6 +84,28 @@ public class RenderPartsTests
     }
 
     [Test]
+    [Arguments(0, 4, true)]
+    [Arguments(4, 0, true)]
+    [Arguments(4, 4, false)]
+    public async Task A_Rect_Without_A_Width_Or_A_Height_Is_Empty(float width, float height, bool isEmpty)
+    {
+        await Assert.That(new AtlasRect(0, 0, 1, 1, width, height).IsEmpty).IsEqualTo(isEmpty);
+    }
+
+    // The buffer is used again, after quads that had a rotation and offsets.
+    [Test]
+    public async Task A_Tile_Record_Keeps_Nothing_Of_What_Was_There()
+    {
+        var clean = new float[QuadRecord.Floats];
+        var used = Enumerable.Repeat(7f, QuadRecord.Floats).ToArray();
+
+        QuadRecord.WriteTile(clean, 3, 1, 2, 4, Rgba.White);
+        QuadRecord.WriteTile(used, 3, 1, 2, 4, Rgba.White);
+
+        await Assert.That(used).IsEquivalentTo(clean, CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task A_Sprite_Record_Is_Centred_On_Its_Anchor_Plus_Offset()
     {
         var r = new float[QuadRecord.Floats];
@@ -304,6 +326,9 @@ public class RenderPartsTests
 
         var s = atlas.SpriteRect(circle);
         await Assert.That(s.WidthPx).IsEqualTo(18f);
+        var layout = bridge.AtlasLayout;
+        await Assert.That((s.U1, s.V1, s.HeightPx)).IsEqualTo(
+            ((float)((layout[4] + 36) / layout[0]), (float)((layout[5] + 36) / layout[1]), 18f));
         await Assert.That(s.U1 - s.U0).IsEqualTo(36f / 256);
         await Assert.That(atlas.SpriteRect(1).IsEmpty).IsTrue();
         await Assert.That(atlas.SpriteRect(-1).IsEmpty).IsTrue();
@@ -370,7 +395,7 @@ public class RenderPartsTests
         bridge.LoseContext();
         int second = atlas.Sprite(Dot(20));
         atlas.EnsureBuilt(bridge, 1, 0);
-        await Assert.That(atlas.SpriteRect(first).IsEmpty && atlas.SpriteRect(second).IsEmpty).IsTrue();
+        await Assert.That((atlas.SpriteRect(first), atlas.SpriteRect(second))).IsEqualTo((default, default));
 
         bridge.RestoreContext();
         atlas.Invalidate();
@@ -410,6 +435,31 @@ public class RenderPartsTests
     }
 
     [Test]
+    public async Task A_Build_After_A_Theme_Change_That_Holds_Every_Sprite_Is_Not_Repeated()
+    {
+        var atlas = new SpriteAtlas();
+        var bridge = new FakeGlBridge();
+        atlas.Sprite(Dot(10));
+        atlas.EnsureBuilt(bridge, 1, 0);
+
+        atlas.ThemeChanged();
+        atlas.Invalidate();
+        atlas.EnsureBuilt(bridge, 1, 0);
+
+        await Assert.That(atlas.NeedsBuild(0)).IsFalse();
+    }
+
+    // Sprites are kept in an array that starts with room for 32.
+    [Test]
+    public async Task A_Sprite_Never_Added_Has_No_Rect()
+    {
+        var atlas = new SpriteAtlas();
+        for (int i = 0; i < 32; i++) atlas.Sprite(Dot(10 + i));
+
+        await Assert.That(atlas.SpriteRect(32)).IsEqualTo(default);
+    }
+
+    [Test]
     public async Task A_Theme_Change_That_Overflows_The_Atlas_Keeps_The_Old_Sprites_For_The_One_Build_The_Layers_Need_To_Read_Them()
     {
         var atlas = new SpriteAtlas();
@@ -433,7 +483,7 @@ public class RenderPartsTests
     }
 
     [Test]
-    public async Task An_Entry_That_Did_Not_Fit_Is_Empty()
+    public async Task A_Sprite_That_Does_Not_Fit_Is_Empty_And_Not_Built_Again()
     {
         var atlas = new SpriteAtlas();
         var bridge = new FakeGlBridge { MaxAtlasSizePx = 8 };
@@ -442,7 +492,7 @@ public class RenderPartsTests
         atlas.EnsureBuilt(bridge, 1, 0);
 
         await Assert.That(atlas.SpriteRect(s).IsEmpty).IsTrue();
-        await Assert.That(atlas.SpriteRect(7).IsEmpty).IsTrue();
+        await Assert.That(atlas.NeedsBuild(0)).IsFalse();
     }
 
     [Test]
@@ -468,6 +518,23 @@ public class RenderPartsTests
         await Assert.That(atlas.SpriteRect(b).IsEmpty).IsFalse();
         await Assert.That(bridge.AtlasLayout.Skip(SpriteAtlas.LayoutHeader).ToArray())
             .IsEquivalentTo(new double[] { 15, 1, 15, 15 }, CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Rebuild_For_A_Restored_Context_That_Throws_Is_Tried_Again()
+    {
+        var atlas = new SpriteAtlas();
+        var bridge = new FakeGlBridge();
+        atlas.Sprite(Dot(10));
+        atlas.EnsureBuilt(bridge, 1, 0);
+        atlas.Invalidate();
+        bridge.ThrowOnBuildAtlas = true;
+        await Assert.That(() => atlas.EnsureBuilt(bridge, 1, 0)).Throws<InvalidOperationException>();
+        bridge.ThrowOnBuildAtlas = false;
+
+        await Assert.That(atlas.EnsureBuilt(bridge, 1, 0)).IsTrue();
+
+        await Assert.That(bridge.AtlasBuilds).IsEqualTo(2);
     }
 
     [Test]

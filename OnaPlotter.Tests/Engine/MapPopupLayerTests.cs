@@ -265,6 +265,34 @@ public class MapPopupLayerTests
         await Assert.That(rig.Page.Hidden.Count).IsEqualTo(1);
     }
 
+    [Test]
+    public async Task A_Popup_The_Page_Closed_Meanwhile_Never_Shows_Though_A_Tooltip_Does()
+    {
+        var rig = new Rig();
+        rig.Waypoints.AddWaypointMarker("wp1", Lat - 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Run();
+        rig.Hover(rig.ScreenOf(Lat - 0.003, Lon + 0.004));
+        await rig.Calls();
+        await Assert.That(rig.Popups.TooltipId).IsNotEqualTo(0);
+        var before = SynchronizationContext.Current;
+        var held = new HeldContext();
+        SynchronizationContext.SetSynchronizationContext(held);
+        try
+        {
+            rig.Popups.Open(new FakeFeature());
+            rig.Popups.Closed(rig.Popups.PopupId);
+            held.RunAll();
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(before);
+        }
+        await rig.Calls();
+
+        await Assert.That(held.Ran).IsGreaterThan(0);
+        await Assert.That(rig.Page.Shown.Count).IsEqualTo(1);
+    }
+
     // Holds the page calls' pump back until RunAll.
     internal sealed class HeldContext : SynchronizationContext
     {
@@ -750,6 +778,49 @@ public class MapPopupLayerTests
     }
 
     [Test]
+    public async Task A_Popup_That_Cannot_Be_Opened_Takes_The_Shown_One_Down()
+    {
+        var rig = new Rig();
+        var (layer, page, _) = rig.Placing();
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+        int id = page.Last.Id;
+
+        layer.Open(new FakeFeature { ContentThrows = true });
+        await layer.CallsRun;
+
+        await Assert.That(layer.PopupId).IsEqualTo(0);
+        await Assert.That(page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
+        await Assert.That(Failures(rig)).IsEqualTo(1);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task A_Finger_On_A_Feature_Whose_Popup_Fails_Still_Gets_Its_Tooltip()
+    {
+        var rig = new Rig();
+        var (layer, _, _) = rig.Placing(new TooltipOnly());
+
+        rig.PushVessel(Vessel());
+        rig.Run();
+
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
+
+        await Assert.That(layer.TooltipId).IsNotEqualTo(0);
+        layer.Dispose();
+    }
+
+    // Its popup fails, its tooltip works.
+    private sealed class TooltipOnly : IPopupSource
+    {
+        private readonly FakeFeature _tooltip = new();
+
+        public IPopupFeature? Popup(in HitResult hit, WorldPoint at) => throw new InvalidOperationException("popup");
+
+        public IPopupFeature? Tooltip(in HitResult hit) => hit == HitResult.Miss ? null : _tooltip;
+    }
+
+    [Test]
     public async Task A_Page_That_Cannot_Place_The_Box_Loses_The_Popup_Not_The_Chart()
     {
         var rig = new Rig();
@@ -815,6 +886,7 @@ public class MapPopupLayerTests
         int id = rig.Page.Last.Id;
 
         rig.EditState.IsActive = true;
+        rig.Tap(target);
         rig.Tap(target);
         await rig.Calls();
 
@@ -913,7 +985,9 @@ public class MapPopupLayerTests
     }
 
     [Test]
-    public async Task The_Boat_Does_Not_Slide_On_The_Chart_While_A_Popup_Is_Read()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_Boat_Does_Not_Slide_On_The_Chart_While_A_Popup_Is_Read(bool closedByTap)
     {
         var rig = new Rig();
         void Sail(double course)
@@ -934,7 +1008,8 @@ public class MapPopupLayerTests
         Sail(Math.PI / 2);
         await Assert.That(rig.Camera.Center).IsEqualTo(center);
 
-        rig.Page.Control!.Closed(rig.Popups.PopupId);
+        if (closedByTap) rig.Tap(new ScreenPoint(100, 100));
+        else rig.Page.Control!.Closed(rig.Popups.PopupId);
         rig.Run(100);
         await Assert.That(rig.Camera.FollowOffset.X).IsLessThan(-200);
     }
@@ -1460,6 +1535,62 @@ public class MapPopupLayerTests
         rig.Run();
 
         await Assert.That(frame.Places).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_Empty_Box_Is_Placed_As_Any_Other()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        layer.Open(new FakeFeature());
+        await layer.CallsRun;
+
+        frame.Sink!.OnBoxSize(page.Last.Id, 0, 0);
+        rig.Run();
+
+        await Assert.That(frame.Places.Count).IsEqualTo(1);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task A_Popup_Opened_Again_Is_Placed_Again_Though_Nothing_Else_Moves()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        var feature = new FakeFeature();
+        layer.Open(feature);
+        await layer.CallsRun;
+        frame.Sink!.OnBoxSize(page.Last.Id, 100, 50);
+        rig.Bridge.Settle();
+
+        layer.Open(feature);
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Settle();
+        await Assert.That(frame.Places.Count).IsEqualTo(2);
+        layer.Dispose();
+    }
+
+    [Test]
+    public async Task A_Popup_That_Has_Room_Below_Its_Target_Moves_No_Chart()
+    {
+        var rig = new Rig();
+        var (layer, page, frame) = rig.Placing();
+        rig.PushVessel(Vessel());
+        rig.Bridge.Settle();
+        var at = rig.ScreenOf(Lat + 0.002, Lon);
+        // No room above the target, plenty below.
+        frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, at.Y - 20, 0));
+        rig.Tap(at);
+        await layer.CallsRun;
+        var center = rig.Camera.Center;
+
+        frame.Sink.OnBoxSize(page.Last.Id, 200, 150);
+        rig.Bridge.Settle(200);
+
+        await Assert.That(frame.Places[^1].Box.Side).IsEqualTo(PopupSide.Below);
+        await Assert.That(rig.Camera.Center).IsEqualTo(center);
+        layer.Dispose();
     }
 
     [Test]
