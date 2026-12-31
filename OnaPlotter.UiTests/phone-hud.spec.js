@@ -28,10 +28,13 @@
 //   - An alarm's place aboard is whole in the banner and in the log,
 //     however long its message; the message is not cut for it.
 //
+// WebKit, the iPad's engine, reads one phone, one tablet and the alarm's
+// place; the rest is arithmetic and texts that Chromium pins.
+//
 // Run with:
 //   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import {
     atEachViewport, blockBaseTiles, controllableStream, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather,
     waitForMapReady, weatherForecast,
@@ -69,7 +72,7 @@ const SCENES = [
     {
         name: 'phone', touch: true, mobile: true, cases: [
             { name: 'phone-320', width: 320, height: 568, sizes: 'phone', footerWraps: true },
-            { name: 'phone-384', width: 384, height: 719, sizes: 'phone' },
+            { name: 'phone-384', width: 384, height: 719, sizes: 'phone', webkit: true },
             { name: 'phone-412', width: 412, height: 915, sizes: 'phone' },
             { name: 'phone-landscape', width: 844, height: 390, sizes: 'phone' },
             // Narrow AND short maps (phones in landscape under 720 px): the
@@ -82,7 +85,7 @@ const SCENES = [
     },
     { name: 'light phone', touch: true, mobile: true, theme: 'light', cases: [{ name: 'phone-384-light', width: 384, height: 719, sizes: 'phone' }] },
     { name: 'Big HUD phone', touch: true, mobile: true, big: true, cases: [{ name: 'phone-384-big', width: 384, height: 719, sizes: 'big' }] },
-    { name: 'iPad', touch: true, mobile: false, cases: [{ name: 'ipad-landscape', width: 1194, height: 834, sizes: 'ipad' }] },
+    { name: 'iPad', touch: true, mobile: false, cases: [{ name: 'ipad-landscape', width: 1194, height: 834, sizes: 'ipad', webkit: true }] },
     { name: 'desktop', touch: false, mobile: false, cases: [{ name: 'desktop', width: 1440, height: 900, sizes: 'desktop' }] },
 ];
 const [PHONE_320, PHONE_384] = SCENES[0].cases;
@@ -96,11 +99,10 @@ const isCompact = c => c.width < 720 || c.height <= 440;
 const isNarrow = c => c.width < 720;
 const themeOf = c => c.theme ?? 'dark';
 
-/** Seeds settings for a case (theme, Big HUD, charts, disabled alarm
- * rules) and opens the map with the mocked route, weather and chart.
- * Returns the function that opens it anew. */
-async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlarmRules = null, orientation = null } = {}) {
-    await page.addInitScript(({ theme, big, disabled, orientation }) => {
+/** Seeds settings for a case (theme, Big HUD, charts) and opens the map
+ * with the mocked route, weather and chart. Returns the function that opens it anew. */
+async function openMap(page, c, { extraValues = [], omitPaths = [], orientation = null } = {}) {
+    await page.addInitScript(({ theme, big, orientation }) => {
         localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
         localStorage.setItem('ona.serverTrackVisible.v1', 'false');
         // Charts already seeded: first-run seeding would rewrite the
@@ -110,9 +112,8 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
         localStorage.setItem('ona.quickBarChartIds.v1', 'osm\nopenseamap\ntcl2405');
         localStorage.setItem('ona.theme.v1', theme);
         if (big) localStorage.setItem('ona.bigType.v1', 'true');
-        if (disabled) localStorage.setItem('ona.disabledAlarmRules.v1', disabled);
         if (orientation) localStorage.setItem('ona.mapOrientation.v1', orientation);
-    }, { theme: themeOf(c), big: !!c.big, disabled: disabledAlarmRules, orientation });
+    }, { theme: themeOf(c), big: !!c.big, orientation });
     // Signal K requests outside the REST API (the login) fail, as without a
     // server; mockActiveRoute answers the rest. Routes registered later take
     // precedence.
@@ -447,9 +448,11 @@ for (const { name, cases, ...device } of SCENES) {
         const [{ width, height }] = cases;
         test.use({ viewport: { width, height }, hasTouch: device.touch, isMobile: device.mobile, colorScheme: themeOf(device) });
 
-        test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page }) => {
+        test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page, browserName }) => {
+            const read = browserName === 'webkit' ? cases.filter(c => c.webkit) : cases;
+            test.skip(read.length === 0, `Chromium only: ${SHORT_RUN}`);
             const reopen = await openMap(page, device);
-            await atEachViewport(page, cases, c => expectMapReadsRight(page, { ...device, ...c }), reopen);
+            await atEachViewport(page, read, c => expectMapReadsRight(page, { ...device, ...c }), reopen);
             await expectHiddenChartInQuickBar(page);
         });
     });
@@ -458,8 +461,8 @@ for (const { name, cases, ...device } of SCENES) {
 // The Collision Alerts quiet chip on a 320 px phone, driven through the
 // plugin's paused flag. The headline ellipsizes inside its cap and the
 // "CPA alarm is active" detail is left to the title; with this plotter's
-// CPA alarm switched off too, no alarm judges any boat, so both lines
-// show whole and the chip grows (the band scrolls).
+// CPA alarm then switched off in Settings, no alarm judges any boat, so
+// both lines show whole and the chip grows (the band scrolls).
 test.describe('Collision Alerts quiet chip [phone-320]', () => {
     test.use({ viewport: { width: PHONE_320.width, height: PHONE_320.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
     const paused = [{ path: 'navigation.collisionAlerts.paused', value: 1 }];
@@ -474,10 +477,12 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
         })),
     }));
 
-    test('headline ellipsizes, the reassuring detail is left to the title', async ({ page }) => {
+    test('headline ellipsizes; with the local CPA alarm off both lines show whole', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
         await openMap(page, PHONE_320, { extraValues: paused });
-        await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
-        const chip = await chipReport(page);
+        const quiet = page.locator('.chart-quick-bar > .collision-quiet-chip');
+        await expect(quiet).toBeVisible();
+        let chip = await chipReport(page);
         const [headline, detail] = chip.spans;
         expect(headline.cls).toContain('collision-quiet-headline');
         expect(headline.overflows && headline.textOverflow === 'ellipsis', 'headline ends in an ellipsis').toBe(true);
@@ -485,13 +490,12 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
         // Same frame and size as the Harbor and chart chips.
         expect([chip.font, chip.padding], 'quiet chip type and padding').toEqual(['12px', '10px']);
         expect(chip.height, 'quiet chip 44 px tall').toBeGreaterThanOrEqual(44);
-    });
 
-    test('with the local CPA alarm off both lines show whole', async ({ page }) => {
-        await openMap(page, PHONE_320, { extraValues: paused, disabledAlarmRules: 'CPA' });
-        await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
-        const chip = await chipReport(page);
-        expect(chip.cls).toContain('collision-quiet-cpa-off');
+        await page.evaluate(() => window.Blazor.navigateTo('settings'));
+        await page.locator('#alarm-rule-toggle-CPA').uncheck();
+        await page.evaluate(() => window.Blazor.navigateTo('map'));
+        await expect(quiet).toHaveClass(/\bcollision-quiet-cpa-off\b/);
+        chip = await chipReport(page);
         for (const s of chip.spans) {
             expect(s.shown, `${s.cls} shown`).toBe(true);
             expect(s.overflows, `${s.cls} whole`).toBe(false);
@@ -506,7 +510,8 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
 test.describe('rotation fallback chip [phone-384]', () => {
     test.use({ viewport: { width: PHONE_384.width, height: PHONE_384.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
-    test('label whole, compact chip size, 44 px box', async ({ page }) => {
+    test('label whole, compact chip size, 44 px box', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
         await openMap(page, PHONE_384, { orientation: 'head', omitPaths: ['navigation.headingTrue'] });
         const chip = page.locator('.chart-quick-bar > .rotation-fallback-chip');
         await expect(chip).toBeVisible();

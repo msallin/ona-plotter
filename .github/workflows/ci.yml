@@ -240,10 +240,10 @@ jobs:
             region-edit route-save route-fit pin-edit
             ais aton charts popups anchor notes-regions
             history context-loss night-overlays forecast-overlays units limit-fields
-            indexed-triangles vector-base vector-names s57-charts chart-theme
+            indexed-triangles vector-base vector-names s57-charts chart-theme weather
             fuzz
           CHROMIUM: >-
-            hud-layout layout-matrix mouse-touchscreen long-press weather hung-tiles
+            hud-layout layout-matrix mouse-touchscreen long-press hung-tiles
             radar radar-resume live-server
           BROWSER: ${{ matrix.browser }}
           SHARD: ${{ matrix.shard }}/3

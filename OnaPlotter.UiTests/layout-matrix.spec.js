@@ -22,8 +22,10 @@ import {
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
 
-// One app start per device: its viewports share the touch, the text size and
-// the state of the sidebar (a rail of icons under 1024 px) it starts with.
+// One app start per device: its viewports share the touch and the text size it
+// starts with (big on the helm's screen). The sidebar starts as a rail of icons
+// under 1024 px; the iPad is turned on its side with it opened, as it starts
+// there.
 const DEVICES = [
     {
         // Touch with the mobile user agent, in either orientation.
@@ -37,15 +39,12 @@ const DEVICES = [
         ],
     },
     {
-        name: 'iPad upright', touch: true, mobile: false,
+        name: 'iPad', touch: true, mobile: false,
         viewports: [
             { name: 'ipad-mini-portrait', width: 744, height: 1133 },
             { name: 'ipad-portrait',      width: 820, height: 1180 },
+            { name: 'ipad-landscape',     width: 1180, height: 820, openSidebar: true },
         ],
-    },
-    {
-        name: 'iPad on its side', touch: true, mobile: false,
-        viewports: [{ name: 'ipad-landscape', width: 1180, height: 820 }],
     },
     {
         name: 'notebook', touch: false, mobile: false,
@@ -116,6 +115,13 @@ async function expectOverlaysFit(page) {
     await expect(page.locator('.map-controls .ctrl-btn-mob')).toBeVisible();
 }
 
+/** Opens the sidebar's rail to its labels, unless it is open. */
+async function openSidebar(page) {
+    const open = page.getByRole('button', { name: 'Expand menu' });
+    if (await open.isVisible()) await open.click();
+    await expect(page.getByRole('button', { name: 'Collapse menu' })).toBeVisible();
+}
+
 /** Opens the More menu, measures its rows and closes it again. */
 async function expectTouchSizedMoreMenu(page) {
     const more = page.locator('.map-controls .ctrl-more-wrap > .ctrl-btn', { hasText: 'More' });
@@ -156,7 +162,8 @@ for (const { name, touch, mobile, viewports } of DEVICES) {
             await page.goto('map');
             await waitForMapReady(page);
 
-            await atEachViewport(page, viewports, async () => {
+            await atEachViewport(page, viewports, async (vp) => {
+                if (vp.openSidebar) await openSidebar(page);
                 await expectWeather(page, 'kn');
                 await expect(page.locator('.forecast-bar-problem')).toBeVisible();
                 await expectOverlaysFit(page);
