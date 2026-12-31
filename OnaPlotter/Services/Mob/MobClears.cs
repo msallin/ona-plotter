@@ -71,19 +71,26 @@ internal sealed class MobClears(INotificationsApi api, ISignalkClient signalk, M
     private Task RunAsync(string key, LiveClear live)
     {
         var ct = live.Ended.Token;
-        bool told = false;
+        bool told = false, wasListMissing = false;
         return retry.RunAsync($"clear of {key}", async attempt =>
         {
             var record = live.Record;
-            var (done, refused, error) = await DeleteAlarmsAsync(record, live.State, ct).ConfigureAwait(false);
+            var (done, refused, error, isListMissing) = await DeleteAlarmsAsync(record, live.State, ct).ConfigureAwait(false);
             if (ct.IsCancellationRequested) return true;
             if (error is not null)
             {
                 logger.LogWarning("[mob] clear of {Name} failed (attempt {Attempt}): {Error}", record.Name, attempt, error);
-                if (!told) warn($"MOB cancel not on the server yet: {error} - others on the boat's network may still see the alarm, will retry");
-                told = true;
+                // One lost list says little: the alarm known here may well be
+                // deleted, and the next attempt is soon.
+                if (!told && (!isListMissing || wasListMissing))
+                {
+                    warn($"MOB cancel not on the server yet: {error} - others on the boat's network may still see the alarm, will retry");
+                    told = true;
+                }
+                wasListMissing = isListMissing;
                 return false;
             }
+            wasListMissing = false;
             if (!done) return false;
             logger.LogInformation("[mob] clear of {Name} finished on the server (attempt {Attempt}, refused: {Refused})",
                 record.Name, attempt, refused);
@@ -102,8 +109,9 @@ internal sealed class MobClears(INotificationsApi api, ISignalkClient signalk, M
     /// alone. Done when none is left but those the server does not let be
     /// cleared (<c>Refused</c>). Not done without an error means that a raise
     /// may still land, or that it is not known yet which vessel is
-    /// ours.</summary>
-    private async Task<(bool Done, bool Refused, string? Error)> DeleteAlarmsAsync(PendingAlarmClear clear, MobPathState state, CancellationToken ct)
+    /// ours. <c>IsListMissing</c>: the error is only that the server's list did
+    /// not come, no alarm failed to be deleted.</summary>
+    private async Task<(bool Done, bool Refused, string? Error, bool IsListMissing)> DeleteAlarmsAsync(PendingAlarmClear clear, MobPathState state, CancellationToken ct)
     {
         try
         {
@@ -129,7 +137,7 @@ internal sealed class MobClears(INotificationsApi api, ISignalkClient signalk, M
             // the same.
             if (clear.AlarmId is { } known && !knownIsAnother && (state.Cancelled || list is not null)) ids.Add(known);
 
-            string? error = list is null ? "no answer from the server" : null;
+            string? error = null;
             bool refused = false, clearsNothing = false;
             int sent = 0;
             foreach (var id in ids)
@@ -155,11 +163,12 @@ internal sealed class MobClears(INotificationsApi api, ISignalkClient signalk, M
                 state.Settled.Add(id);
             }
             if (clearsNothing) error = null;
-            return (error is null && !ownIsUnknown && !(time.GetUtcNow().UtcDateTime < clear.LandUntil), refused, error);
+            else if (error is null && list is null) return (false, refused, "no answer from the server", true);
+            return (error is null && !ownIsUnknown && !(time.GetUtcNow().UtcDateTime < clear.LandUntil), refused, error, false);
         }
         catch (Exception ex)
         {
-            return (false, false, ex.Message);
+            return (false, false, ex.Message, false);
         }
     }
 

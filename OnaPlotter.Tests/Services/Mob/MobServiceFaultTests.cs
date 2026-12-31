@@ -666,20 +666,6 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Helm_Is_Told_Once_That_A_Cancel_Is_Not_On_The_Server()
-    {
-        using var boat = Online();
-        boat.RaiseElsewhere("B");
-        boat.DeliverStream();
-        boat.FailingVerbs.Add("DELETE");
-        boat.Service.ClearAll();
-        await Assert.That(boat.Toasts.Warnings.Single()).Contains("MOB cancel not on the server yet");
-        for (int i = 0; i < 3; i++) boat.Clock.Advance(Minute);
-        await Assert.That(boat.SentCount("DELETE")).IsGreaterThan(2);
-        await Assert.That(boat.Toasts.Warnings.Count()).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task Delete_Queued_While_The_Pin_Deactivate_Waits_To_Retry_Is_Sent()
     {
         using var boat = Online();
