@@ -94,7 +94,7 @@ internal sealed class DepthDigits
             var rect = _dryLine.Rect;
             var record = Record(records, n++);
             float width = digits * Advance, quad = (float)(width * rect.WidthPx / DryLineBoxPx);
-            QuadRecord.WriteSprite(record, x, y, rect, left + width / 2, DryLineDropPx, 0, northUp: false, ink);
+            QuadRecord.WriteSprite(record, x, y, rect, 0, DryLineDropPx, 0, northUp: false, ink);
             record[QuadRecord.OffsetX] = left + width / 2 - quad / 2;
             record[QuadRecord.OffsetW] = quad;
         }

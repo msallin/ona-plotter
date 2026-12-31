@@ -1411,6 +1411,18 @@ public class ChartLayerControllerTests
         await Assert.That(_infos.Count).IsEqualTo(1);
     }
 
+    // A panel drawn before the list dropped them still offers both.
+    [Test]
+    public async Task Charts_No_List_Carries_Get_Their_Places_In_The_Order_Of_Their_Ids()
+    {
+        var (ctrl, _, settings, _, _) = New();
+        await ctrl.RestoreAsync([]);
+
+        await ctrl.EnableAsync([Chart("sk-z"), Chart("sk-a")]);
+
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(["sk-a", "sk-z"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     [Test]
     public async Task Offs_During_The_Seed_Keep_It_Done()
     {

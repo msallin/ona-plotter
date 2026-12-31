@@ -133,6 +133,32 @@ public class MapNamesTests
             return Settle();
         }
 
+        // The middle of a tile of zoom 13, and of one of the cells that tell
+        // places apart: what is so many px off it is so exactly.
+        private static readonly WorldPoint Grid = new(4096.5 / 8192, 2560.5 / 8192);
+
+        public static WorldPoint OffGrid(double x, double y, double zoom = 13) =>
+            new(Grid.X + x / (256 * Math.Pow(2, zoom)), Grid.Y + y / (256 * Math.Pow(2, zoom)));
+
+        public Rig OverGrid(double zoom = 13)
+        {
+            Host.MoveCamera(static (camera, to) => camera.JumpTo(Grid, to, 0), zoom);
+            return Settle();
+        }
+
+        public Rig Town(string name, double x, double y = 0, double zoom = 13)
+        {
+            World.Add(new("place", "town", name, OffGrid(x, y, zoom)));
+            return this;
+        }
+
+        public Rig River(string name, double x0, double y0, double x1, double y1)
+        {
+            World.Add(new("waterway", "river", name, OffGrid(x0, y0), To: OffGrid(x1, y1)));
+            World.Add(new("water", "river", name, OffGrid(x0, y0), To: OffGrid(x1, y1)));
+            return this;
+        }
+
         /// <summary>The names there are for the view, most important
         /// first.</summary>
         public List<string> Offered => [.. Names.Offered.ToArray().Select(c => c.Text)];
@@ -285,6 +311,50 @@ public class MapNamesTests
         await Assert.That(rig.Offered).IsEquivalentTo(["In the margin", "Beyond it"]);
     }
 
+    // The names reach 800 px from the middle of this view.
+    [Test]
+    public async Task A_Name_At_The_Very_Reach_Is_Offered()
+    {
+        var rig = new Rig().Town("At it", 800).Town("Beyond it", -801).OverGrid();
+        await Assert.That(rig.Offered).IsEquivalentTo(["At it"]);
+    }
+
+    // The view is 768 px high: two of one name that far apart are two places.
+    [Test]
+    [Arguments(768, 2)]
+    [Arguments(767, 1)]
+    public async Task One_Name_Is_Two_Places_From_The_Height_Of_The_View(int apart, int count)
+    {
+        var rig = new Rig().Town("Neustadt", -384).Town("Neustadt", apart - 384).OverGrid();
+        await Assert.That(rig.Offered.Count).IsEqualTo(count);
+    }
+
+    // Close up, two kilometres are wider than the view.
+    [Test]
+    public async Task One_Name_Within_Two_Kilometres_Is_One_Place_However_Far_Apart_On_Screen()
+    {
+        var rig = new Rig().Town("Anleger", 0, zoom: 17).Town("Anleger", 800, zoom: 17).OverGrid(17);
+        await Assert.That(rig.Offered).IsEquivalentTo(["Anleger"]);
+    }
+
+    [Test]
+    public async Task What_Was_Said_In_The_View_Before_Does_Not_Count()
+    {
+        var rig = new Rig().With("town", "A", -300, rank: 1).With("town", "B", 300, rank: 2).With("town", "Neustadt", rank: 3).Settle();
+        await Assert.That(rig.Offered.Count).IsEqualTo(3);
+        rig.With("town", "Neustadt", 7500, rank: 1).With("town", "C", 8000, rank: 2).With("town", "Neustadt", 8500, rank: 3).Look(8000, 0);
+        await Assert.That(rig.Offered).IsEquivalentTo(["Neustadt", "C", "Neustadt"]);
+    }
+
+    [Test]
+    public async Task Panning_Does_Not_Change_Which_Place_Goes_First()
+    {
+        var rig = new Rig().With("village", "Osterby", -200).With("village", "Westerby", 200).Look(-300, 0);
+        string[] before = [.. rig.Offered];
+        rig.Look(300, 0);
+        await Assert.That(rig.Offered).IsEquivalentTo(before, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
     // --- Rivers and bays -----------------------------------------------------------------------
 
     [Test]
@@ -328,6 +398,55 @@ public class MapNamesTests
         await Assert.That(rig.Drawn).IsEquivalentTo(["A large bay"]);
         rig.Look(0, 0, 14);
         await Assert.That(rig.Drawn).IsEquivalentTo(["A large bay", "A small bay"]);
+    }
+
+    [Test]
+    public async Task The_River_With_The_Most_Of_Its_Course_In_View_Goes_First()
+    {
+        var rig = new Rig().WithRiver("Aller", -3000, 200, 3000, 200).WithRiver("Weser", -100, -10, 100, -10).Settle();
+        await Assert.That(rig.Offered).IsEquivalentTo(["Aller", "Weser"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
+        // Elsewhere it is the other way round, whatever was seen before.
+        rig.WithRiver("Aller", 7900, -10, 8100, -10).WithRiver("Weser", 6000, 200, 10_000, 200).Look(8000, 0);
+        await Assert.That(rig.Offered).IsEquivalentTo(["Weser", "Aller"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // Each river is a short piece with its middle where it is named: on the four
+    // edges of the view, and just beyond them.
+    [Test]
+    public async Task A_River_Is_Named_Only_Where_It_Is_In_View()
+    {
+        var rig = new Rig()
+            .River("North", -40, -384, 40, -384).River("South", -40, 384, 40, 384)
+            .River("West", -512, -40, -512, 40).River("East", 512, -40, 512, 40)
+            .River("Far north", 100, -394, 180, -394).River("Far south", 100, 394, 180, 394)
+            .River("Far west", -522, 60, -522, 100).River("Far east", 522, 60, 522, 100)
+            .OverGrid();
+        await Assert.That(rig.Offered).IsEquivalentTo(["North", "South", "West", "East"]);
+    }
+
+    // Two names of five letters have room 30 px side by side, or a line of 18 px
+    // above each other.
+    [Test]
+    [Arguments(30, 0, true)]
+    [Arguments(29, 0, false)]
+    [Arguments(-30, 0, true)]
+    [Arguments(0, 18, true)]
+    [Arguments(0, 17, false)]
+    public async Task A_River_Keeps_Clear_Of_The_Names_Taken(int x, int y, bool named)
+    {
+        var rig = new Rig().Town("Stadt", 0).River("Fluss", x, y - 20, x, y + 20).OverGrid();
+        await Assert.That(rig.Offered).IsEquivalentTo(named ? ["Stadt", "Fluss"] : new[] { "Stadt" });
+    }
+
+    [Test]
+    [Arguments(24, true)]
+    [Arguments(23, false)]
+    public async Task A_Water_As_Long_As_Its_Name_Has_It(int length, bool named)
+    {
+        var rig = new Rig();
+        rig.World.Add(new("water_name", "bay", "Cove", Rig.OffGrid(0, 0), To: Rig.OffGrid(length, 0)));
+        await Assert.That(rig.OverGrid().Offered.Count).IsEqualTo(named ? 1 : 0);
     }
 
     // --- Under a chart -------------------------------------------------------------------------

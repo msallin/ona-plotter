@@ -6,6 +6,8 @@ using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Tests.Engine.Vector;
+using OnaPlotter.Utilities;
+using TUnit.Core.Executors;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -72,6 +74,38 @@ public class ChartLimitsTests
         double tile = 1.0 / (1 << 12);
         double[] places = [.. rig.Lines().Select(l => Math.Round(l.Top.X / tile % 1 * 16)).Distinct().Order()];
         await Assert.That(places).IsEquivalentTo([9d, 11, 13, 15]);
+    }
+
+    // Of a coarser tile with data in one corner, only that corner is lined, in the
+    // squares it is in.
+    [Test]
+    public async Task A_Coarser_Tile_Lines_Only_Where_Its_Own_Part_Has_Something()
+    {
+        byte[] corner = new MvtWriter().Layer("DEPARE", l => l.Polygon([TestRings.Rect(2048, 3072, 4096, 4096)], ("DRVAL1", 3.0))).ToArray();
+        var rig = new S57Rig { Server = (z, _, _) => z == 11 ? corner : 404 }.Settle();
+
+        await Assert.That(rig.Limits.Notice).IsEqualTo(Enlarged(2));
+        double tile = 1.0 / (1 << 11);
+        var lines = rig.Lines();
+        await Assert.That(lines.Select(l => l.Top.X).Distinct().Count()).IsGreaterThan(1);
+        await Assert.That(lines.All(l => l.Top.X % tile >= tile / 2 && l.Top.Y % tile >= tile * 3 / 4 - 1e-9 && l.Bottom.Y - l.Top.Y <= tile / 4 + 1e-9)).IsTrue();
+        var view = rig.Host.Camera.Center;
+        await Assert.That(lines.All(l => Math.Abs(l.Top.X - view.X) < tile && Math.Abs(l.Top.Y - view.Y) < tile)).IsTrue();
+    }
+
+    // The view is inside the part of the tile that has data: where it is in the
+    // tile tells whether it is seen.
+    [Test]
+    public async Task A_Part_Of_A_Coarser_Tile_Is_Seen_Where_It_Lies()
+    {
+        byte[] corner = new MvtWriter().Layer("DEPARE", l => l.Polygon([TestRings.Rect(3072, 3072, 4096, 4096)], ("DRVAL1", 3.0))).ToArray();
+        var rig = new S57Rig { Server = (z, _, _) => z > 12 ? 404 : corner };
+        rig.Host.Camera.SetViewport(60, 60, 1);
+        // Seven eighths across a tile of zoom 12, and down it.
+        rig.Host.Camera.JumpTo(new WorldPoint((2402 + 0.875) / 4096, (3204 + 0.875) / 4096), 13, 0);
+        rig.Settle();
+
+        await Assert.That(await rig.Told()).IsEquivalentTo([Enlarged(2)]);
     }
 
     // Eight pixels wide, and none of the lines runs there.
@@ -490,7 +524,8 @@ public class ChartLimitsTests
 
         rig.Bridge.Pointer(PointerEventType.Up, 1, 500, 300, atMs: 400);
         rig.Bridge.Pointer(PointerEventType.Up, 2, 900, 300, atMs: 400);
-        rig.Settle();
+        // Only the frames that were asked for: the notice comes without another event.
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
         await Assert.That(rig.Limits.Notice.Kind).IsEqualTo(ChartNoticeKind.Enlarged);
         await Assert.That((await rig.Told()).Count).IsEqualTo(1);
     }
@@ -582,6 +617,23 @@ public class ChartLimitsTests
     }
 
     [Test]
+    public async Task The_Lines_Move_With_Their_Chart_In_The_Stack()
+    {
+        var rig = new S57Rig(15);
+        rig.Charts.AddChartLayer(new ChartSource("seamarks", "s/{z}/{x}/{y}", 1, 18, null, 0, "", false));
+        rig.Charts.SetChartLayerOrder(["enc", "seamarks"]);
+        rig.Settle();
+        int Lines() => Array.IndexOf(rig.Bridge.DrawOrder, rig.Limits.LinesOf(rig.Charts.BatchOf("enc")).Value);
+        int Seamarks() => Array.IndexOf(rig.Bridge.DrawOrder, rig.Charts.BatchOf("seamarks").Value);
+        await Assert.That(Lines()).IsLessThan(Seamarks());
+
+        rig.Charts.SetChartLayerOrder(["seamarks", "enc"]);
+        rig.Settle();
+
+        await Assert.That(Lines()).IsGreaterThan(Seamarks());
+    }
+
+    [Test]
     public async Task Tiles_Another_Chart_Has_Not_Do_Not_Write_The_Lines_Anew()
     {
         var rig = new S57Rig(15).Settle();
@@ -596,32 +648,97 @@ public class ChartLimitsTests
         await Assert.That(rig.Bridge.Log).DoesNotContain($"upload {lines.Value}");
     }
 
+    // The line's colour is missing at night alone, so the chart fails while
+    // nothing else is new.
+    [Test]
+    public async Task A_Failure_On_A_View_At_Rest_Is_Tried_Again_With_The_Chart()
+    {
+        var good = S57Style.Chart;
+        var day = new Rgba[201];
+        for (int i = 0; i < good.Dark.Packed.Length; i++) day[i] = Rgba.FromPacked(good.Dark.Packed[i]);
+        var bad = new VectorChartStyle
+        {
+            Rules = good.Rules, Light = good.Light, Dark = new StylePalette(day), Night = good.Night, HighContrast = good.HighContrast,
+            ZoomOffset = good.ZoomOffset, Missing = good.Missing, MayFade = false, EnlargedLine = 200,
+        };
+        var rig = new S57Rig(15, chart: false);
+        var chart = rig.Host.Tiles.Add("https://bad/{z}/{x}/{y}", VectorTiles.SourceOf(bad, 9, 13, null), SceneSlot.BaseCharts, 60, 1, bad);
+        rig.Settle();
+        await Assert.That(rig.Lines(rig.Limits.LinesOf(chart))).IsGreaterThan(0);
+
+        rig.Host.Theme.SetNight(true);
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice.Kind).IsEqualTo(ChartNoticeKind.Unchecked);
+
+        rig.Host.Tiles.Remove(chart);
+        rig.Settle();
+        rig.Add("enc");
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(Enlarged(4));
+    }
+
     // A style whose line has no colour stands for any fault.
     [Test]
-    public async Task A_Failure_Is_Told_And_Tried_Again_With_The_Chart()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Failure_Is_Told_And_Tried_Again_With_The_Chart(bool withTheBaseMap)
     {
-        var rig = new S57Rig(15, chart: false);
+        var rig = new S57Rig(15);
+        rig.Settle();
+        await Assert.That(rig.Lines()).IsNotEmpty();
+        await rig.Told();
         var good = S57Style.Chart;
         var bad = new VectorChartStyle
         {
             Rules = good.Rules, Light = good.Light, Dark = good.Dark, Night = good.Night, HighContrast = good.HighContrast, ZoomOffset = good.ZoomOffset,
             Missing = good.Missing, MayFade = false, EnlargedLine = 200,
         };
-        // Beside it the base map and a chart of images stay on.
-        rig.Add("base", OsmBaseStyle.Id, first: 0, last: 14);
+        // Beside it a chart of images stays on, and the base map may.
+        if (withTheBaseMap) rig.Add("base", OsmBaseStyle.Id, first: 0, last: 14);
         rig.Charts.AddChartLayer(new ChartSource("raster", "r/{z}/{x}/{y}", 1, 18, null, 0, "", true));
         var chart = rig.Host.Tiles.Add("https://bad/{z}/{x}/{y}", VectorTiles.SourceOf(bad, 9, 13, null), SceneSlot.BaseCharts, 60, 1, bad);
         rig.Settle();
-        await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.Unchecked)]);
+        await Assert.That(await rig.Told()).IsEquivalentTo([Enlarged(4), new ChartNotice(ChartNoticeKind.Unchecked)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Log.Entries.Count(e => e.Exception is not null)).IsEqualTo(1);
+        // No lines of any chart stay, which would tell of the others only.
+        await Assert.That(rig.Lines()).IsEmpty();
         // The chart goes on.
         await Assert.That(rig.Host.Tiles.Find(chart)!.Tiles.Selection.Draw.IsEmpty).IsFalse();
 
+        rig.Charts.RemoveChartLayer("enc");
         rig.Host.Tiles.Remove(chart);
         rig.Settle();
         await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
         rig.Add("enc");
         rig.Settle();
         await Assert.That(rig.Limits.Notice).IsEqualTo(Enlarged(4));
+    }
+
+    // The pictures of the marks come back to an atlas with less room, at rest and
+    // with every tile as it was.
+    [Test]
+    public async Task Marks_That_Go_Missing_Without_Anything_Else_Changing_Are_Told()
+    {
+        byte[] sounded = new MvtWriter()
+            .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 3.0)))
+            .Layer("SOUNDG", l => l.Points([.. Enumerable.Range(0, 64).SelectMany(i => new[] { 256 + 512 * (i % 8), 256 + 512 * (i / 8) })], ("DEPTH", 12.5))).ToArray();
+        var rig = new S57Rig { Server = (_, _, _) => sounded }.Settle();
+        await Assert.That(await rig.Told()).IsEmpty();
+
+        // The theme asks for the pictures anew.
+        CappedPacking.On(rig.Host.Atlas, 0);
+        rig.Host.Theme.SetNight(true);
+        rig.Settle();
+
+        await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.MarksMissing)]);
+    }
+
+    [Test]
+    [TestExecutor<SingleThreadedExecutor>]
+    public async Task Disposed_Before_The_Page_Heard_It_Tells_Nothing()
+    {
+        var rig = new S57Rig(15).Settle();
+        rig.Limits.Dispose();
+        await Assert.That(await rig.Told()).IsEmpty();
     }
 }

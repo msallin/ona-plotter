@@ -98,8 +98,8 @@ public sealed class ChartLimits : IFrameStage, IDisposable
         if (_failed)
         {
             foreach (var layer in _host.Tiles.Layers) if (layer.Style?.EnlargedLine is not null) return;
+            // Their going counts for MarksVersion, so the notice is told anew.
             _failed = false;
-            _noticeIsStale = true;
         }
         try
         {
@@ -145,13 +145,11 @@ public sealed class ChartLimits : IFrameStage, IDisposable
             if (Contains(layers, _charts[i].Layer)) continue;
             _host.Scene.Destroy(_charts[i].Lines);
             _charts.RemoveAt(i);
-            _noticeIsStale = true;
         }
         foreach (var layer in layers)
         {
             if (layer.Style?.EnlargedLine is null || IsFollowed(layer)) continue;
             _charts.Add(new LimitedChart(layer, _host.Scene.Create(layer.Slot, BatchKind.Lines)));
-            _noticeIsStale = true;
         }
     }
 

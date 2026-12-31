@@ -32,6 +32,11 @@ public class TileClipTests
         await Assert.That(Clip(20, 50, 60, 50, 60, 150, 20, 150)).IsEqualTo("20,50 60,50 60,100 20,100");
     }
 
+    // The cut that closes the ring lands on its first point.
+    [Test]
+    public async Task A_Cut_Ring_Does_Not_End_With_The_Point_It_Starts_With() =>
+        await Assert.That(Clip(0, 20, 50, 20, 50, 60, -50, 60, -50, 20)).IsEqualTo("0,20 50,20 50,60 0,60");
+
     [Test]
     public async Task A_Ring_Around_The_Tile_Becomes_The_Tile() =>
         await Assert.That(Clip(-9, -9, 109, -9, 109, 109, -9, 109)).IsEqualTo("100,0 100,100 0,100 0,0");
@@ -102,6 +107,8 @@ public class TileClipTests
     [Arguments(50, 150, 50, 50, "50,100 50,50")]
     [Arguments(-100, -100, 200, 200, "0,0 100,100")]
     [Arguments(0, -5, 0, 105, "0,0 0,100")]
+    [Arguments(100, -5, 100, 105, "100,0 100,100")]
+    [Arguments(-5, 100, 105, 100, "0,100 100,100")]
     [Arguments(-10, 10, -10, 90, null)]
     [Arguments(110, 10, 120, 90, null)]
     [Arguments(10, -10, 90, -1, null)]

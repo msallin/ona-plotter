@@ -53,19 +53,15 @@ public static class UrlOrigin
     private static string OfClean(string url)
     {
         if (url.Length == 0) return "";
-        int colon = SchemeEnd(url);
+        int colon = SchemeLength(url);
         if (colon > 0)
         {
             string scheme = url[..colon].ToLowerInvariant();
             string rest = url[(colon + 1)..];
+            // Only a web URL inside lends its origin; a nested blob: does not.
             if (scheme == "blob")
-            {
-                // blob:blob:... nests no further: an origin of its own.
-                string inner = rest.StartsWith("blob:", StringComparison.OrdinalIgnoreCase) ? "" : OfClean(rest);
-                // Any other inner URL makes the blob an origin of its own.
-                return inner.StartsWith("http://", StringComparison.Ordinal) || inner.StartsWith("https://", StringComparison.Ordinal)
-                    ? inner : OwnOrigin(url);
-            }
+                return rest.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || rest.StartsWith("https:", StringComparison.OrdinalIgnoreCase)
+                    ? OfClean(rest) : OwnOrigin(url);
             bool special = scheme is "http" or "https" or "ws" or "wss" or "ftp" or "file";
             if (special)
             {
@@ -139,32 +135,32 @@ public static class UrlOrigin
         SplitHostPort(authority, out var host, out var port);
         host = host.TrimEnd('.');
         port = TrimLeadingZeros(port);
-        if (port.SequenceEqual(DefaultPort(scheme))) port = default;
+        if (IsDefaultPort(scheme, port)) port = default;
         string origin = port.IsEmpty ? string.Concat(prefix, host) : string.Concat(prefix, host, ":", port);
         return origin.ToLowerInvariant();
     }
 
-    private static string DefaultPort(string scheme) => scheme switch
+    private static bool IsDefaultPort(string scheme, ReadOnlySpan<char> port) => scheme switch
     {
-        "http" or "ws" => "80",
-        "https" or "wss" => "443",
-        "ftp" => "21",
-        _ => "\0",
+        "http" or "ws" => port.SequenceEqual("80"),
+        "https" or "wss" => port.SequenceEqual("443"),
+        "ftp" => port.SequenceEqual("21"),
+        _ => false,
     };
 
     private static bool IsSlash(char c) => c is '/' or '\\';
 
-    // The index of the colon after a valid scheme, else -1.
-    private static int SchemeEnd(string url)
+    // Of a valid scheme before a colon, else 0.
+    private static int SchemeLength(string url)
     {
-        if (!char.IsAsciiLetter(url[0])) return -1;
+        if (!char.IsAsciiLetter(url[0])) return 0;
         for (int i = 1; i < url.Length; i++)
         {
             char c = url[i];
             if (c == ':') return i;
-            if (!char.IsAsciiLetterOrDigit(c) && c != '+' && c != '-' && c != '.') return -1;
+            if (!char.IsAsciiLetterOrDigit(c) && c != '+' && c != '-' && c != '.') return 0;
         }
-        return -1;
+        return 0;
     }
 
     // An IPv6 literal keeps its brackets and its colons.
@@ -172,7 +168,8 @@ public static class UrlOrigin
     {
         int colon = authority.LastIndexOf(':');
         int bracket = authority.LastIndexOf(']');
-        if (colon < 0 || colon < bracket)
+        // No colon, or only those inside an IPv6 literal.
+        if (colon <= bracket)
         {
             host = authority;
             port = default;

@@ -65,6 +65,16 @@ public class UrlOriginTests
     [Arguments("2x/{z}/{x}/{y}.png", "")]
     [Arguments("https://", "https://")]
     [Arguments("{base}", "{base}")]
+    [Arguments("//", "//")]
+    [Arguments("https://host ", "https://host")]
+    [Arguments(" https://ho\tst ", "https://host")]
+    [Arguments(".tiles:{z}", "")]
+    [Arguments("{s}://host/x?u=http://other", "{s}://host")]
+    [Arguments("://host/x", "://host")]
+    [Arguments("{base}:///tiles", "{base}://")]
+    [Arguments("https://?q", "https://")]
+    [Arguments("https://@host/x", "https://host")]
+    [Arguments("http://:80/x", "http://")]
     public async Task Of_IsSchemeHostAndPort(string template, string origin)
     {
         await Assert.That(UrlOrigin.Of(template)).IsEqualTo(origin);

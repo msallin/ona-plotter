@@ -295,7 +295,10 @@ public sealed class TileGeometryBuilder
                 return _pointCount;
             case Step.Fill: return ContinueFill(workLeft);
             case Step.Outline: return ContinueOutline(workLeft);
-            case Step.Join: return Join();
+            // The last step: there is no work left to share out.
+            case Step.Join:
+                Join();
+                return 0;
             default: throw new InvalidOperationException("no tile started");
         }
     }
@@ -615,7 +618,7 @@ public sealed class TileGeometryBuilder
     }
 
     // Joins the rules' records to the tile's streams, top first.
-    private int Join()
+    private void Join()
     {
         foreach (int rule in _style.FillWriteOrder)
         {
@@ -630,7 +633,6 @@ public sealed class TileGeometryBuilder
         }
         GiveUpPolygonRoom();
         _step = Step.Done;
-        return _fills.Floats + _lines.Count;
     }
 
     private bool IsBackground(in StyleRule rule) => rule.Layer.Length == 0 && _dataZoom >= rule.MinZoom && _dataZoom <= rule.MaxZoom;

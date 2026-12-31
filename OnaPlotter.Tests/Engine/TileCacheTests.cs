@@ -90,6 +90,16 @@ public class TileCacheTests
         await Assert.That(prices.Select(Rings)).IsEquivalentTo([1, 3]);
         source = source with { Missing = MissingTile.Coarser };
         await Assert.That(prices.Select(Rings)).IsEquivalentTo([0, 2]);
+        // At the chart's first zoom there is nothing coarser under it.
+        source = new ChartTileSource(9, 14, 4, tileSizePx: 512, zoomOffset: -1) with { Missing = MissingTile.Coarser };
+        await Assert.That(prices.Select(Rings)).IsEquivalentTo([1, 3]);
+    }
+
+    [Test]
+    public async Task RingsFor_TakesRingsThatFillItsShareExactly()
+    {
+        var b = new TileBudget(90 * Tile, 1.0, 3);
+        await Assert.That(b.RingsFor(1, SixByFive(), WholeWorld)).IsEqualTo(2);
     }
 
     [Test]
@@ -553,5 +563,49 @@ public class TileCacheTests
         }
         await Assert.That(evictions).IsGreaterThan(100);
         await Assert.That(overBudget).IsGreaterThan(100);
+    }
+
+    // A tile added is used later than the tiles of the frame before it.
+    [Test]
+    public async Task A_Tile_Just_Added_Outlives_Those_Of_The_Last_Frame()
+    {
+        var c = Cache(4, activeShare: 1.0);
+        c.Add(K(A, 1), 256, 256, page: 1, pageLayers: 2);
+        c.Add(K(A, 2), 256, 256, page: 1, pageLayers: 2);
+        c.Retain([K(A, 1), K(A, 2)]);
+        c.Add(K(A, 3), 256, 256, page: 2, pageLayers: 2);
+        c.Retain([]);
+
+        var evicted = c.Add(K(A, 4), 256, 256, page: 3, pageLayers: 2).ToArray();
+
+        await Assert.That(evicted).IsEquivalentTo([K(A, 1), K(A, 2)]);
+    }
+
+    [Test]
+    public async Task Of_Pages_Used_Alike_The_One_With_The_Fewest_Tiles_Goes()
+    {
+        var c = Cache(4, activeShare: 1.0);
+        c.Add(K(A, 1), 256, 256, page: 1, pageLayers: 2);
+        c.Add(K(A, 2), 256, 256, page: 2, pageLayers: 2);
+        c.Add(K(A, 3), 256, 256, page: 2, pageLayers: 2);
+        c.Retain([K(A, 1), K(A, 2), K(A, 3)]);
+        c.Retain([]);
+
+        var evicted = c.Add(K(A, 4), 256, 256, page: 3, pageLayers: 2).ToArray();
+
+        await Assert.That(evicted).IsEquivalentTo([K(A, 1)]);
+    }
+
+    [Test]
+    public async Task Removing_A_Source_Names_Its_Tiles_Alone()
+    {
+        var c = Cache(2, activeShare: 1.0);
+        c.Add(K(A, 1), 256, 256);
+        c.Add(K(A, 2), 256, 256);
+        c.Add(K(B, 3), 256, 256);
+
+        var freed = c.RemoveSource(B).ToArray();
+
+        await Assert.That(freed).IsEquivalentTo([K(B, 3)]);
     }
 }

@@ -45,6 +45,8 @@ public class TileRetryPolicyTests
         var phases = Enumerable.Range(0, 8).Select(_ => new TileRetryPolicy(cache, null).GridPhaseMs).ToArray();
         await Assert.That(phases.All(p => p >= 0 && p < TileRetryPolicy.RefreshMaxMs)).IsTrue();
         await Assert.That(phases.Distinct().Count()).IsGreaterThan(1);
+        // Over the whole range: devices reloaded together are seconds apart.
+        await Assert.That(phases.Max()).IsGreaterThan(TileRetryPolicy.RetryBaseMs);
         await Assert.That(new TileRetryPolicy(cache, 0).GridPhaseMs).IsEqualTo(0.0);
     }
 
@@ -61,6 +63,7 @@ public class TileRetryPolicyTests
             await Assert.That(DueOf(policy, A)).IsEqualTo(due);
         }
         policy.TryGet(A, out var retry);
+        await Assert.That(policy.Count).IsEqualTo(1);
         await Assert.That(retry.Attempts).IsEqualTo(7);
         await Assert.That(retry.Refreshes).IsEqualTo(0);
         await Assert.That(retry.Origin).IsEqualTo(Origin);
