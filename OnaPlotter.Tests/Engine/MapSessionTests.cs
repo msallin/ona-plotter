@@ -477,6 +477,43 @@ public class MapSessionTests
         await Assert.That(rig.Radar.Inner).IsNull();
     }
 
+    /// <summary>A radar layer the app's radar host cannot listen to: the last
+    /// step of a start, after the page has the layers.</summary>
+    private sealed class DeafRadar : IRadarLayer, IRadarOverlayHost
+    {
+        public IRadarOverlayHost Overlays => this;
+
+        public event Action<string, RadarStreamState>? SpokeStreamStateChanged
+        {
+            add => throw new InvalidOperationException("no events");
+            remove { }
+        }
+
+        public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default) => Task.FromResult(false);
+        public Task StopOverlayAsync(string radarId, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> UpdateAntennaOffsetAsync(string radarId, OnaPlotter.Models.RadarAntennaOffset offset, CancellationToken ct = default) => Task.FromResult(false);
+        public void SetUnits(UnitSystem units) { }
+        public void SetRadarRangeRings(bool enabled, int count) { }
+        public void SetRadarUseWireBearing(bool value) { }
+        public void SetRadarClutterFilter(bool enabled) { }
+        public void SetRadarBearingCorrection(double degrees) { }
+    }
+
+    [Test]
+    public async Task A_Start_That_Fails_After_The_Page_Has_Its_Layers_Takes_Them_Back()
+    {
+        var radar = new RadarOverlayHost();
+        var session = new MapSession(new FakeGlBridge(), new RecordingLogger<MapSessionTests>(), radar, _ => { }, TestClock.New(),
+            wire: context => MapSession.Wire(context) with { Radar = new DeafRadar() });
+
+        session.Start(Request());
+
+        await Assert.That(session.Health.HasFailed).IsTrue();
+        await Assert.That(session.Layers).IsSameReferenceAs(MapLayers.Silent);
+        session.Dispose();
+    }
+
     [Test]
     public async Task Without_A_Renderer_The_Start_Reports_Failed_And_The_Layers_Stay_Silent()
     {

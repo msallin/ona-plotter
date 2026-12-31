@@ -488,10 +488,7 @@ public sealed class MapCamera
     public void StopFollowing()
     {
         IsFollowArmed = false;
-        if (FollowTarget is null) return;
-        var before = Capture();
         FollowTarget = null;
-        Commit(before);
     }
 
     /// <summary>Raises <see cref="BoundsChanged"/> now with the current

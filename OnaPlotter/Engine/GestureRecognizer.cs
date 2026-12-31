@@ -295,8 +295,8 @@ public sealed class GestureRecognizer
     public bool DoubleTapZoomEnabled { get; set; } = true;
 
     /// <summary>Records skipped because they did not parse (non-finite
-    /// fields, unknown type or kind codes, a batch whose length is not a
-    /// multiple of <see cref="PointerBatch.Stride"/>). Non-zero means the JS packer and this layout disagree.</summary>
+    /// fields, unknown type or kind codes), and batches whose length is not a
+    /// multiple of <see cref="PointerBatch.Stride"/>. Non-zero means the packer and this layout disagree.</summary>
     public long MalformedRecords { get; private set; }
 
     /// <summary>True when no pointer is down and nothing is pending
@@ -333,7 +333,7 @@ public sealed class GestureRecognizer
     {
         if (batch.Length % PointerBatch.Stride != 0)
         {
-            MalformedRecords += (batch.Length + PointerBatch.Stride - 1) / PointerBatch.Stride;
+            MalformedRecords++;
             return;
         }
         ExceptionDispatchInfo? failure = null;
@@ -378,8 +378,6 @@ public sealed class GestureRecognizer
             _wheelDeadline = null;
             _wheelDelta = 0;
             _lastTap = null;
-            _doubleTapCandidate = false;
-            _fling.Clear();
             _phase = Phase.Idle;
             EndInteractionIfIdle(tMs);
         }
@@ -508,8 +506,6 @@ public sealed class GestureRecognizer
             _pointerCount = 2;
             _longPressDeadline = null;
             _lastTap = null;
-            _doubleTapCandidate = false;
-            _fling.Clear();
             _phase = Phase.Pinching;
             double distance;
             (_pinchCentroid, distance) = PinchGeometry();
@@ -533,9 +529,11 @@ public sealed class GestureRecognizer
             if (p.Id == id || t - p.LastT > StalePointerMs)
                 RemovePointerAt(i, p.Last, t, cancelled: true);
         }
-        if (_pointerCount > 0 && (_phase == Phase.LongPressed || (_phase == Phase.PinchEnded && kind == PointerKind.Mouse)))
+        // What is left of a long press or a pinch tells no one of its lift.
+        if (_phase == Phase.LongPressed || (_phase == Phase.PinchEnded && kind == PointerKind.Mouse))
         {
-            while (_pointerCount > 0) RemovePointerAt(_pointerCount - 1, _pointers[_pointerCount - 1].Last, t, cancelled: true);
+            _pointerCount = 0;
+            _phase = Phase.Idle;
         }
         // What came to rest before this press ends before it.
         EndInteractionIfIdle(t);
@@ -609,10 +607,7 @@ public sealed class GestureRecognizer
         double zoom = dist >= MinPinchDistancePx
             ? _pinchStartZoom + Math.Log2(dist / _pinchStartDistance)
             : _camera.Zoom;
-        // While following the camera owns the centre: no translation, and
-        // the zoom pivots on the follow anchor.
-        if (_camera.IsFollowing) _camera.ZoomAround(c, zoom);
-        else _camera.ZoomPlacing(zoom, _pinchStartWorld, c);
+        _camera.ZoomPlacing(zoom, _pinchStartWorld, c);
     }
 
     private void OnUp(int id, ScreenPoint pos, double t, bool cancelled)
@@ -652,7 +647,6 @@ public sealed class GestureRecognizer
             case Phase.Panning:
                 _phase = Phase.Idle;
                 if (!cancelled && _fling.TryStart(t)) _phase = Phase.Inertia;
-                _fling.Clear();
                 return;
             case Phase.Pinching:
                 // The zoom is free while the fingers move and lands on the
@@ -678,7 +672,6 @@ public sealed class GestureRecognizer
         Emit(GestureKind.Tap, pos, t, pointerId, secondTap: _doubleTapCandidate);
         if (_doubleTapCandidate)
         {
-            _doubleTapCandidate = false;
             _lastTap = null;
             Emit(GestureKind.DoubleTap, pos, t, pointerId);
             if (!DoubleTapZoomEnabled || captured) return;
@@ -707,7 +700,6 @@ public sealed class GestureRecognizer
         {
             _longPressDeadline = null;
             _lastTap = null;
-            _doubleTapCandidate = false;
             _phase = Phase.LongPressed;
             Emit(GestureKind.LongPress, _pointers[0].Start, lp);
         }
@@ -734,7 +726,7 @@ public sealed class GestureRecognizer
         double d3 = 4 * Math.Log(2 / (1 + Math.Exp(-d2))) / Math.Log(2);
         double step = _camera.ZoomStep;
         double d4 = Math.Ceiling(d3 / step) * step;
-        double target = _camera.Snap(_camera.Zoom + (delta > 0 ? d4 : -d4));
+        double target = _camera.Snap(_camera.Zoom + Math.CopySign(d4, delta));
         // At the zoom limit the wheel does nothing: no interaction, no settle.
         if (Math.Clamp(target, _camera.MinZoom, _camera.MaxZoom) == _camera.Zoom) return;
         StartInteraction(t);
@@ -762,8 +754,7 @@ public sealed class GestureRecognizer
     {
         if (_interacting) return;
         _interacting = true;
-        var at = _pointerCount > 0 ? _pointers[0].Last : _wheelPivot;
-        Emit(GestureKind.InteractionStart, at, t);
+        Emit(GestureKind.InteractionStart, _camera.ViewportCenter, t);
     }
 
     private void EndInteractionIfIdle(double t)

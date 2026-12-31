@@ -92,18 +92,19 @@ public class GestureRecognizerTests
     }
 
     [Test]
-    [Arguments(361.0, 0.0)]    // second press 301 ms after the first release
-    [Arguments(200.0, 41.0)]   // 41 px away
-    public async Task DoubleTap_TooSlowOrTooFar_IsTwoTaps(double secondDownT, double offsetPx)
+    [Arguments(360.0, 40.0, true)]    // both limits still count
+    [Arguments(361.0, 0.0, false)]    // second press 301 ms after the first release
+    [Arguments(200.0, 41.0, false)]   // 41 px away
+    public async Task DoubleTap_OnlyWithinItsTimeAndDistance(double secondDownT, double offsetPx, bool counts)
     {
         var r = new Rig();
         r.Down(1, 300, 200, 0);
         r.Up(1, 300, 200, 60);
         r.Down(1, 300 + offsetPx, 200, secondDownT);
         r.Up(1, 300 + offsetPx, 200, secondDownT + 50);
-        await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.Tap, GestureKind.Tap], CollectionOrdering.Matching);
-        await Assert.That(r.Events.Any(e => e.SecondTap)).IsFalse();
-        await Assert.That(r.Cam.Zoom).IsEqualTo(10.0);
+        await Assert.That(r.Events.Count(e => e.Kind == GestureKind.Tap)).IsEqualTo(2);
+        await Assert.That(r.Events.Any(e => e.SecondTap)).IsEqualTo(counts);
+        await Assert.That(r.Cam.Zoom).IsEqualTo(counts ? 10.5 : 10.0);
     }
 
     [Test]
@@ -379,6 +380,40 @@ public class GestureRecognizerTests
     }
 
     [Test]
+    public async Task Inertia_FlickOfOneMove_Coasts()
+    {
+        var r = new Rig();
+        var world = r.Cam.ScreenToWorld(new ScreenPoint(500, 400));
+        r.Down(1, 500, 400, 0);
+        r.Move(1, 550, 400, 20);
+        r.Up(1, 550, 400, 25);
+        r.G.Tick(1500);
+        // 50 px in 20 ms: speed 500, for 500 / 680 s.
+        await Assert.That(r.Cam.WorldToScreen(world).X).IsEqualTo(550 + 500 * (500.0 / 680) / 2).Within(1e-6);
+    }
+
+    [Test]
+    public async Task Inertia_ANewPanCoastsByItsOwnSpeedAlone()
+    {
+        var (r, _) = Fling();
+        r.Down(2, 300, 300, 110); // catches the chart, within the last pan's window
+        var world = r.Cam.ScreenToWorld(new ScreenPoint(300, 300));
+        r.Move(2, 320, 300, 130);
+        r.Up(2, 320, 300, 135);
+        r.G.Tick(1500);
+        await Assert.That(r.Cam.WorldToScreen(world).X).IsEqualTo(320 + 200 * (200.0 / 680) / 2).Within(1e-6);
+    }
+
+    [Test]
+    public async Task CancelMotion_DuringACoast_EndsTheInteractionAtOnce()
+    {
+        var (r, _) = Fling();
+        r.G.CancelMotion();
+        await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.InteractionStart, GestureKind.InteractionEnd], CollectionOrdering.Matching);
+        await Assert.That(r.BoundsChanges).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Lost_Lift_Told_By_A_Later_Move_Elsewhere_Is_No_Tap()
     {
         var r = new Rig();
@@ -523,29 +558,21 @@ public class GestureRecognizerTests
         await Assert.That(r.Cam.Zoom).IsEqualTo(z);
     }
 
+    // A pixel apart is far enough to measure from: the second finger starts
+    // `start` px from the first and is moved to each of `then`.
     [Test]
-    public async Task Pinch_FingersOnOnePoint_DoNotDivideByZero()
+    [Arguments(1.0, new[] { 2.0 }, 11.0)]
+    [Arguments(0.0, new[] { 1.0, 2.0 }, 11.0)]
+    [Arguments(2.0, new[] { 1.0 }, 9.0)]
+    [Arguments(0.0, new[] { 100.0 }, 10.0)]        // on one point: measured from where they part
+    [Arguments(100.0, new[] { 200.0, 0.0 }, 11.0)] // back together: the zoom they had
+    public async Task Pinch_MeasuresFromOnePixelOn(double start, double[] then, double zoom)
     {
         var r = new Rig();
         r.Down(1, 400, 300, 0);
-        r.Down(2, 400, 300, 1);
-        r.Move(2, 500, 300, 10);
-        await Assert.That(double.IsFinite(r.Cam.Zoom)).IsTrue();
-        await Assert.That(r.Cam.Zoom).IsEqualTo(10.0);
-    }
-
-    [Test]
-    public async Task Pinch_Fingers_Brought_Together_On_One_Point_Keep_The_Zoom_They_Had()
-    {
-        var r = new Rig();
-        r.Down(1, 400, 300, 0);
-        r.Down(2, 500, 300, 1);
-        r.Move(2, 600, 300, 10);
-        await Assert.That(r.Cam.Zoom).IsEqualTo(11.0);
-
-        r.Move(2, 400, 300, 20);
-
-        await Assert.That(r.Cam.Zoom).IsEqualTo(11.0);
+        r.Down(2, 400 + start, 300, 1);
+        for (int i = 0; i < then.Length; i++) r.Move(2, 400 + then[i], 300, 10 * (i + 1));
+        await Assert.That(r.Cam.Zoom).IsEqualTo(zoom);
     }
 
     // --- Wheel ------------------------------------------------------------------
@@ -717,10 +744,28 @@ public class GestureRecognizerTests
     }
 
     [Test]
+    public async Task Process_IdsAndButtonsAtTheLimitsOfAnInt_AreTaken()
+    {
+        var r = new Rig();
+        double[] batch =
+        [
+            0, int.MaxValue, 120, 80, 0, 0, int.MaxValue, 0,
+            2, int.MaxValue, 120, 80, 0, 50, 0, 0,
+            0, int.MinValue, 620, 80, 0, 1000, 1, 1,
+            2, int.MinValue, 620, 80, 0, 1050, 0, 1,
+        ];
+        r.G.Process(batch);
+        await Assert.That(r.Events.Select(e => (e.Kind, e.PointerId)))
+            .IsEquivalentTo([(GestureKind.Tap, int.MaxValue), (GestureKind.Tap, int.MinValue)], CollectionOrdering.Matching);
+        await Assert.That(r.G.MalformedRecords).IsEqualTo(0L);
+    }
+
+    [Test]
     public async Task Process_BatchOfTheWrongLength_IsDroppedWholeWithoutThrowing()
     {
         var r = new Rig();
-        r.G.Process(new double[PointerBatch.Stride + 1]);
+        r.G.Process([0, 7, 120, 80, 0, 1500, 1, 1, 0]); // a press and one number too many
+        r.G.Process([0, 7, 120, 80, 0, 1500, 1]);       // one too few
         r.G.Process([]);
         await Assert.That(r.G.MalformedRecords).IsEqualTo(2L);
         await Assert.That(r.Events.Count).IsEqualTo(0);
@@ -831,6 +876,17 @@ public class GestureRecognizerTests
         r.Up(3, 300, 300, t + 50);
         await Assert.That(r.Kinds[^1]).IsEqualTo(GestureKind.Tap);
         await Assert.That(r.G.IsIdle).IsTrue();
+    }
+
+    [Test]
+    public async Task TouchDown_PinchesWithAFingerSilentExactlyAsLongAsTheLimit()
+    {
+        var r = new Rig();
+        r.Down(1, 300, 300, 0);
+        r.Move(1, 320, 300, 10); // panning, so no long-press
+        r.Down(2, 520, 300, 10 + GestureRecognizer.StalePointerMs);
+        r.Move(2, 720, 300, 20 + GestureRecognizer.StalePointerMs);
+        await Assert.That(r.Cam.Zoom).IsGreaterThan(10.0);
     }
 
     [Test]

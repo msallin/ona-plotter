@@ -106,6 +106,8 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>Texts the renderer measures as nothing (a renderer that is
     /// not live, a text with no glyphs).</summary>
     public Func<string, bool>? MeasuresAsNothing { get; set; }
+    /// <summary>Boxes come back with a width and no height.</summary>
+    public bool MeasuresNoHeight { get; set; }
     public int MeasureCalls { get; private set; }
     /// <summary>Texts measured, in the order sent.</summary>
     public List<string> MeasuredTexts { get; } = [];
@@ -468,7 +470,7 @@ internal sealed class FakeGlBridge : IGlBridge
             }
             double height = Math.Max(look[0], look[2]) * look[4] + (lines - 1) * look[0] * look[4];
             sizesOut[2 * i] = Math.Ceiling((longest * LabelCharPx + 2 * (look[5] + look[7] + look[12])) * devicePixelRatio);
-            sizesOut[2 * i + 1] = Math.Ceiling((height + 2 * (look[6] + look[7] + look[12])) * devicePixelRatio);
+            sizesOut[2 * i + 1] = MeasuresNoHeight ? 0 : Math.Ceiling((height + 2 * (look[6] + look[7] + look[12])) * devicePixelRatio);
         }
         Log.Add("measureLabels");
     }

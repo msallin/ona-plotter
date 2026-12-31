@@ -33,11 +33,15 @@ public class MapCameraTests
         await Assert.That(() => new MapCamera(100, 100, double.NaN)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => new MapCamera(100, 100, 1, minZoom: 5, maxZoom: 4)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => new MapCamera(100, 100, 1, minZoom: double.NaN)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => new MapCamera(100, 100, 1, minZoom: double.NegativeInfinity)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => new MapCamera(100, 100, 1, maxZoom: double.PositiveInfinity)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(new MapCamera(100, 100, 1, minZoom: 5, maxZoom: 5).Zoom).IsEqualTo(5.0);
     }
 
     [Test]
     [Arguments(0.0, 100.0)]
     [Arguments(100.0, -1.0)]
+    [Arguments(100.0, 0.0)]
     [Arguments(0.0, 0.0)]
     public async Task Constructor_NonPositiveViewport_IsHiddenNotAnError(double w, double h)
     {
@@ -644,7 +648,9 @@ public class MapCameraTests
         // 10/4096 and -6/4096): tx = a*ox + c*oy, ty = b*ox + d*oy.
         var cam = new MapCamera(800, 600);
         cam.JumpTo(new WorldPoint(0.5, 0.5), 4, 30);
-        var m = Clip(cam, new WorldPoint(0.5 + 10.0 / 4096, 0.5 - 6.0 / 4096));
+        // Every one of the 16 is written, whatever the span held.
+        var m = Enumerable.Repeat(double.NaN, 16).ToArray();
+        cam.WriteWorldToClip(m, new WorldPoint(0.5 + 10.0 / 4096, 0.5 - 6.0 / 4096));
         double[] expected =
         [
             8.868100134752652, 6.826666666666667, 0, 0,
@@ -738,8 +744,10 @@ public class MapCameraTests
         await Assert.That(cam.FollowTarget!.Value.X).IsEqualTo(0.25).Within(1e-12);
         await Assert.That((cam.WorldToScreen(new WorldPoint(0.26, 0.41)) - screenBefore).Length).IsLessThan(1e-6);
         await Assert.That(cam.VisibleBounds().West).IsEqualTo(boundsBefore.West).Within(1e-9);
-        // Within two worlds nothing moves.
+        // Within two worlds, both included, nothing moves.
         cam.StopFollowing();
+        cam.JumpTo(new WorldPoint(2, 0.4));
+        cam.Settle();
         cam.JumpTo(new WorldPoint(-1.5, 0.4));
         cam.Settle();
         await Assert.That(shifts.Count).IsEqualTo(1);
@@ -883,6 +891,11 @@ public class MapCameraTests
             await Assert.That(b.North).IsLessThanOrEqualTo(all.North + 1e-9);
             await Assert.That(cam.CircumscribedBounds()).IsEqualTo(all);
         }
+        // Longitudes are those of the home world, whichever copy the camera is in.
+        var home = cam.CircumscribedBounds();
+        cam.JumpTo(new WorldPoint(cam.Center.X + 1, cam.Center.Y));
+        await Assert.That(cam.CircumscribedBounds().West).IsEqualTo(home.West).Within(1e-9);
+        await Assert.That(cam.CircumscribedBounds().East).IsEqualTo(home.East).Within(1e-9);
         // At 45 degrees a square's corner reaches the circle: no slack there.
         var square = new MapCamera(800, 800);
         square.JumpTo(new WorldPoint(0.5, 0.5), 10, 45);

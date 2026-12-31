@@ -526,6 +526,7 @@ public class RenderPartsTests
     [Arguments(0.0, 300, 100, 20, 0)]
     [Arguments(90.0, 300, 100, 20, 0)]
     [Arguments(333.0, 0, 50, 400, 200)]
+    [Arguments(0.0, 0, 0, 0, 500)]
     public async Task Fit_On_A_Turned_Camera_Keeps_Every_Corner_Inside_The_Padding_Of_The_Free_Part(
         double bearing, double left, double top, double right, double bottom)
     {
@@ -595,7 +596,10 @@ public class RenderPartsTests
         await Assert.That(dest[LineRecord.Floats + LineRecord.Dash]).IsEqualTo(4f);
         await Assert.That(Polylines.WriteRecords([new(1, 1)], default, 1, 0, 0, Rgba.Black, dest)).IsEqualTo(0);
         await Assert.That(Polylines.WriteRecords([], default, 1, 0, 0, Rgba.Black, dest)).IsEqualTo(0);
-        await Assert.That(() => Polylines.WriteRecords(world, default, 1, 0, 0, Rgba.Black, new float[3])).Throws<ArgumentException>();
+        // One float short of the two records: refused before a record is written.
+        var tooShort = new float[2 * LineRecord.Floats - 1];
+        await Assert.That(() => Polylines.WriteRecords(world, default, 1, 0, 0, Rgba.Black, tooShort)).Throws<ArgumentException>();
+        await Assert.That(tooShort.All(v => v == 0)).IsTrue();
     }
 
     [Test]

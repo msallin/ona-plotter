@@ -46,13 +46,10 @@ public static class CameraFit
         var (sin, cos) = bearingDeg == 0 ? (0.0, 1.0) : Math.SinCos(bearingDeg * Utilities.GeoMath.DegToRad);
         double extentX = w * Math.Abs(cos) + h * Math.Abs(sin);
         double extentY = w * Math.Abs(sin) + h * Math.Abs(cos);
-        // A point (or a line along one axis) fits at any zoom: the
-        // scale is infinite there and the zoom clamps to the maximum.
-        double scaleX = extentX > 0 ? width / extentX : double.PositiveInfinity;
-        double scaleY = extentY > 0 ? height / extentY : double.PositiveInfinity;
-        double scale = Math.Min(scaleX, scaleY);
-        double zoom = double.IsPositiveInfinity(scale) ? camera.MaxZoom : Math.Log2(scale / MapCamera.TileSizePx);
-        if (snap > 0 && double.IsFinite(zoom))
+        // A point (or a line along one axis) fits at any zoom: its scale and
+        // zoom are infinite, which the clamp takes to the maximum.
+        double zoom = Math.Log2(Math.Min(width / extentX, height / extentY) / MapCamera.TileSizePx);
+        if (snap > 0)
         {
             // Rounded to a hundredth of the step first, so 10.9999
             // from float noise lands on 11 rather than 10.
