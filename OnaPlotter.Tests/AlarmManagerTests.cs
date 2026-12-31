@@ -548,9 +548,35 @@ public class AlarmManagerTests
         public override int Priority => 200;
         public override bool AutoClear => true;
         public bool Fire { get; set; }
+        public bool Fails { get; set; }
         public AlarmSeverity Severity { get; set; } = AlarmSeverity.Danger;
         public override AlarmInfo? Check(AlarmEvaluationContext ctx)
-            => Fire ? new AlarmInfo(id, "CPA", "msg", Severity, target, target) : null;
+            => Fails ? throw new InvalidOperationException("bad value")
+                : Fire ? new AlarmInfo(id, "CPA", "msg", Severity, target, target) : null;
+    }
+
+    [Test]
+    public async Task Mute_OfABoat_OutlivesOneOfItsTwoCpaAlarms_WhileTheOtherStands()
+    {
+        // The plugin's alarm ends in the very tick in which the local rule
+        // fails, whose banner stays as it was.
+        var plugin = new FamilyRule(AlarmRuleId.CollisionAlerts, "vessels.x") { Fire = true };
+        var local = new FamilyRule(AlarmRuleId.Cpa, "vessels.x") { Fire = true };
+        var (mgr, clock, _) = NewMgrWith(plugin, local);
+        mgr.Evaluate(Nav(), []);
+        await mgr.MuteAsync(mgr.AllActiveAlarms[0]);
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+
+        plugin.Fire = false;
+        local.Fails = true;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+        local.Fails = false;
+        clock.Now = clock.Now.AddSeconds(2);
+        mgr.Evaluate(Nav(), []);
+
+        await Assert.That(mgr.AllActiveAlarms.Single().Audible).IsFalse();
     }
 
     [Test]
