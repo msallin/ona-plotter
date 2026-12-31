@@ -43,9 +43,15 @@ public class SignalkChartRenderKindTests
     [Arguments("xyz", null, Ext + ".jpg90", ChartRenderKind.RasterXyz)]
     [Arguments("raster", "tiff", Plain, ChartRenderKind.Unsupported)]
     [Arguments("xyz", null, Ext + ".pbf", ChartRenderKind.VectorPbf)]
-    // Format wins over a contradicting URL extension.
+    // Either saying vector tiles is enough.
     [Arguments("tilelayer", "pbf", Ext + ".png", ChartRenderKind.VectorPbf)]
-    [Arguments("tilelayer", "png", Ext + ".pbf", ChartRenderKind.RasterXyz)]
+    [Arguments("tilelayer", "png", Ext + ".pbf", ChartRenderKind.VectorPbf)]
+    // A placeholder that glTiles.js leaves as it is.
+    [Arguments("tilelayer", "png", "https://t.example/{time}/{z}/{x}/{y}.png", ChartRenderKind.Unsupported)]
+    [Arguments(null, null, Ext + ".png?key={apikey}", ChartRenderKind.Unsupported)]
+    [Arguments("tilelayer", "png", "https://{s}.t.example/{z}/{x}/{-y}{r}.png", ChartRenderKind.RasterXyz)]
+    [Arguments("tilelayer", "png", Ext + ".png?a={", ChartRenderKind.RasterXyz)]
+    [Arguments("tilelayer", "png", "https://t.example/x{2024}{}/{z}/{x}/{y}?rule={\"a\":1}", ChartRenderKind.RasterXyz)]
     // The MBTiles metadata.json types are tile layers too.
     [Arguments("overlay", "png", Plain, ChartRenderKind.RasterXyz)]
     [Arguments("BaseLayer", "pbf", Plain, ChartRenderKind.VectorPbf)]
@@ -83,7 +89,7 @@ public class SignalkChartRenderKindTests
     [Arguments("tilelayer", null, "https://t.example/cgi-bin/tile.cgi?z={z}&x={x}&y={y}", ChartRenderKind.RasterXyz)]
     [Arguments(null, null, "https://t.example/v1.2/{z}/{x}/{y}", ChartRenderKind.RasterXyz)]
     [Arguments(null, null, Ext + ".", ChartRenderKind.RasterXyz)]
-    [Arguments(null, null, Ext + ".{ext}", ChartRenderKind.RasterXyz)]
+    [Arguments(null, null, Ext + ".{ext}", ChartRenderKind.Unsupported)]
     [Arguments(null, null, null, ChartRenderKind.RasterXyz)]
     public async Task RenderKind_FromTypeFormatAndUrl(
         string? type, string? format, string? url, ChartRenderKind expected)
@@ -142,6 +148,7 @@ public class SignalkChartRenderKindTests
     [Arguments(" WMS ", "png", Plain, "WMS")]
     [Arguments("raster", "tiff", Plain, "TIFF")]
     [Arguments("tilelayer", "tiff", Plain, "TIFF")]
+    [Arguments("tilelayer", "png", Ext + ".png?key={apikey}", "Unsupported")]
     // Neither type nor format: only the ".json" URL makes it unsupported.
     [Arguments(null, null, Ext + ".json", "Unsupported")]
     public async Task Badge_NamesTheFormat(string? type, string? format, string url, string? expected)
