@@ -344,6 +344,44 @@ public class MarinePoiCacheTests
         await Assert.That(kv.Writes.Count).IsEqualTo(2);
     }
 
+    [Test]
+    public async Task ACompleteAnswerThatChangesNothing_IsNotWritten()
+    {
+        var kv = new RecordingKv();
+        var cache = NewCache(kv);
+        var answer = new MarinePoiAnswer([P("n1", 40.5, -73.5)], Complete: true);
+        await cache.MergeAsync(answer, Box, Cat(MarinePoiCategory.Marina));
+        await cache.FlushAsync();
+
+        await cache.MergeAsync(answer, Box, Cat(MarinePoiCategory.Marina));
+        await cache.FlushAsync();
+
+        await Assert.That(kv.Writes.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Query_FindsWhatLiesOnTheEdge()
+    {
+        var (cache, _) = NewCache();
+        await Add(cache, [P("n-south", 40, -73.5), P("n-north", 41, -73.5)]);
+
+        var hits = await cache.QueryAsync(40, -74, 41, -73, Cat(MarinePoiCategory.Marina));
+
+        await Assert.That(hits.Select(poi => poi.Id)).IsEquivalentTo(["n-south", "n-north"]);
+    }
+
+    // The query writes the box with six decimals: no closer to it can a node be told gone.
+    [Test]
+    public async Task ANodeJustFarEnoughInsideTheBox_IsGone()
+    {
+        var (cache, _) = NewCache();
+        await Add(cache, [P("n1", 40.5, -73.5)]);
+
+        var held = await HeldAfterAFetchAsync(cache, new(40.5 - 1e-6, -74, 40.5 + 1e-6, -73));
+
+        await Assert.That(held).IsEmpty();
+    }
+
     private static MarinePoi Tagged(DateTime lastSeen) => P("n1", 40.5, -73.5, lastSeen: lastSeen) with
     {
         Tags = new Dictionary<string, string> { ["phone"] = "1", ["fee"] = "yes" },

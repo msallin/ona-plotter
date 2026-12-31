@@ -43,16 +43,6 @@ public class OverpassResponseParserTests
         };
     }
 
-    [Test]
-    public async Task FuelTaggedNode_ClassifiesAsFuel()
-    {
-        var poi = OverpassResponseParser.TryMapElement(
-            Node(1, 40, -74, ("amenity", "fuel"), ("boat", "yes")), Now);
-        await Assert.That(poi).IsNotNull();
-        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Fuel]);
-        await Assert.That(poi.Id).IsEqualTo("n1");
-    }
-
     public static IEnumerable<int> Rules() => Enumerable.Range(0, MarinePoiTagRules.InPrecedence.Length);
 
     [Test]
@@ -76,19 +66,13 @@ public class OverpassResponseParserTests
     // a road petrol station, should the query ever let one through
     [Arguments(1, 40d, -74d, "amenity", "fuel")]
     [Arguments(31, 200.0, 5.0, "leisure", "marina")]
+    // a tag counts as a whole, unless its rule says how it starts
+    [Arguments(2, 40d, -74d, "leisure", "marina_club")]
     public async Task AnElementThatIsNoMarinePoi_IsDropped(int id, double lat, double lon, string key, string value)
     {
         var poi = OverpassResponseParser.TryMapElement(
             Node(id, lat, lon, (key, value)), Now);
         await Assert.That(poi).IsNull();
-    }
-
-    [Test]
-    public async Task SeamarkHarbour_ClassifiesAsHarbour()
-    {
-        var poi = OverpassResponseParser.TryMapElement(
-            Node(7, 35.0, 25.0, ("seamark:type", "harbour")), Now);
-        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Harbour]);
     }
 
     [Test]
@@ -119,22 +103,6 @@ public class OverpassResponseParserTests
         var poi = OverpassResponseParser.TryMapElement(
             Node(10, 43.0, 5.0, ("mooring", "yes"), ("seamark:type", "mooring_buoy")), Now);
         await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Mooring]);
-    }
-
-    [Test]
-    public async Task ShipChandler_ClassifiesAsChandlery()
-    {
-        var poi = OverpassResponseParser.TryMapElement(
-            Node(11, 43.0, 5.0, ("shop", "ship_chandler")), Now);
-        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.Chandlery]);
-    }
-
-    [Test]
-    public async Task PumpOut_ClassifiesAsPumpOut()
-    {
-        var poi = OverpassResponseParser.TryMapElement(
-            Node(12, 43.0, 5.0, ("waste_disposal", "marine")), Now);
-        await Assert.That(poi!.Categories).IsEquivalentTo([MarinePoiCategory.PumpOut]);
     }
 
     [Test]

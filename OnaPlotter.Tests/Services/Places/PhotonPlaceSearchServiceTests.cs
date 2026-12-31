@@ -127,14 +127,15 @@ public class PhotonPlaceSearchServiceTests
         var svc = new PhotonPlaceSearchService(
             http,
             NullLogger<PhotonPlaceSearchService>.Instance,
-            selfPosition: () => (52.3879, 13.0582));
+            // To about 10 cm.
+            selfPosition: () => (52.38790049, 13.0582009));
 
         await svc.SearchAsync("marina");
 
         await Assert.That(handler.LastRequest!.RequestUri!.AbsoluteUri).IsEqualTo(
             "https://photon.komoot.io/api/?q=marina&limit=10&dedupe&osm_tag=place"
             + "&osm_tag=leisure:marina&osm_tag=natural:bay&osm_tag=natural:cape&osm_tag=landuse:harbour"
-            + "&lat=52.3879&lon=13.0582");
+            + "&lat=52.3879&lon=13.058201");
     }
 
     [Test]

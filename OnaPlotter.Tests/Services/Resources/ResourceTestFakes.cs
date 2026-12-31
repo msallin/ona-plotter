@@ -78,11 +78,15 @@ internal sealed class FakeNoteApi : INoteApi
 internal sealed class FakeRegionApi : IRegionApi
 {
     public List<SignalkRegion> Regions { get; } = [];
+    /// <summary>The ids the server has with data of no use.</summary>
+    public HashSet<string> Unusable { get; } = [];
     public Func<Task>? LoadHook { get; set; }
     public async Task<ResourceList<SignalkRegion>> GetAllAsync(CancellationToken ct = default)
     {
         if (LoadHook is { } hook) await hook();
-        return [.. Regions];
+        ResourceList<SignalkRegion> list = [.. Regions];
+        list.Unusable.UnionWith(Unusable);
+        return list;
     }
     public Task<ApiResult<SignalkRegion>> GetAsync(string id, CancellationToken ct = default)
         => Task.FromResult(Regions.Find(r => r.Id == id) is { } region

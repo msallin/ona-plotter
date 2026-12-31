@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -411,5 +412,41 @@ public class GeoJsonBuilderTests
         await Assert.That(json).DoesNotContain("isMob");
         await Assert.That(json).DoesNotContain("isActive");
         await Assert.That(json).DoesNotContain("mobAlarmId");
+    }
+
+    [Test]
+    public async Task ABodyWithoutADescription_HasAnEmptyOne_WhereverItIsRead()
+    {
+        var waypoint = GeoJsonBuilder.FeatureBody("WPT", GeoJsonBuilder.Point(0, 0));
+        var region = GeoJsonBuilder.RegionFeatureBody("Bay", null);
+
+        await Assert.That((string?)waypoint["feature"]!["properties"]!["name"]).IsEqualTo("WPT");
+        await Assert.That((string?)waypoint["feature"]!["properties"]!["description"]).IsEqualTo("");
+        await Assert.That(((string?)region["description"], (string?)region["feature"]!["properties"]!["description"]))
+            .IsEqualTo(("", ""));
+    }
+
+    [Test]
+    [Arguments(true, null, null)]
+    [Arguments(null, false, null)]
+    [Arguments(null, null, "a1")]
+    public async Task OneMobMarkAlone_WritesAllThree(bool? isMob, bool? isActive, string? alarmId)
+    {
+        var body = GeoJsonBuilder.FeatureBody("MOB", GeoJsonBuilder.Point(0, 0),
+            isMob: isMob, isActive: isActive, mobAlarmId: alarmId);
+
+        var properties = (JsonObject)body["feature"]!["properties"]!;
+        await Assert.That((properties.ContainsKey("isMob"), properties.ContainsKey("isActive"), properties.ContainsKey("mobAlarmId")))
+            .IsEqualTo((true, true, true));
+    }
+
+    [Test]
+    public async Task APointWhoseDescriptionWasCleared_LosesTheStoredOne()
+    {
+        JsonElement? stored = JsonElement.Parse("""{"description":"Old","href":"/x"}""");
+
+        var entries = GeoJsonBuilder.RoutePointEntries(1, [new RoutePointMeta(null, "  ")], [stored]);
+
+        await Assert.That(entries.ToJsonString()).IsEqualTo("""[{"href":"/x","name":"WP1"}]""");
     }
 }

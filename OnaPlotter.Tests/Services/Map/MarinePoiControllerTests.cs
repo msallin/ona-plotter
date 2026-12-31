@@ -33,6 +33,7 @@ public class MarinePoiControllerTests
     [Arguments(-75.0, 40.0, -74.0, 40.0, 12.0, false)]
     [Arguments(-75.0, 40.0, -75.0, 41.0, 12.0, false)]
     [Arguments(175.0, -1.0, -175.0, 1.0, 12.0, true)]
+    [Arguments(-75.0, -90.0, -74.0, 90.0, 12.0, true)]
     public async Task IsBboxRenderable_BoundaryCases(
         double west, double south, double east, double north, double zoom, bool expected)
     {
@@ -358,6 +359,9 @@ public class MarinePoiControllerTests
         var ctx = WithMarinas();
         ctx.Service.Answer = Task.FromException<MarinePoiAnswer?>(new InvalidOperationException("simulated"));
         await ctx.ShowAsync(west: -75);
+        // Not by itself.
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(1);
 
         await ctx.ShowAsync(west: -75);
 
@@ -402,7 +406,8 @@ public class MarinePoiControllerTests
         await Assert.That(ctx.Service.Fetched[^1]).IsEqualTo(new GeoBounds(40, -70, 41, -69));
 
         // The server may only have been busy: later the margin is back.
-        ctx.Clock.Advance(MarinePoiController.TooTallKept);
+        // To the tick: three debounces have passed since it came back short.
+        ctx.Clock.Advance(MarinePoiController.TooTallKept - 3 * MarinePoiController.FetchDebounce);
         await ctx.ShowAsync(west: -65);
         await Assert.That(ctx.Service.Fetched[^1]).IsEqualTo(new GeoBounds(39.5, -65.5, 41.5, -63.5));
     }
@@ -454,6 +459,85 @@ public class MarinePoiControllerTests
         await ctx.Controller.DisposeAsync();
 
         await ctx.ShowAsync(west: -75);
+
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TheLayer_IsShownFromTheStart_IfACategoryIsTicked(bool ticked)
+    {
+        var ctx = ticked ? WithMarinas() : NewContext();
+
+        ctx.Controller.Init();
+
+        await Assert.That(ctx.Layer.VisibilityCalls).IsEquivalentTo([ticked]);
+    }
+
+    [Test]
+    public async Task BelowTheLowestZoomThatFetches_NothingIsAskedFor()
+    {
+        var ctx = WithMarinas();
+
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, MarinePoiController.MinFetchZoom - 0.1);
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task OneZoomLevelFurtherIn_TheFetchHasAMargin()
+    {
+        var ctx = WithMarinas();
+
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, MarinePoiController.MinFetchZoom + 1);
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+
+        await Assert.That(ctx.Service.Fetched).IsEquivalentTo([new GeoBounds(39.5, -75.5, 41.5, -73.5)]);
+    }
+
+    [Test]
+    [Arguments(42.0)]
+    [Arguments(38.0)]
+    public async Task AViewNorthOrSouthOfTheFetchedBox_IsFetched(double south)
+    {
+        var ctx = WithMarinas();
+        await ctx.ShowAsync(west: -75);
+
+        await ctx.ShowAsync(west: -75, south: south);
+
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(2);
+    }
+
+    // Only boxes as tall as the one that was too much go without.
+    [Test]
+    public async Task AfterAPartialAnswer_ASmallerViewStillGetsAMargin()
+    {
+        var ctx = WithMarinas();
+        ctx.Service.Answer = Task.FromResult<MarinePoiAnswer?>(new([], Complete: false));
+        await ctx.ShowAsync(west: -75);
+        ctx.Service.Answer = Found();
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+
+        await ctx.Controller.OnBoundsChangedAsync(-70, 40, -69.5, 40.5, 12);
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+
+        await Assert.That(ctx.Service.Fetched[^1]).IsEqualTo(new GeoBounds(39.75, -70.25, 40.75, -69.25));
+    }
+
+    [Test]
+    [Arguments(12)]
+    [Arguments(MarinePoiController.MinFetchZoom - 1)]
+    public async Task UntickingEverything_DropsTheFetchThatWasDue(int zoom)
+    {
+        var ctx = WithMarinas();
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, zoom);
+
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, false);
+        await ctx.Controller.OnSettingsChangedAsync();
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
 
         await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
     }

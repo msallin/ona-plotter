@@ -103,10 +103,7 @@ public sealed class PlaceSearchCache
         entries.RemoveAll(e => e.Query == key);
 
         entries.Insert(0, new CachedQuery(key, [.. results], position?.Lat, position?.Lon));
-        if (entries.Count > MaxEntries)
-        {
-            entries.RemoveRange(MaxEntries, entries.Count - MaxEntries);
-        }
+        while (entries.Count > MaxEntries) entries.RemoveAt(entries.Count - 1);
         await PersistAsync(entries, ct);
     }
 

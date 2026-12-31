@@ -122,4 +122,18 @@ public class OverpassQueryBuilderTests
         var q = OverpassQueryBuilder.Build(-1, 179, 1, -179, Cat(MarinePoiCategory.Marina))!;
         await Assert.That(q).Contains("(-1.000000,179.000000,1.000000,-179.000000)");
     }
+
+    // Ways and relations are asked for where such a thing is mapped as one.
+    [Test]
+    public async Task Build_AsksForTheKindsOfElement_EachTagIsFoundOn()
+    {
+        const string Box = "(40.000000,-75.000000,41.000000,-74.000000);";
+
+        var q = OverpassQueryBuilder.Build(40, -75, 41, -74, Cat(MarinePoiCategory.Marina, MarinePoiCategory.Mooring));
+
+        await Assert.That(q).IsEqualTo("[out:json][timeout:25][maxsize:16777216];("
+            + $"node[\"leisure\"=\"marina\"]{Box}way[\"leisure\"=\"marina\"]{Box}relation[\"leisure\"=\"marina\"]{Box}"
+            + $"node[\"mooring\"=\"yes\"]{Box}way[\"mooring\"=\"yes\"]{Box}node[\"seamark:type\"~\"^mooring\"]{Box}"
+            + ");out center tags;");
+    }
 }

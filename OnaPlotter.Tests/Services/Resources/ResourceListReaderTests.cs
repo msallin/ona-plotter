@@ -62,4 +62,39 @@ public class ResourceListReaderTests
         await second.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That((_reads, reader.HasBeenRead)).IsEqualTo((2, true));
     }
+
+    [Test]
+    public async Task HoweverOftenAskedWhileOneWaits_OneReReadRuns()
+    {
+        var answer = Task.CompletedTask;
+        await using var reader = Reader(() => answer);
+        reader.RequestReRead();
+        reader.RequestReRead();
+        reader.RequestReRead();
+        var held = new TaskCompletionSource();
+        answer = held.Task;
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        var running = reader.ReRead;
+        await Assert.That((_reads, running is null)).IsEqualTo((2, false));
+        held.SetResult();
+        await running!.WaitAsync(TimeSpan.FromSeconds(10));
+    }
+
+    [Test]
+    public async Task AReadThatWaitedForAnother_IsNotMade_OnceTheReaderIsGone()
+    {
+        var answer = new TaskCompletionSource();
+        var reader = Reader(() => answer.Task);
+        var first = reader.ReadAsync(ListAge.Running);
+        var second = reader.ReadAsync(ListAge.Anew);
+
+        var disposed = reader.DisposeAsync();
+        answer.SetResult();
+        await disposed;
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+
+        await Assert.That(_reads).IsEqualTo(1);
+    }
 }

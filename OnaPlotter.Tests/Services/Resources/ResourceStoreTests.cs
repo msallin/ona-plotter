@@ -507,6 +507,28 @@ public class ResourceStoreTests
         signalk.Connect();
         await store.LastReconcileTask!;
         await Assert.That(store.IsLoaded).IsTrue();
+
+        // Nor does one that failed stop the store from ending.
+        signalk.Disconnect();
+        signalk.IsLinkAttemptFaulty = true;
+        signalk.Connect();
+        await store.DisposeAsync();
+    }
+
+    [Test]
+    public async Task ARegionTheListHasAsOfNoUse_IsToldByItsName()
+    {
+        var regions = new FakeRegionApi();
+        regions.Regions.Add(new SignalkRegion { Id = "g1", Name = "Kelp" });
+        await using var store = new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(), regions,
+            NewStubClient(), NullLogger<ResourceStore>.Instance, TestClock.New());
+        await store.RefreshAllAsync();
+
+        regions.Regions.Clear();
+        regions.Unusable.Add("g1");
+        await store.RefreshAllAsync();
+
+        await Assert.That(store.Unusable.Single()).IsEqualTo(new UnusableResource("region", "g1", "Kelp", IsShown: false));
     }
 
     [Test]

@@ -302,4 +302,17 @@ public class ResourceBodyMergeTests
         await Assert.That(ResourceBodyMerge.IsServerStamp("name")).IsFalse();
         await Assert.That(ResourceBodyMerge.IsServerStamp("Timestamp")).IsFalse();
     }
+
+    // How a delta takes a single field away.
+    [Test]
+    [Arguments("feature.properties.a", """{"name":"A","feature":{"type":"F","properties":{"b":2}}}""")]
+    [Arguments("name", """{"feature":{"type":"F","properties":{"a":1,"b":2}}}""")]
+    public async Task AFieldSetToNull_IsTakenOut_AndItsNeighboursStay(string path, string left)
+    {
+        var stored = JsonElement.Parse("""{"name":"A","feature":{"type":"F","properties":{"a":1,"b":2}}}""");
+
+        var changed = ResourceBodyMerge.WithField(stored, path, JsonElement.Parse("null"));
+
+        await Assert.That(changed.GetRawText()).IsEqualTo(left);
+    }
 }

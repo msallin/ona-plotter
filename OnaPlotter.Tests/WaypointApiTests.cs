@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
@@ -191,8 +192,9 @@ public class WaypointApiTests
         var saved = await api.UpdateAsync(nameless, "New", null);
         var mob = await api.UpdateMobAsync(nameless, "MOB", null, false, null);
 
-        await Assert.That((read.Success, put.Success, saved.Success, mob.Success, requests()))
-            .IsEqualTo((false, false, false, false, 0));
+        await Assert.That((read.Error, put.Error, saved.Error, mob.Error))
+            .IsEqualTo(("waypoint id required", "waypoint id required", "waypoint id required", "waypoint id required"));
+        await Assert.That(requests()).IsEqualTo(0);
     }
 
     [Test]
@@ -206,7 +208,9 @@ public class WaypointApiTests
         var saved = await api.UpdateAsync(waypoint, "New", null);
         var mob = await api.UpdateMobAsync(waypoint, "MOB", null, false, null);
 
-        await Assert.That((saved.Outcome, mob.Success, requests())).IsEqualTo((WriteOutcome.Refused, false, 0));
+        await Assert.That((saved.Outcome, saved.Error, mob.Error))
+            .IsEqualTo((WriteOutcome.Refused, "waypoint position required", "waypoint position required"));
+        await Assert.That(requests()).IsEqualTo(0);
     }
 
     [Test]
@@ -256,5 +260,24 @@ public class WaypointApiTests
         var saved = await api.UpdateAsync(waypoint, null, null, new WaypointMove(91, 8, [(47, 8)]));
 
         await Assert.That((saved.Outcome, requests())).IsEqualTo((WriteOutcome.Refused, 0));
+    }
+
+    [Test]
+    public async Task AnUpdatedMobPin_IsStillMarkedAsOne()
+    {
+        string? sent = null;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            sent = req.Content!.ReadAsStringAsync().Result;
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var api = new WaypointApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<WaypointApi>.Instance);
+
+        await api.UpdateMobAsync(new SignalkWaypoint { Id = "wp1", Latitude = 47, Longitude = 8 }, "MOB", null, false, "srv-1");
+
+        using var body = JsonDocument.Parse(sent!);
+        var properties = body.RootElement.GetProperty("feature").GetProperty("properties");
+        await Assert.That((properties.GetProperty("isMob").GetBoolean(), properties.GetProperty("mobAlarmId").GetString()))
+            .IsEqualTo((true, "srv-1"));
     }
 }

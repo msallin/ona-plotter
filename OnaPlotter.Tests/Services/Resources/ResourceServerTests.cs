@@ -388,10 +388,84 @@ public class ResourceServerTests
         _server.Time.Advance(TimeSpan.FromSeconds(59));
         await Assert.That(_server.Reads).IsEquivalentTo(["routes"]);
 
+        int reloads = 0;
+        _server.Store.OnReloaded += () => reloads++;
         _server.Time.Advance(TimeSpan.FromSeconds(1));
         await waiting;
         await Assert.That(_server.Reads).IsEquivalentTo(["routes", "routes"]);
         await Assert.That(_server.Store.ReRead is null).IsTrue();
+        // Before the first load is through there is nothing to tell.
+        await Assert.That(reloads).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AListReadAgain_IsTold_OnceTheFirstLoadIsThrough()
+    {
+        await _server.Store.RefreshAllAsync();
+        int reloads = 0;
+        _server.Store.OnReloaded += () => reloads++;
+
+        _server.Delta("routes", "r1.description", "\"0\"");
+        await ReReadAsync();
+
+        await Assert.That(reloads).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task WaitingForAList_ReadsItOnce_WhetherItCameOrFailed(bool isDown)
+    {
+        if (isDown) _server.Down.Add("routes");
+
+        await _server.Store.ReadOnceAsync("routes");
+        await _server.Store.ReadOnceAsync("routes");
+
+        await Assert.That(_server.Reads).IsEquivalentTo(["routes"]);
+    }
+
+    [Test]
+    public async Task AFailedAttemptToConnect_ReadsNothing()
+    {
+        await _server.Store.RefreshAllAsync();
+
+        _server.Disconnect();
+
+        await Assert.That(_server.Reads).IsEquivalentTo(s_eachOnce);
+    }
+
+    [Test]
+    public async Task ANoteWithADotInItsId_IsANote_NotAFieldOfOne()
+    {
+        // Not on the server's list: only what the delta brings can show it.
+        _server.Delta("notes", "urn.1", """{"title":"Fuel","position":{"latitude":47,"longitude":8}}""");
+
+        await Assert.That(_server.Store.GetNote("urn.1")?.Title).IsEqualTo("Fuel");
+    }
+
+    [Test]
+    public async Task ARemovalOfAnIdWithADot_WhileTheListIsRead_IsNotUndoneByIt()
+    {
+        _server["routes"]["a.b"] = Route;
+        var held = _server.Held["routes"] = new TaskCompletionSource();
+        var refresh = _server.Store.RefreshAllAsync();
+        var changed = new List<string>();
+        _server.Store.OnRouteChanged += changed.Add;
+
+        _server.Push("routes", "a.b", "null");
+        held.SetResult();
+        await refresh;
+
+        await Assert.That(changed).IsEmpty();
+    }
+
+    [Test]
+    public async Task AFieldPathThatStartsWithADot_HasTheListReadAgain()
+    {
+        _server.Delta("notes", ".title", "\"x\"");
+        await ReReadAsync();
+
+        await Assert.That(_server.Reads).IsEquivalentTo(["notes"]);
     }
 
     [Test]

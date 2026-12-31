@@ -1,6 +1,7 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Map.Labels;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using static OnaPlotter.Tests.Engine.ScreenAssert;
@@ -32,8 +33,12 @@ public class MarinePoiLayerTests
         var rig = new MarkRig();
         var categories = Enum.GetValues<MarinePoiCategory>();
         rig.Pois.SetMarinePoisVisible(true);
+        rig.Bridge.Settle();
+        long atlas = rig.Host.Atlas.Version;
         rig.Pois.SetMarinePois(categories.Select((c, i) => Poi(rig, "n" + i, 60 + i * 100, 300, c)).ToArray());
         rig.Bridge.Frame();
+        // Every symbol was in the atlas before the first POI.
+        await Assert.That(rig.Host.Atlas.Version).IsEqualTo(atlas);
 
         var sprites = rig.Sprites(rig.Pois.Set.Batch);
         var at = rig.QuadPoints(rig.Pois.Set.Batch);
@@ -42,6 +47,8 @@ public class MarinePoiLayerTests
         {
             await Assert.That(sprites[i].Shape).IsEqualTo(MarinePoiLayer.ShapeOf(categories[i]));
             await Assert.That(sprites[i].SizePx).IsEqualTo((double)MarinePoiLayer.SizeOf(categories[i]));
+            // Drawn like a target, above the plain map symbols.
+            await Assert.That(sprites[i].Variant).IsEqualTo(SpriteVariant.Target);
             // Centred on the POI, whatever its box.
             await IsAt(at[i], 60 + i * 100, 300);
         }

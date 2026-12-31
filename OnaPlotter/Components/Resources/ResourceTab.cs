@@ -29,10 +29,10 @@ public abstract class ResourceTab<T> : ComponentBase
     /// <summary>Every resource of the kind, whatever the filter shows.</summary>
     [Parameter, EditorRequired] public IReadOnlyList<T> All { get; set; } = [];
 
-    [Parameter, EditorRequired] public string Filter { get; set; } = "";
+    [Parameter, EditorRequired] public string Filter { get; set; } = default!;
 
     /// <summary>What to say when no row is shown.</summary>
-    [Parameter, EditorRequired] public string EmptyMessage { get; set; } = "";
+    [Parameter, EditorRequired] public string EmptyMessage { get; set; } = default!;
 
     protected abstract ResourceKind Kind { get; }
 
@@ -40,7 +40,7 @@ public abstract class ResourceTab<T> : ComponentBase
     protected abstract string? NameOf(T row);
 
     protected List<T> Matching() =>
-        [.. All.Where(row => (NameOf(row) ?? "").Contains(Filter, StringComparison.OrdinalIgnoreCase))];
+        [.. All.Where(row => Filter.Length == 0 || NameOf(row)?.Contains(Filter, StringComparison.OrdinalIgnoreCase) == true)];
 
     private string Word => Kind.Names().Word;
 

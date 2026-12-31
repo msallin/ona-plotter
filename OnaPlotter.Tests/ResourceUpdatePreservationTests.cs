@@ -615,4 +615,19 @@ public class ResourceUpdatePreservationTests
         await Assert.That($"[{string.Join(',', altitudes)}]").IsEqualTo(expected);
         await Assert.That($"[{string.Join(',', entries)}]").IsEqualTo(expected);
     }
+
+    // The same spot twice in a row is two visits, matched in either direction;
+    // where both directions fit as well, the order as stored wins.
+    [Test]
+    [Arguments("A B B C", "A B B C", "0 1 2 3")]
+    [Arguments("A B B C", "C B B A", "3 2 1 0")]
+    [Arguments("A B A", "A", "0")]
+    // Reversed, from a spot that was passed twice.
+    [Arguments("A B C A", "A C B A", "3 2 1 0")]
+    public async Task StoredPoints_MatchEachVisitOfASpot(string stored, string edited, string indices)
+    {
+        static double[][] Points(string spots) => [.. spots.Split(' ').Select(spot => new double[] { spot[0], 8 })];
+
+        await Assert.That(string.Join(' ', StoredPoints.Match(Points(stored), Points(edited)))).IsEqualTo(indices);
+    }
 }

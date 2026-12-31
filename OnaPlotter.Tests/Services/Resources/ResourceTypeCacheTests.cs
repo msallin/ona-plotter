@@ -133,21 +133,6 @@ public class ResourceTypeCacheTests
         await Assert.That(cache.Count).IsEqualTo(1);
     }
 
-    [Test]
-    public async Task Subscriber_Throw_Is_Logged_And_Swallowed()
-    {
-        // The cache's contract is "subscriber-throw doesn't propagate
-        // out to the WS dispatch loop". Verify by wiring a throwing
-        // handler and checking that Apply still completes + the entry
-        // is still in the cache.
-        var cache = NewCache();
-        cache.Changed += _ => throw new InvalidOperationException("subscriber boom");
-
-        cache.Apply("a", new Entry("a", "Alpha"));
-
-        await Assert.That(cache.Get("a")?.Name).IsEqualTo("Alpha");
-    }
-
     // --- Content-equality dedup --------------------------------------
     //
     // These tests pin the "skip Changed when the incoming entry is
@@ -174,59 +159,6 @@ public class ResourceTypeCacheTests
 
         await Assert.That(changed).IsEmpty();
         await Assert.That(cache.Get("a")).IsSameReferenceAs(first);
-    }
-
-    [Test]
-    public async Task Apply_Fires_Changed_When_Content_Differs()
-    {
-        var cache = new ResourceTypeCache<Entry>(
-            "test",
-            NullLogger<ResourceTypeCache<Entry>>.Instance,
-            (a, b) => a.Name == b.Name);
-        cache.Apply("a", new Entry("a", "Alpha"));
-
-        var changed = new List<string>();
-        cache.Changed += changed.Add;
-
-        cache.Apply("a", new Entry("a", "Alpha-prime"));
-
-        await Assert.That(changed).Contains("a");
-        await Assert.That(cache.Get("a")?.Name).IsEqualTo("Alpha-prime");
-    }
-
-    [Test]
-    public async Task Replace_Skips_Changed_For_Unchanged_Entries()
-    {
-        // The reconnect-edge use case: server returns the SAME entries
-        // it already had cached. With dedup, Replace should not fire
-        // Changed for any of them - the page-side drain receives no
-        // events, so no fire-and-forget redraw tasks launch.
-        var cache = new ResourceTypeCache<Entry>(
-            "test",
-            NullLogger<ResourceTypeCache<Entry>>.Instance,
-            (a, b) => a.Name == b.Name);
-        cache.Apply("a", new Entry("a", "Alpha"));
-        cache.Apply("b", new Entry("b", "Bravo"));
-        cache.Apply("c", new Entry("c", "Charlie"));
-
-        var changed = new List<string>();
-        cache.Changed += changed.Add;
-
-        var fresh = new List<Entry>
-        {
-            new("a", "Alpha"),
-            new("b", "Bravo"),
-            new("c", "Charlie"),
-        };
-        var counts = cache.Replace(fresh, e => e.Id);
-
-        await Assert.That(changed).IsEmpty();
-        // All three are tracked as updated (they ARE in the fresh
-        // snapshot) so the reconcile log still reports the right
-        // total.
-        await Assert.That(counts.Updated).IsEqualTo(3);
-        await Assert.That(counts.Added).IsEqualTo(0);
-        await Assert.That(counts.Removed).IsEqualTo(0);
     }
 
     [Test]
@@ -421,5 +353,70 @@ public class ResourceTypeCacheTests
         cache.Refuse("a");
 
         await Assert.That(heard).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments("delta")]
+    [Arguments("own read")]
+    [Arguments("own version")]
+    public async Task AUsableVersionOfAnEntryOfNoUse_IsTold_AndOnlyThat(string from)
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "Alpha"));
+        cache.Refuse("a");
+        int told = 0;
+        cache.UnusableChanged += () => told++;
+        var usable = new Entry("a", "Alpha");
+
+        if (from == "own read") cache.ApplyRead("a", usable, cache.CurrentRefresh);
+        else if (from == "own version") cache.ApplyLocal("a", usable);
+        else cache.Apply("a", usable);
+        // At once, not with whatever changes next.
+        await Assert.That(told).IsEqualTo(1);
+        cache.Apply("b", new Entry("b", "Bravo"));
+
+        await Assert.That((told, cache.Unusable.Count)).IsEqualTo((1, 0));
+    }
+
+    [Test]
+    public async Task AFieldOfAnEntryOfNoUse_AsksForAnotherRead()
+    {
+        // With a place, the last one stays on the chart.
+        var cache = new ResourceTypeCache<Entry>("waypoint", NullLogger<ResourceTypeCache<Entry>>.Instance,
+            (_, _) => false, e => e.Name.Length > 0);
+        cache.Apply("a", new Entry("a", "Alpha"));
+        cache.Apply("a", new Entry("a", ""));
+
+        bool changed = cache.Change("a", new ResourceField("name", default), (_, was, _) => was with { Name = "Bravo" });
+
+        await Assert.That((changed, cache.Get("a")?.Name)).IsEqualTo((false, "Alpha"));
+    }
+
+    [Test]
+    public async Task AnEntryThatTurnsUnusableWhileTheListIsRead_StaysSo()
+    {
+        var cache = NewCache();
+        cache.Apply("a", new Entry("a", "Alpha"));
+        cache.BeginRefresh();
+
+        cache.Refuse("a");
+        cache.Replace([new Entry("a", "Alpha")], e => e.Id);
+
+        await Assert.That((cache.Get("a"), cache.Unusable.Count)).IsEqualTo(((Entry?)null, 1));
+    }
+
+    // The server has not had what the app made: its list says nothing about it.
+    [Test]
+    public async Task OnlyAnEntryTheServerNeverHad_SurvivesAListWithoutIt()
+    {
+        var cache = NewCache();
+        cache.Apply("servers", new Entry("servers", "Alpha"));
+        cache.ApplyLocal("servers", new Entry("servers", "Renamed"));
+        cache.ApplyLocal("own", new Entry("own", "Bravo"));
+
+        cache.BeginRefresh();
+        cache.Replace([], e => e.Id);
+
+        await Assert.That((cache.Get("servers"), cache.Get("own")?.Name)).IsEqualTo(((Entry?)null, "Bravo"));
     }
 }

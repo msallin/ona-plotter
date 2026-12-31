@@ -159,6 +159,7 @@ public class ResourcesExportTests
         ResourcesPageTests.Click(cut, "Export");
 
         await Assert.That(f.Toasts.Active.Single().Level).IsEqualTo(ToastLevel.Error);
+        await Assert.That(f.Toasts.Active.Single().Message).StartsWith("Export failed");
     }
 
     private static async Task<IRenderedComponent<Resources>> OpenAsync(Fixture f, string tab)

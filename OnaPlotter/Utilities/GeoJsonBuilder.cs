@@ -133,7 +133,7 @@ internal static class GeoJsonBuilder
         for (int i = 0; i < waypointCount; i++)
         {
             var meta = pointMeta is not null && i < pointMeta.Count ? pointMeta[i] : null;
-            var storedEntry = storedEntries is not null && i < storedEntries.Count ? storedEntries[i] : null;
+            var storedEntry = storedEntries?[i];
             var entry = storedEntry is { ValueKind: JsonValueKind.Object } stored ? JsonObject.Create(stored)! : [];
             entry["name"] = names[i];
             if (string.IsNullOrWhiteSpace(meta?.Description)) entry.Remove("description");

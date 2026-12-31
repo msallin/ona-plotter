@@ -112,6 +112,9 @@ public class CoordinateParserTests
     [Arguments("4738.250 N", Lat, CoordinateError.RunTogether)] // NMEA 0183
     [Arguments("0030.000 W", Lon, CoordinateError.RunTogether)] // 0°30', not 30°
     [Arguments("47 3825 N", Lat, CoordinateError.RunTogether)]
+    [Arguments("47 038 N", Lat, CoordinateError.RunTogether)] // three digits of minutes
+    [Arguments("47°38'.5 10\" N", Lat, CoordinateError.FractionNotLast)]
+    [Arguments("47.5,3", Lat, CoordinateError.NotUnderstood)] // two numbers, not one
     [Arguments("47 60 N", Lat, CoordinateError.MinutesOver60)]
     [Arguments("47 38 60 N", Lat, CoordinateError.SecondsOver60)]
     [Arguments("90.00001", Lat, CoordinateError.OutOfRange)]
@@ -194,6 +197,7 @@ public class CoordinateParserTests
     [Arguments("47,3.5°", 47.0, 3.5)]
     [Arguments("47-38.25 3-30", 47.6375, 3.5)]
     [Arguments("47, 3,5", 47.0, 3.5)]
+    [Arguments("54 ,10,5", 54.0, 10.5)]
     [Arguments("47,3.5", 47.0, 3.5)]
     [Arguments("-33.85 151.2", -33.85, 151.2)]
     public async Task Without_Letters_The_Latitude_Comes_First(string text, double expectedLat, double expectedLon)
