@@ -64,9 +64,9 @@ public sealed class WeatherForecastStore
             return Commit(true);
         }
 
-        bool changed = Availability != availability || ProviderName != providerName
-                       || OwnForecast is not null || Warnings.Count > 0 || WarningsSupported is not null
-                       || LastFailure is not null;
+        // Forecast and warnings are held only of an available provider, so
+        // whatever drops them changes one of these.
+        bool changed = Availability != availability || ProviderName != providerName || LastFailure is not null;
         Availability = availability;
         ProviderName = providerName;
         OwnForecast = null;

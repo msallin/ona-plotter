@@ -7,7 +7,7 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the SignalK Weather API wire contract: the URLs each call hits,
+/// The SignalK Weather API wire contract: the URLs each call hits,
 /// the record shapes the provider plugins actually send (open-meteo with
 /// and without marine data, openweather's warnings), tolerance for nulls
 /// and junk, and how a failed response is classified.
@@ -153,13 +153,6 @@ public class WeatherApiTests
     }
 
     [Test]
-    public async Task ParsePointForecast_NonArrayBody_IsMalformed()
-    {
-        await Assert.That(() => ParsePoints("""{"statusCode": 200}"""))
-            .Throws<JsonException>();
-    }
-
-    [Test]
     public async Task GetPointForecastAsync_HitsTheDefaultProviderAtThePosition()
     {
         var (api, urls) = Build(HttpStatusCode.OK, OpenMeteoNoMarine);
@@ -227,13 +220,7 @@ public class WeatherApiTests
     }
 
     [Test]
-    public async Task ParseProviders_EmptyObject_MeansNoProviderInstalled()
-    {
-        await Assert.That(ParseProviders("{}").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task GetProvidersAsync_HitsTheRegistry()
+    public async Task GetProvidersAsync_HitsTheRegistry_WhichIsEmptyWithoutAProvider()
     {
         var (api, urls) = Build(HttpStatusCode.OK, "{}");
 
@@ -315,9 +302,28 @@ public class WeatherApiTests
 
         await Assert.That(a).IsEqualTo(b);
         await Assert.That(reissued).IsNotEqualTo(a);
-        // Pinned: a persisted snooze keyed on this string survives a reload
-        // only while the hash stays the same.
+        // A stored snooze is keyed on this string: the hash must stay the same.
         await Assert.That(WeatherApi.WarningKey(null, "", "", null)).IsEqualTo("9be30a196b51e8bb");
+    }
+
+    [Test]
+    public async Task WarningKey_TellsWordsApart()
+    {
+        string Key(string details) => WeatherApi.WarningKey("Gale", "", "", details);
+
+        await Assert.That(Key(" Strong \n  wind ")).IsEqualTo(Key("strong wind"));
+        await Assert.That(Key("strong wind")).IsNotEqualTo(Key("strongwind"));
+        await Assert.That(Key("strong wind")).IsNotEqualTo(Key("light airs"));
+        // Of the text with one blank between its words.
+        await Assert.That(Key("  Strong \n  wind")).IsEqualTo("e771523ebfd4d4c9");
+    }
+
+    [Test]
+    public async Task ParseWarnings_AMissingTimeKeysLikeAnEmptyOne()
+    {
+        var w = ParseWarnings("""[{"type": "Gale", "details": "Strong wind."}]""").Single();
+
+        await Assert.That(w.Key).IsEqualTo(WeatherApi.WarningKey("Gale", "", "", "Strong wind."));
     }
 
     [Test]
@@ -373,8 +379,9 @@ public class WeatherApiTests
     }
 
     [Test]
-    public async Task ABodyOfAnotherKind_IsMalformed_ForProvidersAndWarnings()
+    public async Task ABodyOfAnotherKind_IsMalformed()
     {
+        await Assert.That(() => ParsePoints("""{"statusCode": 200}""")).Throws<JsonException>();
         await Assert.That(() => ParseProviders("[]")).Throws<JsonException>();
         await Assert.That(() => ParseWarnings("{}")).Throws<JsonException>();
     }

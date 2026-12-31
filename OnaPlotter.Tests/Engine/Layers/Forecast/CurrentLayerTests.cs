@@ -108,6 +108,51 @@ public class CurrentLayerTests
         var q = rig.Quad(rig.Current.Arrows.Batch);
         await Assert.That((q[QuadRecord.OffsetX], q[QuadRecord.OffsetY])).IsEqualTo((-q[QuadRecord.OffsetW] / 2, -q[QuadRecord.OffsetH] / 2));
         await Assert.That(q[QuadRecord.NorthUp]).IsEqualTo(1f);
+        await Assert.That(q[QuadRecord.OffsetH]).IsEqualTo(q[QuadRecord.OffsetW]);
+        await Assert.That(rig.SpriteSpecOf(q)[1]).IsEqualTo(CurrentArrows.LongestPx);
+    }
+
+    [Test]
+    public async Task An_Arrow_Is_In_The_Themes_Ink_And_Halo()
+    {
+        var rig = new Rig();
+        Rgba ink = new(80, 40, 160, 255), halo = new(20, 20, 20, 255);
+        rig.Bridge.Colors["var(--map-current-ink, #6d28d9)"] = ink.Packed;
+        rig.Bridge.Colors["var(--map-current-halo, rgba(255, 255, 255, 0.85))"] = halo.Packed;
+        rig.Host.Theme.Refresh();
+
+        rig.Show(At(1));
+
+        var spec = rig.SpriteSpecOf(rig.Quad(rig.Current.Arrows.Batch));
+        await Assert.That((spec[3], spec[4])).IsEqualTo(((double)ink.Packed, (double)halo.Packed));
+    }
+
+    [Test]
+    public async Task A_Longer_Arrows_Figure_Stands_Further_Out()
+    {
+        var rig = new Rig();
+
+        rig.Show(At(0.2), At(3, 0.02), At(3, -0.02));
+
+        var figures = rig.Current.Figures.LabelCandidates.ToArray();
+        await Assert.That(figures[0].OffsetXPx).IsLessThan(figures[1].OffsetXPx);
+    }
+
+    [Test]
+    public async Task A_Figure_Stays_The_Same_One_At_Its_Place_While_The_Time_Goes_On()
+    {
+        var rig = new Rig();
+        // As many as fill the room there is for them at first.
+        FlowSymbol[] Grid(double knots) => [.. Enumerable.Range(0, 16)
+            .Select(i => new FlowSymbol(Lat + i / 4 * 0.02, Lon + i % 4 * 0.02, Ms(knots), 1))];
+        rig.Show(Grid(1));
+        long[] Keys() => [.. rig.Current.Figures.LabelCandidates.ToArray().Select(c => c.Key)];
+        var keys = Keys();
+
+        rig.Show(Grid(2));
+
+        await Assert.That(Keys()).IsEquivalentTo(keys);
+        await Assert.That(keys.Distinct().Count()).IsEqualTo(16);
     }
 
     [Test]
@@ -139,6 +184,8 @@ public class CurrentLayerTests
         await Assert.That(rig.Quads(rig.Current.Figures.Batch)).IsEqualTo(2);
 
         rig.Current.SetUnits(UnitSystem.Metric);
+        // To be drawn.
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Settle();
         await Assert.That(rig.Figures).IsEquivalentTo(["2.3", "3.7"]);
 
@@ -265,6 +312,56 @@ public class CurrentLayerTests
         rig.Settle();
 
         await Assert.That(rig.Figures).IsEquivalentTo(drawn ? ["2.0"] : (string[])[]);
+    }
+
+    // A barb as the labels see it: its staff up to where the wind comes from and
+    // the feathers 12 px beside its outer half.
+    [Test]
+    [Arguments(54.3, 512)]
+    [Arguments(-33.9, 512)]
+    // Its foot is off the chart, its feathers reach onto it.
+    [Arguments(54.3, -20)]
+    [Arguments(54.3, -30)]
+    public async Task A_Barbs_Staff_And_Feathers_Are_In_The_Way(double lat, double x)
+    {
+        var rig = new Rig();
+        rig.Host.Camera.JumpTo(Projection.ToWorld(lat, Lon));
+        var (at, lon) = Projection.ToLatLon(rig.Host.Camera.ScreenToWorld(new ScreenPoint(x, 384)));
+        const double from = 1.0;
+        rig.Wind.Set([new FlowSymbol(at, lon, Ms(20), (float)from)]);
+        rig.Settle();
+        var grid = new LabelGrid();
+        grid.Reset(1024, 768);
+
+        new BarbObstacles(rig.Host.Camera, rig.Wind).AddObstaclesTo(grid);
+
+        double staff = 2 * WindBarbs.FootPx, side = lat < 0 ? -12 : 12;
+        (double X, double Y) Point(double up, double right) =>
+            (x + up * Math.Sin(from) + right * Math.Cos(from), 384 + right * Math.Sin(from) - up * Math.Cos(from));
+        var boxes = grid.Obstacles.ToArray();
+        await Assert.That(boxes.Length).IsEqualTo(2);
+        foreach (var (box, a, b) in new[] { (boxes[0], Point(0, 0), Point(staff, 0)), (boxes[1], Point(staff / 2, side), Point(staff, side)) })
+        {
+            await Assert.That(box.Left).IsEqualTo(Math.Min(a.X, b.X)).Within(0.01);
+            await Assert.That(box.Right).IsEqualTo(Math.Max(a.X, b.X)).Within(0.01);
+            await Assert.That(box.Top).IsEqualTo(Math.Min(a.Y, b.Y)).Within(0.01);
+            await Assert.That(box.Bottom).IsEqualTo(Math.Max(a.Y, b.Y)).Within(0.01);
+        }
+    }
+
+    [Test]
+    public async Task A_Calms_Ring_Is_In_The_Way()
+    {
+        var rig = new Rig();
+        rig.Wind.Set([At(0)]);
+        rig.Settle();
+        var grid = new LabelGrid();
+        grid.Reset(1024, 768);
+
+        new BarbObstacles(rig.Host.Camera, rig.Wind).AddObstaclesTo(grid);
+
+        await Assert.That(grid.Overlaps(new LabelBox(510, 382, 514, 386, 0), LabelLayout.NoOwner - 1)).IsTrue();
+        await Assert.That(grid.Count).IsEqualTo(1);
     }
 
     [Test]

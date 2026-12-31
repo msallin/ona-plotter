@@ -11,6 +11,12 @@ namespace OnaPlotter.Tests.Components;
 /// </summary>
 public class AnchorEditPanelTests
 {
+    private static AngleSharp.Dom.IElement CloseButton(IRenderedComponent<AnchorEditPanel> cut) =>
+        cut.FindAll("button.map-btn").First(b => b.TextContent.Trim() == "Close");
+
+    private static AngleSharp.Dom.IElement NumericChip(IRenderedComponent<AnchorEditPanel> cut, string radius) =>
+        cut.FindAll(".anchor-edit-chips .map-btn:not(.anchor-edit-auto)").First(b => b.TextContent.Contains(radius));
+
     private static IRenderedComponent<AnchorEditPanel> RenderDrop(
         Bunit.BunitContext ctx,
         bool busy = false,
@@ -65,11 +71,6 @@ public class AnchorEditPanelTests
                 .Create<double>(p, v => onChainLengthChanged?.Invoke(v)))
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<double>(p, r => onPreviewRadius?.Invoke(r)))
-            // Most existing tests only care about the radius value; surface
-            // it as `onSetRadius` to keep their call sites unchanged. The
-            // separate `onSetCommit` overload exposes the full payload
-            // (radius + FromAuto flag) for the tests that pin the new
-            // intent-tracking contract.
             .Add(x => x.OnSetRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<AnchorEditPanel.AnchorSetCommit>(p, c =>
                 {
@@ -83,127 +84,61 @@ public class AnchorEditPanelTests
     // ---- Drop mode ----
 
     [Test]
-    public async Task DropMode_Renders_DropButton_NoChips()
+    public async Task DropMode_ShowsOnlyDropAndClose_AndReportsTheTaps()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderDrop(ctx);
+        int drops = 0, cancels = 0;
+        var cut = RenderDrop(ctx, onDrop: () => drops++, onCancel: () => cancels++);
 
-        await Assert.That(cut.FindAll(".anchor-edit-drop").Count).IsEqualTo(1);
-        await Assert.That(cut.FindAll(".anchor-edit-chips").Count).IsEqualTo(0);
-        await Assert.That(cut.FindAll(".anchor-edit-set").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task DropButton_FiresOnDrop_NoArguments()
-    {
-        using var ctx = new Bunit.BunitContext();
-        bool fired = false;
-        var cut = RenderDrop(ctx, onDrop: () => fired = true);
+        await Assert.That(cut.Find(".anchor-edit-title").TextContent).IsEqualTo("Drop anchor");
+        await Assert.That(cut.FindAll(".anchor-edit-chips, .anchor-edit-set, .anchor-edit-chain-input")).IsEmpty();
 
         cut.Find(".anchor-edit-drop").Click();
-        await Assert.That(fired).IsTrue();
+        CloseButton(cut).Click();
+
+        await Assert.That(drops).IsEqualTo(1);
+        await Assert.That(cancels).IsEqualTo(1);
     }
 
     [Test]
-    public async Task DropMode_BusyDisablesButtons()
+    public async Task DropMode_Busy_DisablesTheButtons_AndReportsNothing()
     {
-        // While the PUT round-trip is in flight, both buttons disable
-        // so a double-tap doesn't fire two PUTs.
+        // bUnit clicks a disabled button too, so this covers the handlers' own guard.
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderDrop(ctx, busy: true);
+        int taps = 0;
+        var cut = RenderDrop(ctx, busy: true, onDrop: () => taps++, onCancel: () => taps++);
 
         var drop = cut.Find(".anchor-edit-drop");
         await Assert.That(drop.HasAttribute("disabled")).IsTrue();
         await Assert.That(drop.TextContent.Trim()).IsEqualTo("Dropping...");
+        await Assert.That(CloseButton(cut).HasAttribute("disabled")).IsTrue();
 
-        var close = cut.FindAll("button.map-btn")
-            .First(b => b.TextContent.Trim() == "Close");
-        await Assert.That(close.HasAttribute("disabled")).IsTrue();
-    }
+        drop.Click();
+        CloseButton(cut).Click();
 
-    [Test]
-    public async Task DropMode_BusyGate_BlocksOnDropFiring()
-    {
-        // bUnit's .Click() ignores disabled, so the in-handler
-        // `if (Busy) return;` gate is the real defence.
-        using var ctx = new Bunit.BunitContext();
-        bool fired = false;
-        var cut = RenderDrop(ctx, busy: true, onDrop: () => fired = true);
-
-        cut.Find(".anchor-edit-drop").Click();
-        await Assert.That(fired).IsFalse();
-    }
-
-    [Test]
-    public async Task DropMode_BusyGate_BlocksClose()
-    {
-        using var ctx = new Bunit.BunitContext();
-        bool fired = false;
-        var cut = RenderDrop(ctx, busy: true, onCancel: () => fired = true);
-
-        cut.FindAll("button.map-btn")
-            .First(b => b.TextContent.Trim() == "Close").Click();
-        await Assert.That(fired).IsFalse();
-    }
-
-    [Test]
-    public async Task DropMode_Close_FiresOnCancel()
-    {
-        using var ctx = new Bunit.BunitContext();
-        bool fired = false;
-        var cut = RenderDrop(ctx, onCancel: () => fired = true);
-
-        cut.FindAll("button.map-btn")
-            .First(b => b.TextContent.Trim() == "Close").Click();
-        await Assert.That(fired).IsTrue();
-    }
-
-    [Test]
-    public async Task DropMode_TitleReadsDropAnchor()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderDrop(ctx);
-        await Assert.That(cut.Find(".anchor-edit-title").TextContent).IsEqualTo("Drop anchor");
+        await Assert.That(taps).IsEqualTo(0);
     }
 
     // ---- SetRadius mode: layout ----
 
     [Test]
-    public async Task SetRadiusMode_Renders_AutoChip_NumericChips_AndSetButton()
+    public async Task AfterTheDrop_ThePanelOffersAutoFiveRadiiAndSet_WithNoCloseButton()
     {
-        // Pick-then-Set: the row has 5 numeric chips + Auto, plus
-        // a dedicated Set button. Pin so a regression that goes
-        // back to live-commit (Set button gone) fails here.
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx);
+        var cut = ctx.Render<AnchorEditPanel>(p => p
+            .Add(x => x.Step, AnchorPanelStep.Drop)
+            .Add(x => x.InitialRadiusMeters, 30));
 
+        cut.Render(p => p.Add(x => x.Step, AnchorPanelStep.Adjust));
+
+        await Assert.That(cut.Find(".anchor-edit-title").TextContent).IsEqualTo("Set alarm radius");
+        await Assert.That(cut.FindAll(".anchor-edit-chips .map-btn").Count).IsEqualTo(6);
         await Assert.That(cut.FindAll(".anchor-edit-auto").Count).IsEqualTo(1);
         await Assert.That(cut.FindAll(".anchor-edit-set").Count).IsEqualTo(1);
-        await Assert.That(cut.FindAll(".anchor-edit-drop").Count).IsEqualTo(0);
-
-        var chips = cut.FindAll(".anchor-edit-chips .map-btn");
-        await Assert.That(chips.Count).IsEqualTo(6);
-    }
-
-    [Test]
-    public async Task SetRadiusMode_NoCloseButton()
-    {
+        await Assert.That(cut.FindAll(".anchor-edit-drop")).IsEmpty();
         // After a drop a "Close" reads as if it took the anchor back.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx);
-
-        var closeButtons = cut.FindAll("button.map-btn")
-            .Where(b => b.TextContent.Trim() is "Close" or "Cancel")
-            .ToList();
-        await Assert.That(closeButtons.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SetRadiusMode_TitleReadsSetAlarmRadius()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx);
-        await Assert.That(cut.Find(".anchor-edit-title").TextContent).IsEqualTo("Set alarm radius");
+        await Assert.That(cut.FindAll("button.map-btn")
+            .Where(b => b.TextContent.Trim() is "Close" or "Cancel")).IsEmpty();
     }
 
     [Test]
@@ -238,150 +173,82 @@ public class AnchorEditPanelTests
         await Assert.That(numericActives.Count).IsEqualTo(0);
     }
 
-    // ---- SetRadius mode: chip taps fire preview, NOT commit ----
+    // ---- SetRadius mode: chip taps only preview ----
 
     [Test]
-    public async Task SetRadiusMode_NumericChipTap_FiresOnPreviewRadius_NotOnSetRadius()
+    public async Task SetRadiusMode_NumericChipTap_PreviewsAndDoesNotSet()
     {
-        // Pick-then-Set core contract: a chip tap is a preview, not
-        // a commit. OnPreviewRadius fires with the picked value;
-        // OnSetRadius stays silent until the explicit Set tap.
-        // (The initial-mount preview emit is verified separately in
-        // SetRadiusMode_AutoPreviewChange_RefiresPreview_WhenAutoIsPicked
-        // and InitialRadiusMeters seeding tests; here we render with
-        // no radius + null AutoPreviewRadius so no initial emit fires
-        // and the chip click is the only preview event.)
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var commits = new List<double>();
         var cut = RenderSetRadius(ctx,
             initial: null,
-            autoPreview: null,
-            onPreviewRadius: r => preview.Add(r),
-            onSetRadius: r => commits.Add(r));
+            onPreviewRadius: preview.Add,
+            onSetRadius: commits.Add);
 
-        cut.FindAll(".anchor-edit-chips .map-btn")
-            .First(b => b.TextContent.Contains("75") && !b.ClassList.Contains("anchor-edit-auto"))
-            .Click();
+        NumericChip(cut, "75").Click();
 
         await Assert.That(preview).IsEquivalentTo(new double[] { 75 });
         await Assert.That(commits).IsEmpty();
     }
 
     [Test]
-    public async Task SetRadiusMode_AutoChipTap_NoPreview_DoesNotFire()
+    public async Task SetRadiusMode_AutoWithNothingPreviewed_PreviewsAndSetsNothing()
     {
-        // Auto picked + AutoPreviewRadius=null (no GPS, no anchor
-        // delta). Tap is panel-internal only; OnPreviewRadius stays
-        // silent because there's nothing to preview. The chip face
-        // remains plain "Auto" and Set stays disabled.
-        // (initial=null keeps Auto active from the start so
-        // there's no initial-mount emit either.)
         using var ctx = new Bunit.BunitContext();
-        var preview = new List<double>();
+        var sent = new List<double>();
         var cut = RenderSetRadius(ctx,
             initial: null,
-            autoPreview: null,
-            onPreviewRadius: r => preview.Add(r));
+            onPreviewRadius: sent.Add,
+            onSetRadius: sent.Add);
 
         cut.Find(".anchor-edit-auto").Click();
+        var set = cut.Find(".anchor-edit-set");
+        await Assert.That(set.HasAttribute("disabled")).IsTrue();
+        set.Click();
 
-        await Assert.That(preview).IsEmpty();
+        await Assert.That(sent).IsEmpty();
     }
 
     [Test]
     public async Task SetRadiusMode_NumericThenAuto_PreviewSwitchesToAutoValue()
     {
-        // Helm picks 75, then switches to Auto. Preview should follow
-        // the active pick: 75 -> AutoPreviewRadius. Pin so a refactor
-        // that caches the last numeric value across an Auto pick
-        // (and thereby ships the wrong preview) breaks the test.
-        // (initial=null with autoPreview=47 fires preview(47) on
-        // mount; the click sequence then adds 75 and 47.)
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = RenderSetRadius(ctx,
             initial: null,
             autoPreview: 47,
-            onPreviewRadius: r => preview.Add(r));
+            onPreviewRadius: preview.Add);
 
-        cut.FindAll(".anchor-edit-chips .map-btn")
-            .First(b => b.TextContent.Contains("75") && !b.ClassList.Contains("anchor-edit-auto"))
-            .Click();
+        NumericChip(cut, "75").Click();
         cut.Find(".anchor-edit-auto").Click();
 
+        // The first is Auto's own, sent as the panel opens.
         await Assert.That(preview).IsEquivalentTo(new double[] { 47, 75, 47 });
     }
 
     // ---- SetRadius mode: Set commits ----
 
     [Test]
-    public async Task SetRadiusMode_Set_NoEffective_DoesNotFire()
+    public async Task SetRadiusMode_Busy_DisablesTheControls_AndReportsNothing()
     {
-        // Auto picked (default) AND no AutoPreviewRadius landed yet
-        // -> Set is disabled and the in-handler guard suppresses
-        // any attempted commit. Pin: Set tap with nothing to commit
-        // is a no-op rather than a PUT of zero / null.
+        // bUnit clicks a disabled button too, so this covers the handlers' own guard.
         using var ctx = new Bunit.BunitContext();
-        var commits = new List<double>();
-        var cut = RenderSetRadius(ctx,
-            initial: null,
-            autoPreview: null,
-            onSetRadius: r => commits.Add(r));
+        int taps = 0;
+        var cut = RenderSetRadius(ctx, initial: 30, busy: true, autoPreview: 47, canMove: true,
+            onPreviewRadius: _ => taps++, onSetRadius: _ => taps++, onToggleMove: _ => taps++);
 
-        var setBtn = cut.Find(".anchor-edit-set");
-        await Assert.That(setBtn.HasAttribute("disabled")).IsTrue();
-        setBtn.Click();
-        await Assert.That(commits).IsEmpty();
-    }
-
-    [Test]
-    public async Task SetRadiusMode_Set_Busy_DoesNotFire()
-    {
-        // bUnit's .Click() ignores disabled; the in-handler Busy
-        // guard is what actually stops the second PUT mid-flight.
-        using var ctx = new Bunit.BunitContext();
-        var commits = new List<double>();
-        var cut = RenderSetRadius(ctx, initial: 50, busy: true,
-            onSetRadius: r => commits.Add(r));
-
-        cut.Find(".anchor-edit-set").Click();
-
-        await Assert.That(commits).IsEmpty();
-    }
-
-    [Test]
-    public async Task SetRadiusMode_Busy_DisablesEverything()
-    {
-        // While a PUT is in flight: every chip + Set disabled.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, busy: true);
-
-        foreach (var chip in cut.FindAll(".anchor-edit-chips .map-btn"))
+        foreach (var control in cut.FindAll(".anchor-edit-chips .map-btn, .anchor-edit-set, .anchor-edit-chain-input"))
         {
-            await Assert.That(chip.HasAttribute("disabled")).IsTrue();
+            await Assert.That(control.HasAttribute("disabled")).IsTrue();
         }
-        await Assert.That(cut.Find(".anchor-edit-set").HasAttribute("disabled")).IsTrue();
-    }
-
-    [Test]
-    public async Task SetRadiusMode_Busy_BlocksChipPreviewToo()
-    {
-        // The Busy gate also covers the preview path - a preview
-        // PUT would race the in-flight Set PUT and confuse the helm
-        // about which value committed.
-        using var ctx = new Bunit.BunitContext();
-        var preview = new List<double>();
-        var cut = RenderSetRadius(ctx, initial: 30, busy: true,
-            autoPreview: 47,
-            onPreviewRadius: r => preview.Add(r));
 
         cut.Find(".anchor-edit-auto").Click();
-        cut.FindAll(".anchor-edit-chips .map-btn")
-            .First(b => b.TextContent.Contains("75") && !b.ClassList.Contains("anchor-edit-auto"))
-            .Click();
+        NumericChip(cut, "75").Click();
+        cut.Find(".anchor-edit-set").Click();
+        cut.Find(".anchor-edit-move").Click();
 
-        await Assert.That(preview).IsEmpty();
+        await Assert.That(taps).IsEqualTo(0);
     }
 
     // ---- SetRadius mode: live Auto-preview tracking (boat drift) ----
@@ -389,11 +256,7 @@ public class AnchorEditPanelTests
     [Test]
     public async Task SetRadiusMode_AutoPreviewChange_RefiresPreview_WhenAutoIsPicked()
     {
-        // Boat drifts; parent recomputes AutoRadiusPreview() each
-        // tick. As long as Auto is the active pick, the panel must
-        // re-emit OnPreviewRadius with the new value so the on-map
-        // ring follows. This is the "Auto means whatever Auto says
-        // right now" contract.
+        // The on-map ring follows Auto as the boat drifts.
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
@@ -402,14 +265,11 @@ public class AnchorEditPanelTests
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<double>(this, r => preview.Add(r))));
 
-        // Initial render fires preview(30).
         await Assert.That(preview).IsEquivalentTo(new double[] { 30 });
 
-        // Boat drifts: parent passes new AutoPreviewRadius.
         cut.Render(p => p.Add(x => x.AutoPreviewRadius, 35));
         await Assert.That(preview).IsEquivalentTo(new double[] { 30, 35 });
 
-        // Drifts again.
         cut.Render(p => p.Add(x => x.AutoPreviewRadius, 40));
         await Assert.That(preview).IsEquivalentTo(new double[] { 30, 35, 40 });
     }
@@ -417,9 +277,6 @@ public class AnchorEditPanelTests
     [Test]
     public async Task SetRadiusMode_AutoPreviewChange_DoesNotFire_WhenNumericIsPicked()
     {
-        // Helm picked 75; AutoPreviewRadius then changes. The on-
-        // map ring should stay at 75 (the helm's pick), not jump
-        // to the new Auto value. Numeric pick is a sticky decision.
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
@@ -428,15 +285,12 @@ public class AnchorEditPanelTests
             .Add(x => x.OnPreviewRadius, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<double>(this, r => preview.Add(r))));
 
-        // Helm picks 75.
         cut.FindAll(".anchor-edit-chips .map-btn")
             .First(b => b.TextContent.Contains("75") && !b.ClassList.Contains("anchor-edit-auto"))
             .Click();
         await Assert.That(preview[^1]).IsEqualTo(75);
         int firesAfterPick = preview.Count;
 
-        // Boat drifts - AutoPreviewRadius bumps but should NOT
-        // re-fire because numeric is the pick.
         cut.Render(p => p.Add(x => x.AutoPreviewRadius, 35));
         cut.Render(p => p.Add(x => x.AutoPreviewRadius, 40));
 
@@ -446,10 +300,7 @@ public class AnchorEditPanelTests
     [Test]
     public async Task SetRadiusMode_SamePreviewValue_DoesNotDoubleFire()
     {
-        // OnParametersSet runs on every render; we must not fire
-        // the same preview value twice in a row (parent's render
-        // could trigger our re-render → loop). Pin: AutoPreviewRadius
-        // unchanged across re-render = no extra fire.
+        // Sending it again could loop with the parent's render.
         using var ctx = new Bunit.BunitContext();
         var preview = new List<double>();
         var cut = ctx.Render<AnchorEditPanel>(p => p
@@ -460,8 +311,6 @@ public class AnchorEditPanelTests
 
         await Assert.That(preview).IsEquivalentTo(new double[] { 30 });
 
-        // Same value pushed again - e.g., parent re-rendered for
-        // an unrelated reason.
         cut.Render(p => p.Add(x => x.SuggestionLabel, "5x 6m depth"));
 
         await Assert.That(preview).IsEquivalentTo(new double[] { 30 });
@@ -470,58 +319,28 @@ public class AnchorEditPanelTests
     // ---- SetRadius mode: chip face rendering ----
 
     [Test]
-    public async Task SetRadiusMode_AutoChip_RendersPlainAuto_WhenNoPreview()
+    public async Task SetRadiusMode_AutoChip_WithNoPreview_IsPlainAndItsTooltipGivesTheFormula()
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, autoPreview: null);
-
-        await Assert.That(cut.Find(".anchor-edit-auto").TextContent.Trim())
-            .IsEqualTo("Auto");
-    }
-
-    [Test]
-    public async Task SetRadiusMode_AutoChip_RendersPreviewedRadius_WhenSet()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, autoPreview: 47);
+        var cut = RenderSetRadius(ctx, initial: 30);
 
         var auto = cut.Find(".anchor-edit-auto");
-        await Assert.That(auto.TextContent).Contains("Auto:");
-        await Assert.That(auto.TextContent).Contains("47");
+        await Assert.That(auto.TextContent.Trim()).IsEqualTo("Auto");
+        await Assert.That(auto.GetAttribute("title"))
+            .IsEqualTo("Auto = swing + tide drop + 5 m margin (waiting for anchor pin / GPS)");
     }
 
     [Test]
-    public async Task SetRadiusMode_AutoChip_TooltipIncludesParentBreakdown()
+    public async Task SetRadiusMode_AutoChip_TooltipGivesTheRadiusAndItsBreakdown()
     {
-        // Pin the new tooltip shape: when the parent passes the live
-        // breakdown alongside the rounded preview, the chip's title
-        // surfaces both so a long-press reveals the formula -- helm
-        // can sanity-check "47 m = swing 38 + tide 4 + 5 margin"
-        // without opening Settings or scrolling the eyebrow text.
         using var ctx = new Bunit.BunitContext();
         var cut = RenderSetRadius(ctx,
             initial: 30,
             autoPreview: 47,
             autoBreakdown: "swing 38 m + tide drop 4 m + 5 m margin");
 
-        var title = cut.Find(".anchor-edit-auto").GetAttribute("title")!;
-        await Assert.That(title).Contains("47");
-        await Assert.That(title).Contains("swing 38 m");
-        await Assert.That(title).Contains("tide drop 4 m");
-        await Assert.That(title).Contains("5 m margin");
-    }
-
-    [Test]
-    public async Task SetRadiusMode_AutoChip_TooltipExplainsFormula_WhenNoPreview()
-    {
-        // No anchor pin / no GPS -> no preview -> chip face is plain
-        // "Auto" and the tooltip describes the formula in words so the
-        // helm understands what Auto would do once the inputs land.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, autoPreview: null, autoBreakdown: null);
-
-        var title = cut.Find(".anchor-edit-auto").GetAttribute("title")!;
-        await Assert.That(title).IsEqualTo("Auto = swing + tide drop + 5 m margin (waiting for anchor pin / GPS)");
+        await Assert.That(cut.Find(".anchor-edit-auto").GetAttribute("title"))
+            .IsEqualTo("Auto: 47 m = swing 38 m + tide drop 4 m + 5 m margin");
     }
 
     [Test]
@@ -530,6 +349,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         var cut = RenderSetRadius(ctx, initial: 30, autoPreview: 40);
 
+        await Assert.That(cut.Find(".anchor-edit-auto").TextContent).Contains("Auto:");
         await Assert.That(cut.Find(".anchor-edit-auto").TextContent).Contains("40");
 
         cut.Render(p => p.Add(x => x.AutoPreviewRadius, 55));
@@ -538,87 +358,36 @@ public class AnchorEditPanelTests
         await Assert.That(cut.Find(".anchor-edit-auto").TextContent).DoesNotContain("40");
     }
 
-    // ---- Mode switching ----
-
-    [Test]
-    public async Task ModeSwitch_DropToSetRadius_RendersChipRowAndSet()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<AnchorEditPanel>(p => p
-            .Add(x => x.Step, AnchorPanelStep.Drop)
-            .Add(x => x.InitialRadiusMeters, 30));
-
-        await Assert.That(cut.FindAll(".anchor-edit-chips").Count).IsEqualTo(0);
-
-        cut.Render(p => p
-            .Add(x => x.Step, AnchorPanelStep.Adjust));
-
-        await Assert.That(cut.FindAll(".anchor-edit-chips").Count).IsEqualTo(1);
-        await Assert.That(cut.FindAll(".anchor-edit-set").Count).IsEqualTo(1);
-        await Assert.That(cut.FindAll(".anchor-edit-drop").Count).IsEqualTo(0);
-    }
-
     // ---- Suggestion label ----
 
     [Test]
-    public async Task SuggestionLabel_RendersWhenProvided()
+    [Arguments("5x 6.0 m depth", new[] { "5x 6.0 m depth" })]
+    [Arguments("", new string[0])]
+    public async Task SuggestionLabel_IsShownUnlessEmpty(string label, string[] lines)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, suggestion: "5x 6.0 m depth");
-        await Assert.That(cut.FindAll(".anchor-edit-sub").Count).IsEqualTo(1);
-        await Assert.That(cut.Find(".anchor-edit-sub").TextContent).IsEqualTo("5x 6.0 m depth");
+        var cut = RenderSetRadius(ctx, initial: 30, suggestion: label);
+
+        await Assert.That(cut.FindAll(".anchor-edit-sub").Select(e => e.TextContent)).IsEquivalentTo(lines);
     }
 
-    [Test]
-    public async Task SuggestionLabel_Empty_HidesSubline()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, suggestion: "");
-        await Assert.That(cut.FindAll(".anchor-edit-sub").Count).IsEqualTo(0);
-    }
-
-    // ---- Auto-intent carry-forward (Adjust reopen) ----
+    // ---- Auto or a number ----
 
     [Test]
-    public async Task SetRadiusMode_Set_FromAuto_CommitPayloadCarriesFromAutoTrue()
+    [Arguments(null, 47, true)]
+    [Arguments("75", 75, false)]
+    public async Task SetRadiusMode_Set_SaysWhetherAutoWasThePick(string? tapped, double radius, bool fromAuto)
     {
-        // Set tap with Auto picked emits FromAuto=true so the parent
-        // can stash intent for the next Adjust open.
         using var ctx = new Bunit.BunitContext();
         var commits = new List<AnchorEditPanel.AnchorSetCommit>();
-        var cut = RenderSetRadius(ctx,
-            initial: null,
-            autoPreview: 47,
-            onSetCommit: c => commits.Add(c));
+        var cut = RenderSetRadius(ctx, initial: null, autoPreview: 47, onSetCommit: commits.Add);
 
+        if (tapped is not null) NumericChip(cut, tapped).Click();
         cut.Find(".anchor-edit-set").Click();
 
         await Assert.That(commits.Count).IsEqualTo(1);
-        await Assert.That(commits[0].RadiusMeters).IsEqualTo(47);
-        await Assert.That(commits[0].FromAuto).IsTrue();
-    }
-
-    [Test]
-    public async Task SetRadiusMode_Set_FromNumericChip_CommitPayloadCarriesFromAutoFalse()
-    {
-        // Set tap with a numeric chip picked emits FromAuto=false.
-        // The matching contract to the Auto case so the parent's
-        // intent tracker can't drift.
-        using var ctx = new Bunit.BunitContext();
-        var commits = new List<AnchorEditPanel.AnchorSetCommit>();
-        var cut = RenderSetRadius(ctx,
-            initial: null,
-            autoPreview: 47,
-            onSetCommit: c => commits.Add(c));
-
-        cut.FindAll(".anchor-edit-chips .map-btn")
-            .First(b => b.TextContent.Contains("75") && !b.ClassList.Contains("anchor-edit-auto"))
-            .Click();
-        cut.Find(".anchor-edit-set").Click();
-
-        await Assert.That(commits.Count).IsEqualTo(1);
-        await Assert.That(commits[0].RadiusMeters).IsEqualTo(75);
-        await Assert.That(commits[0].FromAuto).IsFalse();
+        await Assert.That(commits[0].RadiusMeters).IsEqualTo(radius);
+        await Assert.That(commits[0].FromAuto).IsEqualTo(fromAuto);
     }
 
     // ---- Move (manual reposition) ----
@@ -626,8 +395,6 @@ public class AnchorEditPanelTests
     [Test]
     public async Task SetRadiusMode_MoveButton_HiddenWhenCannotMove()
     {
-        // No on-map anchor to grab -> no Move affordance (a button
-        // that does nothing is worse than no button).
         using var ctx = new Bunit.BunitContext();
         var cut = RenderSetRadius(ctx, initial: 30, canMove: false);
 
@@ -674,21 +441,6 @@ public class AnchorEditPanelTests
 
         // Drag instruction replaces the suggestion sub-line while moving.
         await Assert.That(cut.FindAll(".anchor-edit-moving").Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task SetRadiusMode_MoveButton_Busy_DoesNotToggle()
-    {
-        // In-flight PUT: the in-handler Busy guard blocks a move
-        // toggle so it can't race the commit.
-        using var ctx = new Bunit.BunitContext();
-        var toggles = new List<bool>();
-        var cut = RenderSetRadius(ctx, initial: 30, canMove: true, busy: true,
-            onToggleMove: v => toggles.Add(v));
-
-        cut.Find(".anchor-edit-move").Click();
-
-        await Assert.That(toggles).IsEmpty();
     }
 
     // ---- Chain / rode length input ----
@@ -746,35 +498,11 @@ public class AnchorEditPanelTests
         await Assert.That(changes).IsEquivalentTo(new double[] { 0 });
     }
 
-    [Test]
-    public async Task SetRadiusMode_ChainInput_Busy_Disabled()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, busy: true);
-
-        await Assert.That(cut.Find(".anchor-edit-chain-input").HasAttribute("disabled")).IsTrue();
-    }
-
-    [Test]
-    public async Task DropMode_NoChainInput()
-    {
-        // Chain entry only makes sense once the radius decision is in
-        // play; Drop mode stays minimal.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderDrop(ctx);
-
-        await Assert.That(cut.FindAll(".anchor-edit-chain-input").Count).IsEqualTo(0);
-    }
-
     // ---- External InitialRadiusMeters changes (server delta echo) ----
 
     [Test]
     public async Task SetRadiusMode_InitialChange_ReSeedsActiveChip()
     {
-        // Helm picks via the Anchor button -> panel opens with the
-        // current MaxRadius as InitialRadiusMeters. After Set, the
-        // parent re-renders with a fresh InitialRadiusMeters from
-        // the server delta. The active chip should track that.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<AnchorEditPanel>(p => p
             .Add(x => x.Step, AnchorPanelStep.Adjust)
@@ -784,7 +512,6 @@ public class AnchorEditPanelTests
         await Assert.That(actives.Count).IsEqualTo(1);
         await Assert.That(actives[0].TextContent).Contains("30");
 
-        // Server delta arrives, parent passes the new radius down.
         cut.Render(p => p.Add(x => x.InitialRadiusMeters, 75));
 
         actives = cut.FindAll(".anchor-edit-chips .map-btn.active");

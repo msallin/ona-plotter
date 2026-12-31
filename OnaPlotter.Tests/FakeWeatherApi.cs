@@ -16,7 +16,7 @@ internal sealed class FakeWeatherApi : IWeatherApi
         (_, _) => ApiResult<IReadOnlyList<WeatherWarning>>.Ok([]);
 
     /// <summary>While set, a forecast waits for it.</summary>
-    public TaskCompletionSource? Pending { get; set; }
+    public HeldAnswers? Pending { get; set; }
 
     public int ProviderCalls { get; private set; }
     public List<(double Lat, double Lon, int Count)> ForecastCalls { get; } = [];
@@ -38,7 +38,7 @@ internal sealed class FakeWeatherApi : IWeatherApi
         double lat, double lon, int count, CancellationToken ct = default)
     {
         ForecastCalls.Add((lat, lon, count));
-        if (Pending is { } pending) await pending.Task;
+        if (Pending is { } pending) await pending.WaitAsync();
         return Forecast(lat, lon, count);
     }
 

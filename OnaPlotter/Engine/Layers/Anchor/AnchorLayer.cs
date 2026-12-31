@@ -209,7 +209,6 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
             _set = true;
             _radiusMeters = radiusMeters;
             _incomplete = incomplete;
-            _pinEdge = incomplete ? PinLook.Incomplete : PinLook.Fresh;
             Place(lat, lon);
             _placedLat = lat;
             _placedLon = lon;
@@ -260,7 +259,7 @@ public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnP
         if (!_set) return;
         _incomplete = incomplete;
         _previewing = false;
-        _pinEdge = incomplete ? PinLook.Incomplete : PinLook.Armed;
+        _pinEdge = PinLook.Armed;
         ArmedChanged();
         Measure();
         _host.RequestFrame();

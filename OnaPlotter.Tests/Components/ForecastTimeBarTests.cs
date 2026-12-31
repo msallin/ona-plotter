@@ -114,6 +114,14 @@ public class ForecastTimeBarTests
     }
 
     [Test]
+    public async Task An_Hour_Ahead_To_The_Minute_Is_Said_In_Hours()
+    {
+        var now = new DateTime(2026, 12, 26, 11, 0, 0, DateTimeKind.Utc);
+
+        await Assert.That(ForecastBarText.Time(now.AddHours(1), now, TimeZoneInfo.Utc)).IsEqualTo("Sat 12:00, +1 h");
+    }
+
+    [Test]
     public async Task It_Follows_The_Clock_And_Renders_With_Nothing_Else()
     {
         await using var rig = new Rig().On();
@@ -146,7 +154,7 @@ public class ForecastTimeBarTests
     public async Task It_Says_That_The_Wind_Is_On_Its_Way()
     {
         await using var rig = new Rig();
-        rig.Api.Pending = new TaskCompletionSource();
+        rig.Api.Pending = new HeldAnswers();
         rig.On();
         await Assert.That(rig.Bar.FindAll(".forecast-bar-loading").Count).IsEqualTo(1);
         rig.Api.Pending.SetResult();
@@ -194,6 +202,8 @@ public class ForecastTimeBarTests
     [Arguments(ForecastKind.Wind, ForecastState.Stale, 190, "Wind: 3 h old")]
     [Arguments(ForecastKind.Current, ForecastState.Stale, 25, "Current: 25 min old")]
     [Arguments(ForecastKind.Wind, ForecastState.Stale, 0, "Wind: no update")]
+    [Arguments(ForecastKind.Wind, ForecastState.Stale, 1, "Wind: 1 min old")]
+    [Arguments(ForecastKind.Wind, ForecastState.Stale, 60, "Wind: 1 h old")]
     [Arguments(ForecastKind.Wind, ForecastState.Incomplete, 0, "Wind: partial")]
     [Arguments(ForecastKind.Current, ForecastState.NotLoaded, 0, "Current: not loaded")]
     [Arguments(ForecastKind.Wind, ForecastState.NoForecast, 0, "Wind: no data")]

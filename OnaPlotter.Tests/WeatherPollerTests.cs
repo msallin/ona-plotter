@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Weather;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -226,6 +227,26 @@ public class WeatherPollerTests
             await rig.Tick();
         }
         await Assert.That(rig.Api.ProviderCalls).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ProbeBackoff_StartsOverAfterAnAnswer()
+    {
+        var rig = Create();
+        rig.Api.Providers = () => FakeWeatherApi.Fail<IReadOnlyList<WeatherProvider>>(503);
+        await rig.Tick();
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders();
+        rig.Advance(WeatherPoller.BackoffMin);
+        await rig.Tick();
+        rig.Api.Providers = () => FakeWeatherApi.Fail<IReadOnlyList<WeatherProvider>>(503);
+        rig.Advance(WeatherPoller.ProbeRetryUnavailable);
+        await rig.Tick();
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(3);
+
+        rig.Advance(WeatherPoller.BackoffMin);
+        await rig.Tick();
+
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(4);
     }
 
     [Test]
@@ -820,7 +841,188 @@ public class WeatherPollerTests
         await Assert.That(rig.Store.LastFailure).IsNull();
     }
 
+    // --- What a success or a reconnect forgets --------------------------
+
+    // 10 km north of (0, 8), to the last bit.
+    private const double TenKilometres = 0.08993216059187305;
+
+    [Test]
+    public async Task ABoatExactlyTenKilometresOn_HasMovedFarEnough()
+    {
+        var rig = Create(withPosition: false);
+        rig.Client.Data.ApplyPosition(0, Lon);
+        await rig.Tick();
+        await Assert.That(GeoMath.HaversineMeters(0, Lon, TenKilometres, Lon)).IsEqualTo(WeatherPoller.MoveRefetchMeters);
+
+        rig.Client.Data.ApplyPosition(TenKilometres, Lon);
+        rig.Advance(WeatherPoller.CheckInterval);
+        await rig.Tick();
+
+        await Assert.That((rig.Api.ForecastCalls.Count, rig.Api.WarningCalls.Count)).IsEqualTo((2, 2));
+    }
+
+    private static async Task<int> CallsAfter(Rig rig, TimeSpan span, Func<int> calls)
+    {
+        rig.Advance(span);
+        await rig.Tick();
+        return calls();
+    }
+
+    [Test]
+    [Arguments(true)]  // the next forecast after an answer
+    [Arguments(false)] // and after a reconnect
+    public async Task TheForecastsBackoff_StartsAgain(bool answered)
+    {
+        var rig = Create();
+        var good = rig.Api.Forecast;
+        rig.Api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(504);
+        await rig.Tick();
+        await CallsAfter(rig, WeatherPoller.BackoffMin, () => 0);
+        if (answered)
+        {
+            rig.Api.Forecast = good;
+            await CallsAfter(rig, 2 * WeatherPoller.BackoffMin, () => 0);
+            rig.Api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(504);
+            rig.Advance(PointForecastSource.MaxAge);
+        }
+        else rig.Client.Connect();
+        await rig.Tick();
+        int failed = rig.Api.ForecastCalls.Count;
+
+        await Assert.That(await CallsAfter(rig, WeatherPoller.BackoffMin, () => rig.Api.ForecastCalls.Count)).IsEqualTo(failed + 1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TheWarningsBackoff_StartsAgain(bool answered)
+    {
+        var rig = Create();
+        var good = rig.Api.Warnings;
+        ApiResult<IReadOnlyList<WeatherWarning>> Fails(double lat, double lon) =>
+            FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(504);
+        rig.Api.Warnings = Fails;
+        await rig.Tick();
+        await CallsAfter(rig, WeatherPoller.BackoffMin, () => 0);
+        if (answered)
+        {
+            rig.Api.Warnings = good;
+            await CallsAfter(rig, 2 * WeatherPoller.BackoffMin, () => 0);
+            rig.Api.Warnings = Fails;
+            rig.Advance(WeatherPoller.WarningsRefresh);
+        }
+        else rig.Client.Connect();
+        await rig.Tick();
+        int failed = rig.Api.WarningCalls.Count;
+
+        await Assert.That(await CallsAfter(rig, WeatherPoller.BackoffMin, () => rig.Api.WarningCalls.Count)).IsEqualTo(failed + 1);
+    }
+
+    [Test]
+    public async Task TheProbesBackoff_StartsAgain_AfterAReconnect()
+    {
+        var rig = Create();
+        rig.Api.Providers = () => FakeWeatherApi.Fail<IReadOnlyList<WeatherProvider>>(504);
+        await rig.Tick();
+        await CallsAfter(rig, WeatherPoller.BackoffMin, () => 0);
+        rig.Client.Connect();
+        await rig.Tick();
+        int failed = rig.Api.ProviderCalls;
+
+        await Assert.That(await CallsAfter(rig, WeatherPoller.BackoffMin, () => rig.Api.ProviderCalls)).IsEqualTo(failed + 1);
+    }
+
+    [Test]
+    public async Task OfTwoDefaultProviders_TheFirstCounts()
+    {
+        var rig = Create();
+        rig.Api.Providers = () => ApiResult<IReadOnlyList<WeatherProvider>>.Ok(
+            [new WeatherProvider("OpenWeather", true), new WeatherProvider("OpenMeteo", true)]);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Store.ProviderName).IsEqualTo("OpenWeather");
+    }
+
+    [Test]
+    [Arguments("OpenMeteo", 0)]   // the same one: its failing forecast still waits
+    [Arguments("OpenWeather", 1)] // another: asked at once
+    public async Task ALookForAnotherProvider_RetriesAtOnceOnlyForANewOne(string found, int asked)
+    {
+        var rig = CreateOpenMeteo();
+        await rig.Tick();
+        rig.Api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(504);
+        rig.Client.Data.ApplyPosition(Lat + 0.2, Lon);
+        // Fails at 9, 10 and 12 minutes: the next try is at 16.
+        foreach (int minutes in new[] { 9, 1, 2 }) await CallsAfter(rig, TimeSpan.FromMinutes(minutes), () => 0);
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders(found);
+        // The look for another provider is due at 15 minutes.
+        int before = rig.Api.ForecastCalls.Count;
+
+        int after = await CallsAfter(rig, TimeSpan.FromMinutes(3), () => rig.Api.ForecastCalls.Count);
+
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(2);
+        await Assert.That(after - before).IsEqualTo(asked);
+    }
+
+    [Test]
+    [Arguments(400, "No providers registered!")]
+    [Arguments(404, "Not Found")]
+    public async Task AFetchThatFindsNoProvider_IsNoFailureToShow(int status, string error)
+    {
+        var rig = Create();
+        rig.Api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(status, error);
+
+        await rig.Tick();
+
+        await Assert.That(rig.Store.LastFailure).IsNull();
+    }
+
+    [Test]
+    [Arguments(400, "No providers registered!")]
+    [Arguments(404, "Not Found")]
+    public async Task AProbeThatFindsNoProvider_WaitsTenMinutes(int status, string error)
+    {
+        var rig = Create();
+        rig.Api.Providers = () => FakeWeatherApi.Fail<IReadOnlyList<WeatherProvider>>(status, error);
+        await rig.Tick();
+
+        await Assert.That(await CallsAfter(rig, WeatherPoller.ProbeRetryUnavailable - WeatherPoller.CheckInterval,
+            () => rig.Api.ProviderCalls)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ADisposedPoller_TicksNoMore()
+    {
+        var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
+        var rig = Create(time: time);
+        rig.Api.Providers = () => FakeWeatherApi.OkProviders();
+        await rig.Poller.StartAsync(CancellationToken.None);
+        await time.WaitForTimersCreatedAsync(1);
+
+        rig.Poller.Dispose();
+        time.Advance(WeatherPoller.ProbeRetryUnavailable);
+
+        await Assert.That(rig.Api.ProviderCalls).IsEqualTo(1);
+    }
+
     // --- Route forecast -------------------------------------------------
+
+    [Test]
+    public async Task AnotherDefaultProvider_TheRouteIsForecastAnewAtOnce()
+    {
+        var (poller, api, _, route, _, client, time) = RouteRig();
+        await poller.TickAsync(CancellationToken.None);
+        api.Providers = () => FakeWeatherApi.OkProviders("OpenWeather");
+        api.Forecast = (_, _, _) => ApiResult<IReadOnlyList<WeatherPoint>>.Ok(
+            [.. Enumerable.Range(0, 48).Select(h => new WeatherPoint(TestClock.FixedUtcNow.AddHours(h), WindSpeedMs: 20))]);
+        client.Connect();
+        time.Advance(WeatherPoller.CheckInterval);
+
+        await poller.TickAsync(CancellationToken.None);
+
+        await Assert.That(route.Legs.All(l => l.Point!.WindSpeedMs == 20)).IsTrue();
+    }
 
     [Test]
     public async Task ActiveRoute_TheRouteForecastGetsItsTurn()

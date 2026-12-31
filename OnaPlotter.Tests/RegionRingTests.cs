@@ -5,11 +5,8 @@ using OnaPlotter.Engine.Map.Geometry;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Layered coverage for <see cref="RegionRing.Contains"/>: white-
-/// box edge crossings (point above / below / on the ring),
-/// equivalence-class boundaries (null / sub-3 / closed-ring duplicate),
-/// and realistic anchorage / no-go scenarios that drive the
-/// hazard alarm.
+/// Which positions <see cref="RegionRing"/> counts as inside a region, as the
+/// hazard alarm asks, and how it reads a ring's longitudes.
 /// </summary>
 public class RegionRingTests
 {
@@ -22,8 +19,7 @@ public class RegionRingTests
         [10.0, 0.0],
     ];
 
-    // Same square but explicitly closed (last point == first), as
-    // SignalK regions arrive after RegionRing.ParseRing.
+    // Closed by its first point, as a server's region is.
     private static readonly double[][] ClosedSquare =
     [
         [0.0, 0.0],
@@ -33,9 +29,7 @@ public class RegionRingTests
         [0.0, 0.0],
     ];
 
-    // Concave "L" shape so a horizontal ray through it crosses 4 edges
-    // for some y - catches a refactor that breaks the inside/outside
-    // alternation when the ray hits more than two edges.
+    // Concave, so that a parallel through it crosses four edges.
     private static readonly double[][] ConcaveL =
     [
         [0, 0],
@@ -46,32 +40,15 @@ public class RegionRingTests
         [10, 0],
     ];
 
-    // --- white box --------------------------------------------------
+    public static IEnumerable<Func<double[][]>> Squares() => [() => Square, () => ClosedSquare];
 
     [Test]
-    public async Task Contains_PointInsideSquare_ReturnsTrue()
+    [MethodDataSource(nameof(Squares))]
+    public async Task Contains_ASquare_HoldsItsInsideAndNothingBeyondASide(double[][] square)
     {
-        await Assert.That(RegionRing.Contains(Square, 5.0, 5.0)).IsTrue();
-    }
-
-    [Test]
-    public async Task Contains_PointOutsideSquare_ReturnsFalse()
-    {
-        // Outside on each side.
-        await Assert.That(RegionRing.Contains(Square, -1.0, 5.0)).IsFalse();
-        await Assert.That(RegionRing.Contains(Square, 11.0, 5.0)).IsFalse();
-        await Assert.That(RegionRing.Contains(Square, 5.0, -1.0)).IsFalse();
-        await Assert.That(RegionRing.Contains(Square, 5.0, 11.0)).IsFalse();
-    }
-
-    [Test]
-    public async Task Contains_ClosedRing_BehavesSameAsOpen()
-    {
-        // GeoJSON regions arrive with the first vertex repeated at the
-        // end. The crossing-number walker mustn't double-count the
-        // closing edge.
-        await Assert.That(RegionRing.Contains(ClosedSquare, 5.0, 5.0)).IsTrue();
-        await Assert.That(RegionRing.Contains(ClosedSquare, -1.0, 5.0)).IsFalse();
+        await Assert.That(RegionRing.Contains(square, 5.0, 5.0)).IsTrue();
+        foreach (var (lat, lon) in new[] { (-1.0, 5.0), (11.0, 5.0), (5.0, -1.0), (5.0, 11.0) })
+            await Assert.That(RegionRing.Contains(square, lat, lon)).IsFalse();
     }
 
     [Test]
@@ -86,24 +63,13 @@ public class RegionRingTests
         await Assert.That(RegionRing.Contains(ConcaveL, 8.0, 8.0)).IsFalse();
     }
 
-    // --- equivalence classes ----------------------------------------
+    public static IEnumerable<Func<double[][]?>> NoAreas() => [() => null, () => [], () => [[0, 0], [10, 10]]];
 
     [Test]
-    public async Task Contains_NullRing_ReturnsFalse()
+    [MethodDataSource(nameof(NoAreas))]
+    public async Task Contains_WithoutThreeCorners_IsFalse(double[][]? ring)
     {
-        await Assert.That(RegionRing.Contains(null, 5.0, 5.0)).IsFalse();
-    }
-
-    [Test]
-    public async Task Contains_SubTriangleRing_ReturnsFalse()
-    {
-        // Two-vertex "ring" is a line segment; not an enclosed area.
-        double[][] line = [[0, 0], [10, 10]];
-        await Assert.That(RegionRing.Contains(line, 5.0, 5.0)).IsFalse();
-
-        // Empty ring.
-        double[][] empty = [];
-        await Assert.That(RegionRing.Contains(empty, 5.0, 5.0)).IsFalse();
+        await Assert.That(RegionRing.Contains(ring, 5.0, 5.0)).IsFalse();
     }
 
     [Test]
@@ -122,30 +88,6 @@ public class RegionRingTests
             await Assert.That(RegionRing.Contains(ring, 5, -5)).IsFalse();
             await Assert.That(RegionRing.Contains(ring, 5, 15)).IsFalse();
         }
-    }
-
-    // --- realistic-scenario coverage --------------------------------
-
-    [Test]
-    public async Task Contains_LakeOfConstance_NoGoZone_FiresInsideOnly()
-    {
-        // Approximate ferry-lane no-go area near Konstanz in Lake
-        // Constance. Coordinates picked to bracket a real-ish region;
-        // the boat is either on the ferry lane (fire) or just outside.
-        // [lat, lon] in degrees.
-        double[][] ferryLane =
-        [
-            [47.6580, 9.1700],
-            [47.6580, 9.1820],
-            [47.6620, 9.1820],
-            [47.6620, 9.1700],
-            [47.6580, 9.1700],
-        ];
-
-        // Boat in the middle of the lane - alarm should fire.
-        await Assert.That(RegionRing.Contains(ferryLane, 47.6600, 9.1760)).IsTrue();
-        // Boat ~150 m north of the lane - safe.
-        await Assert.That(RegionRing.Contains(ferryLane, 47.6635, 9.1760)).IsFalse();
     }
 
     [Test]

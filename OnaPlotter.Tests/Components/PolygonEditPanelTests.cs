@@ -113,35 +113,24 @@ public class PolygonEditPanelTests
     }
 
     [Test]
-    public async Task IsHazard_Defaults_To_Unchecked()
-    {
-        // Existing decorative regions must NOT silently become hazards
-        // when the panel is mounted with default parameters. Pin so a
-        // future refactor that flips the [Parameter] default surfaces.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<PolygonEditPanel>();
-
-        var checkbox = cut.Find(".route-edit-hazard input[type=\"checkbox\"]");
-        await Assert.That(checkbox.HasAttribute("checked")).IsFalse();
-    }
-
-    [Test]
-    public async Task IsHazard_Renders_As_Checked_When_Parameter_Is_True()
+    [Arguments(null, false)] // a region is decorative until the helm says so
+    [Arguments(true, true)]
+    public async Task IsHazard_Ticks_The_Box(bool? isHazard, bool ticked)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<PolygonEditPanel>(p => p
-            .Add(x => x.IsHazard, true));
+        var cut = ctx.Render<PolygonEditPanel>(p =>
+        {
+            if (isHazard is { } value) p.Add(x => x.IsHazard, value);
+        });
 
         var checkbox = cut.Find(".route-edit-hazard input[type=\"checkbox\"]");
-        await Assert.That(checkbox.HasAttribute("checked")).IsTrue();
+        await Assert.That(checkbox.HasAttribute("checked")).IsEqualTo(ticked);
     }
 
     [Test]
     public async Task IsHazard_Toggle_Raises_IsHazardChanged_With_New_Value()
     {
-        // Bound via parent-owns-state pattern (see RouteEditPanel
-        // NameChanged): the panel doesn't mutate the [Parameter]
-        // directly, just bubbles the new bool. Pin both directions.
+        // The page owns the value.
         using var ctx = new Bunit.BunitContext();
         bool? captured = null;
         var cut = ctx.Render<PolygonEditPanel>(p => p

@@ -443,8 +443,11 @@ public class MapPageAnchorTests
         await Assert.That(HasPanel(page)).IsFalse();
         await Assert.That(page.Cut.Find(".map-container").GetAttribute("data-anchor-state")).IsEqualTo("incomplete");
         await Assert.That(page.Cut.Find(".ctrl-btn-warn").TextContent).Contains("Not armed");
+        // The chrome makes room for the panel, and takes it back.
+        await Assert.That(page.Chrome.BottomPanelOpen).IsFalse();
         await page.ClickElementAsync(".anchor-panel.anchor-incomplete");
         await Assert.That(HasPanel(page, "Set alarm radius")).IsTrue();
+        await Assert.That(page.Chrome.BottomPanelOpen).IsTrue();
     }
 
     [Test]

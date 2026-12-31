@@ -66,13 +66,11 @@ public class HudBoxesTests
         hud.Set([1000, 800, 0, 0, 320, 500]);
         hud.Set([1000, 800, 0, 0, 300, 500]);
         await Assert.That(hud.Covered).IsEqualTo(new FitInsets(320, 0, 0, 0));
-        await Assert.That(hud.CanSettle).IsTrue();
         hud.Settle();
         await Assert.That(hud.Covered).IsEqualTo(new FitInsets(300, 0, 0, 0));
 
         // A little more room elsewhere is not worth a move.
         hud.Set([1000, 800, 0, 0, 300, 200]);
-        await Assert.That(hud.CanSettle).IsFalse();
         hud.Settle();
         await Assert.That(hud.Covered).IsEqualTo(new FitInsets(300, 0, 0, 0));
     }

@@ -156,6 +156,75 @@ public class MapPageForecastTests
         await page.Until(() => Shown(page).Count > 8 && page.Cut.FindAll(".forecast-bar-problem").Count == 0);
     }
 
+    [Test]
+    public async Task A_Visit_Without_A_Link_Asks_The_Server_For_No_Forecast()
+    {
+        await using var page = await OpenAsync(on: true, render: false);
+        var server = page.Answer!;
+        int asked = 0;
+        page.Answer = request =>
+        {
+            var answer = server(request);
+            if (answer is not null) asked++;
+            return answer;
+        };
+        var engine = new TaskCompletionSource();
+        page.EngineGate = engine.Task;
+        await page.OpenAsync();
+        page.Signalk.MarkConnectionClosed();
+
+        engine.SetResult();
+        await page.ReadyAsync();
+
+        await page.Until(() => Bar(page) && page.Cut.FindAll(".forecast-bar-problem").Count == 1);
+        await Assert.That(asked).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task At_The_Start_Of_The_App_A_Link_That_Is_Not_Up_Yet_Is_No_Failure()
+    {
+        await using var page = await OpenAsync(on: true, availability: WeatherAvailability.Unknown, render: false);
+        page.Signalk.MarkConnectionClosed();
+
+        await page.RenderAsync();
+
+        await page.Until(() => Bar(page));
+        await Assert.That(page.Cut.FindAll(".forecast-bar-problem")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(".forecast-bar-loading").Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Chart_That_Cannot_Draw_The_Current_Says_So()
+    {
+        await using var page = await OpenWithCurrentsAsync(HttpStatusCode.OK);
+        page.Fail("Set");
+
+        await page.ToggleLayerAsync("Weather", "Tidal current", true);
+
+        await page.Until(() => page.Told.Any(t => t.Contains("Show the tidal current", StringComparison.Ordinal)));
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.OK)]       // the plugin answered, and was removed since
+    [Arguments(HttpStatusCode.NotFound)] // named once already
+    public async Task The_Plugin_Is_Not_Named_Again_After_The_Server_Has_Told(HttpStatusCode first)
+    {
+        await using var page = await OpenWithCurrentsAsync(first);
+        await page.ToggleLayerAsync("Weather", "Tidal current", true);
+        await page.Until(() => page.Cut.FindAll(".forecast-bar-loading").Count == 0);
+        await page.Cut.InvokeAsync(() => page.Time.Advance(TimeSpan.FromMinutes(1)));
+
+        AnswerCurrents(page, HttpStatusCode.NotFound);
+        await page.Cut.InvokeAsync(page.Signalk.RaiseConnectionChanged);
+        // Another hour than any held.
+        await page.Cut.InvokeAsync(() => page.Cut.Find(".forecast-bar input").Input("24"));
+        await page.Cut.InvokeAsync(() => page.Time.Advance(TimeSpan.FromMinutes(1)));
+        await page.Until(() => page.Cut.FindAll(".forecast-bar-problem").Count == 1
+            && page.Cut.FindAll(".forecast-bar-loading").Count == 0);
+
+        await Assert.That(page.Told.Count(t => t.Contains("signalk-tidal-currents", StringComparison.Ordinal))).IsEqualTo(0);
+    }
+
     // A server with the plugin, whose current is in the middle of what it is
     // asked for; or with the answer of one without.
     private static async Task<MapPageFixture> OpenWithCurrentsAsync(HttpStatusCode status, bool on = false)
@@ -206,6 +275,17 @@ public class MapPageForecastTests
 
         // That toast is gone by then, and no retry brings another.
         await page.Cut.InvokeAsync(() => page.Time.Advance(TimeSpan.FromMinutes(20)));
+        // Nor does a link that goes and comes.
+        foreach (bool up in new[] { false, true })
+        {
+            await page.Cut.InvokeAsync(() =>
+            {
+                if (up) page.Signalk.MarkConnectionOpened();
+                else page.Signalk.MarkConnectionClosed();
+                page.Signalk.RaiseConnectionChanged();
+            });
+        }
+        await page.Cut.InvokeAsync(() => page.Time.Advance(TimeSpan.FromMinutes(1)));
         await Assert.That(page.Told).IsEmpty();
     }
 

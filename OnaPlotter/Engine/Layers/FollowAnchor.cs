@@ -54,7 +54,7 @@ public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func
         ArgumentNullException.ThrowIfNull(boxes);
         _hud.Set(boxes);
         _settle ??= time.CreateTimer(static s => ((FollowAnchor)s!).OnHudSettled(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        _settle.Change(_hud.CanSettle ? HudSettles : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _settle.Change(HudSettles, Timeout.InfiniteTimeSpan);
         Place();
     }
 

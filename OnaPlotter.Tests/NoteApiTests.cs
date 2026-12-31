@@ -137,4 +137,16 @@ public class NoteApiTests
 
         await Assert.That((saved.Outcome, requests)).IsEqualTo((WriteOutcome.Refused, 0));
     }
+
+    [Test]
+    public async Task ANoteOffTheChart_IsNotWritten_AndTheHelmIsToldWhy()
+    {
+        int requests = 0;
+        var api = Api(ApiTestHelpers.JsonClient(_ => { requests++; return "{}"; }));
+
+        var saved = await api.CreateAsync(new("n1", "Fuel", "", 91, 8));
+
+        await Assert.That((saved.Outcome, saved.Error, requests))
+            .IsEqualTo((WriteOutcome.Refused, "its position is not on the chart", 0));
+    }
 }

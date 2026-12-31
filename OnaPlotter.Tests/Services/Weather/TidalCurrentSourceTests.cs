@@ -74,6 +74,27 @@ public class TidalCurrentSourceTests
     }
 
     [Test]
+    public async Task The_Newest_Frame_Wins_Over_One_Used_Since()
+    {
+        await _source.GetAsync(Box(), Noon);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        var newer = (await _source.GetAsync(Box(10.2, 11.2), Noon)).Value;
+        // Shows the older one, on a view only it serves.
+        await Assert.That(_source.GetHeld(View(9.8, 10.8), Noon, Day)).IsNotNull();
+
+        await Assert.That(_source.GetHeld(View(10.1, 11.1), Noon, Day)).IsSameReferenceAs(newer);
+    }
+
+    [Test]
+    public async Task Of_Two_Frames_Of_One_Instant_The_One_Held_Longer_Serves()
+    {
+        var first = (await _source.GetAsync(Box(), Noon)).Value;
+        await _source.GetAsync(Box(10.2, 11.2), Noon);
+
+        await Assert.That(_source.GetHeld(View(10.1, 11.1), Noon, Day)).IsSameReferenceAs(first);
+    }
+
+    [Test]
     public async Task The_Frames_Used_Last_Stay()
     {
         for (int hour = 0; hour < TidalCurrentSource.Capacity; hour++) await _source.GetAsync(Box(), Noon.AddHours(hour));
@@ -86,6 +107,30 @@ public class TidalCurrentSourceTests
 
         await Assert.That(_source.GetHeld(View(), Noon, Day)).IsNotNull();
         await Assert.That(_source.GetHeld(View(), Noon.AddHours(3), Day)).IsNull();
+    }
+
+    [Test]
+    public async Task Each_Side_Of_The_Antimeridian_Brings_What_Lies_In_It_Edges_And_All()
+    {
+        static TidalCurrent At(double lon) => new(-17, lon, 1, 1);
+        _api.Grid = (area, _) => area.West > 0
+            ? FakeCurrentsApi.Ok(At(179.5), At(180), At(-179.5))
+            : FakeCurrentsApi.Ok(At(-179), At(179.5));
+
+        var frame = (await _source.GetAsync(new CurrentBox(-18, -16, 179, 2, 600), Noon)).Value!;
+
+        await Assert.That(frame.Currents.Select(c => c.Lon)).IsEquivalentTo([179.5, 180, -179]);
+    }
+
+    [Test]
+    public async Task One_Area_Keeps_All_The_Server_Says_Of_It()
+    {
+        // A grid goes on for a node around what was asked for.
+        _api.Grid = (_, _) => FakeCurrentsApi.Ok(new TidalCurrent(54.3, 9, 1, 1));
+
+        var frame = (await _source.GetAsync(Box(), Noon)).Value!;
+
+        await Assert.That(frame.Currents.Count).IsEqualTo(1);
     }
 
     [Test]

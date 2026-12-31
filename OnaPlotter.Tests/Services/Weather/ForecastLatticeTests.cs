@@ -1,5 +1,6 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Services.Weather;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Services.Weather;
 
@@ -59,6 +60,35 @@ public class ForecastLatticeTests
         await Assert.That(Points(new GeoBounds(-45.0, -34.0, -42.800000000000004, -33.800000000000004)).Count)
             .IsBetween(8, ForecastLattice.MaxPoints);
 
+    // The step is 0.1 degrees times the power of two, the finest that can be
+    // sure of staying within the most points. Each view is at a limit of that.
+    [Test]
+    [Arguments(-0.25, 0.25, 10, 13, 1)]     // just as many as allowed
+    [Arguments(-4, 4, 10, 58, 5)]
+    [Arguments(-4, 4, 179, 227, 6)]         // the lattice starts again: one column more
+    [Arguments(-1.6, 1.6, 179, 203, 4)]     // but not at a step that divides the globe
+    [Arguments(-0.25, 0.25, 179, 182, 1)]
+    [Arguments(-40, 40, 179, 180, 5)]       // ending at the antimeridian is not crossing it
+    [Arguments(-0.25, 0.25, 10, 100, 5)]    // and no row more
+    public async Task The_Step_Is_The_Finest_That_Fits(double south, double north, double west, double east, int rung)
+    {
+        var points = Points(new GeoBounds(south, west, north, east));
+
+        var steps = new[] { points.Select(p => p.Lat), points.Select(p => p.Lon) }
+            .Select(axis => axis.Distinct().Order().ToList())
+            .SelectMany(sorted => sorted.Zip(sorted.Skip(1), (a, b) => b - a));
+        await Assert.That(steps.Min()).IsEqualTo(ForecastLattice.CellDegrees * Math.Pow(2, rung)).Within(1e-9);
+    }
+
+    [Test]
+    public async Task A_View_Has_The_Points_On_All_Its_Edges()
+    {
+        var points = Points(new GeoBounds(0, 0, 1.6, 6.4));
+
+        await Assert.That((points.Min(p => p.Lat), points.Max(p => p.Lat))).IsEqualTo((0d, 1.6));
+        await Assert.That((points.Min(p => p.Lon), points.Max(p => p.Lon))).IsEqualTo((0d, 6.4));
+    }
+
     [Test]
     public async Task A_View_That_Ends_At_The_Antimeridian_Has_That_Edge_Too()
     {
@@ -67,6 +97,49 @@ public class ForecastLatticeTests
         await Assert.That(points.Count(p => p.Lon == -180)).IsEqualTo(points.Count(p => p.Lon == 176.8));
         await Assert.That(points.Any(p => p.Lon >= 180)).IsFalse();
     }
+
+    [Test]
+    public async Task A_Fill_Replaces_What_The_List_Held()
+    {
+        List<LatticePoint> into = [new(1, 2, 3)];
+
+        ForecastLattice.Fill(Around(54.3, 10.1, 0.5, 1.2), into);
+
+        await Assert.That(into).IsEquivalentTo(Points(Around(54.3, 10.1, 0.5, 1.2)));
+    }
+
+    [Test]
+    [Arguments(60, 10)]
+    [Arguments(60, 180)]
+    public async Task The_Nearest_On_The_Ground_Come_First(double lat, double lon)
+    {
+        var metres = Points(Around(lat, lon, 2, 4)).Select(p => GeoMath.HaversineMeters(lat, lon, p.Lat, p.Lon)).ToList();
+
+        // The order is taken on a flat chart: a little off the ground's.
+        await Assert.That(metres.Zip(metres.Skip(1)).All(p => p.First <= p.Second * 1.05)).IsTrue();
+    }
+
+    [Test]
+    [Arguments(54, 10, true)]
+    [Arguments(55, 12, true)]
+    [Arguments(54.5, 11, true)]
+    [Arguments(53.9, 11, false)]
+    [Arguments(55.1, 11, false)]
+    [Arguments(54.5, 9.9, false)]
+    [Arguments(54.5, 12.1, false)]
+    public async Task A_Span_Holds_What_Lies_In_It_And_On_Its_Edges(double lat, double lon, bool holds) =>
+        await Assert.That(ViewSpan.Of(new GeoBounds(54, 10, 55, 12))!.Value.Contains(lat, lon)).IsEqualTo(holds);
+
+    [Test]
+    public async Task A_View_Of_No_Width_Is_No_Span() =>
+        await Assert.That(ViewSpan.Of(new GeoBounds(54, 10, 55, 10))).IsNull();
+
+    [Test]
+    [Arguments(-179, true)]
+    [Arguments(179.5, true)]
+    [Arguments(-177, false)]
+    public async Task A_Span_Over_The_Antimeridian_Holds_Both_Sides(double lon, bool holds) =>
+        await Assert.That(ViewSpan.Of(new GeoBounds(0, 179, 1, 182))!.Value.Contains(0.5, lon)).IsEqualTo(holds);
 
     [Test]
     public async Task A_Pan_Moves_No_Point()

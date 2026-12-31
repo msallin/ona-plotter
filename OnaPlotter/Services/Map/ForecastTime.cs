@@ -53,7 +53,6 @@ public sealed class ForecastTime : IDisposable
         DateTime? chosen = step == 0 ? null : ThisHour.AddHours(step);
         if (chosen == ChosenUtc) return;
         _chosen = chosen;
-        Schedule();
         Changed?.Invoke();
     }
 
@@ -74,11 +73,7 @@ public sealed class ForecastTime : IDisposable
         Changed?.Invoke();
     }
 
-    public void Dispose()
-    {
-        _running = false;
-        _timer.Dispose();
-    }
+    public void Dispose() => _timer.Dispose();
 
     private DateTime NowUtc => _time.GetUtcNow().UtcDateTime;
 

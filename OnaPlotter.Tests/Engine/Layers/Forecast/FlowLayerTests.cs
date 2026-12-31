@@ -103,6 +103,7 @@ public class FlowLayerTests
         await Assert.That(rig.Shape()).IsEqualTo(SpriteShape.WindBarb0);
         // The ring is centred on the position.
         var q = rig.Quad(rig.Wind.Batch);
+        await Assert.That(rig.SpriteSpecOf(q)[1]).IsEqualTo(40);
         await Assert.That(q[QuadRecord.OffsetY]).IsEqualTo(-q[QuadRecord.OffsetH] / 2);
     }
 
@@ -121,6 +122,13 @@ public class FlowLayerTests
         rig.Wind.Set(symbols);
         rig.Bridge.Settle();
         await Assert.That((rig.Shape(0), rig.Shape(1))).IsEqualTo((SpriteShape.WindBarb0 + 2, SpriteShape.WindBarb0 + 6));
+
+        // The same barb somewhere else.
+        symbols[1] = symbols[1] with { Lon = Lon + 0.1 };
+        rig.Wind.Set(symbols);
+        rig.Bridge.Settle();
+        await IsAt(rig.QuadAt(rig.Wind.Batch, 1), rig.Camera.WorldToScreen(Projection.ToWorld(Lat + 0.1, Lon + 0.1)));
+        symbols[1] = symbols[1] with { Lon = Lon };
 
         symbols.RemoveAt(0);
         rig.Wind.Set(symbols);
@@ -185,6 +193,19 @@ public class FlowLayerTests
         Look(0.56);
         await Assert.That(At().First - after.First).IsEqualTo(-0.01 * world).Within(0.1);
 
+        // A screen's worth of barbs follows a pan that changes no copy.
+        rig.Show([.. Enumerable.Range(0, 16).Select(i => new FlowSymbol(i, 0, Ms(10), 1))]);
+        double first = rig.QuadAt(rig.Wind.Batch).X;
+        Look(0.561);
+        await Assert.That(rig.QuadAt(rig.Wind.Batch).X - first).IsEqualTo(-0.001 * world).Within(0.1);
+        Look(0.56);
+
+        // A lone barb changes its copy just the same.
+        rig.Show(new FlowSymbol(0, -180, Ms(10), 1));
+        double one = rig.QuadAt(rig.Wind.Batch).X;
+        Look(0.45);
+        await Assert.That(rig.QuadAt(rig.Wind.Batch).X - one).IsEqualTo(-0.89 * world).Within(0.1);
+
         void Look(double x)
         {
             rig.Host.MoveCamera(static (camera, to) => camera.JumpTo(new WorldPoint(to, 0.5), 1), x);
@@ -244,6 +265,22 @@ public class FlowLayerTests
         rig.Bridge.Settle();
 
         await Assert.That(rig.SpriteSpecOf(rig.Quad(rig.Wind.Batch))[3]).IsEqualTo(day);
+    }
+
+    [Test]
+    public async Task A_Barb_That_Comes_Back_After_A_Change_Of_Theme_Is_In_The_New_Colours()
+    {
+        var rig = new Rig();
+        rig.Show(new FlowSymbol(Lat, Lon, Ms(10), 1));
+        rig.Wind.Clear();
+        var night = new Rgba(255, 154, 122, 255);
+        rig.Bridge.Colors[WindBarbs.Look.InkToken] = night.Packed;
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Settle();
+
+        rig.Show(new FlowSymbol(Lat, Lon, Ms(10), 1));
+
+        await Assert.That(rig.SpriteSpecOf(rig.Quad(rig.Wind.Batch))[3]).IsEqualTo((double)night.Packed);
     }
 
     [Test]

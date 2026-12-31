@@ -112,6 +112,37 @@ public class PointForecastCacheTests
     }
 
     [Test]
+    public async Task Put_AgainForACell_CountsItAsTheLatestUsed()
+    {
+        var (cache, time) = Create();
+        void Put(int cell) => cache.Put(cell, 0, new HeldForecast(Points, time.GetUtcNow().UtcDateTime, 36), cache.Generation);
+        bool Holds(int cell) => cache.TryGet(cell, 0, 1, TimeSpan.MaxValue, out _);
+
+        Put(0);
+        Put(1);
+        Put(0);
+        for (int cell = 2; cell <= PointForecastCache.Capacity; cell++) Put(cell);
+
+        await Assert.That((Holds(0), Holds(1))).IsEqualTo((true, false));
+    }
+
+    [Test]
+    public async Task Clear_ForgetsTheOrderOfUseToo()
+    {
+        var (cache, time) = Create();
+        void Put(int cell) => cache.Put(cell, 0, new HeldForecast(Points, time.GetUtcNow().UtcDateTime, 36), cache.Generation);
+        bool Holds(int cell) => cache.TryGet(cell, 0, 1, TimeSpan.MaxValue, out _);
+        for (int cell = 0; cell < PointForecastCache.Capacity; cell++) Put(cell);
+        cache.Clear();
+
+        Put(1);
+        Put(0);
+        for (int cell = 2; cell <= PointForecastCache.Capacity; cell++) Put(cell);
+
+        await Assert.That((Holds(0), Holds(1))).IsEqualTo((true, false));
+    }
+
+    [Test]
     public async Task Clear_DropsEveryCell()
     {
         var (cache, _) = Create();

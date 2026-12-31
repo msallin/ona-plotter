@@ -3,7 +3,7 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins when the Map page reopens the Set-radius panel for an anchor
+/// When the Map page reopens the Set-radius panel for an anchor
 /// dropped without an alarm radius: once per sighting, never fighting a
 /// helm who closed it, and waiting out other edit panels.
 /// </summary>
@@ -29,17 +29,12 @@ public class AnchorPanelReopenPolicyTests
     }
 
     [Test]
-    public async Task Not_Incomplete_Never_Opens()
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task Without_A_Pin_Lacking_A_Radius_It_Never_Opens(bool incomplete, bool pin)
     {
         var p = new AnchorPanelReopenPolicy();
-        await Assert.That(Tick(p, incomplete: false)).IsFalse();
-    }
-
-    [Test]
-    public async Task Without_A_Pin_It_Never_Opens()
-    {
-        var p = new AnchorPanelReopenPolicy();
-        await Assert.That(p.ShouldReopen(true, null, false, false, false)).IsFalse();
+        await Assert.That(p.ShouldReopen(incomplete, pin ? (Lat, Lon) : null, false, false, false)).IsFalse();
     }
 
     [Test]
@@ -75,9 +70,7 @@ public class AnchorPanelReopenPolicyTests
     [Test]
     public async Task Dismissed_Same_Pin_Stays_Closed()
     {
-        // Helm closed the panel; leaving and coming back to the Map page
-        // is a new page instance, but within this page a radius set and
-        // cleared again at the same pin must not reopen.
+        // Also when its radius is set and cleared again.
         var p = new AnchorPanelReopenPolicy();
         await Assert.That(Tick(p)).IsTrue();
         p.MarkDismissed(Lat, Lon);

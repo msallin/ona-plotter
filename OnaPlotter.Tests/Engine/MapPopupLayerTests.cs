@@ -516,6 +516,14 @@ public class MapPopupLayerTests
         await rig.Calls();
         await Assert.That(rig.Page.Shown).Contains((id, (MapAnchored)(expected with { Description = "Moved buoy" })));
 
+        // A tap on the pin again closes it.
+        rig.Tap(pin);
+        await rig.Calls();
+        await Assert.That(rig.Page.Hidden).Contains(id);
+        rig.Tap(pin);
+        await rig.Calls();
+        id = rig.Page.Last.Id;
+
         rig.Notes.RemoveNoteMarker("n1");
         rig.Run();
         await rig.Calls();
@@ -602,6 +610,13 @@ public class MapPopupLayerTests
                 rig.Camera.ViewportWidth, rig.Camera.ViewportHeight, new HudBands()));
         }
 
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.004));
+        await PointsAt(Lat + 0.002, Lon + 0.004);
+        // Unlike a marker's, it stays on a second tap on the very spot.
+        int open = page.Last.Id;
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.004));
+        await layer.CallsRun;
+        await Assert.That((page.Last.Id, page.Hidden.Count)).IsEqualTo((open, 0));
         rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.004));
         await PointsAt(Lat + 0.002, Lon + 0.004);
         rig.Notes.FocusRegion("r1", default);

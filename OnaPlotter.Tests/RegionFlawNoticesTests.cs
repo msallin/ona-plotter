@@ -96,6 +96,10 @@ public class RegionFlawNoticesTests
         await Serve(Without("[0]", "[0]"));
         await Assert.That(_toasts.Active.Count).IsEqualTo(1);
         Tap();
+        // One of them read again, a new one lost in its place.
+        await Serve(Without("[0]", "[7]"));
+        await Assert.That(_toasts.Active.Count).IsEqualTo(1);
+        Tap();
         await Serve(Missing());
         await Assert.That(_toasts.Active.Count).IsEqualTo(1);
     }
@@ -108,6 +112,9 @@ public class RegionFlawNoticesTests
         await Serve([.. Enumerable.Range(1, 7).Select(i => Missing($"H{i}", id: $"h{i}"))]);
 
         await Assert.That(_toasts.Active.Single().Message).EndsWith(": H7, H6, H5, H4, H3 and 2 more, marked in the regions list");
+        await Serve([.. Enumerable.Range(1, 5).Select(i => Missing($"H{i}", id: $"h{i}"))]);
+        await Assert.That(_toasts.Active.Single().Message).EndsWith(": H5, H4, H3, H2, H1");
+        await Serve([.. Enumerable.Range(1, 7).Select(i => Missing($"H{i}", id: $"h{i}"))]);
         Tap();
         await Serve(Missing("H1", id: "h1"), Missing("H8", id: "h8"));
         await Assert.That(_toasts.Active.Single().Message).Contains("The hazard area H8");
@@ -162,6 +169,17 @@ public class RegionFlawNoticesTests
         _server.LoadHook = null;
         await _store.RefreshAllAsync();
         await Assert.That(_toasts.Active.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AListThatHadFailedBeforeTheNoticesStarted_IsTold()
+    {
+        _server.LoadHook = () => throw new HttpRequestException("down");
+        await _store.RefreshAllAsync();
+
+        using var notices = Start();
+
+        await Assert.That(_toasts.Active.Single().Message).IsEqualTo(RegionFlawNotices.NeverRead);
     }
 
     [Test]

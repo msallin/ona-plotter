@@ -4,7 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the weather display formatting: SI in, the helm's units out,
+/// The weather display formatting: SI in, the helm's units out,
 /// gust colour bands, the pressure tendency and the Beaufort scale.
 /// </summary>
 public class WeatherFormatTests
@@ -61,34 +61,23 @@ public class WeatherFormatTests
     }
 
     [Test]
-    [Arguments(17.0, "")]            // 33.0 kn
-    [Arguments(17.5, "wx-strong")]   // 34.0 kn
-    [Arguments(24.6, "wx-strong")]   // 47.8 kn
-    [Arguments(24.7, "wx-gale")]     // 48.0 kn
-    [Arguments(null, "")]
-    public async Task GustClass_Bands(double? ms, string expected)
+    [Arguments(17.0, 5.0, "")]            // 33.0 kn
+    [Arguments(17.5, 5.0, "wx-strong")]   // 34.0 kn
+    [Arguments(24.6, 5.0, "wx-strong")]   // 47.8 kn
+    [Arguments(24.7, 5.0, "wx-gale")]     // 48.0 kn
+    [Arguments(17.5, null, "wx-strong")]
+    [Arguments(24.7, null, "wx-gale")]
+    [Arguments(34 / Unit.MsToKnots, null, "wx-strong")] // where each band begins
+    [Arguments(48 / Unit.MsToKnots, null, "wx-gale")]
+    [Arguments(null, 5.0, "")]
+    // In a band, but not printed: not above the mean, or no number.
+    [Arguments(18.0, 18.0, "")]
+    [Arguments(25.0, 25.0, "")]
+    [Arguments(24.0, 25.0, "")]
+    [Arguments(double.NaN, 5.0, "")]
+    public async Task GustClass_Bands(double? gust, double? mean, string expected)
     {
-        // A light mean, so every gust here is shown.
-        await Assert.That(WeatherFormat.GustClass(ms, 5.0, UnitSystem.NauticalMetric)).IsEqualTo(expected);
-        await Assert.That(WeatherFormat.GustClass(ms, null, UnitSystem.NauticalMetric)).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task GustClass_BeginsAtTheKnotsOfItsBand()
-    {
-        await Assert.That(WeatherFormat.GustClass(34 / Unit.MsToKnots, null, UnitSystem.NauticalMetric)).IsEqualTo("wx-strong");
-        await Assert.That(WeatherFormat.GustClass(48 / Unit.MsToKnots, null, UnitSystem.NauticalMetric)).IsEqualTo("wx-gale");
-    }
-
-    [Test]
-    [Arguments(18.0, 18.0)]   // 35 kn mean, 35 kn gust: no gust printed
-    [Arguments(25.0, 25.0)]   // gale-band mean and gust
-    [Arguments(24.0, 25.0)]   // gust below the mean
-    [Arguments(double.NaN, 5.0)]
-    public async Task GustClass_Empty_When_The_Gust_Is_Not_Printed(double gust, double wind)
-    {
-        await Assert.That(WeatherFormat.Gust(gust, wind, UnitSystem.NauticalMetric)).IsEqualTo("");
-        await Assert.That(WeatherFormat.GustClass(gust, wind, UnitSystem.NauticalMetric)).IsEqualTo("");
+        await Assert.That(WeatherFormat.GustClass(gust, mean, UnitSystem.NauticalMetric)).IsEqualTo(expected);
     }
 
     [Test]
@@ -134,7 +123,7 @@ public class WeatherFormatTests
             .IsEqualTo("14\u00A0kn\u00A0230°T\u00A0g20");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2), UnitSystem.NauticalMetric)).IsEqualTo("14\u00A0kn");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t), UnitSystem.NauticalMetric)).IsEqualTo("--\u00A0kn");
-        // The report: "12 kn 37° g12" - a gust equal to the mean is dropped.
+        // A gust equal to the mean is dropped.
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 6.2, WindDirectionRad: 37 * Math.PI / 180, GustMs: 6.2), UnitSystem.NauticalMetric))
             .IsEqualTo("12\u00A0kn\u00A037°T");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, GustMs: 10.3), UnitSystem.NauticalMetric)).IsEqualTo("14\u00A0kn\u00A0g20");

@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -117,6 +118,21 @@ public class RegionEditTests
     }
 
     // --- What ending an edit loses ------------------------------------
+
+    [Test]
+    public async Task ARegionWithoutNameOrDescription_OpensWithEmptyOnes()
+    {
+        double[][] ring = [[47, 8], [47, 9], [48, 9], [47, 8]];
+
+        var edit = new RegionEditSession(new SignalkRegion { Id = "g1", OuterRings = [ring] });
+
+        await Assert.That(edit.Description).IsEqualTo("");
+        await Assert.That(edit.IsUnsaved("", false, edit.OpenedOutline)).IsFalse();
+    }
+
+    [Test]
+    public async Task TheHelmIsOfferedSizesUpToTwoMiles()
+        => await Assert.That(RegionDraft.RadiusPresets).IsEquivalentTo(new double[] { 100, 250, 500, 1852, 3704 });
 
     [Test]
     public async Task ANewRegion_IsUnsaved_FromItsFirstVertexOn()

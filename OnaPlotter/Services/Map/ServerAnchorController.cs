@@ -144,7 +144,6 @@ public sealed class ServerAnchorController
             _map.Layers.Anchor.ClearAnchor();
             _serverAnchorDrawn = false;
             _isDrawnAnchorGone = false;
-            _incompletePushed = false;
         }
 
         if (data.AnchorActive)
@@ -219,11 +218,6 @@ public sealed class ServerAnchorController
 
             if (showPreview && _previewRadius is double preview)
                 _map.Layers.Anchor.UpdateAnchorRadius(preview);
-        }
-        else
-        {
-            // Nothing drawn and nothing to draw: the redraw is moot.
-            _redraw = false;
         }
     }
 }

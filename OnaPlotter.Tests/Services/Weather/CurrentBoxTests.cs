@@ -28,6 +28,15 @@ public class CurrentBoxTests
         await Assert.That(Box(View).Serves(Span(Moved(dLat, dLon)))).IsEqualTo(serves);
 
     [Test]
+    [Arguments(54, 55, 10, 13, true)]      // flush with its edges, three tenths of its width
+    [Arguments(54, 55, 17, 20, true)]
+    [Arguments(54, 55.1, 10, 13, false)]
+    [Arguments(53.9, 55, 10, 13, false)]
+    [Arguments(54, 55, 10, 12.9, false)]
+    public async Task It_Serves_A_View_Up_To_Its_Edges(double south, double north, double west, double east, bool serves) =>
+        await Assert.That(new CurrentBox(54, 55, 10, 10, 600).Serves(Span(new GeoBounds(south, west, north, east)))).IsEqualTo(serves);
+
+    [Test]
     [Arguments(1.4, true)]
     [Arguments(1.6, false)]
     [Arguments(0.5, true)]
@@ -36,6 +45,16 @@ public class CurrentBoxTests
     {
         double h = 0.3 * size, w = 0.6 * size;
         await Assert.That(Box(View).Serves(Span(new GeoBounds(54.3 - h, 10.1 - w, 54.3 + h, 10.1 + w)))).IsEqualTo(serves);
+    }
+
+    [Test]
+    public async Task A_Box_That_Ends_On_The_Antimeridian_Is_Not_Cut_However_Narrow()
+    {
+        const double width = 1.0 / (1 << 20); // under the narrowest part worth asking for
+
+        var parts = new CurrentBox(54, 55, 180 - width, width, 50).Parts();
+
+        await Assert.That(parts.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -79,6 +98,23 @@ public class CurrentBoxTests
         var parts = new CurrentBox(-18, -16, 179, 1.000001, 10).Parts();
 
         await Assert.That(parts.Select(p => (p.Area.West, p.Area.East))).IsEquivalentTo([(179d, 180d)]);
+    }
+
+    [Test]
+    public async Task A_Narrow_Box_Has_Surroundings_Of_Half_A_Degree_On_Each_Side()
+    {
+        var around = new CurrentBox(54, 54.25, 10, 0.5, 600).Surroundings()!.Value;
+
+        await Assert.That(around).IsEqualTo(new CurrentBox(53.5, 54.75, 9.5, 1.5, CurrentBox.FewestPoints));
+        await Assert.That(new CurrentBox(54, 54.25, 10, 1, 600).Surroundings()).IsNull();
+    }
+
+    [Test]
+    public async Task A_View_Whose_Margins_Just_Close_The_Circle_Is_Asked_For_As_The_World()
+    {
+        var box = Box(new GeoBounds(-10, 10, 10, 250), 1);
+
+        await Assert.That(box.Parts().Select(p => (p.Area.West, p.Area.East))).IsEquivalentTo([(-180d, 180d)]);
     }
 
     [Test]

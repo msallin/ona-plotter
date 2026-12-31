@@ -204,6 +204,19 @@ public class ForecastOverlaysTests
     // --- What is asked for ----------------------------------------------------------------------
 
     [Test]
+    public async Task A_Forecast_That_Is_Off_Asks_Nothing_Also_When_The_Link_Comes_Back()
+    {
+        var rig = new Rig();
+        rig.Overlays.SetView(View, Zoom);
+
+        rig.Overlays.SetConnected(false);
+        rig.Overlays.SetConnected(true);
+        rig.Clock.Advance(TimeSpan.FromMinutes(20));
+
+        await Assert.That((rig.Asked, rig.Layer.Sets)).IsEqualTo((0, 0));
+    }
+
+    [Test]
     public async Task A_Pan_Asks_For_The_New_Places_Only()
     {
         var rig = new Rig().On();
@@ -219,7 +232,7 @@ public class ForecastOverlaysTests
     public async Task A_Few_At_A_Time_The_Middle_First_And_Another_View_Goes_First()
     {
         var rig = new Rig();
-        var answer = rig.Api.Pending = new TaskCompletionSource();
+        var answer = rig.Api.Pending = new HeldAnswers();
         rig.On();
         await Assert.That(rig.Asked).IsEqualTo(WindOverlayController.MaxInFlight);
         await Assert.That(rig.Api.ForecastCalls.All(c => Math.Abs(c.Lat - 54.3) < 0.15 && Math.Abs(c.Lon - 10.1) < 0.25)).IsTrue();
@@ -243,7 +256,7 @@ public class ForecastOverlaysTests
     {
         var rig = new Rig().On();
         int asked = rig.Asked, shown = rig.Layer.Shown.Length;
-        var answer = rig.Api.Pending = new TaskCompletionSource();
+        var answer = rig.Api.Pending = new HeldAnswers();
 
         rig.Clock.Advance(Refresh);
 
@@ -275,7 +288,7 @@ public class ForecastOverlaysTests
     public async Task Answers_That_Come_While_The_Page_Is_Hidden_Ask_For_Nothing_More()
     {
         var rig = new Rig();
-        var answer = rig.Api.Pending = new TaskCompletionSource();
+        var answer = rig.Api.Pending = new HeldAnswers();
         rig.On();
 
         rig.Page.OnHidden!(true);
@@ -286,10 +299,46 @@ public class ForecastOverlaysTests
     }
 
     [Test]
+    public async Task The_Hour_Chosen_Stays_For_A_Second_Forecast_And_Goes_With_The_Last()
+    {
+        var rig = new Rig().On();
+        rig.Overlays.Time.Choose(3);
+
+        rig.Overlays.SetCurrent(true);
+        await Assert.That(rig.Overlays.Time.Step).IsEqualTo(3);
+
+        rig.Overlays.SetCurrent(false);
+        rig.Overlays.SetWind(false);
+        rig.Overlays.SetWind(true);
+        await Assert.That(rig.Overlays.Time.Step).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task The_Clock_Moves_The_Time_Only_While_A_Forecast_Is_On_And_Seen()
+    {
+        var rig = new Rig();
+        int changes = 0;
+        rig.Overlays.Time.Changed += () => changes++;
+        void PassTicks() => rig.Clock.Advance(2 * ForecastTime.Tick);
+        PassTicks();
+        rig.Page.OnHidden!(true);
+        rig.Page.OnHidden(false);
+        await Assert.That(changes).IsEqualTo(0);
+
+        rig.On();
+        rig.Page.OnHidden(true);
+        PassTicks();
+        await Assert.That(changes).IsEqualTo(0);
+
+        rig.Page.OnHidden(false);
+        await Assert.That(changes).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Nothing_Is_Asked_After_The_Page_Has_Left()
     {
         var rig = new Rig();
-        var answer = rig.Api.Pending = new TaskCompletionSource();
+        var answer = rig.Api.Pending = new HeldAnswers();
         rig.On();
         int sets = rig.Layer.Sets;
 
@@ -365,22 +414,26 @@ public class ForecastOverlaysTests
         const int few = WindOverlayController.MaxInFlight;
         var rig = new Rig();
         rig.Fail();
-        var first = rig.Api.Pending = new TaskCompletionSource();
+        var first = rig.Api.Pending = new HeldAnswers();
         rig.On();
         rig.Api.Pending = null;
-        var second = new TaskCompletionSource();
+        var second = new HeldAnswers();
         first.SetResult();
         await Eventually.Is(() => rig.State == ForecastState.NotLoaded);
         rig.Api.Pending = second;
+        // The first failure and two more asked at once make the pause; the two
+        // that were on their way fail into it.
+        int paused = rig.Asked;
+        await Assert.That(paused).IsEqualTo(few + 2);
         rig.Clock.Advance(WindOverlayController.BackoffMin);
-        await Assert.That(rig.Asked).IsEqualTo(2 * few);
+        await Assert.That(rig.Asked).IsEqualTo(paused + few);
 
         rig.Api.Pending = null;
         second.SetResult();
         await Task.Yield();
         rig.Clock.Advance(2 * WindOverlayController.BackoffMin);
 
-        await Assert.That(rig.Asked).IsGreaterThan(2 * few);
+        await Assert.That(rig.Asked).IsGreaterThan(paused + few);
     }
 
     [Test]
@@ -437,7 +490,7 @@ public class ForecastOverlaysTests
         rig.Clock.Advance(Refresh);
         await Assert.That(rig.State).IsEqualTo(ForecastState.Stale);
 
-        var answer = rig.Api.Pending = new TaskCompletionSource();
+        var answer = rig.Api.Pending = new HeldAnswers();
         rig.Statuses.Clear();
         int asked = rig.Asked;
         rig.Clock.Advance(WindOverlayController.BackoffMin);
@@ -559,11 +612,11 @@ public class ForecastOverlaysTests
     {
         var rig = new Rig();
         rig.Fail();
-        var old = rig.Api.Pending = new TaskCompletionSource();
+        var old = rig.Api.Pending = new HeldAnswers();
         rig.On();
         rig.Overlays.SetConnected(false);
 
-        var fresh = rig.Api.Pending = new TaskCompletionSource();
+        var fresh = rig.Api.Pending = new HeldAnswers();
         rig.Overlays.SetConnected(true);
         await Assert.That(rig.Asked).IsEqualTo(2 * WindOverlayController.MaxInFlight);
         // They fail now, which says nothing of the new link.
@@ -597,7 +650,7 @@ public class ForecastOverlaysTests
     {
         var rig = new Rig().On();
         // The link is up, but nobody answers.
-        rig.Api.Pending = new TaskCompletionSource();
+        rig.Api.Pending = new HeldAnswers();
 
         rig.Clock.Advance(WindOverlayController.StaleAfter);
         await Assert.That(rig.State).IsEqualTo(ForecastState.Ready);
@@ -657,7 +710,7 @@ public class ForecastOverlaysTests
     public async Task Another_Provider_Is_Asked_At_Once_And_The_Answers_Of_The_Old_One_Are_Not_Shown()
     {
         var rig = new Rig();
-        var late = rig.Api.Pending = new TaskCompletionSource();
+        var late = rig.Api.Pending = new HeldAnswers();
         rig.On();
 
         // As the poller does it.
@@ -695,7 +748,7 @@ public class ForecastOverlaysTests
         rig.Source.ClearCache();
         // As the weather card asks.
         foreach (var (lat, lon, _) in cells) await rig.Source.GetAsync(lat, lon, 36, Refresh);
-        rig.Api.Pending = new TaskCompletionSource();
+        rig.Api.Pending = new HeldAnswers();
 
         rig.Overlays.Time.Choose(2);
         await Assert.That((rig.Layer.Shown.Length > 0, rig.State)).IsEqualTo((true, ForecastState.Ready));
@@ -726,7 +779,7 @@ public class ForecastOverlaysTests
     public async Task A_Chart_That_Fails_On_An_Answer_Is_Drawn_Again_On_The_Next()
     {
         var rig = new Rig();
-        var answer = rig.Api.Pending = new TaskCompletionSource();
+        var answer = rig.Api.Pending = new HeldAnswers();
         rig.On();
         rig.Layer.Failure = new InvalidOperationException("no chart");
         rig.Api.Pending = null;

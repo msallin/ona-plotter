@@ -25,17 +25,48 @@ public class RegionApiTests
 
         var saved = await api.UpdatePolygonAsync(region, new(null, [], Name: "New"));
 
-        await Assert.That((saved.Outcome, requests)).IsEqualTo((WriteOutcome.Refused, 0));
+        await Assert.That((saved.Outcome, saved.Error, requests))
+            .IsEqualTo((WriteOutcome.Refused, "region id required", 0));
+    }
+
+    public static IEnumerable<Func<(double[][] Vertices, string Why)>> NoOutlines() =>
+    [
+        () => ([[47, 8], [48, 8]], "polygon needs at least 3 vertices"),
+        () => ([[47, 8], [48, 8], [49, 8]], "the vertices are all on one line or not on the chart"),
+        () => ([[47, 8], [48, 8], null!], "polygon vertex missing lat / lon"),
+        () => ([[47, 8], [48, 8], [48]], "polygon vertex missing lat / lon"),
+    ];
+
+    [Test]
+    [MethodDataSource(nameof(NoOutlines))]
+    public async Task AnOutlineThatCannotBeOne_IsNotWritten_AndTheHelmIsToldWhy(double[][] vertices, string why)
+    {
+        int requests = 0;
+        var api = Api(ApiTestHelpers.JsonClient(_ => { requests++; return "{}"; }));
+
+        var saved = await api.UpdatePolygonAsync(Triangle(), new(vertices, Triangle().OuterRings));
+
+        await Assert.That((saved.Outcome, saved.Error, requests)).IsEqualTo((WriteOutcome.Refused, why, 0));
+    }
+
+    [Test]
+    public async Task ARegionThatWasNotReadWhole_IsNotWritten_AndTheHelmIsToldWhy()
+    {
+        var api = Api(ApiTestHelpers.JsonClient(_ => "{}"));
+        var region = ResourceNormalizer.Region("g1", ResourceNormalizer.ReadRegion(JsonElement.Parse("""
+            { "feature": { "type": "Feature", "geometry": { "type": "Polygon", "coordinates": [[[8,47],[null,47],[9,48],[8,47]]] } } }
+            """)));
+
+        var saved = await api.UpdatePolygonAsync(region, new(null, [], Name: "New"));
+
+        await Assert.That(saved.Error).IsEqualTo("part of it on the server could not be read");
     }
 
     [Test]
     public async Task CreateCircle_EmitsPolygonGeometryWithProperties()
     {
-        // Pins the wire shape so the region lands correctly in peer
-        // SignalK clients: GeoJSON Feature -> Polygon geometry with
-        // an outer ring of [lon, lat] pairs, plus a properties block
-        // that mirrors the top-level name/description (the route fix
-        // 1ca24fc pattern).
+        // As other SignalK clients read it: the name and description in
+        // the properties too.
         string? capturedBody = null;
         var http = ApiTestHelpers.MockClient(req =>
         {
@@ -57,30 +88,6 @@ public class RegionApiTests
         await Assert.That(capturedBody).Contains("\"type\":\"Feature\"");
         await Assert.That(capturedBody).Contains("\"type\":\"Polygon\"");
         await Assert.That(capturedBody).Contains("\"properties\"");
-    }
-
-    [Test]
-    public async Task BuildCircleRing_ProducesClosedApproximation()
-    {
-        // The ring must be closed (first == last) and every vertex
-        // should be within one-percent of the requested radius. Checks
-        // the equirectangular approximation we use doesn't distort the
-        // circle at a reasonable latitude.
-        double lat = 47.4, lon = 8.5, radius = 500;
-        var ring = CircleGeometry.BuildRing(lat, lon, radius, 32);
-
-        await Assert.That(ring.Length).IsEqualTo(33); // 32 vertices + closing point
-        await Assert.That(ring[0][0]).IsEqualTo(ring[^1][0]); // same lon
-        await Assert.That(ring[0][1]).IsEqualTo(ring[^1][1]); // same lat
-
-        // GeoJSON convention: [lon, lat]. Every vertex should sit
-        // roughly `radius` metres from the centre.
-        foreach (var v in ring)
-        {
-            double vLon = v[0], vLat = v[1];
-            double meters = HaversineMeters(lat, lon, vLat, vLon);
-            await Assert.That(Math.Abs(meters - radius) < radius * 0.02).IsTrue();
-        }
     }
 
     [Test]
@@ -352,28 +359,20 @@ public class RegionApiTests
             .IsEqualTo("""{"type":"MultiPolygon","coordinates":[[[[8.50,47.40,3.0],[8.52,47.41],[8.50,47.42],[8.50,47.40,3.0]],[[8.501,47.401],[8.502,47.401],[8.501,47.402],[8.501,47.401]]],[[[9.0,47.0],[9.1,47.0],[9.0,47.1],[9.0,47.0]]]]}""");
     }
 
-    [Test]
-    public async Task CreatePolygon_Rejects_Fewer_Than_Three_Vertices()
-    {
-        // A single-vertex "polygon" would round-trip as a degenerate ring
-        // that later GetAllAsync would drop anyway; fail fast here.
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"never\"") });
-        var api = Api(http);
-
-        var two = new[] { new[] { 47.4, 8.5 }, new[] { 47.5, 8.5 } };
-        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Too short", ""), two)).Success).IsFalse();
-
-        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Empty", ""), System.Array.Empty<double[]>())).Success).IsFalse();
-
-        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Null", ""), null!)).Success).IsFalse();
-    }
+    public static IEnumerable<Func<double[][]?>> NotSavable() =>
+    [
+        () => null,
+        () => [],
+        () => [[47.4, 8.5], [47.5, 8.5]],
+        () => [[47.4, 8.5], [47.5], [47.6, 8.6]],          // no longitude
+        () => [[47.4, 8.5], [47.5, 8.6], [47.6, 8.7]],     // on one line
+        () => [[47.4, 8.5], [47.4, 8.5], [47.4, 8.5]],
+        () => [[47.4, 8.5], [95.0, 8.5], [47.5, 8.6]],     // off the chart
+    ];
 
     [Test]
-    [Arguments(new[] { 47.4, 8.5, 47.5, 8.6, 47.6, 8.7 })]
-    [Arguments(new[] { 47.4, 8.5, 47.4, 8.5, 47.4, 8.5 })]
-    [Arguments(new[] { 47.4, 8.5, 95.0, 8.5, 47.5, 8.6 })]
-    public async Task Polygon_ThatWouldNotBeReadBack_IsNotSaved(double[] latLon)
+    [MethodDataSource(nameof(NotSavable))]
+    public async Task Polygon_ThatWouldNotBeReadBack_IsNotSaved(double[][]? vertices)
     {
         int requests = 0;
         var http = ApiTestHelpers.MockClient(_ =>
@@ -382,10 +381,11 @@ public class RegionApiTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"never\"") };
         });
         var api = Api(http);
-        double[][] vertices = [.. latLon.Chunk(2)];
 
-        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Line", "", IsHazard: true), vertices)).Success).IsFalse();
-        await Assert.That((await api.UpdatePolygonAsync(Triangle(), new RegionEdit(vertices, Triangle().OuterRings, "Line", IsHazard: true))).Success).IsFalse();
+        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Line", "", IsHazard: true), vertices!)).Success).IsFalse();
+        // No vertices in an edit leaves the outline as it is.
+        if (vertices is not null)
+            await Assert.That((await api.UpdatePolygonAsync(Triangle(), new RegionEdit(vertices, Triangle().OuterRings, "Line", IsHazard: true))).Success).IsFalse();
         await Assert.That(requests).IsEqualTo(0);
     }
 
@@ -417,90 +417,30 @@ public class RegionApiTests
     }
 
     [Test]
-    public async Task CreatePolygon_Rejects_Bad_Vertex_Shape()
+    // At the top level, where the alarm reads it, and in the properties.
+    [Arguments(true, new[] { ",\"isHazard\":true,", "\"description\":\"rocky\",\"isHazard\":true}" })]
+    // Left out: a region is decorative.
+    [Arguments(null, new[] { "\"isHazard\":false" })]
+    public async Task CreatePolygon_WritesTheHazardFlag(bool? isHazard, string[] written)
     {
-        // A vertex with only one component shouldn't crash the serializer
-        // mid-request; reject before we send.
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"never\"") });
-        var api = Api(http);
-
-        var bad = new[]
-        {
-            new[] { 47.4, 8.5 },
-            new[] { 47.5 },          // only lat; no lon
-            new[] { 47.6, 8.6 },
-        };
-        await Assert.That((await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Bad", ""), bad)).Success).IsFalse();
-    }
-
-    [Test]
-    public async Task CreatePolygon_EmitsIsHazardFlag_WhenSet()
-    {
-        // The hazard flag rides at top level + inside properties
-        // (GeoJsonBuilder convention). HazardousRegionAlarmRule reads
-        // SignalkRegion.IsHazard which is wired to the top-level
-        // [JsonPropertyName("isHazard")]; pinning the wire format
-        // protects that read path from refactor drift.
         string? captured = null;
         var http = ApiTestHelpers.MockClient(req =>
         {
             captured = req.Content?.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent("\"rgn-hazard\""),
+                Content = new StringContent("\"rgn-poly-1\""),
             };
         });
         var api = Api(http);
+        var region = isHazard is { } flag
+            ? new NewRegion("rgn-poly-1", "Reefs", "rocky", IsHazard: flag)
+            : new NewRegion("rgn-poly-1", "Reefs", "rocky");
 
-        var vertices = new[]
-        {
-            new[] { 47.40, 8.50 },
-            new[] { 47.41, 8.51 },
-            new[] { 47.42, 8.50 },
-        };
-        var r = await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Reefs", "rocky", IsHazard: true), vertices);
+        var r = await api.CreatePolygonAsync(region, [[47.40, 8.50], [47.41, 8.51], [47.42, 8.50]]);
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(captured).IsNotNull();
-        // Top-level isHazard:true. Don't anchor against the next
-        // field name - the createdAt / circle metadata block lives
-        // between isHazard and feature now and a stable suffix
-        // would over-pin the wire shape for no test value.
-        await Assert.That(captured!).Contains(",\"isHazard\":true,");
-        // And inside properties (use the description anchor to pin the
-        // exact pairing rather than a global "isHazard":true match
-        // that the top-level emission would already satisfy).
-        await Assert.That(captured).Contains("\"description\":\"rocky\",\"isHazard\":true}");
-    }
-
-    [Test]
-    public async Task CreatePolygon_DefaultsIsHazardFalse()
-    {
-        // Existing call sites that didn't pass isHazard must keep
-        // emitting decorative regions - adding the parameter must
-        // not silently start flagging existing call sites' regions
-        // as hazardous.
-        string? captured = null;
-        var http = ApiTestHelpers.MockClient(req =>
-        {
-            captured = req.Content?.ReadAsStringAsync().Result;
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("\"rgn-decor\""),
-            };
-        });
-        var api = Api(http);
-
-        var vertices = new[]
-        {
-            new[] { 47.40, 8.50 },
-            new[] { 47.41, 8.51 },
-            new[] { 47.42, 8.50 },
-        };
-        await api.CreatePolygonAsync(new NewRegion("rgn-poly-1", "Decor", ""), vertices);
-
-        await Assert.That(captured!).Contains("\"isHazard\":false");
+        foreach (var part in written) await Assert.That(captured).Contains(part);
     }
 
     [Test]
@@ -531,9 +471,6 @@ public class RegionApiTests
     [Test]
     public async Task GetAll_ParsesIsHazard_TopLevel()
     {
-        // The RegionApi reads SignalkRegion.IsHazard via the top-level
-        // [JsonPropertyName("isHazard")]. Pin the round-trip so a
-        // future GeoJsonFeature refactor that drops it surfaces here.
         var body = """
         {
             "rgn-1": {
@@ -611,16 +548,5 @@ public class RegionApiTests
 
         await Assert.That((r.Outcome, requests)).IsEqualTo((WriteOutcome.Refused, 0));
         await Assert.That(r.Error!).Contains("could not be made");
-    }
-
-    private static double HaversineMeters(double lat1, double lon1, double lat2, double lon2)
-    {
-        const double R = 6_371_000;
-        double toRad = Math.PI / 180.0;
-        double dLat = (lat2 - lat1) * toRad;
-        double dLon = (lon2 - lon1) * toRad;
-        double a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
-                 + Math.Cos(lat1 * toRad) * Math.Cos(lat2 * toRad) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
-        return R * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
     }
 }

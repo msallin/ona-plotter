@@ -90,7 +90,7 @@ public class CurrentOverlayTests
         public void Fail(int? status) => Api.Grid = (_, _) => FakeCurrentsApi.Fail(status);
 
         /// <summary>Holds the answers back until <see cref="Answer"/>.</summary>
-        public void Hold() => Api.Pending = new TaskCompletionSource();
+        public void Hold() => Api.Pending = new HeldAnswers();
 
         public async Task Answer()
         {

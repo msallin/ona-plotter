@@ -3,34 +3,24 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the shoelace-on-equirectangular polygon area formula. The
-/// formula is a policy decision (we
-/// trade a small geodesic error for a 30x faster computation) so it
-/// belongs in C# alongside the other geometry helpers.
+/// The area of a polygon, by the shoelace formula on an equirectangular
+/// projection: a small geodesic error for much less work.
 /// </summary>
 public class PolygonGeometryTests
 {
     [Test]
-    public async Task Area_NullCoords_ReturnsZero()
+    [MethodDataSource(nameof(TooFewVertices))]
+    public async Task Area_FewerThanThreeVertices_IsZero(double[][]? coords)
     {
-        await Assert.That(PolygonGeometry.AreaSquareMeters(null!)).IsEqualTo(0);
+        await Assert.That(PolygonGeometry.AreaSquareMeters(coords!)).IsEqualTo(0);
     }
 
-    [Test]
-    public async Task Area_EmptyCoords_ReturnsZero()
+    public static IEnumerable<Func<double[][]?>> TooFewVertices()
     {
-        await Assert.That(PolygonGeometry.AreaSquareMeters(Array.Empty<double[]>())).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Area_FewerThanThreeVertices_ReturnsZero()
-    {
-        // Single point and pair-of-points cannot enclose area; the
-        // panel reads "n vertices" without an area suffix in this case.
-        var single = new double[][] { new[] { 47.0, 8.0 } };
-        var pair = new double[][] { new[] { 47.0, 8.0 }, new[] { 47.0, 8.001 } };
-        await Assert.That(PolygonGeometry.AreaSquareMeters(single)).IsEqualTo(0);
-        await Assert.That(PolygonGeometry.AreaSquareMeters(pair)).IsEqualTo(0);
+        yield return () => null;
+        yield return () => [];
+        yield return () => [[47.0, 8.0]];
+        yield return () => [[47.0, 8.0], [47.0, 8.001]];
     }
 
     [Test]
@@ -106,17 +96,13 @@ public class PolygonGeometryTests
     [Test]
     public async Task Area_ImplicitClose_FirstAndLastVertexNeedNotMatch()
     {
-        // The panel does not repeat the opening point; (i + 1) % n closes
-        // the ring implicitly. Pin so a future caller doesn't have to
-        // remember to append a duplicate.
+        // The panel does not repeat the opening point.
         var openTriangle = new double[][]
         {
             new[] { 0.0, 0.0 },
             new[] { 0.0, 1.0 },
             new[] { 1.0, 0.0 }
         };
-        // Same triangle with an explicit close also computed correctly
-        // (the shoelace adds a zero-area edge from last->first->first).
         var closedTriangle = new double[][]
         {
             new[] { 0.0, 0.0 },
@@ -126,8 +112,6 @@ public class PolygonGeometryTests
         };
         double aOpen = PolygonGeometry.AreaSquareMeters(openTriangle);
         double aClosed = PolygonGeometry.AreaSquareMeters(closedTriangle);
-        // The closed form has a degenerate edge that adds zero area;
-        // both should match within floating-point noise.
         await Assert.That(Math.Abs(aOpen - aClosed) / aOpen).IsLessThan(0.001);
     }
 
@@ -137,9 +121,7 @@ public class PolygonGeometryTests
         // Same lon span at 70 deg lat covers a much smaller real distance
         // than at the equator (cos(70) = 0.342). A 1-deg-lon-wide
         // rectangle at 70 deg lat should be ~34% the area of the same
-        // rectangle on the equator. Pin so a future regression where
-        // the cosine factor is dropped (or hard-coded for one hemisphere)
-        // surfaces immediately.
+        // rectangle on the equator.
         var equatorRect = new double[][]
         {
             new[] { 0.0, 0.0 },
