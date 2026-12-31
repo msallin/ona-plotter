@@ -57,7 +57,9 @@ public partial class Map
         SubscribeLiveData();
         if (!await PaintAsync()) return;
 
-        live.Atons.Push();
+        // The step of the AIS tick, so that the helm is told once of marks that
+        // fail in both.
+        _dataTick.Run("AtoNs", live, static live => live.Atons.Push());
         // Whether any category is on; the first OnMapBoundsChanged fetches.
         Attempt("Show the marine POIs", live.MarinePoi.Init);
         await FinishStartAsync(firstCharts);
@@ -147,7 +149,7 @@ public partial class Map
                 logger: ActiveRouteLogger),
             Ais = new AisLayerController(
                 map, AisStore, MooredVessels, Threats, Settings, UnitPreferences, Time, AisLayerLogger),
-            Atons = new AtonLayerController(map, Atons, AtonLayerLogger),
+            Atons = new AtonLayerController(map, Atons),
             MarinePoi = new MarinePoiController(
                 MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time),
             RainRadar = new RainRadarController(map, Settings, RainRadar, Toasts, Time, Logger),

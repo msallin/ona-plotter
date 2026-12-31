@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
@@ -48,7 +47,7 @@ public class AtonLayerControllerTests
     {
         var store = TestAis.Atons();
         var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
 
         svc.Push();
 
@@ -63,7 +62,7 @@ public class AtonLayerControllerTests
         store.Apply("atons.urn:mrn:imo:mmsi:1", "name", Parse("\"NO_POS\""));
         SeedAton(store, "atons.urn:mrn:imo:mmsi:2", 47.0, 8.0);
         var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
 
         svc.Push();
 
@@ -78,7 +77,7 @@ public class AtonLayerControllerTests
         store.Apply("atons.urn:mrn:imo:mmsi:111", "atonType",
             Parse("{\"id\":1,\"name\":\"Reference\"}"));
         var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
 
         svc.Push();
 
@@ -161,7 +160,7 @@ public class AtonLayerControllerTests
         const string mark = "atons.urn:mrn:imo:mmsi:1";
         SeedAton(store, mark, 47.0, 8.0);
         var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
         svc.Push();
 
         store.Apply(mark, "offPosition", Parse("true"));
@@ -196,7 +195,7 @@ public class AtonLayerControllerTests
         SeedAton(store, renamed, 47.0, 8.0);
         SeedAton(store, "atons.urn:mrn:imo:mmsi:2", 47.1, 8.1);
         var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
         svc.Push();
 
         store.Apply(renamed, "name", Parse("\"Buoy 9\""));
@@ -213,7 +212,7 @@ public class AtonLayerControllerTests
     {
         var store = TestAis.Atons();
         var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
 
         for (int i = 0; i < 50; i++) SeedAton(store, $"atons.urn:mrn:imo:mmsi:{i}", 47 + i * 0.001, 8.0);
         svc.Push();
@@ -231,7 +230,7 @@ public class AtonLayerControllerTests
         var store = TestAis.Atons(time);
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         var chart = new FakeAtonLayer();
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
         svc.Push();
 
         time.Advance(TimeSpan.FromHours(25));
@@ -240,15 +239,16 @@ public class AtonLayerControllerTests
         await Assert.That(chart.AtonPushes.Last()).IsEmpty();
     }
 
+    // The page tells the helm of what a push throws.
     [Test]
-    public async Task FailedPush_IsTriedAgain()
+    public async Task APushTheChartCannotTake_Fails_AndIsMadeAgain_ThoughNoMarkChanged()
     {
         var store = TestAis.Atons();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         var chart = new FakeAtonLayer { ThrowNext = true };
-        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
+        var svc = new AtonLayerController(chart.Chart, store);
 
-        svc.Push();
+        await Assert.That(() => svc.Push()).Throws<InvalidOperationException>();
         svc.Push();
 
         await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
