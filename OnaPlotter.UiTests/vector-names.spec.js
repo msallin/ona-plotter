@@ -13,7 +13,7 @@
 
 import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, centreOn, controllableStream, openChartWith } from './helpers.js';
-import { drawnAround, loseAndRestoreContext, solidPng, startAt, withoutChrome } from './chartPixels.js';
+import { drawnAround, loseAndRestoreContext, solidPng, startAt, watchVectorTiles, withoutChrome } from './chartPixels.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { tileOf } from './gridChart.js';
 import { vectorTile } from './vectorTile.js';
@@ -79,7 +79,6 @@ const expectNames = (page, names, message = 'the names drawn') =>
     expect.poll(() => seen(page), { timeout: 30_000, message }).toEqual(names);
 
 async function openNamedMap(page, { charts = {}, boat = null } = {}) {
-    const served = { tiles: 0 };
     await page.route(/tiles\.openfreemap\.org\//, (route) => {
         const [, z, x, y] = /\/(\d+)\/(\d+)\/(\d+)\.pbf$/.exec(route.request().url()) ?? [];
         if (!z) {
@@ -87,7 +86,6 @@ async function openNamedMap(page, { charts = {}, boat = null } = {}) {
                 json: { tiles: ['https://tiles.openfreemap.org/planet/test_build/{z}/{x}/{y}.pbf'] }, headers: CORS_HEADERS,
             });
         }
-        served.tiles++;
         const inTile = p => world(p).map((v, axis) => v * 2 ** z - [x, y][axis]);
         // What touches the tile, as the server has it.
         const names = [TOWN, BAY, MARINA].map(n => ({ ...n, at: inTile(n.at), ...(n.to && { to: inTile(n.to) }) }))
@@ -108,7 +106,6 @@ async function openNamedMap(page, { charts = {}, boat = null } = {}) {
     if (boat) await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
     await openChartWith(page, charts);
     await centreOn(page, MIDDLE, ZOOM);
-    return served;
 }
 
 test.describe('The names of the vector base map', () => {
@@ -155,12 +152,13 @@ test.describe('The names of the vector base map', () => {
     });
 
     test('come back after a lost GPU context without a request, and take the colours of the night', async ({ page }) => {
-        const served = await openNamedMap(page);
+        const tiles = watchVectorTiles(page);
+        await openNamedMap(page);
         await expectNames(page, ['town', 'bay']);
-        await expect.poll(() => served.tiles, { timeout: 30_000, message: 'the tiles beside the view too' }).toBe(VIEW_TILES);
+        const askedSince = await tiles.allCame(VIEW_TILES);
         await loseAndRestoreContext(page);
         await expectNames(page, ['town', 'bay']);
-        expect(served.tiles, 'no tile asked for again').toBe(VIEW_TILES);
+        expect(askedSince(), 'asked for after the loss').toEqual([]);
 
         await page.locator('.topbar-night-btn').click();
         await expect.poll(() => withoutChrome(page, async () => {
