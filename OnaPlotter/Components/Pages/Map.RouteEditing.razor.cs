@@ -494,7 +494,7 @@ public partial class Map
         // Before the edit closes, so that no former line is left on the
         // chart as the current one.
         await ShowSavedRouteAsync(route, isNew);
-        string? goesOn = isLate ? null : CloseSavedRouteEdit(edit, ct);
+        string? goesOn = CloseSavedRouteEdit(edit, ct);
 
         if (save.Activate && !isLate && goesOn is null && !StoredPoints.Same(points, save.Coords))
             Toasts.Warning("Route saved, but navigation was not started: its waypoints were changed on another plotter. Look at them, and start it in Layers");

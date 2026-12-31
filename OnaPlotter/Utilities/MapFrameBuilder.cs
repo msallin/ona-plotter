@@ -11,8 +11,7 @@ namespace OnaPlotter.Utilities;
 /// <para>
 /// A figure that does not belong on the chart is null in the frame, and the
 /// chart takes it off. Only the trail runs across ticks: each segment is
-/// from the last emitted position (<see cref="PrevLat"/> /
-/// <see cref="PrevLon"/>) to this tick's, at most one per
+/// from the last emitted position (<see cref="Prev"/>) to this tick's, at most one per
 /// <see cref="TrackEmitIntervalMs"/>.
 /// </para>
 /// <para>
@@ -42,14 +41,12 @@ public sealed class MapFrameBuilder(TimeProvider time)
     // UTC ticks of the last emitted track segment; 0 before the first.
     private long _lastTrackEmitTicks;
 
-    // Where the last emitted track segment ended; null before the first
-    // fix and after an outage. Build() maintains these between calls;
-    // callers can also seed them from the server-side track snapshot.
-    public double? PrevLat { get; set; }
-    public double? PrevLon { get; set; }
+    /// <summary>Where the last emitted track segment ended; null before the
+    /// first fix and after an outage.</summary>
+    public (double Lat, double Lon)? Prev { get; private set; }
 
     /// <summary>
-    /// Seeds <see cref="PrevLat"/> / <see cref="PrevLon"/> from the local
+    /// Seeds <see cref="Prev"/> from the local
     /// track's last point when it is at most
     /// <see cref="InstrumentFreshness.PositionStaleAfter"/> old, so the
     /// trail continues the current run; an older tail would bridge the
@@ -59,15 +56,13 @@ public sealed class MapFrameBuilder(TimeProvider time)
     public bool SeedPrevFromTrackTail(TrackPoint last, DateTime nowUtc)
     {
         if (nowUtc - last.Timestamp > InstrumentFreshness.PositionStaleAfter) return false;
-        PrevLat = last.Latitude;
-        PrevLon = last.Longitude;
+        Prev = (last.Latitude, last.Longitude);
         return true;
     }
 
     /// <summary>
     /// Emits a frame payload reflecting the current NavigationData
-    /// snapshot. Also advances <see cref="PrevLat"/> /
-    /// <see cref="PrevLon"/> so the next track segment continues the
+    /// snapshot. Also advances <see cref="Prev"/> so the next track segment continues the
     /// trail.
     ///
     /// <para>The chart is true north (Web Mercator), and so is AIS. Every
@@ -83,9 +78,6 @@ public sealed class MapFrameBuilder(TimeProvider time)
     /// (<see cref="FrameSources"/>).</param>
     public FramePayload Build(NavigationData data, FrameSources sources = default)
     {
-        double? bLat = data.Latitude;
-        double? bLon = data.Longitude;
-
         // A stale fix keeps the boat at its last position, marked stale,
         // and nothing that starts from it is drawn: no COG vector, track
         // segment, course line, current arrow or laylines.
@@ -93,9 +85,10 @@ public sealed class MapFrameBuilder(TimeProvider time)
         double? headingTrue = ChartRotation.HeadUpTrueRad(data);
         double? vectorTrue = positionStale ? null : CogSourceResolver.ResolveTrue(
             sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean);
-        FramePos? pos = (bLat is not null && bLon is not null)
+        (double Lat, double Lon)? at = (data.Latitude, data.Longitude) is ({ } lat, { } lon) ? (lat, lon) : null;
+        FramePos? pos = at is { } boat
             ? new FramePos(
-                bLat.Value, bLon.Value,
+                boat.Lat, boat.Lon,
                 // A stale fix draws nothing that starts from it: the icon
                 // keeps a live compass but no COG, and there is no vector.
                 IconTrueRad: positionStale
@@ -112,13 +105,14 @@ public sealed class MapFrameBuilder(TimeProvider time)
                         sources.Readout, data, sources.CogTrueMean, sources.CogMagneticMean)),
                 PositionStale: positionStale)
             : null;
-        bool fix = pos is not null && !positionStale;
+        // Where everything that starts from the boat starts.
+        var fix = positionStale ? null : at;
 
         // Track segment. Emitted only when BOTH
         // endpoints are known AND the configured cadence has elapsed since
         // the last emit. Without the cadence gate the trail's segment cap is
         // used up in 1-2 minutes on bursty feeds and the helm sees only the
-        // last ~20 s of it (TrackEmitIntervalMs). PrevLat/PrevLon advance on
+        // last ~20 s of it (TrackEmitIntervalMs). Prev advances on
         // EMIT, not on every fix, so the next emitted segment connects
         // end-to-end with the previous one (no gaps and no zigzag from
         // intermediate skipped fixes).
@@ -127,16 +121,15 @@ public sealed class MapFrameBuilder(TimeProvider time)
         long intervalTicks = (long)TrackEmitIntervalMs * TimeSpan.TicksPerMillisecond;
         bool gatePassed = _lastTrackEmitTicks == 0
             || (nowTicks - _lastTrackEmitTicks) >= intervalTicks;
-        if (fix
-            && PrevLat is not null && PrevLon is not null
+        if (fix is { } now
+            && Prev is { } prev
             && gatePassed
             && !sources.SuppressLocalTrack)
         {
             track = new FrameTrack(
-                new TrackFix(bLat!.Value, bLon!.Value, SpeedBuckets.Bucket(data.SpeedOverGround)),
-                PrevLat.Value, PrevLon.Value);
-            PrevLat = bLat;
-            PrevLon = bLon;
+                new TrackFix(now.Lat, now.Lon, SpeedBuckets.Bucket(data.SpeedOverGround)),
+                prev.Lat, prev.Lon);
+            Prev = now;
             _lastTrackEmitTicks = nowTicks;
         }
         else if (positionStale)
@@ -144,16 +137,14 @@ public sealed class MapFrameBuilder(TimeProvider time)
             // GPS outage: the trail breaks here. The first fresh fix
             // after it seeds a new start instead of a straight segment
             // across a gap the boat didn't sail in a straight line.
-            PrevLat = null;
-            PrevLon = null;
+            Prev = null;
         }
-        else if (PrevLat is null && PrevLon is null && fix)
+        else if (Prev is null)
         {
             // First fresh fix after boot or an outage: seed Prev so the
             // next gate-passed tick has an endpoint to draw from. No
             // segment emitted (one point isn't a line).
-            PrevLat = bLat;
-            PrevLon = bLon;
+            Prev = fix;
         }
 
         // Course line (boat -> WP + arrival ring).
@@ -165,22 +156,20 @@ public sealed class MapFrameBuilder(TimeProvider time)
         // classifier (Xte.Classify), the alarm rule and the HUD pill
         // carry XTE instead.
         FrameCourseLine? course = null;
-        var wpLat = data.CourseNextPointLatitude;
-        var wpLon = data.CourseNextPointLongitude;
-        if (wpLat is not null && wpLon is not null && fix)
+        if (fix is not null && (data.CourseNextPointLatitude, data.CourseNextPointLongitude) is ({ } wpLat, { } wpLon))
         {
             course = new FrameCourseLine(
-                wpLat.Value, wpLon.Value,
+                wpLat, wpLon,
                 sources.ArrivalRadiusMeters, sources.CourseStopping);
         }
 
         // Tidal current arrow. Gated on drift cutoff so a resting
         // boat in a river doesn't draw a random 0.01 kn indicator.
         FrameCurrentArrow? current = null;
-        if (fix && data.CurrentSet is double set && data.CurrentDrift is double drift
+        if (fix is { } from && data.CurrentSet is double set && data.CurrentDrift is double drift
             && drift > MinCurrentDriftMs)
         {
-            current = new FrameCurrentArrow(bLat!.Value, bLon!.Value, set, drift);
+            current = new FrameCurrentArrow(from.Lat, from.Lon, set, drift);
         }
 
         // No laylines while they are hidden or without a fresh fix and a
@@ -190,14 +179,13 @@ public sealed class MapFrameBuilder(TimeProvider time)
         FrameLaylines? laylines = null;
         double? twaLive = data.WindAngleTrue;
         bool twaUsable = twaLive is not null || !data.HasReading(InstrumentChannel.WindAngleTrue);
-        if (sources.LaylinesVisible && fix && twaUsable && data.WindDirectionTrue is double twd)
+        if (sources.LaylinesVisible && fix is { } start && twaUsable && data.WindDirectionTrue is double twd)
         {
             double twa = twaLive is double t ? Math.Abs(t) : DefaultTwaRad;
             laylines = new FrameLaylines(
-                bLat!.Value, bLon!.Value,
+                start.Lat, start.Lon,
                 twd, twa,
-                data.HasActiveCourse ? data.CourseNextPointLatitude : null,
-                data.HasActiveCourse ? data.CourseNextPointLongitude : null);
+                data.CourseNextPointLatitude, data.CourseNextPointLongitude);
         }
 
         // Built with or without a fix: head-up needs only a heading. A

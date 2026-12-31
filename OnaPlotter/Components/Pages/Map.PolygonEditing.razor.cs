@@ -92,7 +92,6 @@ public partial class Map
     {
         _regionEdit = null;
         polygonEditCoords = [];
-        polygonEditIsHazard = false;
         Attempt("Close the region drawing", () =>
         {
             StopFollowingDrawing();

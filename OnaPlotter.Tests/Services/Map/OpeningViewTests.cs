@@ -40,6 +40,8 @@ public class OpeningViewTests
     [Arguments(0, 0, 3.5, false)]
     [Arguments(0.5, 0, 3, false)]
     [Arguments(0, -0.5, 3, false)]
+    [Arguments(-0.5, 0, 3, false)]
+    [Arguments(0, 0.5, 3, false)]
     public async Task Only_The_View_It_Opens_With_Is_The_World_View(double lat, double lon, double zoom, bool world)
     {
         await Assert.That(OpeningView.IsWorld(lat, lon, zoom)).IsEqualTo(world);

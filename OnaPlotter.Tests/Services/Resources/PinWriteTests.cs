@@ -257,6 +257,27 @@ public class PinWriteTests
     }
 
     [Test]
+    public async Task TheDialog_WritesAgain_WhatItPutsBackAfterTheServerTookAChange()
+    {
+        var draft = PinDraft.Of(new SignalkWaypoint { Id = Id, Name = "Buoy", Latitude = 47, Longitude = 8 }, CoordinateFormat.Ddm);
+        draft.Name = "Marker";
+
+        draft.WasStored(draft.Entered("WPT"));
+        draft.Name = "Buoy";
+
+        await Assert.That(draft.Entered("WPT")).IsEqualTo(new PinChanges("Buoy", null, null));
+    }
+
+    [Test]
+    public async Task AnEditOfOneWithoutNameAndDescription_ShowsNone_AndWritesNone()
+    {
+        var draft = PinDraft.Of(new SignalkWaypoint { Id = Id, Latitude = 47, Longitude = 8 }, CoordinateFormat.Ddm);
+
+        await Assert.That((draft.Name, draft.Description)).IsEqualTo(("", ""));
+        await Assert.That(draft.Entered("WPT").IsNone).IsTrue();
+    }
+
+    [Test]
     public async Task AMove_StartsFromWhereTheHelmWasLastTold_OrWhereASaveWithoutAnAnswerPutIt()
     {
         var draft = PinDraft.Of(new SignalkWaypoint { Id = Id, Name = "Buoy", Latitude = 1, Longitude = 8 }, CoordinateFormat.Ddm);

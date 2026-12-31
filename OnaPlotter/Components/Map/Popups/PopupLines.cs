@@ -11,14 +11,13 @@ public static class PopupLines
 
     private static void Write(RenderTreeBuilder builder, string text)
     {
-        int seq = 0;
         int start = 0;
         while (true)
         {
             int nl = text.IndexOf('\n', start);
-            builder.AddContent(seq, nl < 0 ? text[start..] : text[start..nl]);
+            builder.AddContent(0, nl < 0 ? text[start..] : text[start..nl]);
             if (nl < 0) return;
-            builder.AddMarkupContent(seq + 1, "<br/>");
+            builder.AddMarkupContent(1, "<br/>");
             start = nl + 1;
         }
     }

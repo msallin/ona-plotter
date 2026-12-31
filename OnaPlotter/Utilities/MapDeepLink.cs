@@ -64,25 +64,20 @@ public static class MapDeepLink
     /// link dominates a focus link in the same request.</summary>
     public static Target? Parse(string? query)
     {
-        string? raw = null;
-        bool isEdit = false;
-        // Single-pass scan: any 'edit=' wins immediately; 'focus='
-        // is captured but loses to a later 'edit='. Avoids a second
-        // pass over the segments to enforce precedence.
+        string? focus = null, edit = null;
         foreach (var (key, value) in Pairs(query))
         {
-            if (key == "edit") { raw = value; isEdit = true; break; }
-            // No break here: a later edit= must still win, even when
-            // focus= appears earlier in the query string.
-            if (key == "focus") { raw = value; isEdit = false; }
+            if (key == "edit") { edit = value; break; }
+            // No break here: a later edit= must still win.
+            if (key == "focus") focus = value;
         }
-        if (raw is null) return null;
+        if ((edit ?? focus) is not { } raw) return null;
 
         var parts = raw.Split(':', 2);
         if (parts.Length != 2 || parts[1].Length == 0) return null;
         foreach (var kind in Enum.GetValues<ResourceKind>())
         {
-            if (kind.Names().Word == parts[0]) return new Target(kind, parts[1], isEdit);
+            if (kind.Names().Word == parts[0]) return new Target(kind, parts[1], IsEdit: edit is not null);
         }
         return null;
     }

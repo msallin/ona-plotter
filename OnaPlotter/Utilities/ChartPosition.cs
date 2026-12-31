@@ -28,7 +28,6 @@ internal static class ChartPosition
     {
         double span = Span(west, east);
         double otherSpan = Span(otherWest, otherEast);
-        if (span >= 360 || otherSpan >= 360) return true;
         double offset = (otherWest - west) % 360;
         if (offset < 0) offset += 360;
         return offset <= span || offset + otherSpan >= 360;

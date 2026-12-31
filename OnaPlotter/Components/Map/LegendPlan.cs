@@ -35,7 +35,8 @@ public readonly record struct LegendPlan(int ShownSecondary, int Hidden, LegendD
         // One line goes to "+N more".
         int shown = Math.Max(0, MaxLines - 1 - priority);
         int hidden = secondary - shown;
-        int lines = priority + shown + (hidden > 0 ? 1 : 0);
+        // With fewer priority lines than that, the others and "+N more" fill the budget.
+        int lines = Math.Max(priority, MaxLines - 1) + (hidden > 0 ? 1 : 0);
         var density = lines <= MaxLines ? LegendDensity.Normal
             : lines <= 2 * MaxLines ? LegendDensity.Dense
             : LegendDensity.Denser;

@@ -36,7 +36,7 @@ public partial class MapPopupHost
     private Shown<MapPopup>? _popup;
     private Shown<MapTooltip>? _tooltip;
     private bool _disposed;
-    private bool _dirty = true;
+    private bool _dirty;
     private (CoordinateFormat Format, UnitSystem Units) _drawnIn;
 
     /// <summary>The id of the popup shown, or null: an action that closes its
@@ -193,9 +193,12 @@ public partial class MapPopupHost
         RegionPopup p => new("region", "resource-popup region-popup", 280, true, string.IsNullOrWhiteSpace(p.Title) ? "Region" : p.Title),
         AtonPopup p => new("aton", "", 300, true, p.Aton.Title),
         ChartMarkPopup p => new("chart-mark", "", 300, true, ChartMarkText.TitleOf(p.Marks)),
-        MarinePoiPopup p => new("marine-poi", "", 300, true, string.IsNullOrEmpty(p.Poi.Name) ? p.Poi.Category.ToString() : p.Poi.Name),
-        _ => new("", "", 300, true, ""),
+        // The last kind there is.
+        _ => PoiChrome(((MarinePoiPopup)popup).Poi),
     };
+
+    private static Chrome PoiChrome(MarinePoiPayload poi) =>
+        new("marine-poi", "", 300, true, string.IsNullOrEmpty(poi.Name) ? poi.Category.ToString() : poi.Name);
 
     /// <summary>A tooltip's class.</summary>
     internal static string TooltipClassOf(MapTooltip tooltip) => tooltip switch

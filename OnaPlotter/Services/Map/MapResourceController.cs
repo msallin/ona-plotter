@@ -75,7 +75,7 @@ public sealed class MapResourceController
         _map.Layers.NotesRegions.AddNoteMarker(
             n.Id, n.Position.Latitude, n.Position.Longitude,
             n.Title, n.Description,
-            n.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
+            FormatCreatedAt(n.CreatedAt));
     }
 
     // Region polygons: OuterRings is in [lat, lon] order already,

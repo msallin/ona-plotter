@@ -1152,6 +1152,25 @@ public class MapHudTests
         await Assert.That(HudSnapshot.From(data, avg, Live(), now)).IsNotEqualTo(before);
     }
 
+    // Another tide of the same day: only the time, or the height, tells.
+    [Test]
+    public async Task HudSnapshot_ChangesWhenTheTideDoes()
+    {
+        var data = new NavigationData(TestClock.New());
+        var avg = new StubNavigationAverages();
+        HudSnapshot Shown() => HudSnapshot.From(data, avg, Live(), TestClock.FixedUtcNow);
+        data.ApplyString("environment.tide.timeHigh", "2030-01-01T12:00:00Z");
+        data.Apply("environment.tide.heightHigh", 3.0);
+        var first = Shown();
+
+        data.ApplyString("environment.tide.timeHigh", "2030-01-01T18:00:00Z");
+        var later = Shown();
+        data.Apply("environment.tide.heightHigh", 4.0);
+
+        await Assert.That(later).IsNotEqualTo(first);
+        await Assert.That(Shown()).IsNotEqualTo(later);
+    }
+
     [Test]
     public async Task HudSnapshot_MinuteBucket_OnlyTicksWhileClockDrivenContentShows()
     {
@@ -1166,6 +1185,9 @@ public class MapHudTests
         data.Apply("environment.tide.heightNow", 1.2);
         await Assert.That(HudSnapshot.From(data, avg, Live(), t1))
             .IsNotEqualTo(HudSnapshot.From(data, avg, Live(), t0));
+        // Within a minute nothing of it moves.
+        await Assert.That(HudSnapshot.From(data, avg, Live(), t0.AddSeconds(59)))
+            .IsEqualTo(HudSnapshot.From(data, avg, Live(), t0));
     }
 
     /// <summary>The race card shows the smoothed log, and which speed it is as
@@ -1609,6 +1631,28 @@ public class MapHudTests
         await Assert.That(panel.ClassList).Contains("ap-engaged");
         await Assert.That(panel.QuerySelector(".hud-stale-badge")).IsNull();
         await Assert.That(panel.QuerySelector(".hud-last-reported")).IsNull();
+    }
+
+    // In auto the pilot holds what it last said; elsewhere only what it says now.
+    [Test]
+    [Arguments("auto", true)]
+    [Arguments("route", false)]
+    public async Task The_Compass_Card_Shows_The_Heading_Target_The_Pilot_Holds_Or_Says_Now(string mode, bool isOld)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (cut, _, _) = RenderAutopilot(ctx, (data, time) =>
+        {
+            long now = time.GetUtcNow().UtcTicks;
+            data.ApplyString("steering.autopilot.state", mode, now, "pilot");
+            data.Apply("steering.autopilot.target.headingTrue", 120 * Math.PI / 180, now, "pilot");
+            if (isOld) time.Advance(TimeSpan.FromMinutes(1));
+        });
+
+        cut.Find(".hud-stack-br > .hud-card:not(.autopilot-panel)").Click();
+
+        var target = HdgExtraValue(cut, "AP tgt");
+        await Assert.That(target.TextContent).Contains("120");
+        await Assert.That(target.ClassList.Contains("hud-last-reported")).IsEqualTo(isOld);
     }
 
     [Test]

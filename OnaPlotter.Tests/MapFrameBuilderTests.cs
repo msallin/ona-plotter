@@ -238,8 +238,7 @@ public class MapFrameBuilderTests
         await Assert.That(frame.Pos).IsNotNull();
         await Assert.That(frame.Track).IsNull();
         // Previous position now latched for the next tick.
-        await Assert.That(b.PrevLat).IsEqualTo(47.4);
-        await Assert.That(b.PrevLon).IsEqualTo(8.5);
+        await Assert.That(b.Prev).IsEqualTo((47.4, 8.5));
     }
 
     [Test]
@@ -367,13 +366,40 @@ public class MapFrameBuilderTests
         await Assert.That(withCourse.Laylines!.Value.WpLon).IsEqualTo(8.7);
     }
 
+    private static MapFrameBuilder SeededBuilder(double lat, double lon)
+    {
+        var builder = new MapFrameBuilder(TestClock.New());
+        builder.SeedPrevFromTrackTail(
+            new TrackPoint(TestClock.FixedUtcNow, lat, lon, null, null, null, null, null, null, null, null),
+            TestClock.FixedUtcNow);
+        return builder;
+    }
+
+    [Test]
+    public async Task The_Trail_Grows_Every_Five_Seconds_Each_Segment_From_Where_The_Last_Ended()
+    {
+        var clock = TestClock.New();
+        var b = new MapFrameBuilder(clock);
+        var nav = new NavigationData(clock);
+        FrameTrack? Sail(double lat, int ms)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(ms));
+            nav.ApplyPosition(lat, 8.0);
+            return b.Build(nav).Track;
+        }
+
+        await Assert.That(Sail(47.000, 0)).IsNull();
+        await Assert.That(Sail(47.001, 1000)!.Value.PrevLat).IsEqualTo(47.000);
+        await Assert.That(Sail(47.002, 4999)).IsNull();
+        await Assert.That(Sail(47.003, 1)!.Value.PrevLat).IsEqualTo(47.001);
+    }
+
     [Test]
     public async Task SeededPrevPosition_Fires_Track_Segment_On_First_Tick()
     {
-        // Map.razor seeds PrevLat/Lon from the server-side track on
-        // page init so the first tick's movement is captured too.
-        // Pin that behaviour.
-        var b = new MapFrameBuilder(TestClock.New()) { PrevLat = 47.4, PrevLon = 8.5 };
+        // The page seeds it from the track on page init, so the first tick's
+        // movement is captured too.
+        var b = SeededBuilder(47.4, 8.5);
         var frame = b.Build(NavAt(47.41, 8.51, sogMs: 2.0));
         await Assert.That(frame.Track).IsNotNull();
         await Assert.That(frame.Track!.Value.PrevLat).IsEqualTo(47.4);
@@ -387,7 +413,7 @@ public class MapFrameBuilderTests
         // be the trail-of-record without the local trail overlapping
         // it. Pin that the gate kills the segment even when prev +
         // current are both present and the cadence has elapsed.
-        var b = new MapFrameBuilder(TestClock.New()) { PrevLat = 47.4, PrevLon = 8.5 };
+        var b = SeededBuilder(47.4, 8.5);
         var frame = b.Build(NavAt(47.5, 8.6, sogMs: 4.0), default(FrameSources) with { SuppressLocalTrack = true });
         await Assert.That(frame.Track).IsNull();
         // Pos still fires - we want the boat icon to keep moving;
@@ -399,9 +425,7 @@ public class MapFrameBuilderTests
     public async Task SuppressLocalTrack_Off_Resumes_TrackEmission()
     {
         // After the route ends and SuppressLocalTrack is dropped, the
-        // trail should resume. PrevLat / PrevLon must be re-seeded by
-        // the parent first (Map.razor does this on the deactivation
-        // transition); without a seed there's no pair to draw from.
+        // trail should resume from the fix of the suppressed tick.
         var b = new MapFrameBuilder(TestClock.New());
         // First fix; suppression on, no segment yet.
         b.Build(NavAt(47.4, 8.5), default(FrameSources) with { SuppressLocalTrack = true });

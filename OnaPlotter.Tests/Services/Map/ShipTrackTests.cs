@@ -143,11 +143,11 @@ public class ShipTrackTests
 
         _history.End = () => Now.AddSeconds(-2);
         await track.ToggleAsync(true);
-        await Assert.That(_frames.PrevLat).IsEqualTo(Minutes(Now.AddSeconds(-2)));
+        await Assert.That(_frames.Prev!.Value.Lat).IsEqualTo(Minutes(Now.AddSeconds(-2)));
 
         _history.End = () => Now.AddSeconds(-6);
         await track.SetDurationAsync("6h");
-        await Assert.That(_frames.PrevLat).IsEqualTo(Minutes(Now.AddSeconds(-4)));
+        await Assert.That(_frames.Prev!.Value.Lat).IsEqualTo(Minutes(Now.AddSeconds(-4)));
     }
 
     [Test]

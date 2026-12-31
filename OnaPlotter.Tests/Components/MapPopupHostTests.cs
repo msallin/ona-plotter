@@ -252,6 +252,25 @@ public class MapPopupHostTests
         await Assert.That(cache.Find("new")).IsTrue();
     }
 
+    [Test]
+    public async Task A_Flag_Noted_Again_Counts_Once_And_As_Just_Used()
+    {
+        var cache = new FlagCache();
+        cache.Set("a", loaded: false);
+        cache.Set("b", loaded: true);
+        cache.Set("a", loaded: true);
+
+        for (int i = 2; i <= FlagCache.Capacity; i++) cache.Set($"f{i}", loaded: true);
+
+        await Assert.That(cache.Find("b")).IsNull();
+        await Assert.That(cache.Find("a")).IsTrue();
+        // The next one out is the oldest that is left.
+        cache.Set("g", loaded: true);
+        cache.Set("h", loaded: true);
+        await Assert.That(cache.Find("f2")).IsNull();
+        await Assert.That(cache.Find("f3")).IsNull();
+    }
+
     // --- Own boat ---------------------------------------------------------------------------------
 
     [Test]
@@ -482,6 +501,29 @@ public class MapPopupHostTests
     }
 
     [Test]
+    public async Task A_Description_That_Starts_With_A_Line_Break_Keeps_It()
+    {
+        using var rig = new Rig();
+
+        rig.Show(new NotePopup("n1", null, "\nSand", 47.5, 8.5, null));
+
+        await Assert.That(rig.Cut.Find(".resource-popup-body").InnerHtml).IsEqualTo("<br>Sand");
+    }
+
+    [Test]
+    public async Task An_Open_Popup_Takes_Another_Position_Format()
+    {
+        using var rig = new Rig();
+        rig.Cut.Render(p => p.Add(x => x.PositionFormat, CoordinateFormat.Dd));
+        rig.Show(new WaypointTooltip("w", "W", 47.5, 8.5), 1);
+        await Assert.That(rig.Cut.Markup).Contains("47.50000°N");
+
+        rig.Cut.Render(p => p.Add(x => x.PositionFormat, CoordinateFormat.Ddm));
+
+        await Assert.That(rig.Cut.Markup).Contains("47°30.000'N");
+    }
+
+    [Test]
     public async Task The_Region_Popup_Shows_Hazard_Area_Place_And_Creation_And_Edit_Closes_First()
     {
         using var rig = new Rig();
@@ -628,8 +670,7 @@ public class MapPopupHostTests
     {
         using var rig = new Rig();
         var tip = rig.Show(new NoteTooltip(title), 1);
-        await Assert.That(tip.ClassList).Contains("ona-tooltip");
-        await Assert.That(tip.ClassList).DoesNotContain("bearing-tooltip");
+        await Assert.That(tip.ClassList.ToArray()).IsEquivalentTo(new[] { "ona-tooltip" });
         await Assert.That(tip.TextContent.Trim()).IsEqualTo(expected);
     }
 
@@ -774,6 +815,12 @@ public class MapPopupHostTests
 
         rig.Host.Detach(rig.Control);
         await Assert.That(rig.Cut.FindAll("[data-ona-popup]")).IsEmpty();
+
+        // A tooltip alone goes too.
+        rig.Host.Attach(rig.Control);
+        rig.Show(new NoteTooltip("Sand"), 3);
+        rig.Host.Detach(rig.Control);
+        await Assert.That(rig.Cut.FindAll("[data-ona-anchor]")).IsEmpty();
         rig.Host.ShowPosition(1, 2, 15);
         await Assert.That(rig.Control.Positions).IsEmpty();
 
@@ -801,6 +848,11 @@ public class MapPopupHostTests
             (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, null, new Dictionary<string, string>())),
                 new("marine-poi", "", 300, true, "Fuel")),
             (new ChartMarkPopup([new(S57Shape.BuoyCan, S57Class.BoyLat) { Name = "R2" }]), new("chart-mark", "", 300, true, "R2")),
+            (new NotePopup("n", "Anchorage", null, 0, 0, null), new("note", "resource-popup", 320, true, "Anchorage")),
+            (new RegionPopup("g", "Shoal", null, false, null, null, null, null, null, null, 0, null),
+                new("region", "resource-popup region-popup", 280, true, "Shoal")),
+            (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, "Pump", new Dictionary<string, string>())),
+                new("marine-poi", "", 300, true, "Pump")),
         ];
         foreach (var (popup, chrome) in all)
             await Assert.That(MapPopupHost.ChromeOf(popup)).IsEqualTo(chrome);
@@ -828,6 +880,11 @@ public class MapPopupHostTests
         await Assert.That(PopupText.Ago(59.6)).IsEqualTo("60 s ago");
         await Assert.That(PopupText.Ago(3725)).IsEqualTo("1 h 2 min ago");
         await Assert.That(PopupText.Ago(-1)).IsNull();
+        await Assert.That(PopupText.Ago(0)).IsEqualTo("0 s ago");
+        await Assert.That(PopupText.Ago(60)).IsEqualTo("1 min ago");
+        await Assert.That(PopupText.Ago(3600)).IsEqualTo("1 h 0 min ago");
+        await Assert.That(PopupText.Truncate("Sand", 4)).IsEqualTo("Sand");
+        await Assert.That(PopupText.Truncate("Sandy", 4)).IsEqualTo("Sand...");
         var twoAhead = TimeZoneInfo.CreateCustomTimeZone("t", TimeSpan.FromHours(2), "t", "t");
         await Assert.That(PopupText.LastSeen(null, Now, utc)).IsNull();
         await Assert.That(PopupText.LastSeen(new DateTime(2026, 12, 21, 13, 0, 0, DateTimeKind.Utc), Now, utc)).IsEqualTo("13:00");
@@ -841,6 +898,18 @@ public class MapPopupHostTests
         await Assert.That(PopupText.FlagUrl(null, "2 3")).IsEqualTo("/signalk/v2/api/resources/flags/mmsi/2%203");
         await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0, CoordinateFormat.Ddm, Unit.Meters)).IsNull();
     }
+
+    [Test]
+    [Arguments(17, "Sun")]
+    [Arguments(18, "Mon")]
+    [Arguments(19, "Tue")]
+    [Arguments(20, "Wed")]
+    [Arguments(21, "Thu")]
+    [Arguments(22, "Fri")]
+    [Arguments(23, "Sat")]
+    public async Task A_Creation_Names_Its_Weekday(int day, string name) =>
+        await Assert.That(PopupText.CreatedLocal($"2026-05-{day}T13:42:00Z", TimeZoneInfo.Utc))
+            .IsEqualTo($"{name} 2026-05-{day} 13:42");
 
     [Test]
     [Arguments("n123", "https://www.openstreetmap.org/node/123")]

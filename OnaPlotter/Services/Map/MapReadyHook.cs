@@ -67,7 +67,6 @@ public sealed class MapReadyHook : IDisposable
     public void Dispose()
     {
         Detach();
-        _pageReady = false;
     }
 
     private void Detach()

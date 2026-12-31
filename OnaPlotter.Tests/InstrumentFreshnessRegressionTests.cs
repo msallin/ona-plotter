@@ -651,15 +651,13 @@ public class InstrumentFreshnessRegressionTests
 
         var builder = new MapFrameBuilder(TestClock.New());
         await Assert.That(builder.SeedPrevFromTrackTail(P(TimeSpan.FromSeconds(3)), now)).IsTrue();
-        await Assert.That(builder.PrevLat).IsEqualTo(54.0);
-        await Assert.That(builder.PrevLon).IsEqualTo(11.0);
+        await Assert.That(builder.Prev).IsEqualTo((54.0, 11.0));
 
         var atBoundary = new MapFrameBuilder(TestClock.New());
         await Assert.That(atBoundary.SeedPrevFromTrackTail(P(InstrumentFreshness.PositionStaleAfter), now)).IsTrue();
 
         var old = new MapFrameBuilder(TestClock.New());
         await Assert.That(old.SeedPrevFromTrackTail(P(InstrumentFreshness.PositionStaleAfter + TimeSpan.FromTicks(1)), now)).IsFalse();
-        await Assert.That(old.PrevLat).IsNull();
-        await Assert.That(old.PrevLon).IsNull();
+        await Assert.That(old.Prev).IsNull();
     }
 }

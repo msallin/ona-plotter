@@ -493,6 +493,8 @@ public class RelativePlotFallbackTests
     [Arguments(8, 3, 0, 3, LegendDensity.Dense)]
     [Arguments(11, 3, 0, 3, LegendDensity.Dense)]
     [Arguments(12, 3, 0, 3, LegendDensity.Denser)]
+    // Nothing is folded, so no line says how many are.
+    [Arguments(12, 0, 0, 0, LegendDensity.Dense)]
     [Arguments(7, 0, 0, 0, LegendDensity.Dense)]
     public async Task The_Legend_Plan_Never_Folds_A_Mob(int priority, int secondary, int shown, int hidden, LegendDensity density)
     {

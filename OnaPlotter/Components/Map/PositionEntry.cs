@@ -79,7 +79,8 @@ public sealed class PositionEntry
         _pair = null;
         ReadAsHalf = null;
         field.Text = text ?? "";
-        bool isRead = field.Read();
+        field.Read();
+        bool isRead = field.Value is not null;
         if (field.IsAsShown || (!isRead && !CoordinateParser.MayBePair(field.Error))) return;
         if (CoordinateParser.TryParsePair(field.Text, out double lat, out double lon, out var error)) _pair = (field, lat, lon);
         else if (!isRead)
@@ -158,7 +159,7 @@ public sealed class PositionEntry
     private sealed class Field(CoordinateAxis axis)
     {
         // The text written for an exact value, and that value.
-        private string _shown = "";
+        private string? _shown;
         private double? _exact;
 
         // A text with two readings that was refused as a paste. It is not accepted a moment later
@@ -198,24 +199,23 @@ public sealed class PositionEntry
         }
 
         /// <summary>Reads <see cref="Text"/>.</summary>
-        public bool Read()
+        public void Read()
         {
             if (IsAsShown)
             {
                 Value = _exact;
                 Error = CoordinateError.None;
-                return true;
+                return;
             }
             if (_refusedPaste is not null && Text.Trim() == _refusedPaste)
             {
                 Value = null;
                 Error = CoordinateError.Ambiguous;
-                return false;
+                return;
             }
             bool isRead = CoordinateParser.TryParse(Text, axis, out double degrees, out var error);
             Value = isRead ? degrees : null;
             Error = error;
-            return isRead;
         }
     }
 }
