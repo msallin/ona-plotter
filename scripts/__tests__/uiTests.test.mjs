@@ -43,7 +43,7 @@ describe('UiTests sources', () => {
 
 describe('CI spec lists', () => {
     // screenshots.spec.js renders the App Store images; it tests nothing.
-    const NOT_LISTED = ['screenshots', 'installed'];
+    const NOT_LISTED = ['screenshots'];
     const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
     // The words of a folded block, which ends at the first line indented no
@@ -56,7 +56,7 @@ describe('CI spec lists', () => {
     }
 
     it('name every spec once', () => {
-        const listed = [...wordsOf('SPECS'), ...wordsOf('CHROMIUM')];
+        const listed = [...wordsOf('SPECS'), ...wordsOf('CHROMIUM'), ...wordsOf('INSTALLED')];
         const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_LISTED.includes(n));
         assert.deepEqual(listed.sort(), wanted.sort());
     });

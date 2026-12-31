@@ -251,9 +251,9 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
 
 ## Testing
 
-CI runs all of it but the browser fuzz. A new Playwright spec goes into the
-`e2e` job's list in `.github/workflows/ci.yml`; a node test fails while one is
-missing. Locally, run what your change touches.
+CI runs all of it but the browser fuzz. A new Playwright spec goes into a
+list of the `e2e` jobs in `.github/workflows/ci.yml`; a node test fails while one
+is missing. Locally, run what your change touches.
 
 | Surface | Where | For |
 |---|---|---|
@@ -361,7 +361,7 @@ with the same script.
 
 The other specs run a build, which is not trimmed and has other files than the
 package. On this server `installed` tests what only the package has, and `smoke`
-walks its pages:
+walks its pages; CI runs both on every package:
 
 ```bash
 cd OnaPlotter.UiTests

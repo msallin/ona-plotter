@@ -215,9 +215,6 @@ jobs:
       #
       # Fuzz skips itself without FUZZ_CLICKS, which only a run started by hand
       # has. It logs its seed, so a failure reproduces on a dev machine.
-      #
-      # Playwright runs in its own image, of the version package-lock.json
-      # has: installing WebKit's libraries with apt took up to 6 minutes.
       - name: Playwright specs
         working-directory: OnaPlotter.UiTests
         env:
@@ -252,12 +249,7 @@ jobs:
           FILES=$(printf '%s.spec.js ' $SPECS)
           # Playwright passes over a name without a file.
           ls $FILES > /dev/null
-          version=$(node -p "require('@playwright/test/package.json').version")
-          docker run --rm --init --network host --ipc host \
-            -v "$GITHUB_WORKSPACE:/repo" -w /repo/OnaPlotter.UiTests \
-            -e CI -e BASE_URL -e SK_URL -e SK_USER -e SK_PASSWORD \
-            -e FUZZ_CLICKS -e RADAR \
-            "mcr.microsoft.com/playwright:v$version-noble" \
+          ./in-image.sh \
             npx playwright test --project="$BROWSER" --reporter=list \
             --shard="$SHARD" \
             $FILES
@@ -296,9 +288,10 @@ jobs:
   # check, and then publish manually. scripts/stage-webapp.sh stages it,
   # as it does for publish.yml and the local test server.
   # Actual publish lives in publish.yml and is only wired on a tag.
+  # It does not wait for the build job, which fails the run all the same:
+  # e2e-installed waits for the artifact.
   package:
     runs-on: ubuntu-latest
-    needs: build
     steps:
       - uses: actions/checkout@v7
 
@@ -343,3 +336,68 @@ jobs:
           path: staging/signalk-onaplotter/signalk-onaplotter-*.tgz
           if-no-files-found: error
           retention-days: 30
+
+  # The package as users get it, on a Signal K server: under its own path, with
+  # its service worker.
+  e2e-installed:
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: OnaPlotter.UiTests/package-lock.json
+
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: signalk-onaplotter-${{ github.run_number }}
+
+      # An npm tarball holds everything under package/.
+      - name: Unpack the package
+        run: |
+          mkdir -p npm/staging/signalk-onaplotter
+          tar -xzf signalk-onaplotter-*.tgz --strip-components=1 -C npm/staging/signalk-onaplotter
+
+      - name: Start dev SignalK stack with the package
+        run: >-
+          docker compose -f docker/docker-compose.dev.yml -f docker/docker-compose.testing.yml
+          up -d --build --wait
+
+      - name: Install Playwright
+        working-directory: OnaPlotter.UiTests
+        run: npm ci
+
+      # The page walk runs here again, as trimming drops what only a page's
+      # own data needs. INSTALLED, not empty, is also what tells the specs
+      # that the package is there.
+      - name: Playwright specs
+        working-directory: OnaPlotter.UiTests
+        env:
+          BASE_URL: http://localhost:3000/signalk-onaplotter/
+          SK_URL: http://localhost:3000
+          INSTALLED: >-
+            installed
+        run: |
+          FILES=$(printf '%s.spec.js ' $INSTALLED smoke)
+          # Playwright passes over a name without a file.
+          ls $FILES > /dev/null
+          ./in-image.sh npx playwright test --project=chromium --project=webkit --reporter=list $FILES
+
+      - name: Upload Playwright results on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results-installed
+          path: OnaPlotter.UiTests/test-results/
+          retention-days: 7
+
+      - name: Dump logs on failure
+        if: failure()
+        run: >-
+          docker compose -f docker/docker-compose.dev.yml -f docker/docker-compose.testing.yml
+          logs --tail=200
