@@ -49,11 +49,13 @@
         {
             @* @ref is what OnAfterRenderAsync scrolls after an Add. Only the
                rows in view are drawn: an imported route is long, and the page
-               renders this panel several times a second during a drag. *@
+               renders this panel several times a second during a drag. By
+               default a virtual list at its top holds on to it, also against
+               the scroll to an added point. *@
             <ol class="route-edit-list-items"
                 id="route-edit-list-items"
                 @ref="_itemsRef">
-                <Virtualize Items="_indices" ItemSize="RowHeight" SpacerElement="li" Context="idx">
+                <Virtualize Items="_indices" ItemSize="RowHeight" SpacerElement="li" AnchorMode="VirtualizeAnchorMode.None" Context="idx">
                     @{
                         var c = Coords[idx];
                         var label = PointLabels is not null && idx < PointLabels.Length ? PointLabels[idx] : null;

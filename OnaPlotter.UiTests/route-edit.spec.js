@@ -11,7 +11,7 @@
 //     npx playwright test route-edit.spec.js
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { centreOn, controllableStream, emulateVisibility, fulfillJson, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, emulateVisibility, fulfillJson, screenPointOf, waitForMapReady } from './helpers.js';
 import { loseAndRestoreContext, startAt } from './chartPixels.js';
 import {
     between, clickAt, darkChart, editBar, editPoints, mouseDrag, openLayersAt, pixelsAt, touchDrag,
@@ -280,8 +280,10 @@ test.describe('Editing on the chart', () => {
             await expect(count).toHaveText('199');
             await expect(row.locator('.route-edit-wp-coord')).toHaveText(after);
 
+            // Added at once, while the list still draws its first rows.
+            const { x, y } = await screenPointOf(page, FREE);
             await items.evaluate(el => { el.scrollTop = 0; });
-            await clickAt(page, FREE);
+            await page.mouse.click(x, y);
             await expect(count).toHaveText('200');
             await expect(page.getByRole('button', { name: 'Remove waypoint 200', exact: true })).toBeInViewport({ ratio: 1 });
         });
