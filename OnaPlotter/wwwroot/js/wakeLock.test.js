@@ -24,7 +24,10 @@ const MODULE = new URL('./platform/wakeLock.js', import.meta.url);
 function page({ supported = true } = {}) {
     const requests = [];
     const wakeLock = {
-        request: () => new Promise((resolve, reject) => requests.push({ resolve, reject })),
+        request: (type) => new Promise((resolve, reject) => {
+            if (type !== 'screen') throw new TypeError(`no lock of the type "${type}"`);
+            requests.push({ resolve, reject });
+        }),
     };
     const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
     const { setWakeLock } = freshModule(MODULE, { navigator: supported ? { wakeLock } : {}, document });

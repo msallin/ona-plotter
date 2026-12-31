@@ -4,8 +4,7 @@
 
 let _sentinel = null;
 let _pending = null;
-let _wanted = false;
-let _visibilityHandlerInstalled = false;
+let _wanted;
 
 // One request at a time: a second sentinel would replace the first, which
 // then nobody could release.
@@ -42,6 +41,10 @@ function _release() {
     if (sentinel) _letGo(sentinel);
 }
 
+function _onVisibility() {
+    if (_wanted && document.visibilityState === 'visible') _acquire();
+}
+
 /** Holds the lock (`on`) or lets it go. */
 export async function setWakeLock(on) {
     _wanted = !!on;
@@ -49,11 +52,7 @@ export async function setWakeLock(on) {
         _release();
         return;
     }
-    if (!_visibilityHandlerInstalled) {
-        _visibilityHandlerInstalled = true;
-        document.addEventListener('visibilitychange', () => {
-            if (_wanted && document.visibilityState === 'visible') _acquire();
-        });
-    }
+    // Adding it again changes nothing: the document knows it by function.
+    document.addEventListener('visibilitychange', _onVisibility);
     await _acquire();
 }

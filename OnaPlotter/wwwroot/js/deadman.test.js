@@ -8,9 +8,18 @@ import { attachDeadman, detachDeadman } from './deadman.js';
 
 const WINDOW_MS = 5000;
 
+/** A page that lets a browser wait for no listener to a press: each says
+ *  that it stops none. */
+class Page extends EventTarget {
+    addEventListener(type, fn, options) {
+        if (type === 'pointerdown') assert.equal(options?.passive, true, 'a scroll would wait for it');
+        super.addEventListener(type, fn, options);
+    }
+}
+
 function page(t) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const document = new EventTarget();
+    const document = new Page();
     globalThis.document = document;
     t.after(() => {
         detachDeadman();
@@ -57,12 +66,21 @@ test('input within one window is told once, at its end', (t) => {
     assert.equal(p.calls.length, 3, 'nothing without input');
 });
 
-test('after a detach neither a listener nor a pending call is left', (t) => {
+test('a detach, also a second one, ends a pending call', (t) => {
     const p = page(t);
     attachDeadman(p.ref, 'OnDeadmanTouch');
     p.input('pointerdown');
 
     detachDeadman();
+    detachDeadman();
+    t.mock.timers.tick(WINDOW_MS);
+
+    assert.equal(p.calls.length, 1);
+});
+
+test('input after a detach starts no call', (t) => {
+    const p = page(t);
+    attachDeadman(p.ref, 'OnDeadmanTouch');
     detachDeadman();
     p.input('pointerdown');
     p.input('keydown');

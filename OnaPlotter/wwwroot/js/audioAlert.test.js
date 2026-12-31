@@ -14,8 +14,8 @@ class FakeAudioContext extends EventTarget {
         super();
         this.state = 'suspended';
         this.resumeCalls = 0;
-        this.beeps = 0;
-        this.currentTime = 0;
+        this.tones = [];
+        this.currentTime = 10;
         this.destination = {};
         FakeAudioContext.instances.push(this);
     }
@@ -32,17 +32,50 @@ class FakeAudioContext extends EventTarget {
         this.state = state;
         this.dispatchEvent(new Event('statechange'));
     }
+    get beeps() { return this.tones.length; }
+    /** A tone counts once it is started and goes by a gain to the speaker. */
     createOscillator() {
-        this.beeps++;
-        return { connect() {}, start() {}, stop() {}, frequency: {} };
+        const tone = { hz: 0, type: 'sine', from: null, to: null, volume: [] };
+        const frequency = { set value(hz) { tone.hz = hz; } };
+        const osc = {
+            frequency,
+            connect: (gain) => { osc.gain = gain; },
+            start: (at) => {
+                tone.from = at;
+                if (osc.gain?.out !== this.destination) return;
+                tone.volume = osc.gain.volume;
+                this.tones.push(tone);
+            },
+            stop: (at) => { tone.to = at; },
+            set type(type) { tone.type = type; },
+        };
+        return osc;
     }
     createGain() {
-        return { connect() {}, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } };
+        const node = {
+            volume: [],
+            connect: (out) => { node.out = out; },
+            gain: {
+                setValueAtTime: (value, at) => { node.volume.push({ value, at }); },
+                exponentialRampToValueAtTime: (value, at) => { node.volume.push({ value, at }); },
+            },
+        };
+        return node;
+    }
+}
+
+/** A page whose own handlers stop every event: only who listens in the
+ *  capture phase hears of it. A browser waits for no listener there: each
+ *  says that it stops nothing. */
+class StoppingPage extends EventTarget {
+    addEventListener(type, fn, options) {
+        assert.equal(options?.passive, true, 'a scroll or a tap would wait for it');
+        if (options.capture) super.addEventListener(type, fn, options);
     }
 }
 
 globalThis.window = { AudioContext: FakeAudioContext };
-globalThis.document = new EventTarget();
+globalThis.document = new StoppingPage();
 
 const audio = await import('./platform/audioAlert.js');
 const tap = () => document.dispatchEvent(new Event('pointerdown'));
@@ -113,16 +146,64 @@ describe('audio alert unlock', () => {
         assert.equal(ctx.resumeCalls, before + 2);
 
         FakeAudioContext.resumeBehaviour = 'ok';
-        document.dispatchEvent(new Event('pointerup'));   // the end of a press alone unlocks
+        tap();
         await settle();
         assert.equal(ctx.state, 'running');
+    });
 
-        ctx.state = 'suspended';   // unannounced: a listener still on would resume
+    it('each kind of gesture alone resumes it, and none is listened to while it runs', async () => {
+        const ctx = FakeAudioContext.instances.at(-1);
         for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) {
+            const before = ctx.resumeCalls;
+            ctx.state = 'suspended';   // unannounced: a listener still on would resume
             document.dispatchEvent(new Event(type));
+            assert.equal(ctx.resumeCalls, before, type);
+
+            ctx.setState('suspended');
+            document.dispatchEvent(new Event(type));
+            await settle();
+            assert.equal(ctx.state, 'running', type);
         }
-        assert.equal(ctx.resumeCalls, before + 3, 'once running, no gesture is listened to');
-        ctx.state = 'running';
+    });
+
+    it('a stop nobody announced is found by the alarm, and the next gesture retries', async () => {
+        const ctx = FakeAudioContext.instances.at(-1);
+        FakeAudioContext.resumeBehaviour = 'reject';
+        ctx.state = 'interrupted';
+        audio.startAlarm(60000);
+        audio.stopAlarm();
+        FakeAudioContext.resumeBehaviour = 'ok';
+        tap();
+        await settle();
+        assert.equal(ctx.state, 'running');
+    });
+
+    it('a context the browser closed is replaced by a new one', async () => {
+        const closed = FakeAudioContext.instances.at(-1);
+        closed.setState('closed');
+        tap();
+        await settle();
+        const ctx = FakeAudioContext.instances.at(-1);
+        assert.notEqual(ctx, closed);
+        assert.equal(ctx.state, 'running');
+    });
+
+    it('sounds a high and a low square tone of 200 ms, each fading out to its end', (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+        const ctx = FakeAudioContext.instances.at(-1);
+        audio.startAlarm(3000);
+        t.mock.timers.tick(250);
+        audio.stopAlarm();
+        const tones = ctx.tones.slice(-2);
+        assert.deepEqual(tones.map((tone) => tone.hz), [880, 660]);
+        for (const { type, from, to, volume } of tones) {
+            assert.equal(type, 'square');
+            assert.deepEqual([from, to], [10, 10.2]);
+            const [loud, faded] = volume;
+            assert.equal(loud.at, from);
+            assert.equal(faded.at, to);
+            assert.ok(loud.value > 0.1 && faded.value < 0.01);
+        }
     });
 
     it('makes no beep while blocked, and one pair when the context runs with the alarm on', async (t) => {
@@ -174,6 +255,19 @@ describe('audio alert unlock', () => {
         t.mock.timers.tick(100);
         assert.equal(ctx.beeps, before + 3);
         audio.stopAlarm();
+    });
+
+    it('an alarm started twice beeps at the new interval only, and one stop ends it', (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+        const ctx = FakeAudioContext.instances.at(-1);
+        audio.startAlarm(3000);
+        audio.startAlarm(1000);
+        const before = ctx.beeps;
+        for (let ms = 0; ms < 3500; ms += 250) t.mock.timers.tick(250);
+        assert.equal(ctx.beeps, before + 7);
+        audio.stopAlarm();
+        t.mock.timers.tick(30000);
+        assert.equal(ctx.beeps, before + 7);
     });
 
     it('a running context is left alone', async () => {
