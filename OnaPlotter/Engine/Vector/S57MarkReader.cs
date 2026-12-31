@@ -429,7 +429,7 @@ public sealed class S57MarkReader
         {
             double from = Math.Max(_crossings[i], 0), to = Math.Min(_crossings[i + 1], _extent);
             if (to <= from) continue;
-            if (from <= prefer && prefer < to) return prefer;
+            if (from < prefer && prefer < to) return prefer;
             if (to - from <= longest) continue;
             longest = to - from;
             at = (from + to) / 2;

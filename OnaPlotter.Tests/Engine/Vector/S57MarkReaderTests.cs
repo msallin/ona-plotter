@@ -367,6 +367,15 @@ public class S57MarkReaderTests
             .IsEquivalentTo([(250.0, 750.5)]);
     }
 
+    // The hole's east side is the middle of the box: the figure is off it, in
+    // the middle of the longer stretch.
+    [Test]
+    public async Task An_Areas_Depth_Does_Not_Stand_On_The_Edge_Of_A_Hole()
+    {
+        await Assert.That(Figures([TestRings.Rect(0, 0, 1000, 1000), [200, 400, 200, 600, 500, 600, 500, 400]]))
+            .IsEquivalentTo([(750.0, 500.5)]);
+    }
+
     // All three rows cross only the stem, which is beside the tile.
     [Test]
     public async Task An_Area_The_Rows_Miss_Has_Its_Depth_Beside_An_Edge()
