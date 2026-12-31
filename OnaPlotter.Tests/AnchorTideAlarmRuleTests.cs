@@ -1,6 +1,7 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -40,6 +41,7 @@ public class AnchorTideAlarmRuleTests
     [Arguments(false, 3.0, 2.0, 3.0, 1.5)] // not anchored: 0 m left at low water would alarm
     [Arguments(true, 8.0, 2.5, 3.0, 1.5)] // 6 m at low water, 4.5 m under the keel
     [Arguments(true, 2.0, 0.4, 2.0, 1.5)] // the next low is higher than the water now
+    [Arguments(true, 1.6, 0.5, 3.0, 1.5)] // short already, but the water sinks no further
     [Arguments(true, 2.0, 2.0, -1.0, 1.5)] // stale tide data: low water has passed
     // Without a draft from Signal K the rule stays dormant: a guessed one
     // could mask a real grounding risk. The HUD tells how to set it.
@@ -70,6 +72,7 @@ public class AnchorTideAlarmRuleTests
     [Arguments(2.0, null, 3.0, 1.7, null, 1.5, AnchorTideInput.LowWater)]
     [Arguments(2.0, 0.5, null, 1.7, null, 1.5, AnchorTideInput.LowWater)]
     [Arguments(2.0, 0.5, -1.0, 1.7, null, 1.5, AnchorTideInput.LowWater)] // passed, no forecast
+    [Arguments(2.0, 0.5, 0.0, 1.7, null, 1.5, AnchorTideInput.LowWater)] // passing now, no forecast
     [Arguments(2.0, 0.5, 3.0, null, null, 1.5, AnchorTideInput.Depth)]
     [Arguments(2.0, 0.5, 3.0, 1.7, null, null, AnchorTideInput.Draft)]
     [Arguments(2.0, 0.5, 3.0, 1.7, null, 0.0, AnchorTideInput.Draft)]
@@ -120,6 +123,8 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(alarm!.Title).IsEqualTo("ANCHOR TIDE");
         await Assert.That(alarm.Severity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(alarm.Message).Contains("clearance");
+        // The warning goes when the water rises again, without the helm.
+        await Assert.That(rule.AutoClear).IsTrue();
     }
 
     [Test]
@@ -134,6 +139,21 @@ public class AnchorTideAlarmRuleTests
 
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(alarm.Message).Contains("(0.0m short)");
+    }
+
+    [Test]
+    public async Task TwoLowsAlike_TheSecondAddsNothingToTheMessage()
+    {
+        var rule = new AnchorTideAlarmRule(TestClock.New());
+        var now = TestClock.FixedUtcNow;
+        var nav = BuildNav(anchored: true, depthBelowKeel: 1.0,
+            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(5));
+        nav.ApplyTideForecast(new TideForecast("MLLW", "Station",
+            [new(now.AddHours(5), 0.5, IsLow: true), new(now.AddHours(17), 0.5, IsLow: true)]));
+
+        var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
+
+        await Assert.That(alarm!.Message).EndsWith("(0.5m short)");
     }
 
     [Test]
@@ -213,6 +233,7 @@ public class AnchorTideAlarmRuleTests
 
     [Test]
     [Arguments(35, "in 35min")] // under an hour: no "0h"
+    [Arguments(60, "in 1h00")]
     [Arguments(155, "in 2h35")]
     // Anchored at 20:00, low water at 06:00: the helm wants to know before
     // turning in, not an hour before the keel touches.
@@ -571,6 +592,11 @@ public class AnchorTideAlarmRuleTests
         var danger = rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.1), settings, now.AddMinutes(2)));
         await Assert.That(danger).IsNotNull();
         await Assert.That(danger!.Severity).IsEqualTo(AlarmSeverity.Danger);
+
+        // What was dismissed no longer holds: the warning stays when the
+        // water reads as before.
+        var again = rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.5), settings, now.AddMinutes(3)));
+        await Assert.That(again?.Severity).IsEqualTo(AlarmSeverity.Warn);
     }
 
     private static NavigationData KeelNav(DateTime now, double belowKeel)
@@ -621,8 +647,8 @@ public class AnchorTideAlarmRuleTests
             heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(4), signalkDraft: 1.5);
         rule.OnDismissed(rule.Check(Ctx(nav, new FakeSettings(), now))!, now);
 
-        var retimed = BuildNav(anchored: true, depth: 2.0,
-            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(4).AddMinutes(-5), signalkDraft: 1.5);
+        var retimed = BuildNav(anchored: true, depth: 2.0, heightNow: 2.0, heightLow: 0.5,
+            timeLow: now.AddHours(4) - TidePrediction.MatchTimeTolerance, signalkDraft: 1.5);
         await Assert.That(rule.Check(Ctx(retimed, new FakeSettings(), now.AddMinutes(1)))).IsNull();
     }
 
@@ -681,6 +707,10 @@ public class AnchorTideAlarmRuleTests
             heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(4), signalkDraft: 1.5);
         var first = rule.Check(Ctx(nav, new FakeSettings(), now));
         rule.OnDismissed(first!, now);
+
+        // Not over until it has passed: a later low stays quiet at it.
+        var two = KeelNav(now, 1.0);
+        await Assert.That(rule.Check(Ctx(two, new FakeSettings(), now.AddHours(4)))).IsNull();
 
         var later = now.AddHours(5);
         var next = BuildNav(anchored: true, depth: 2.0,

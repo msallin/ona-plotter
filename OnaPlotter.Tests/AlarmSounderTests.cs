@@ -36,7 +36,12 @@ public class AlarmSounderTests
 
         /// <summary>"start 1000" or "stop", oldest first.</summary>
         public IEnumerable<string> Told => Player.Invocations
-            .Select(c => c.Identifier == "startAlarm" ? $"start {c.Arguments[0]}" : "stop");
+            .Select(c => c.Identifier switch
+            {
+                "startAlarm" => $"start {c.Arguments[0]}",
+                "stopAlarm" => "stop",
+                _ => c.Identifier,
+            });
 
         public ValueTask DisposeAsync() => Page.DisposeAsync();
     }
@@ -143,6 +148,7 @@ public class AlarmSounderTests
 
         await Assert.That(rig.Toasts.Shown).IsEquivalentTo([(ToastLevel.Error, "Alarm sound unavailable")]);
         await Assert.That(rig.Log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
+        await Assert.That(rig.Toasts.ActionLabels).IsEquivalentTo(["Retry"]);
 
         // The card's Retry.
         start.SetVoidResult();
