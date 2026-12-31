@@ -182,6 +182,10 @@ public class PolygonGeometryTests
     }
 
     [Test]
+    public async Task OpenLength_OfASingleVertex_IsOne() =>
+        await Assert.That(PolygonGeometry.OpenLength([[54, 11]])).IsEqualTo(1);
+
+    [Test]
     public async Task AreaSquareMeters_OverTheAntimeridian_IsThatOfTheSameShapeElsewhere()
     {
         double[][] over = [[-17, 179.9], [-17, -179.9], [-17.1, -179.9], [-17.1, 179.9]];

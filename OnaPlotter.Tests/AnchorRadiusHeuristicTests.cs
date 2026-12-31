@@ -107,6 +107,26 @@ public class AnchorRadiusHeuristicTests
     }
 
     [Test]
+    [Arguments(0.0, null, AnchorRadiusHeuristic.SwingSource.Peak)]
+    [Arguments(null, 0.0, AnchorRadiusHeuristic.SwingSource.Current)]
+    public async Task AutoParts_ABoatOverItsAnchor_StillGetsASuggestion(
+        double? peak, double? current, AnchorRadiusHeuristic.SwingSource source)
+    {
+        var parts = AnchorRadiusHeuristic.ComputeAutoParts(Inputs(peak: peak, current: current));
+
+        await Assert.That(parts!.Value.SwingMeters).IsEqualTo(0.0);
+        await Assert.That(parts.Value.Source).IsEqualTo(source);
+    }
+
+    [Test]
+    public async Task AutoParts_ChainAsLongAsObserved_IsCalledAfterTheObservation()
+    {
+        var parts = AnchorRadiusHeuristic.ComputeAutoParts(Inputs(peak: 4, chain: 5, depth: 3));
+
+        await Assert.That(parts!.Value.Source).IsEqualTo(AnchorRadiusHeuristic.SwingSource.Peak);
+    }
+
+    [Test]
     [Arguments(null)]
     [Arguments(-1.0)]
     [Arguments(double.NaN)]

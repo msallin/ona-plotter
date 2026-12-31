@@ -95,6 +95,21 @@ public class RegionRingsTests
         await Assert.That((rings.Count, rings.Dropped, rings.First.Length)).IsEqualTo((1, 0, 3));
     }
 
+    [Test]
+    public async Task A_Ring_Left_Out_After_It_Was_Read_Leaves_The_Others_As_They_Are()
+    {
+        var rings = new RegionRings();
+        rings.Read([[[1, 1], [1, 2], [2, 2]], [[5, 5], [5, 5], [5, 5]], [[3, 3], [3, 4], [4, 4]]]);
+
+        await Assert.That((rings.Count, rings.Dropped)).IsEqualTo((2, 1));
+        for (int i = 0; i < 2; i++)
+        {
+            await Assert.That(rings[i].Length).IsEqualTo(4);
+            await Assert.That(rings[i][0]).IsEqualTo(rings[i][3]);
+            await Assert.That(Degrees(rings, i)[0].Lat).IsEqualTo(1 + 2 * i).Within(1e-9);
+        }
+    }
+
     // --- The centroid --------------------------------------------------------------------------
 
     private static (double Lat, double Lon) CentroidOf(params double[][] ring) => RegionCentroid.Of(ring);
@@ -107,6 +122,9 @@ public class RegionRingsTests
         var (lat, lon) = CentroidOf([0, 0], [0, 0.5], [0, 1], [0, 1.5], [0, 2], [1, 2], [1, 1], [2, 1], [2, 0]);
         await Assert.That(lat).IsEqualTo(5 / 6d).Within(1e-9);
         await Assert.That(lon).IsEqualTo(5 / 6d).Within(1e-9);
+        // The last corner on the first one's latitude counts like any other.
+        var square = CentroidOf([0, 0], [1, 0], [1, 1], [0, 1]);
+        await Assert.That(square.Lon).IsEqualTo(0.5).Within(1e-9);
         // Neither the winding nor a repeated first corner matters.
         (lat, lon) = CentroidOf([2, 0], [2, 1], [1, 1], [1, 2], [0, 2], [0, 0], [2, 0]);
         await Assert.That(lat).IsEqualTo(5 / 6d).Within(1e-9);
@@ -125,6 +143,10 @@ public class RegionRingsTests
         var (lat, lon) = CentroidOf([0, 0], [1, 1], [0, 1], [1.01, 0]);
         await Assert.That(lat).IsBetween(0, 1.01);
         await Assert.That(lon).IsBetween(0, 1);
+        // The same tie on its side: far off by its latitude alone.
+        (lat, lon) = CentroidOf([0, 0], [1, 1], [1, 0], [0, 1.01]);
+        await Assert.That(lat).IsBetween(0, 1);
+        await Assert.That(lon).IsBetween(0, 1.01);
     }
 
     [Test]

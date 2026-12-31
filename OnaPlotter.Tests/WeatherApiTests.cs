@@ -388,5 +388,9 @@ public class WeatherApiTests
         await Assert.That(Forecast(fetched)).IsEqualTo(Forecast(fetched));
         await Assert.That(Forecast(fetched).GetHashCode()).IsEqualTo(Forecast(fetched).GetHashCode());
         await Assert.That(Forecast(fetched.AddMinutes(1))).IsNotEqualTo(Forecast(fetched));
+        // For another place it is another forecast.
+        await Assert.That(Forecast(fetched) with { Latitude = 48 }).IsNotEqualTo(Forecast(fetched));
+        await Assert.That(Forecast(fetched) with { Longitude = 9 }).IsNotEqualTo(Forecast(fetched));
+        await Assert.That(Forecast(fetched).Equals(null)).IsFalse();
     }
 }

@@ -255,6 +255,50 @@ public class RegionRingTests
     }
 
     [Test]
+    [Arguments(0, 720, 1, true)]       // two turns round the world
+    [Arguments(0, 721, 1, false)]
+    [Arguments(35_999, 36_000, 1, true)]
+    [Arguments(36_000, 36_001, 1, false)]
+    [Arguments(-36_000, -35_999, 1, true)]
+    [Arguments(-36_001, -36_000, 1, false)]
+    public async Task A_Ring_Is_Usable_Up_To_Two_Turns_Wide_And_A_Hundred_Turns_Away(
+        double west, double east, double height, bool usable)
+    {
+        // Corners less than half a turn apart, so the ring is as wide as given.
+        double[][] ring = [.. Enumerable.Range(0, 6).Select(i => new[] { 0, west + (east - west) * i / 5 }), [height, east]];
+
+        await Assert.That(RegionRing.Of(ring).IsUsable).IsEqualTo(usable);
+    }
+
+    [Test]
+    public async Task Contains_APositionAHundredTurnsRound_IsRead() =>
+        // On the western edge, which is inside.
+        await Assert.That(RegionRing.Contains(Square, 5, 36_000)).IsTrue();
+
+    [Test]
+    public async Task Contains_JustInsideTheNorthernEdge() =>
+        // Nearer to the edge than latitudes are told apart before they are projected.
+        await Assert.That(RegionRing.Contains(Square, 10 - 1e-10, 5)).IsTrue();
+
+    [Test]
+    public async Task Contains_AtTheEdgeOfTheChart_GoesByTheDegrees()
+    {
+        double[][] cap = [[70, -180], [70, -60], [70, 60], [70, 180], [89, 180], [89, -180]];
+
+        await Assert.That(RegionRing.Contains(cap, Projection.MaxLatitude, 0)).IsTrue();
+    }
+
+    [Test]
+    public async Task Contains_WorldBandThatFoldsToASliver_IsStillABand()
+    {
+        // A corner a hair off leaves the short way a sliver of area, not nothing.
+        double[][] band = [[-5, -180], [-5, 10], [-5, 180], [5, 180], [5, 10 + 1e-10], [5, -180]];
+
+        await Assert.That(RegionRing.Of(band).ShortWay).IsFalse();
+        await Assert.That(RegionRing.Contains(band, 0, 0)).IsTrue();
+    }
+
+    [Test]
     public async Task IsOutline_TakesOnlyARingThatIsWhole()
     {
         await Assert.That(RegionRing.IsOutline(Square)).IsTrue();
@@ -303,5 +347,24 @@ public class RegionRingTests
             }
         }
         await Assert.That(rings.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Band_Round_The_World_With_Rounding_In_Its_Corners_Is_Still_Read_As_Given()
+    {
+        var reading = RegionRing.Of([[0, -180], [0, 180.0000000000001], [1, 180.0000000000001], [1, -180]]);
+
+        await Assert.That((reading.ShortWay, reading.West, reading.East)).IsEqualTo((false, -180.0, 180.0000000000001));
+    }
+
+    [Test]
+    public async Task A_Band_Folded_To_Just_The_Least_Area_Is_Read_As_Given()
+    {
+        // The short way round the area is, to the bit, a millionth of a
+        // millionth of the area as given.
+        var reading = RegionRing.Of(
+            [[0, -180], [0, 180], [1, 180], [1, -180], [1.546188226558454, -180], [0, -180 + 4.656612873077393e-10]]);
+
+        await Assert.That(reading.ShortWay).IsFalse();
     }
 }

@@ -27,12 +27,5 @@ public sealed record TideForecast(
         && StationName == other.StationName
         && Extremes.SequenceEqual(other.Extremes);
 
-    public override int GetHashCode()
-    {
-        var hash = new HashCode();
-        hash.Add(Datum);
-        hash.Add(StationName);
-        foreach (var e in Extremes) hash.Add(e);
-        return hash.ToHashCode();
-    }
+    public override int GetHashCode() => HashCode.Combine(Datum, StationName, Extremes.Count);
 }

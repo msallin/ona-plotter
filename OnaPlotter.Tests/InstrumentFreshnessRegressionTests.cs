@@ -555,6 +555,8 @@ public class InstrumentFreshnessRegressionTests
         await Assert.That(nav.IsLyingToAnchor).IsFalse();
         nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 25.0);
         await Assert.That(nav.IsLyingToAnchor).IsTrue();
+        nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 40.0);
+        await Assert.That(nav.IsLyingToAnchor).IsTrue();
     }
 
     [Test]

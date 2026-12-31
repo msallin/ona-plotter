@@ -74,6 +74,13 @@ public class WeatherFormatTests
     }
 
     [Test]
+    public async Task GustClass_BeginsAtTheKnotsOfItsBand()
+    {
+        await Assert.That(WeatherFormat.GustClass(34 / Unit.MsToKnots, null, UnitSystem.NauticalMetric)).IsEqualTo("wx-strong");
+        await Assert.That(WeatherFormat.GustClass(48 / Unit.MsToKnots, null, UnitSystem.NauticalMetric)).IsEqualTo("wx-gale");
+    }
+
+    [Test]
     [Arguments(18.0, 18.0)]   // 35 kn mean, 35 kn gust: no gust printed
     [Arguments(25.0, 25.0)]   // gale-band mean and gust
     [Arguments(24.0, 25.0)]   // gust below the mean
@@ -101,10 +108,14 @@ public class WeatherFormatTests
         await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.2), UnitSystem.NauticalMetric)).IsEqualTo("1.2 m");
         await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, SwellHeightM: 0.8, SwellPeriodS: 9.6), UnitSystem.NauticalMetric)).IsEqualTo("0.8 m 10 s");
         await Assert.That(WeatherFormat.Waves(new WeatherPoint(t), UnitSystem.NauticalMetric)).IsEqualTo("");
+        // A period without a height says nothing.
+        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, SwellPeriodS: 9), UnitSystem.NauticalMetric)).IsEqualTo("");
     }
 
     [Test]
     [Arguments(0.0004, "0.4 mm")]
+    [Arguments(0.01, "10.0 mm")]
+    [Arguments(0.00005, "0.1 mm")] // the least that is not dry
     [Arguments(0.0123, "12.3 mm")]
     [Arguments(0.0, "")]
     [Arguments(0.00004, "")]

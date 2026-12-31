@@ -66,8 +66,7 @@ public static class PolygonGeometry
             if (a is null || b is null || a.Length < 2 || b.Length < 2) continue;
 
             double turnA = turnB;
-            // Closed at the first vertex as it was, not a turn further on.
-            turnB = i + 1 == n ? 0 : turnA + reading.Turn(b[1], a[1]);
+            turnB = turnA + reading.Turn(b[1], a[1]);
             double x1 = (a[1] + turnA) * metersPerDegLon;
             double y1 = a[0] * GeoMath.MetersPerDegree;
             double x2 = (b[1] + turnB) * metersPerDegLon;
