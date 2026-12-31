@@ -10,6 +10,8 @@ const TILE = '/signalk/chart-tiles/c/12/1/1.png';
 
 let host;
 let edition;
+let standIn;
+let asked;
 
 const shown = (page) => page.evaluate(async (url) => (await fetch(url)).text(), TILE);
 const stored = (page) => page.evaluate(async (url) => (await caches.match(url))?.text(), TILE);
@@ -18,11 +20,14 @@ test.use({ storageState: undefined, serviceWorkers: 'allow' });
 
 test.beforeEach(async () => {
     edition = 'first';
+    standIn = false;
+    asked = 0;
     host = await startWorkerHost((request, response) => {
         if (!request.url.startsWith('/signalk/')) return false;
+        asked++;
         // As charts-plugin sends them, with an ETag.
         response.setHeader('content-type', 'image/png');
-        response.setHeader('cache-control', 'public, max-age=7776000');
+        response.setHeader('cache-control', standIn ? 'no-store' : 'public, max-age=7776000');
         response.setHeader('etag', `"${edition}"`);
         if (request.headers['if-none-match'] === `"${edition}"`) response.statusCode = 304;
         response.end(response.statusCode === 304 ? undefined : edition);
@@ -38,6 +43,15 @@ async function storeFirst(page) {
     expect(await shown(page)).toBe('first');
     await expect.poll(() => stored(page)).toBe('first');
 }
+
+/** Makes the stored tile one that the worker compares with the server's. */
+const makeOld = (page) => page.evaluate(async (url) => {
+    const cache = await caches.open('ona-plotter-tiles-v1');
+    const tile = await cache.match(url);
+    const headers = new Headers(tile.headers);
+    headers.set('X-Ona-Stored', String(Date.now() - 25 * 60 * 60 * 1000));
+    await cache.put(url, new Response(await tile.arrayBuffer(), { headers }));
+}, TILE);
 
 test('a tile of the session that installed the worker is there without the server', async ({ playwright, browserName }, testInfo) => {
     // A profile on the disk: WebKit has no HTTP cache without.
@@ -60,13 +74,7 @@ test('an old tile is answered, and replaced by the new edition', async ({ page }
     await storeFirst(page);
     edition = 'second';
     expect(await shown(page), 'a young tile').toBe('first');
-    await page.evaluate(async (url) => {
-        const cache = await caches.open('ona-plotter-tiles-v1');
-        const tile = await cache.match(url);
-        const headers = new Headers(tile.headers);
-        headers.set('X-Ona-Stored', String(Date.now() - 25 * 60 * 60 * 1000));
-        await cache.put(url, new Response(await tile.arrayBuffer(), { headers }));
-    }, TILE);
+    await makeOld(page);
 
     expect(await shown(page)).toBe('first');
     await expect.poll(() => stored(page)).toBe('second');
@@ -79,4 +87,22 @@ test('a cleared tile comes from the server, not from the browser\'s own copy', a
     await page.evaluate(() => navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_TILES' }));
     await expect.poll(() => stored(page)).toBeUndefined();
     expect(await shown(page)).toBe('second');
+});
+
+test('a stand-in the server does not want kept is shown and not stored', async ({ page }) => {
+    await storeFirst(page);
+    const other = TILE.replace('1.png', '2.png');
+    standIn = true;
+    edition = 'stand-in';
+    await makeOld(page);
+
+    expect(await page.evaluate(async (url) => (await fetch(url)).text(), other)).toBe('stand-in');
+    const before = asked;
+    expect(await shown(page)).toBe('first');
+    await expect.poll(() => asked, 'the worker compares it').toBe(before + 1);
+    // Time for a wrong put to land.
+    await page.waitForTimeout(300);
+
+    expect(await stored(page), 'the good tile stays').toBe('first');
+    expect(await page.evaluate(async (url) => !!(await caches.match(url)), other)).toBe(false);
 });
