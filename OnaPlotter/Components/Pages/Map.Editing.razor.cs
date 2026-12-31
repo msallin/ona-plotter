@@ -53,7 +53,7 @@ public partial class Map
     /// read of the drawing into the page.</summary>
     private bool IsEditAtRisk =>
         RouteSaves.InFlight || RegionSaves.InFlight
-        || _routeEdit?.IsUnsaved(routeEditName, routeEditCoords) == true
+        || (_routeEdit is { } route && IsUnsaved(route))
         || _regionEdit?.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords) == true;
 
     /// <summary>Makes room for an edit to start: ends the one that is open,

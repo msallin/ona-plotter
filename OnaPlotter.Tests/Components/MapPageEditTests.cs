@@ -1926,21 +1926,72 @@ public class MapPageEditTests
     }
 
     // There and back over the same place: reversed, only the names move.
-    [Test]
-    public async Task The_Names_Follow_A_Change_That_Moves_No_Point()
+    private async Task<MapPageFixture> EditOutAndBackAsync()
     {
-        await using var page = NewPage();
+        var page = NewPage();
         var route = Route(Harbour, "[[8.0,47.0],[8.1,47.1],[8.0,47.0]]");
         route["feature"]!["properties"]!["coordinatesMeta"] = JsonNode.Parse("""[{"name":"Out"},null,{"name":"Home"}]""");
         page.Kept("routes").Server["r1"] = route;
         await page.RenderAsync();
         await EditAsync(page, Harbour);
+        return page;
+    }
+
+    [Test]
+    public async Task The_Names_Follow_A_Change_That_Moves_No_Point()
+    {
+        await using var page = await EditOutAndBackAsync();
         IEnumerable<string?> Names() => page.Cut.FindAll(".route-edit-wp-row").Select(r => r.QuerySelector(".route-edit-wp-label")?.TextContent);
 
         await page.ClickAsync("Reverse waypoint order", Bar);
         await Assert.That(Names()).IsEquivalentTo(["Home", null, "Out"], CollectionOrdering.Matching);
         await page.ClickAsync("Reverse waypoint order", Bar);
         await Assert.That(Names()).IsEquivalentTo(["Out", null, "Home"], CollectionOrdering.Matching);
+
+        await page.ClickAsync("Cancel", Bar);
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task An_Out_And_Back_Route_Is_Saved_With_Its_Names_Reversed()
+    {
+        await using var page = await EditOutAndBackAsync();
+        await page.ClickAsync("Reverse waypoint order", Bar);
+
+        await page.ClickAsync("Save", Bar);
+
+        var (id, saved) = page.Kept("routes").Sent.Single();
+        await Assert.That(id).IsEqualTo("r1");
+        await Assert.That(saved["feature"]!["properties"]!["coordinatesMeta"]!.AsArray().Select(m => m!["name"]!.GetValue<string>()))
+            .IsEquivalentTo(["Home", "WP2", "Out"], CollectionOrdering.Matching);
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    public async Task A_Reversed_Out_And_Back_Route_Is_Not_Given_Up_Without_A_Question()
+    {
+        await using var page = await EditOutAndBackAsync();
+        await page.ClickAsync("Reverse waypoint order", Bar);
+
+        await page.ClickAsync("Cancel", Bar);
+
+        await Assert.That(page.Confirmations.LastMessage).StartsWith("Discard route in progress (3 waypoints)");
+    }
+
+    [Test]
+    public async Task An_Out_And_Back_Route_Reversed_While_It_Is_Saved_Stays_Open()
+    {
+        await using var page = await EditOutAndBackAsync();
+        await NameAsync(page, "Changed");
+        var answer = new TaskCompletionSource();
+        var save = await HoldSaveAsync(page, page.Kept("routes"), answer.Task);
+        await page.ClickAsync("Reverse waypoint order", Bar);
+
+        answer.SetResult();
+        await save;
+
+        await Assert.That(page.Told).Contains("What you changed while the route was being saved is not saved yet");
+        await Assert.That(OpenName(page)).IsEqualTo("Changed");
     }
 
     [Test]

@@ -1534,7 +1534,8 @@ the same for the data and the link, once per waking.
   was loaded with, so `RouteApi` and `RegionApi` can tell what the helm left
   alone and keep what the editor does not show (altitudes,
   `coordinatesMeta`, a region's holes and other polygons). Points are matched
-  by position (`StoredPoints`).
+  by position (`StoredPoints`); a route that reads the same both ways is
+  matched in the direction of its names.
 - **What a save goes over.** A save reads the resource from the server
   first and writes over what it read; only what the helm changed is written
   (name, hazard flag, shape each on its own), so another client's change to

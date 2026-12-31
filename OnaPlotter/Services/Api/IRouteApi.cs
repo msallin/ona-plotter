@@ -61,7 +61,8 @@ public interface IRouteApi
 /// <param name="Coords">The new points, <c>[lat, lon]</c> each.</param>
 /// <param name="PointMeta">The names and descriptions of
 /// <paramref name="Coords"/>, for those that are not where a stored point is:
-/// that one keeps the server's.</param>
+/// that one keeps the server's. They also tell a reversed route whose points
+/// read the same both ways.</param>
 /// <param name="KnownCoords">The points <paramref name="Coords"/> replace, in
 /// every state the server may hold them: as the edit opened them, and as
 /// earlier saves whose answer was lost sent them.</param>
