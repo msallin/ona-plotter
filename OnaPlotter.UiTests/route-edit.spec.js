@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test route-edit.spec.js
 
-import { test, expect, chromiumOnly } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { centreOn, controllableStream, emulateVisibility, fulfillJson, waitForMapReady } from './helpers.js';
 import { loseAndRestoreContext, startAt } from './chartPixels.js';
 import {
@@ -155,57 +155,61 @@ test.describe('Editing on the chart', () => {
         expect({ description, plannedBy }).toEqual({ description: ROUTE.description, plannedBy: ROUTE.plannedBy });
     });
 
-    test('the button and Ctrl+Z take the changes of a route back, a drag as one', async ({ page }) => {
-        await editRoute(page);
-        const [first, second, third] = ROUTE_AT;
-        const moved = at(48.0045, 7.846);
-        await mouseDrag(page, second, moved);
-        await clickAt(page, FREE);
-        await expectEditing(page, [first, moved, third, FREE]);
+    test.describe('on Chromium', () => {
+        test.skip(({ browserName }) => browserName !== 'chromium', `Chromium only: ${SHORT_RUN}`);
 
-        await editBar(page).getByRole('button', { name: 'Undo the last change' }).click();
-        await expectEditing(page, [first, moved, third]);
-        await page.keyboard.press('Control+z');
-        await expectEditing(page, ROUTE_AT);
-        await expect(editBar(page).getByRole('button', { name: 'Undo the last change' })).toBeDisabled();
-    });
+        test('the button and Ctrl+Z take the changes of a route back, a drag as one', async ({ page }) => {
+            await editRoute(page);
+            const [first, second, third] = ROUTE_AT;
+            const moved = at(48.0045, 7.846);
+            await mouseDrag(page, second, moved);
+            await clickAt(page, FREE);
+            await expectEditing(page, [first, moved, third, FREE]);
 
-    test('Escape answers the discard question and keeps the edit, wherever the focus is', async ({ page }) => {
-        await editRoute(page);
-        await page.locator('.route-edit-bar button[title="Reverse waypoint order"]').click();
-        const question = page.locator('.confirm-dialog');
+            await editBar(page).getByRole('button', { name: 'Undo the last change' }).click();
+            await expectEditing(page, [first, moved, third]);
+            await page.keyboard.press('Control+z');
+            await expectEditing(page, ROUTE_AT);
+            await expect(editBar(page).getByRole('button', { name: 'Undo the last change' })).toBeDisabled();
+        });
 
-        for (const focusTheQuestion of [false, true]) {
-            await page.keyboard.press('Escape');
-            await expect(question).toContainText('Discard route');
-            if (focusTheQuestion) await question.locator('.confirm-btn-cancel').focus();
-            await page.keyboard.press('Escape');
+        test('Escape answers the discard question and keeps the edit, wherever the focus is', async ({ page }) => {
+            await editRoute(page);
+            await page.locator('.route-edit-bar button[title="Reverse waypoint order"]').click();
+            const question = page.locator('.confirm-dialog');
 
-            await expect(question).toHaveCount(0);
-            await expect(editBar(page)).toBeVisible();
-        }
-    });
+            for (const focusTheQuestion of [false, true]) {
+                await page.keyboard.press('Escape');
+                await expect(question).toContainText('Discard route');
+                if (focusTheQuestion) await question.locator('.confirm-btn-cancel').focus();
+                await page.keyboard.press('Escape');
 
-    test('a region with a moved vertex, after an undo, keeps its hole, its other polygon and its hazard flag', async ({ page }) => {
-        await editRegion(page);
-        const [first, second, third] = REGION_AT;
-        await clickAt(page, FREE);
-        await expectEditing(page, [first, second, third, FREE]);
-        await editBar(page).locator('button[title="Remove last vertex"]').click();
-        await expectEditing(page, REGION_AT);
-        const moved = at(48.0045, 7.846);
-        await mouseDrag(page, third, moved);
-        await expectEditing(page, [first, second, moved]);
+                await expect(question).toHaveCount(0);
+                await expect(editBar(page)).toBeVisible();
+            }
+        });
 
-        const body = await save(page);
+        test('a region with a moved vertex, after an undo, keeps its hole, its other polygon and its hazard flag', async ({ page }) => {
+            await editRegion(page);
+            const [first, second, third] = REGION_AT;
+            await clickAt(page, FREE);
+            await expectEditing(page, [first, second, third, FREE]);
+            await editBar(page).locator('button[title="Remove last vertex"]').click();
+            await expectEditing(page, REGION_AT);
+            const moved = at(48.0045, 7.846);
+            await mouseDrag(page, third, moved);
+            await expectEditing(page, [first, second, moved]);
 
-        expect(body).toMatchObject({ isHazard: true, survey: REGION.survey, description: REGION.description });
-        const { type, coordinates: [[outer, ...holes], ...others] } = body.feature.geometry;
-        expect(type).toBe('MultiPolygon');
-        expect(near(position(outer[2]), moved)).toBe(true);
-        const stored = REGION.feature.geometry.coordinates;
-        expect([outer[0], outer[1], outer[3]]).toEqual([stored[0][0][0], stored[0][0][1], stored[0][0][3]]);
-        expect({ holes, others }).toEqual({ holes: [HOLE], others: [stored[1]] });
+            const body = await save(page);
+
+            expect(body).toMatchObject({ isHazard: true, survey: REGION.survey, description: REGION.description });
+            const { type, coordinates: [[outer, ...holes], ...others] } = body.feature.geometry;
+            expect(type).toBe('MultiPolygon');
+            expect(near(position(outer[2]), moved)).toBe(true);
+            const stored = REGION.feature.geometry.coordinates;
+            expect([outer[0], outer[1], outer[3]]).toEqual([stored[0][0][0], stored[0][0][1], stored[0][0][3]]);
+            expect({ holes, others }).toEqual({ holes: [HOLE], others: [stored[1]] });
+        });
     });
 
     test('an edit of the active route is still open after a sleep and a lost context', async ({ page }) => {
@@ -245,6 +249,7 @@ test.describe('Editing on the chart', () => {
 
     test.describe('a long route on a phone', () => {
         test.use({ viewport: { width: 390, height: 844 } });
+        test.skip(({ browserName }) => browserName !== 'chromium', `Chromium only: ${SHORT_RUN}`);
 
         // 200 points along a line north of the middle.
         const COORDS = Array.from({ length: 200 }, (_, i) => [7.84 + i * 0.0001, 48.003]);

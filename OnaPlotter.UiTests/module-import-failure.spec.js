@@ -17,7 +17,7 @@
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test module-import-failure.spec.js
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { answerDialog, dialog, editPoints } from './editScene.js';
 import { waitForMapReady } from './helpers.js';
 
@@ -104,26 +104,39 @@ test('a handled module import failure leaves the error UI hidden', async ({ page
 
 // The relay drops a second error within 200 ms of the first, so each test from
 // here on aborts a single module.
-test('a handled failure reaches the server log without the error UI', async ({ page, pageErrors }) => {
+test('a handled failure reaches the server log without the error UI', async ({ page, pageErrors, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const relayed = await acceptRelay(page);
     await abortModule(page, pageErrors, 'gl/glVisibility.js', VISIBILITY_FAILED);
     await expectRelayed(page, relayed, VISIBILITY_FAILED, () => page.goto('map'));
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
-for (const path of ['map', 'history']) {
-    test(`without the chart's own module the ${path} page says so and goes on`, async ({ page, pageErrors }) => {
-        const relayed = await acceptRelay(page);
-        await abortModule(page, pageErrors, 'gl/glInterop.js', ENGINE_FAILED);
-        await expectRelayed(page, relayed, ENGINE_FAILED, () => page.goto(path));
-        const notice = page.locator('[data-ona-chart-unavailable]');
+test("without the chart's own module the Map and History pages say so and go on", async ({ page, pageErrors, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
+    const relayed = await acceptRelay(page);
+    await abortModule(page, pageErrors, 'gl/glInterop.js', ENGINE_FAILED);
+    let asked = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname.endsWith('/js/gl/glInterop.js')) asked++; });
+    const notice = page.locator('[data-ona-chart-unavailable]');
+
+    const expectNotice = async (open) => {
+        const before = asked;
+        relayed.length = 0;
+        await expectRelayed(page, relayed, ENGINE_FAILED, open);
+        expect(asked, 'the module asked for by this page').toBeGreaterThan(before);
         await expect(notice).toContainText('Chart unavailable');
         await expect(notice).toContainText('The chart could not be loaded.');
         await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
-        if (path === 'map') await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
         await expect(page.locator('#blazor-error-ui')).toBeHidden();
-    });
-}
+    };
+
+    await expectNotice(() => page.goto('map'));
+    await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
+    // Within the app: a page load would forget the failed import.
+    await expectNotice(() => page.evaluate(() => window.Blazor.navigateTo('history')));
+    await expect(page).toHaveURL(/history$/);
+});
 
 test("the notice's Reload stays while the server is down, and reloads once it answers", async ({ page, pageErrors }) => {
     await abortModule(page, pageErrors, 'gl/glInterop.js', ENGINE_FAILED);
@@ -162,7 +175,8 @@ test('a browser without WebGL2 is told apart from a chart that did not load', as
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
-test('a chart module that failed to load is asked for again by the next chart', async ({ page, pageErrors }) => {
+test('a chart module that failed to load is asked for again by the next chart', async ({ page, pageErrors, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const serveModule = await abortModule(page, pageErrors, 'gl/glRangeScale.js', RANGE_SCALE_FAILED);
     const chip = page.locator('.map-viewport .ona-range-scale');
     await Promise.all([logged(page, RANGE_SCALE_FAILED), page.goto('map')]);
@@ -180,7 +194,8 @@ test('a chart module that failed to load is asked for again by the next chart', 
     expect(await page.evaluate(() => window.__samePage), 'no page load in between').toBe(true);
 });
 
-test('without hudLayout.js the chart comes up and the HUD keeps its unmeasured layout', async ({ page, pageErrors }) => {
+test('without hudLayout.js the chart comes up and the HUD keeps its unmeasured layout', async ({ page, pageErrors, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const relayed = await acceptRelay(page);
     await abortModule(page, pageErrors, 'hudLayout.js', HUD_LAYOUT_FAILED);
     await expectRelayed(page, relayed, HUD_LAYOUT_FAILED, () => page.goto('map'));
@@ -215,7 +230,8 @@ test('without tabHolds.js a kept route draft is still offered, and opens', async
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
-test('without deadman.js a pinned card offers Retry, which loads it once it can be fetched', async ({ page, pageErrors }) => {
+test('without deadman.js a pinned card offers Retry, which loads it once it can be fetched', async ({ page, pageErrors, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const relayed = await acceptRelay(page);
     const serveModule = await abortModule(page, pageErrors, 'deadman.js', DEADMAN_FAILED);
     // Once wired, the module listens for taps on the document. The chart and

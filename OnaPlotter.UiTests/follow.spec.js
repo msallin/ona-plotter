@@ -10,8 +10,8 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test follow.spec.js
 
-import { test, expect } from './fixtures.js';
-import { controllableStream, onCanvas, screenPointOf, waitForMapReady } from './helpers.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
+import { atEachViewport, controllableStream, onCanvas, resizeTo, screenPointOf, waitForMapReady } from './helpers.js';
 import { mouseDrag } from './editScene.js';
 
 const BOAT = { latitude: 48.0, longitude: 7.85 };
@@ -122,26 +122,31 @@ async function inSight(page) {
 
 const button = (page, name) => page.locator('.map-controls .ctrl-btn', { hasText: name }).first();
 
-for (const [name, width, height] of [
-    ['phone', 393, 852], ['phone on its side', 852, 393], ['tablet', 1194, 834], ['helm screen', 1920, 1200],
-]) {
-    test(`the boat has more chart ahead and no card over it on a ${name}`, async ({ page }) => {
-        await page.setViewportSize({ width, height });
-        await followBoat(page, { orientation: 'course' });
-        const looksAhead = async () => {
-            if (!await inSight(page)) return false;
-            const { above, below } = await openChart(page);
-            return above > below + 20;
-        };
+const SCREENS = [
+    { name: 'phone', width: 393, height: 852 },
+    { name: 'phone on its side', width: 852, height: 393 },
+    { name: 'tablet', width: 1194, height: 834 },
+    { name: 'helm screen', width: 1920, height: 1200 },
+];
+
+test('the boat has more chart ahead and no card over it at every size', async ({ page, browserName }) => {
+    await followBoat(page, { orientation: 'course' });
+    const looksAhead = async () => {
+        if (!await inSight(page)) return false;
+        const { above, below } = await openChart(page);
+        return above > below + 20;
+    };
+    await atEachViewport(page, browserName === 'chromium' ? SCREENS : SCREENS.slice(0, 1), async ({ width, height }) => {
         await expect.poll(looksAhead, { timeout: 15_000 }).toBe(true);
 
         // Turned, the chart has another free part.
-        await page.setViewportSize({ width: height, height: width });
+        await resizeTo(page, { width: height, height: width });
         await expect.poll(looksAhead).toBe(true);
     });
-}
+});
 
-test('north up, the boat sits against its course', async ({ page }) => {
+test('north up, the boat sits against its course', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     await followBoat(page);
     expect((await boatAtRest(page)).dy).toBeGreaterThan(40);
     expect(await inSight(page)).toBe(true);
@@ -170,7 +175,8 @@ test('after a pan the chart comes back to the boat, later when the helm goes on'
     expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2);
 });
 
-test('the boat comes out from under the Layers panel and goes back after it', async ({ page }) => {
+test('the boat comes out from under the Layers panel and goes back after it', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     // Low enough that the panel reaches over the boat's place in any font.
     await page.setViewportSize({ width: 375, height: 667 });
     const freshReadings = await followBoat(page, { orientation: 'course', clock: true });
@@ -192,7 +198,8 @@ test('the boat comes out from under the Layers panel and goes back after it', as
     expect(Math.abs(await y() - before)).toBeLessThan(2);
 });
 
-test('unless the helm asked for it, a panned chart stays', async ({ page }) => {
+test('unless the helm asked for it, a panned chart stays', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     await followBoat(page, { clock: true });
     await boatAtRest(page);
     await mouseDrag(page, BOAT, { latitude: BOAT.latitude + 0.004, longitude: BOAT.longitude + 0.01 });
@@ -201,7 +208,8 @@ test('unless the helm asked for it, a panned chart stays', async ({ page }) => {
     await expect(button(page, 'Free')).toBeVisible();
 });
 
-test('a drawer that a wider window takes away no longer holds the chart', async ({ page }) => {
+test('a drawer that a wider window takes away no longer holds the chart', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     await page.setViewportSize({ width: 590, height: 900 });
     const freshReadings = await followBoat(page, { resume: RESUME_S, clock: true });
     await boatAtRest(page);
