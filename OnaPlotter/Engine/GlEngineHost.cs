@@ -705,7 +705,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             Scene.RequeueRemovals(removals[removed..]);
             Scene.MarkAllDirty();
             _dirty = true;
-            RequestFrame();
             throw;
         }
         _dirty = true;
