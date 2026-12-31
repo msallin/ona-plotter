@@ -2488,9 +2488,14 @@ public class RadarOverlayManagerTests
 
         var fault = new InvalidOperationException("engine gone");
         r.Host.NextStartError = fault;
+        int changes = 0;
+        r.Mgr.OnChanged += () => changes++;
         tokens.Replace("new");
         await Eventually.Is(() => log.Entries.Count == 1);
         await Assert.That(log.Entries[0].Exception).IsSameReferenceAs(fault);
+        // The overlay is off, so the page hears of it.
+        await Eventually.Is(() => changes > 0);
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
 
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
         await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
