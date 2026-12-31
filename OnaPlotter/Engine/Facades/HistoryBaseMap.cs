@@ -16,7 +16,7 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="StalledSwapRetry"/>). Where the page starts with no known
 /// address, a raster map stands in until the vector one covers the view.
 /// </summary>
-internal sealed class HistoryBaseMap : IWakeSource, IDisposable
+internal sealed class HistoryBaseMap : IDisposable
 {
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
@@ -29,7 +29,6 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     private readonly int _vectorOrder;
     private BatchHandle _vectorBatch = BatchHandle.None;
     private string? _vectorUrl, _drawnUrl;
-    private bool _swapPending;
     // Made by StartVector.
     private MapStyleLayer? _style;
     // A stalled address, to stage again at the next sign that it may load.
@@ -91,7 +90,6 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
             _style = new MapStyleLayer([Names.Glyphs], _host.Theme);
             _host.NetworkOnline += _refreshVectorAddress;
             _host.VectorTiles.AddressDoubted += _refreshVectorAddress;
-            _host.AddWakeSource(this);
             if (_vector.Url.Length > 0) SetUrl(_vector.Url);
         }
         catch
@@ -112,7 +110,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     public void SetUrl(string url)
     {
         // One that took over since the last frame is the drawn one.
-        if (_swapPending && !_host.Tiles.IsSwapPending(_vectorBatch)) SettleSwap();
+        if (!_host.Tiles.IsSwapPending(_vectorBatch)) _drawnUrl = _vectorUrl;
         if (url == _vectorUrl)
         {
             ForgetStalled();
@@ -128,22 +126,13 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
         else
         {
             // One edition staged at most, as TileLayers wants it.
-            if (_swapPending)
-            {
-                _host.Tiles.CancelReplacement(_vectorBatch);
-                _vectorUrl = _drawnUrl;
-                _swapPending = false;
-            }
-            if (url != _drawnUrl)
-            {
-                _host.Tiles.ReplaceUrl(_vectorBatch, url, _host.Bridge.Now(), source);
-                _swapPending = true;
-            }
+            _host.Tiles.CancelReplacement(_vectorBatch);
+            _vectorUrl = _drawnUrl;
+            if (url != _drawnUrl) _host.Tiles.ReplaceUrl(_vectorBatch, url, _host.Bridge.Now(), source);
         }
         _vectorUrl = url;
         // Only now: a call that threw leaves it waiting.
         ForgetStalled();
-        _host.RequestFrame();
     }
 
     /// <summary>The map's part of the frame's Layers phase: what became of a
@@ -151,7 +140,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     public void Run(double t)
     {
         _ranAtMs = t;
-        if (_swapPending) SettleSwap();
+        SettleSwap();
         if (_stall.MayAsk(_retry.Take(), t) && !_host.Tiles.IsOffline(_stalledUrl!)) SetUrl(_stalledUrl!);
         if (!StandInMayGo) return;
         var (batch, attribution) = _standIn!.Value;
@@ -160,10 +149,8 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
         _credits.Remove(attribution);
     }
 
-    /// <summary>The next frame, when the vector map came to cover the view in
-    /// this one: nothing else may ask for it.</summary>
-    public double? NextWakeMs => StandInMayGo ? _ranAtMs + 1 : null;
-
+    // The tiles that cover the view are drawn after this frame's Layers phase,
+    // and new ones of a vector layer ask for the next.
     private bool StandInMayGo => _standIn is not null && !_vectorBatch.IsNone && _host.Tiles.CoversView(_vectorBatch);
 
     // What was asked for last is what counts.
@@ -190,10 +177,7 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
                     _logger.LogWarning("[history] the vector map's new tiles did not load; the ones drawn stay");
                 _stall = _stall.Stalled(_stalledUrl!, _ranAtMs);
                 break;
-            default:
-                return;
         }
-        _swapPending = false;
     }
 
     // Native tiles up to maxZoom. The seamark overlay answers 404 for a tile
@@ -211,7 +195,6 @@ internal sealed class HistoryBaseMap : IWakeSource, IDisposable
     {
         _host.NetworkOnline -= _refreshVectorAddress;
         _host.VectorTiles.AddressDoubted -= _refreshVectorAddress;
-        _host.RemoveWakeSource(this);
         _retry.Dispose();
         Names!.Dispose();
     }

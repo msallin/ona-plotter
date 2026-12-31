@@ -1,4 +1,5 @@
 using OnaPlotter.Utilities;
+using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests;
 
@@ -33,6 +34,12 @@ public sealed class HistoryWindowTests
         await Assert.That(window.Length).IsEqualTo(TimeSpan.FromHours(hours));
         await Assert.That(window.Resolve(Now, Zone)).IsEqualTo((Now.AddHours(-hours), Now));
     }
+
+    [Test]
+    public async Task The_Presets_Are_Named_For_The_Helm() =>
+        await Assert.That(HistoryWindow.Presets.Select(p => p.Label)).IsEquivalentTo(
+            ["Last 1 hour", "Last 6 hours", "Today (24 h)", "Last 3 days", "Last 7 days", "Last 30 days", "Last 90 days", "Last year"],
+            CollectionOrdering.Matching);
 
     [Test]
     [Arguments("2024-01-10T08:00", "2024-01-10T07:00")]

@@ -87,24 +87,16 @@ public class HistorySegmentRenderTests
         await Assert.That(tip).Contains("TWS avg:");
     }
 
+    /// <summary>"SOG: 0.0 avg" for a speed nobody measured would read as a
+    /// boat that lay still.</summary>
     [Test]
-    public async Task BuildTooltip_Moving_WithoutSog_OmitsSogRow()
+    public async Task A_Trip_Without_Figures_Has_Its_Way_And_Time_Alone()
     {
-        // Moving segment but no SOG samples landed in the window
-        // (e.g. AIS-feed-only position with no speed plumbing). The
-        // tooltip MUST NOT print "SOG: 0.0 avg / 0.0 max / 0.0 min kn"
-        // because that's a lie - the helm would conclude the boat
-        // was stationary while moving.
-        var s = Seg(T0, T0.AddHours(1), stationary: false,
-            distanceM: 5 * 1852.0,
-            sogAvg: null, sogMax: null, sogMin: null,
-            twsAvg: null);
-        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric);
+        var s = Seg(T0, T0.AddHours(1), stationary: false, distanceM: 5 * 1852.0);
 
-        await Assert.That(tip).Contains("Moving");
-        await Assert.That(tip).Contains("5.00 nm");
-        await Assert.That(tip.Contains("SOG")).IsFalse();
-        await Assert.That(tip.Contains("TWS")).IsFalse();
+        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric, TimeZoneInfo.Utc);
+
+        await Assert.That(tip).IsEqualTo("<b>Moving</b> \u00b7 1h00m \u00b7 5.00 nm<br>2024-06-01 12:00 \u2192 13:00");
     }
 
     [Test]
@@ -259,6 +251,8 @@ public class HistorySegmentRenderTests
     {
         await Assert.That(HistorySegmentRender.TripPalette.Distinct().Count())
             .IsEqualTo(HistorySegmentRender.TripPalette.Count);
+        // Theme references, which the chart resolves anew at night.
+        await Assert.That(HistorySegmentRender.TripPalette.All(c => c.StartsWith("var(--map-", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]

@@ -148,6 +148,12 @@ public class ShipTrackTests
         _history.End = () => Now.AddSeconds(-6);
         await track.SetDurationAsync("6h");
         await Assert.That(_frames.Prev!.Value.Lat).IsEqualTo(Minutes(Now.AddSeconds(-4)));
+
+        // Of one time, the recorded one.
+        _history.End = () => Now.AddSeconds(-4);
+        _local.Add(At(Now.AddSeconds(-4)) with { Latitude = 42 });
+        await track.SetDurationAsync("1h");
+        await Assert.That(_frames.Prev!.Value.Lat).IsEqualTo(42);
     }
 
     [Test]
@@ -161,6 +167,11 @@ public class ShipTrackTests
         await SailAsync(track, Sample);
         await Assert.That(_chart.TrailsDrawn).IsEqualTo(drawn + 1);
         await SailAsync(track, TimeSpan.FromSeconds(30));
+        await Assert.That(_chart.TrailsDrawn).IsEqualTo(drawn + 1);
+
+        // The longest step of an unbroken trail.
+        _time.Advance(OwnTrackRecorder.MaxTrailGap - Sample);
+        await SailAsync(track, Sample);
         await Assert.That(_chart.TrailsDrawn).IsEqualTo(drawn + 1);
 
         _time.Advance(OwnTrackRecorder.MaxTrailGap);

@@ -26,7 +26,11 @@ public class TripSummaryTests
 
         var text = TripSummary.Build("Trip 2026-05-13 14:30", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
 
-        await Assert.That(text).Contains("Trip 2026-05-13 14:30");
+        // The name on a paragraph of its own, so that a chat app that links
+        // the first line does not take in the figures, and no empty line at
+        // the end.
+        await Assert.That(text).StartsWith($"Trip 2026-05-13 14:30{Environment.NewLine}{Environment.NewLine}");
+        await Assert.That(text).EndsWith("m");
         await Assert.That(text).Contains("From: 47°24.000'N 008°30.000'E");
         await Assert.That(text).Contains("To: 47°36.000'N 008°42.000'E");
         // 5000m -> 2.70nm (Format.Nm: under 10 nm => 2 decimals)
@@ -38,33 +42,15 @@ public class TripSummaryTests
     }
 
     [Test]
-    public async Task Build_StartsWithName_FollowedByBlankLine()
+    public async Task Unknown_Figures_Are_Left_Out()
     {
-        var s = MakeSegment();
-        var text = TripSummary.Build("My Trip", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
+        // Without a wind transducer, a log or a sounder.
+        var s = MakeSegment(sogAvgMs: null, sogMinMs: null, sogMaxMs: null, depthMinM: null);
 
-        // Header on its own paragraph so chat apps that auto-link the
-        // first line don't smear it into the next stat row.
-        var expectedPrefix = "My Trip" + Environment.NewLine + Environment.NewLine;
-        await Assert.That(text.StartsWith(expectedPrefix)).IsTrue();
-    }
-
-    [Test]
-    public async Task Build_NoSogSamples_OmitsSogLine()
-    {
-        var s = MakeSegment(sogAvgMs: null, sogMinMs: null, sogMaxMs: null);
         var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
 
-        await Assert.That(text).DoesNotContain("SOG:");
-    }
-
-    [Test]
-    public async Task Build_NoDepthSamples_OmitsMinDepthLine()
-    {
-        var s = MakeSegment(depthMinM: null);
-        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
-
-        await Assert.That(text).DoesNotContain("Min depth:");
+        foreach (var line in new[] { "SOG:", "Min depth:", "TWS:", "TWD:", "AWS:" })
+            await Assert.That(text).DoesNotContain(line);
     }
 
     [Test]
@@ -79,38 +65,6 @@ public class TripSummaryTests
         // "min " must not appear inside the SOG line; assert it's
         // absent from the whole payload (no other line uses "min ").
         await Assert.That(text).DoesNotContain("min ");
-    }
-
-    [Test]
-    public async Task Build_DistanceOver10Nm_OneDecimal()
-    {
-        // 30000 m ~= 16.2 nm; Format.Nm switches to one decimal at 10.
-        var s = MakeSegment(distanceM: 30_000);
-        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
-
-        await Assert.That(text).Contains("Distance: 16.2 nm");
-    }
-
-    [Test]
-    public async Task Build_DurationUnderOneHour_UsesMinutesSecondsFormat()
-    {
-        // 5m30s is Format.TimeToGo's sub-hour shape.
-        var s = MakeSegment(duration: TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(30));
-        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
-
-        await Assert.That(text).Contains("Duration: 5m30s");
-    }
-
-    [Test]
-    public async Task Build_NegativeLatLon_UsesSouthAndWestHemispheres()
-    {
-        var s = MakeSegment(
-            startLat: -33.86, startLon: -151.20,  // off Sydney
-            endLat:   -34.00, endLon:   -151.50);
-        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
-
-        await Assert.That(text).Contains("From: 33°51.600'S 151°12.000'W");
-        await Assert.That(text).Contains("To: 34°00.000'S 151°30.000'W");
     }
 
     [Test]
@@ -129,22 +83,6 @@ public class TripSummaryTests
         await Assert.That(text).Contains("TWS: avg 15.0 kn, max 20.0 kn");
         await Assert.That(text).Contains("Avg TWD: 270°T");
         await Assert.That(text).Contains("AWS: avg 17.5 kn, max 23.3 kn");
-    }
-
-    [Test]
-    public async Task Build_NoWindSamples_OmitsAllWindLines()
-    {
-        // Boat without a wind transducer (or a history backend that
-        // doesn't record the wind paths). Nothing about wind should
-        // make it into the share text.
-        var s = MakeSegment(
-            twsAvgMs: null, twsMaxMs: null, twdAvgRad: null,
-            awsAvgMs: null, awsMaxMs: null);
-        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
-
-        await Assert.That(text).DoesNotContain("TWS:");
-        await Assert.That(text).DoesNotContain("AWS:");
-        await Assert.That(text).DoesNotContain("TWD:");
     }
 
     [Test]

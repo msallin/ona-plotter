@@ -99,7 +99,7 @@ internal sealed class HistoryTrackLayer : IHitSource
                 Min = min,
                 Max = max,
                 IsDot = dot,
-                WidthPx = dot ? 0 : stationary ? StationaryWidthPx : MovingWidthPx,
+                WidthPx = stationary ? StationaryWidthPx : MovingWidthPx,
                 DashPx = stationary ? StationaryDashPx : 0,
                 ColorCss = s.Color,
                 Batch = scene.Create(SceneSlot.Tracks, dot ? BatchKind.TexturedQuads : BatchKind.Lines),
@@ -224,7 +224,8 @@ internal sealed class HistoryTrackLayer : IHitSource
     /// <summary>
     /// Offers every segment near the query: each is rejected by its box
     /// (grown by the query's reach) first, so a hover far from the track
-    /// costs one box test per segment. The key is the segment's
+    /// costs one box test per segment, and one over another world copy than
+    /// the drawn one finds nothing. The key is the segment's
     /// place in the track, so a later one ranks above an earlier
     /// one at equal distance, as it is painted.
     /// </summary>

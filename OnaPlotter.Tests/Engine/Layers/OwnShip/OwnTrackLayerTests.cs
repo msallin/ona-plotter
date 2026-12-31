@@ -248,6 +248,110 @@ public class OwnTrackLayerTests
     }
 
     [Test]
+    public async Task A_Seed_Or_Fix_Refused_After_A_Good_One_Is_Logged_Again()
+    {
+        var rig = NewRig();
+        var track = Track(rig);
+        TrackFix[] bad = [new(Lat, Lon, 1), new(double.NaN, Lon, 1)];
+
+        track.SetColoredTrack(bad);
+        track.SetColoredTrack(Short);
+        track.SetColoredTrack(bad);
+        track.AppendFix(bad[1], Lat, Lon);
+        track.AppendFix(Short[1], Lat, Lon);
+        track.AppendFix(bad[1], Lat, Lon);
+
+        await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task A_Speed_Past_The_Ramp_Takes_The_Last_Colour()
+    {
+        var rig = NewRig();
+
+        Track(rig).SetColoredTrack([new(Lat, Lon, 99), new(Lat + 0.001, Lon, 99)]);
+        rig.Run();
+
+        await Assert.That(ColorOf(Records(rig, Track(rig).TrailBatch).Single(), LineRecord.Color))
+            .IsEqualTo(Ramp(SpeedBuckets.Buckets.Length - 1));
+    }
+
+    [Test]
+    public async Task A_Trail_Across_The_Date_Line_Is_Drawn_The_Short_Way_Next_To_The_Camera()
+    {
+        var rig = NewRig();
+        rig.Host.MoveCamera(static (cam, to) => cam.JumpTo(to, 14), Projection.ToWorld(Lat, -179.99));
+
+        Track(rig).SetColoredTrack([new(Lat, 179.99, 1), new(Lat, -179.99, 1)]);
+        rig.Run();
+
+        var records = Records(rig, Track(rig).TrailBatch).Single();
+        double step = Projection.ToWorld(Lat, -179.99).X - Projection.ToWorld(Lat, 179.99).X + 1;
+        await Assert.That((double)(records[LineRecord.X1] - records[LineRecord.X0])).IsEqualTo(step).Within(1e-9);
+    }
+
+    [Test]
+    public async Task Far_From_Where_They_Were_Drawn_Both_Tracks_Are_Drawn_Anew_Around_The_Camera()
+    {
+        var rig = NewRig();
+        var track = Track(rig);
+        track.SetColoredTrack(Short);
+        track.SetServerTrack(Short, false);
+        rig.Run();
+        var first = Origin(rig, track.TrailBatch);
+
+        rig.Host.MoveCamera(static (cam, to) => cam.JumpTo(to, 18), Projection.ToWorld(Lat, Lon + 30));
+        rig.Run();
+
+        var origin = Origin(rig, track.TrailBatch);
+        await Assert.That(origin).IsNotEqualTo(first);
+        await Assert.That(Origin(rig, track.ServerBatch)).IsEqualTo(origin);
+        var records = Records(rig, track.TrailBatch).Single();
+        await Assert.That(origin.X + records[LineRecord.X0]).IsEqualTo(Projection.ToWorld(Lat, Lon).X).Within(1e-6);
+    }
+
+    private static WorldPoint Origin(Rig rig, ChunkedBatch stream) =>
+        rig.Bridge.Batches.Single(b => b.Value.Group == stream.Handle.Value).Value.Origin;
+
+    [Test]
+    public async Task A_Dragged_Map_Splits_The_Clipped_Track_Only_Once_It_Rests()
+    {
+        var rig = NewRig();
+        var track = Track(rig);
+        track.SetServerTrack([.. Enumerable.Range(0, 400).Select(i => new TrackFix(Lat, Lon + i * 0.001, 1))], true);
+        rig.Run();
+        int splits = track.SplitCount;
+
+        // Held down well past the clip.
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 900, 400);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 50, 400, atMs: 16);
+        rig.Run();
+        await Assert.That(TrackSplit.Covers(track.Clip!.Value, rig.Camera.VisibleBounds())).IsFalse();
+        await Assert.That(track.SplitCount).IsEqualTo(splits);
+
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 50, 400, buttons: 0, atMs: 2000);
+        rig.Run();
+
+        await Assert.That(track.SplitCount).IsEqualTo(splits + 1);
+    }
+
+    [Test]
+    public async Task A_Disposed_Layer_Asks_For_A_Frame_Without_Its_Tracks()
+    {
+        var rig = NewRig();
+        var track = Track(rig);
+        track.SetColoredTrack(Short);
+        rig.Run();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+
+        track.Dispose();
+
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Frame();
+        await Assert.That(Records(rig, track.TrailBatch)).IsEmpty();
+    }
+
+    [Test]
     public async Task A_Restore_Draws_Both_Tracks_Again()
     {
         var rig = NewRig();

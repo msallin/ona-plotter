@@ -173,9 +173,10 @@ public class HistoryMapLifecycleTests
         SetHelmZone(ctx);
         ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history" + link);
 
-        ctx.Render<History>();
+        var cut = ctx.Render<History>();
         await Eventually.Is(() => api.Token.CanBeCanceled);
 
+        await Assert.That(cut.Find("[aria-label='Sampling resolution']").GetAttribute("value")).IsEqualTo("5m");
         await Assert.That(api.Asked).IsEqualTo(range
             ? (new DateTimeOffset(2025, 1, 1, 6, 0, 0, TimeSpan.Zero), new DateTimeOffset(2025, 1, 1, 8, 30, 15, TimeSpan.Zero),
                 null, TimeSpan.FromMinutes(5))

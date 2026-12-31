@@ -101,6 +101,7 @@ public class StatsAggregatorTests
         await Assert.That(t.TotalDurationSeconds).IsEqualTo(7 * 86400.0);
         await Assert.That(t.MaxTripDistanceMetres).IsNull();
         await Assert.That(t.MaxSogMs).IsNull();
+        await Assert.That(Daily()).IsEmpty();
     }
 
     [Test]
@@ -120,25 +121,6 @@ public class StatsAggregatorTests
         await Assert.That(t.MovingDurationSeconds).IsEqualTo(0);
         await Assert.That(t.StationaryDurationSeconds).IsEqualTo(5 * 3600.0);
         await Assert.That(t.MaxTripDistanceMetres).IsNull();
-    }
-
-    [Test]
-    public async Task StationaryDistance_ExcludedFromTotalDistance()
-    {
-        // Stationary segments carry GPS-jitter accumulated distance.
-        // Including it would inflate the helm's "season nm" total.
-        // Pin the exclusion: 100 m moving + 50 m of stationary
-        // jitter = 100 m total, NOT 150 m.
-        var segs = new[]
-        {
-            Seg(From.AddHours(0), From.AddHours(1), stationary: false, distanceM: 100),
-            Seg(From.AddHours(2), From.AddHours(3), stationary: true,  distanceM: 50),
-        };
-
-        var t = Totals(segs);
-
-        await Assert.That(t.TotalDistanceMetres).IsEqualTo(100);
-        await Assert.That(t.TripCount).IsEqualTo(1);
     }
 
     [Test]
@@ -229,24 +211,6 @@ public class StatsAggregatorTests
     // ---------------- AvgSogMs --------------------------------------
 
     [Test]
-    public async Task AvgSogMs_DistanceOverMovingTime()
-    {
-        // 1 h moving = 3600 s, 3600 m moving distance -> exactly
-        // 1 m/s avg. Helm question "what was my average speed?"
-        // derives from numbers we already have rather than averaging
-        // segment SogAvgMs, which would skew when a stretch had no
-        // SOG samples.
-        var segs = new[]
-        {
-            Seg(From, From.AddHours(1), stationary: false, distanceM: 3600),
-        };
-
-        var t = Totals(segs);
-
-        await Assert.That(t.AvgSogMs).IsEqualTo(1.0);
-    }
-
-    [Test]
     public async Task WithoutMovingTime_AverageAndBestDay_AreNull()
     {
         // Undefined, not 0: "0.0 kn" would mislead.
@@ -272,6 +236,7 @@ public class StatsAggregatorTests
         var t = Totals(segs);
 
         await Assert.That(t.AvgSogMs).IsEqualTo(0.5);
+        await Assert.That(t.TotalDistanceMetres).IsEqualTo(1800);
     }
 
     // ---------------- Best24hMetres ---------------------------------
@@ -345,22 +310,9 @@ public class StatsAggregatorTests
         await Assert.That(rows[0].TripCount).IsEqualTo(2);
         await Assert.That(rows[0].DistanceMetres).IsEqualTo(3000).Within(0.01);
         await Assert.That(rows[0].MaxSogMs).IsEqualTo(5.5);   // includes stationary
+        await Assert.That(rows[0].AvgSogMs!.Value).IsEqualTo(3000.0 / (4 * 3600)).Within(0.001);
         await Assert.That(rows[0].MovingDurationSeconds).IsEqualTo(4 * 3600);
         await Assert.That(rows[0].StationaryDurationSeconds).IsEqualTo(1 * 3600);
-    }
-
-    [Test]
-    public async Task Daily_AvgSogMs_PerDay_ExcludesStationaryTime()
-    {
-        // 1 h moving covering 1800 m -> 0.5 m/s avg for that day,
-        // unaffected by stationary time on the same day.
-        var d = new DateTime(2026, 4, 1, 8, 0, 0, DateTimeKind.Utc);
-        var rows = Daily(
-            Seg(d.AddHours(0), d.AddHours(1), stationary: false, distanceM: 1800),
-            Seg(d.AddHours(2), d.AddHours(3), stationary: true,  distanceM: 100));
-
-        await Assert.That(rows.Count).IsEqualTo(1);
-        await Assert.That(rows[0].AvgSogMs!.Value).IsEqualTo(0.5).Within(1e-6);
     }
 
     [Test]
@@ -377,13 +329,6 @@ public class StatsAggregatorTests
         await Assert.That(rows[0].TripCount).IsEqualTo(0);
         await Assert.That(rows[0].AvgSogMs).IsNull();
         await Assert.That(rows[0].StationaryDurationSeconds).IsEqualTo(8 * 3600);
-    }
-
-    [Test]
-    public async Task Daily_EmptySegments_ReturnsEmpty()
-    {
-        var rows = Daily();
-        await Assert.That(rows.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -410,6 +355,31 @@ public class StatsAggregatorTests
             [(FirstDay.AddDays(1), 0, 7.5, (double?)7), (FirstDay, 1, 22.5, 9)], CollectionOrdering.Matching);
         await Assert.That(Miles(rows[0].DistanceMetres)).IsEqualTo(7.5 * 6).Within(0.01);
         await Assert.That(Miles(rows[1].DistanceMetres)).IsEqualTo(22.5 * 6).Within(0.01);
+    }
+
+    [Test]
+    public async Task A_Point_Of_Midnight_Belongs_To_The_Day_It_Starts_And_The_Last_Point_Counts()
+    {
+        var (points, segments) = Track(TimeSpan.FromHours(1), (30, 6));
+        points[24] = points[24] with { Extremes = new(SpeedOverGroundMax: 9) };
+
+        var rows = StatsAggregator.Aggregate(From, To, points, segments, TimeZoneInfo.Utc).Daily;
+        await Assert.That(rows.Select(d => d.MaxSogMs)).IsEquivalentTo([(double?)9, null], CollectionOrdering.Matching);
+
+        points[30] = points[30] with { Extremes = new(SpeedOverGroundMax: 11) };
+        rows = StatsAggregator.Aggregate(From, To, points, segments, TimeZoneInfo.Utc).Daily;
+        await Assert.That(rows[0].MaxSogMs).IsEqualTo(11);
+    }
+
+    [Test]
+    public async Task The_Stay_After_The_Last_Trip_Takes_Nothing_Off_Its_Days_Distance()
+    {
+        var (points, segments) = Track(TenMinutes, (2, 6), (3, 0));
+
+        var (totals, daily) = StatsAggregator.Aggregate(From, To, points, segments, TimeZoneInfo.Utc);
+
+        await Assert.That(segments[^1].IsStationary).IsTrue();
+        await Assert.That(daily.Single().DistanceMetres).IsEqualTo(totals.TotalDistanceMetres).Within(0.01);
     }
 
     [Test]

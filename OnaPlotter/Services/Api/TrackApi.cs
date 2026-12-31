@@ -209,7 +209,7 @@ public sealed class TrackApi : ITrackApi
         {
             if (ReadRow(row, columns, cells, hasExtremes) is { } point) points[count++] = point;
         }
-        if (count < points.Length) Array.Resize(ref points, count);
+        Array.Resize(ref points, count);
         return points;
     }
 
