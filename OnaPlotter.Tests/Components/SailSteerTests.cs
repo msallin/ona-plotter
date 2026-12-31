@@ -151,6 +151,9 @@ public class SailSteerTests
         var cut = Render(ctx, data);
 
         await Assert.That(RoseTransform(cut)).IsEqualTo("rotate(0.0, 250, 250)");
+        var north = cut.Find("text.sailsteer-cardinal-north");
+        await Assert.That(north.GetAttribute("x")).IsEqualTo("250.0");
+        await Assert.That(double.Parse(north.GetAttribute("y")!, System.Globalization.CultureInfo.InvariantCulture)).IsLessThan(250);
         await Assert.That(cut.Find(".sailsteer-north-up").TextContent).IsEqualTo("North up · no true heading");
         await Assert.That(cut.FindAll(".sailsteer-no-heading").Count).IsEqualTo(1);
         await Assert.That(cut.Markup).DoesNotContain("y2=\"56\"");

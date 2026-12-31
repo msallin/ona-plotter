@@ -201,6 +201,30 @@ public class ForecastOverlaysTests
         await Assert.That((rig.Overlays.Time.Step, rig.Asked)).IsEqualTo((0, asked));
     }
 
+    [Test]
+    public async Task After_A_Pan_Each_Place_Has_The_Wind_Of_Its_Own_Cell_And_The_Age_Is_The_Oldest()
+    {
+        var rig = new Rig();
+        // Each cell's wind tells where it was asked for.
+        rig.Api.Forecast = (lat, lon, _) => ApiResult<IReadOnlyList<WeatherPoint>>.Ok(
+            [new WeatherPoint(rig.Clock.GetUtcNow().UtcDateTime, WindSpeedMs: lat, WindDirectionRad: lon / 100)]);
+        rig.On(View);
+        rig.Clock.Advance(TimeSpan.FromHours(1));
+
+        rig.Overlays.SetView(new GeoBounds(54.3, 10.1, 54.89, 11.29), Zoom);
+
+        double half = ForecastLattice.CellDegrees / 2 + 1e-4;
+        bool EachItsOwn() => rig.Layer.Shown.All(s => Math.Abs(s.SpeedMs - s.Lat) <= half && Math.Abs(s.DirectionRad * 100 - s.Lon) <= half);
+        await Assert.That(EachItsOwn()).IsTrue();
+        await Assert.That(rig.Overlays.Wind.Status.FetchedUtc).IsEqualTo(TestClock.FixedUtcNow);
+
+        // Zoomed in, many places share a cell.
+        rig.Overlays.SetView(Harbour, Zoom);
+
+        await Assert.That(rig.Layer.Shown).IsNotEmpty();
+        await Assert.That(EachItsOwn()).IsTrue();
+    }
+
     // --- What is asked for ----------------------------------------------------------------------
 
     [Test]
@@ -483,6 +507,22 @@ public class ForecastOverlaysTests
     }
 
     [Test]
+    public async Task Once_The_View_Has_All_It_Needs_The_Next_Failure_Is_A_New_One()
+    {
+        var rig = new Rig().On();
+        rig.Fail();
+        rig.Overlays.SetView(new GeoBounds(40, 3, 40.6, 4), Zoom);
+        rig.Overlays.SetView(View, Zoom);
+        rig.Api.Forecast = (_, _, count) => rig.Hours(count);
+        int asked = rig.Asked;
+
+        // Still within the pause of the failures, and elsewhere.
+        rig.Overlays.SetView(new GeoBounds(30, 3, 30.6, 4), Zoom);
+
+        await Assert.That(rig.Asked).IsGreaterThan(asked);
+    }
+
+    [Test]
     public async Task An_Old_Wind_Is_Called_Old_Also_While_The_Server_Is_Asked_Again()
     {
         var rig = new Rig().On();
@@ -608,6 +648,25 @@ public class ForecastOverlaysTests
     }
 
     [Test]
+    public async Task A_Place_That_Cannot_Be_Refreshed_Counts_As_Old_After_Four_Hours_Not_At_Them()
+    {
+        var rig = new Rig().On();
+        var bad = rig.Api.ForecastCalls[0];
+        rig.Api.Forecast = (lat, lon, count) => (lat, lon) == (bad.Lat, bad.Lon)
+            ? FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(400, "no data")
+            : rig.Hours(count);
+        rig.Clock.Advance(Refresh);
+        rig.Clock.Advance(WindOverlayController.StaleAfter - Refresh);
+
+        rig.Overlays.SetView(View, Zoom);
+        await Assert.That(rig.State).IsEqualTo(ForecastState.Ready);
+
+        rig.Clock.Advance(TimeSpan.FromTicks(1));
+        rig.Overlays.SetView(View, Zoom);
+        await Assert.That(rig.State).IsEqualTo(ForecastState.Incomplete);
+    }
+
+    [Test]
     public async Task A_Reconnect_Leaves_The_Requests_Of_The_Old_Link_Behind()
     {
         var rig = new Rig();
@@ -627,6 +686,23 @@ public class ForecastOverlaysTests
         rig.Api.Pending = null;
         fresh.SetResult();
         await Eventually.Is(() => rig.State == ForecastState.Ready);
+    }
+
+    [Test]
+    public async Task A_Link_Reported_Up_Again_Asks_Anew_Only_After_A_Failure()
+    {
+        var rig = new Rig();
+        rig.Api.Pending = new HeldAnswers();
+        rig.On();
+        rig.Overlays.SetConnected(true);
+        await Assert.That(rig.Asked).IsEqualTo(WindOverlayController.MaxInFlight);
+
+        var failing = new Rig();
+        failing.Fail();
+        failing.On(Harbour);
+        int asked = failing.Asked;
+        failing.Overlays.SetConnected(true);
+        await Assert.That(failing.Asked).IsEqualTo(2 * asked);
     }
 
     [Test]
@@ -727,6 +803,19 @@ public class ForecastOverlaysTests
     }
 
     [Test]
+    public async Task Another_Provider_Is_Asked_At_Once_Whatever_Failed_With_The_Old_One()
+    {
+        var rig = new Rig();
+        rig.Fail();
+        rig.On();
+
+        rig.Api.Forecast = (_, _, count) => rig.Hours(count);
+        rig.Weather.ApplyAvailability(WeatherAvailability.Available, "OpenWeather");
+
+        await Assert.That(rig.State).IsEqualTo(ForecastState.Ready);
+    }
+
+    [Test]
     public async Task A_Forecast_That_Ends_Before_The_Time_Shown_Says_So()
     {
         var rig = new Rig();
@@ -750,8 +839,11 @@ public class ForecastOverlaysTests
         foreach (var (lat, lon, _) in cells) await rig.Source.GetAsync(lat, lon, 36, Refresh);
         rig.Api.Pending = new HeldAnswers();
 
+        int asked = rig.Asked;
         rig.Overlays.Time.Choose(2);
         await Assert.That((rig.Layer.Shown.Length > 0, rig.State)).IsEqualTo((true, ForecastState.Ready));
+        // Young as they are, the short series are asked for in full.
+        await Assert.That(rig.Asked).IsGreaterThan(asked);
         rig.Overlays.Time.Choose(40);
         await Assert.That((rig.Layer.Shown.Length, rig.State)).IsEqualTo((0, ForecastState.Loading));
 

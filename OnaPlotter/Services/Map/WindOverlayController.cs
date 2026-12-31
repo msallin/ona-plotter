@@ -135,7 +135,6 @@ public sealed class WindOverlayController : ForecastOverlay
     // The points of the view and their cells, nearest first.
     protected override void LayOut()
     {
-        _points.Clear();
         if (View is { } view) ForecastLattice.Fill(view, _points);
         _cells.Clear();
         _cellIndex.Clear();
@@ -184,9 +183,9 @@ public sealed class WindOverlayController : ForecastOverlay
             bool failed = _failed.TryGetValue(cell, out var failure);
             if (missing)
             {
+                // It has no barb either, which already says the view is incomplete.
                 _anyMissing = true;
-                if (failed) _anyGivenUp = true;
-                else _anyOnItsWay = true;
+                if (!failed) _anyOnItsWay = true;
             }
             else if (failed)
             {

@@ -36,6 +36,7 @@ public sealed class PolarPlotTests
 
         await Assert.That(string.Join(" ", plot.Curves.Select(c => c.TwsKn))).IsEqualTo("6 10 12 14 20");
         await Assert.That(plot.Curves.Select(c => c.Color).Distinct().Count()).IsEqualTo(5);
+        await Assert.That(plot.Curves.All(c => c.Color.StartsWith('#'))).IsTrue();
         await Assert.That(plot.MaxKn).IsEqualTo(12);
     }
 }

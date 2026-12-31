@@ -66,7 +66,8 @@ public static class WindRoseScale
     {
         frac = Math.Clamp(frac, 0, 1);
         int i = 0;
-        while (i < s_viridis.Length - 2 && frac > s_viridis[i + 1].Stop) i++;
+        // The last stop is 1, which no fraction passes.
+        while (frac > s_viridis[i + 1].Stop) i++;
         var a = s_viridis[i];
         var b = s_viridis[i + 1];
         double t = (frac - a.Stop) / (b.Stop - a.Stop);

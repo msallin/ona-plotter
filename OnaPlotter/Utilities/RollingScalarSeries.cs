@@ -116,15 +116,12 @@ public sealed class RollingScalarSeries
     public WindowStats? Stats(TimeSpan window, double warmupRatio = DefaultWarmupRatio)
     {
         if (!_buffer.TryPrepareQuery(window, warmupRatio, out var cutoff)) return null;
-        // First pass (newest -> oldest with break): mean + min + max
-        // and the index of the oldest in-window sample.
+        // First pass (newest -> oldest with break): mean + min + max.
         double sum = 0, min = double.MaxValue, max = double.MinValue;
-        int firstIdx = _buffer.End;
         int n = 0;
         for (int i = _buffer.End - 1; i >= _buffer.Head; i--)
         {
             if (_buffer[i].Ts < cutoff) break;
-            firstIdx = i;
             var v = _buffer[i].Value;
             sum += v;
             if (v < min) min = v;
@@ -136,7 +133,7 @@ public sealed class RollingScalarSeries
         // Second pass (oldest -> newest over the in-window range):
         // population variance.
         double sumSq = 0;
-        for (int i = firstIdx; i < _buffer.End; i++)
+        for (int i = _buffer.End - n; i < _buffer.End; i++)
         {
             double d = _buffer[i].Value - mean;
             sumSq += d * d;
