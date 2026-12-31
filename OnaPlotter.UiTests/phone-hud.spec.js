@@ -120,7 +120,7 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
     const { nextDelta } = await mockActiveRoute(page, { extraValues, omitPaths });
     await page.clock.install({ time: NOON });
     await mockWeather(page, { forecast: weatherForecast(36, NOON) });
-    await page.route(/\/signalk\/v1\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
+    await page.route(/\/signalk\/v[12]\/api\/resources\/charts\/?(\?.*)?$/, route => route.fulfill({
         status: 200,
         contentType: 'application/json',
         headers: CORS_HEADERS,

@@ -233,7 +233,19 @@ To serve it with
 [@signalk/charts-plugin](https://www.npmjs.com/package/@signalk/charts-plugin)
 in its place, copy the `.mbtiles` file into that plugin's `charts` folder in the
 server's configuration folder, and restart the server. Version 3.10.0 or newer
-is advised; 3.9.0 works too. One provider of charts is enough.
+is advised; 3.9.0 works too. One provider of charts is enough. With both,
+OnaPlotter lists the charts of both. Do not give both the same file: only one of
+the two is listed, which one can change, and the tiles stored on the device
+for the other are then not used.
+
+Of the *Online Charts* of signalk-charts-provider-simple, OnaPlotter draws those
+that come as image tiles. Weather radar and other WMS or WMTS layers that the plugin
+does not turn into tiles, and style charts, are listed but cannot be switched on. The
+same goes for its S-100 charts.
+
+A chart you delete on the server stays in OnaPlotter until the page is loaded again:
+the server's list does not tell a deleted chart from one whose plugin is still
+starting.
 
 OnaPlotter keeps the parts of a chart you have looked at on the device. After you
 replace a chart's file with a newer edition, those parts can show the old one for

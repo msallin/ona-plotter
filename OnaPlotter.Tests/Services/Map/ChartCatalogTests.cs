@@ -287,10 +287,11 @@ public class ChartCatalogTests
     }
 
     [Test]
-    public async Task Connect_Edge_With_The_Server_Charts_Listed_Fetches_Nothing()
+    public async Task Connect_Edge_With_Server_Charts_Listed_Finds_Those_Of_A_Plugin_That_Was_Late()
     {
         var rig = New(connected: true);
         rig.Api.Answer(WithServer("sk-bahamas"));
+        rig.Api.Answer(WithServer("sk-bahamas", "sk-late"));
         await rig.Catalog.StartAsync();
         await rig.Catalog.Session;
 
@@ -298,7 +299,8 @@ public class ChartCatalogTests
         rig.Client.Connect();
         await rig.Catalog.Session;
 
-        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+        await Assert.That(rig.Api.Calls).IsEqualTo(2);
+        await Assert.That(rig.Catalog.Charts.Any(c => c.Identifier == "sk-late")).IsTrue();
     }
 
     [Test]
