@@ -359,6 +359,15 @@ Served at `http://localhost:3000/signalk-onaplotter/`. `stage-webapp.sh` does no
 publish: without that step you ship yesterday's WASM. CI and the releases stage
 with the same script.
 
+The other specs run a build, which is not trimmed and has other files than the
+package. On this server `installed` tests what only the package has, and `smoke`
+walks its pages:
+
+```bash
+cd OnaPlotter.UiTests
+INSTALLED=1 BASE_URL=http://localhost:3000/signalk-onaplotter/ npx playwright test installed smoke
+```
+
 ## Branching + commits
 
 `master` is the deploy branch and the only long-lived one. Work on a topic branch

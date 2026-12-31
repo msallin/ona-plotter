@@ -29,7 +29,7 @@ describe('UiTests sources', () => {
     // A spec that reaches the server sees what others left there, and in
     // `write` leaves something itself (README "The server of a test").
     const MAY_REACH_THE_SERVER = {
-        live: ['ais', 'aton', 'context-loss', 'fuzz', 'popups', 'radar', 'radar-resume', 'screenshots'],
+        live: ['ais', 'aton', 'context-loss', 'fuzz', 'installed', 'popups', 'radar', 'radar-resume', 'screenshots'],
         write: ['isolation', 'live-server'],
     };
     for (const [mode, allowed] of Object.entries(MAY_REACH_THE_SERVER)) {
@@ -43,7 +43,7 @@ describe('UiTests sources', () => {
 
 describe('CI spec lists', () => {
     // screenshots.spec.js renders the App Store images; it tests nothing.
-    const NOT_IN_CI = ['screenshots'];
+    const NOT_LISTED = ['screenshots', 'installed'];
     const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
 
     // The words of a folded block, which ends at the first line indented no
@@ -57,7 +57,7 @@ describe('CI spec lists', () => {
 
     it('name every spec once', () => {
         const listed = [...wordsOf('SPECS'), ...wordsOf('CHROMIUM')];
-        const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_IN_CI.includes(n));
+        const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_LISTED.includes(n));
         assert.deepEqual(listed.sort(), wanted.sort());
     });
 });
