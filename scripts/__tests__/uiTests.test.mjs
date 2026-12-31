@@ -1,7 +1,8 @@
 // Guards for OnaPlotter.UiTests that need no browser: where the specs
-// take `test` from, which of them reach the server, that CI runs each of them,
-// that the page walk knows every page, and the README's DOM hook contract
-// against domHookKinds.js. Run via:
+// take `test` from, which of them write to the server, that CI runs each of
+// them, on a leg with a server where it needs one, that the page walk knows
+// every page, and the README's DOM hook contract against domHookKinds.js.
+// Run via:
 //   node --test scripts/__tests__/uiTests.test.mjs
 
 import { describe, it } from 'node:test';
@@ -14,6 +15,8 @@ import { ATTR, POPUP } from '../../OnaPlotter/wwwroot/js/domHookKinds.js';
 const UI_TESTS = fileURLToPath(new URL('../../OnaPlotter.UiTests/', import.meta.url));
 const read = (name) => readFileSync(join(UI_TESTS, name), 'utf8');
 const specs = readdirSync(UI_TESTS).filter(n => n.endsWith('.spec.js'));
+/** Whether a test of the spec takes the server `mode` (fixtures.js). */
+const says = (name, mode) => new RegExp(`\\bserver: *['"\`]${mode}['"\`]`).test(read(name));
 
 describe('UiTests sources', () => {
     // fixtures.js keeps the server from a spec and makes WebKit's screenshots
@@ -26,19 +29,11 @@ describe('UiTests sources', () => {
         }
     });
 
-    // A spec that reaches the server sees what others left there, and in
-    // `write` leaves something itself (README "The server of a test").
-    const MAY_REACH_THE_SERVER = {
-        live: ['ais', 'aton', 'context-loss', 'fuzz', 'installed', 'popups', 'radar', 'radar-resume', 'screenshots'],
-        write: ['isolation', 'live-server'],
-    };
-    for (const [mode, allowed] of Object.entries(MAY_REACH_THE_SERVER)) {
-        it(`only the specs listed here say server: '${mode}'`, () => {
-            const said = new RegExp(`\\bserver: *['"\`]${mode}['"\`]`);
-            const others = specs.filter(name => !allowed.includes(name.replace(/\.spec\.js$/, '')));
-            assert.deepEqual(others.filter(name => said.test(read(name))), []);
-        });
-    }
+    // A test in `write` changes the server for whatever else uses it (README
+    // "The server of a test").
+    it("only isolation and live-server say server: 'write'", () => {
+        assert.deepEqual(specs.filter(name => says(name, 'write')).sort(), ['isolation.spec.js', 'live-server.spec.js']);
+    });
 });
 
 describe('CI spec lists', () => {
@@ -57,9 +52,17 @@ describe('CI spec lists', () => {
     }
 
     it('name every spec once', () => {
-        const listed = [...wordsOf('SPECS'), ...wordsOf('CHROMIUM'), ...wordsOf('INSTALLED')];
+        const listed = ['SPECS', 'CHROMIUM', 'LIVE', 'INSTALLED'].flatMap(wordsOf);
         const wanted = specs.map(n => n.replace(/\.spec\.js$/, '')).filter(n => !NOT_LISTED.includes(n));
         assert.deepEqual(listed.sort(), wanted.sort());
+    });
+
+    // The other legs of `e2e` have no server.
+    it('name in LIVE exactly the specs that look at a real server', () => {
+        const elsewhere = [...NOT_LISTED, ...wordsOf('INSTALLED')];
+        const live = specs.filter(name => says(name, 'live') || says(name, 'write'))
+            .map(n => n.replace(/\.spec\.js$/, '')).filter(n => !elsewhere.includes(n));
+        assert.deepEqual(wordsOf('LIVE').sort(), live.sort());
     });
 
     it('start the package before it is handed on', () => {

@@ -110,25 +110,30 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # End-to-end job: runs OnaPlotter + the dev SignalK stack from
-  # docker/docker-compose.dev.yml and drives the Map page via Playwright.
-  # Separate job so a pure-unit failure still reports quickly, and so
-  # docker setup doesn't slow down the C# build's feedback loop.
+  # End-to-end job: drives the app in a browser via Playwright. Separate from
+  # the build job so a pure-unit failure still reports quickly.
   #
-  # One leg per browser.
+  # The specs that look at a real server run on one leg, which starts the dev
+  # Signal K stack (docker/docker-compose.dev.yml). All others answer for the
+  # server themselves; they are split over the legs without one.
   #
-  # Each leg is split over three runners, and each runs one test at a time:
-  # Chromium draws WebGL on the CPU here and takes every core for it, so two
-  # tests side by side run into the time limits of the app and the specs.
+  # Each leg runs one test at a time: Chromium draws WebGL on the CPU here and
+  # takes every core for it, so two tests side by side run into the time limits
+  # of the app and the specs.
   e2e:
-    name: e2e (${{ matrix.browser }}, ${{ matrix.shard }}/3)
+    name: e2e (${{ matrix.leg }})
     needs: e2e-build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, webkit]
-        shard: [1, 2, 3]
+        include:
+          - { leg: chromium-live, browser: chromium, live: true }
+          - { leg: chromium-1, browser: chromium, shard: 1/3 }
+          - { leg: chromium-2, browser: chromium, shard: 2/3 }
+          - { leg: chromium-3, browser: chromium, shard: 3/3 }
+          - { leg: webkit-1, browser: webkit, shard: 1/2 }
+          - { leg: webkit-2, browser: webkit, shard: 2/2 }
     steps:
       - uses: actions/checkout@v7
 
@@ -149,10 +154,11 @@ jobs:
       # compose block until the sk healthcheck passes (curl /signalk).
       # fake-data is a TCP server; signalk-server connects to it via
       # a pipedProvider configured in docker/signalk-config/settings.json.
-      # The stack of the leg that runs the radar specs has a radar too.
+      # The radar specs need the fake radar.
       - name: Start dev SignalK stack
+        if: matrix.live
         env:
-          FAKE_RADAR: ${{ matrix.browser == 'chromium' && '1' || '' }}
+          FAKE_RADAR: '1'
         run: docker compose -f docker/docker-compose.dev.yml up -d --build --wait
 
       # Give the pipedProvider a few ticks to fan deltas onto the bus
@@ -160,6 +166,7 @@ jobs:
       # + FAKE_AIS_COUNT targets (the compose default is 5); set
       # FAKE_AIS_COUNT on the job to run a larger scene.
       - name: Wait for SignalK deltas
+        if: matrix.live
         run: |
           EXPECTED=$(( ${FAKE_AIS_COUNT:-5} + 1 ))
           for i in $(seq 1 30); do
@@ -183,8 +190,8 @@ jobs:
       - name: Unpack the build
         run: tar -xf e2e-app.tar && rm e2e-app.tar
 
-      # The app finds the compose'd server by its own appsettings.json, which
-      # names http://localhost:3000.
+      # The app looks for its server where its own appsettings.json says, at
+      # http://localhost:3000.
       - name: Start OnaPlotter
         run: |
           nohup dotnet run --project OnaPlotter --configuration Release --no-build \
@@ -209,9 +216,16 @@ jobs:
       # Playwright runs the specs by file name, whatever the order here. Some
       # skip themselves on WebKit.
       #
+      # LIVE are the specs with a test that says `server: 'live'` or 'write'.
+      # Those tests skip themselves on WebKit; the others in these files run
+      # there as well, so the WebKit legs name them too and need no server.
+      #
       # The CHROMIUM specs run there alone: WebKit takes many minutes for the
-      # layout, hung-tiles counts on Chromium's connection limit, live-server is
-      # about the server's part, and only that leg's stack has the radar.
+      # layout, and hung-tiles counts on Chromium's connection limit.
+      #
+      # A shard is a share of the tests in the order of the file names. The
+      # Chromium ones are weighted, in percent of the tests: those of
+      # hud-layout, in the first, are the longest.
       #
       # Fuzz skips itself without FUZZ_CLICKS, which only a run started by hand
       # has. It logs its seed, so a failure reproduces on a dev machine.
@@ -219,39 +233,46 @@ jobs:
         working-directory: OnaPlotter.UiTests
         env:
           BASE_URL: http://localhost:5282/
+          # Where the app looks for its server, there or not.
+          SK_URL: http://localhost:3000
           # Dev stack credentials (docker/signalk-config/security.json):
           # writes the tests trigger need a session.
-          SK_URL: http://localhost:3000
-          SK_USER: admin
-          SK_PASSWORD: admin
-          FUZZ_CLICKS: ${{ github.event_name == 'workflow_dispatch' && '200' || '' }}
+          SK_USER: ${{ matrix.live && 'admin' || '' }}
+          SK_PASSWORD: ${{ matrix.live && 'admin' || '' }}
+          FUZZ_CLICKS: ${{ matrix.live && github.event_name == 'workflow_dispatch' && '200' || '' }}
           # The stack's fake radar is on.
-          RADAR: ${{ matrix.browser == 'chromium' && '1' || '' }}
+          RADAR: ${{ matrix.live && '1' || '' }}
           SPECS: >-
-            isolation smoke dom-hooks actions phone-hud module-import-failure
+            smoke dom-hooks actions phone-hud module-import-failure
             first-run search resource-files reconnect
             active-route-nav course-arrival osm-attribution
             reload-probe stored-tiles
             anchor-incomplete route-popup route-wp-next route-following
             first-fix follow measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
-            ais aton charts popups anchor notes-regions
-            history context-loss night-overlays forecast-overlays units limit-fields
+            charts anchor notes-regions
+            history night-overlays forecast-overlays units limit-fields
             indexed-triangles vector-base vector-names s57-charts chart-theme weather
-            fuzz
           CHROMIUM: >-
             hud-layout layout-matrix mouse-touchscreen long-press hung-tiles
-            radar radar-resume live-server
+          LIVE: >-
+            ais aton popups context-loss radar radar-resume live-server
+            isolation fuzz
+          LEG: ${{ matrix.leg }}
           BROWSER: ${{ matrix.browser }}
-          SHARD: ${{ matrix.shard }}/3
+          SHARD: ${{ matrix.shard }}
         run: |
-          if [ "$BROWSER" = chromium ]; then SPECS="$SPECS $CHROMIUM"; fi
-          FILES=$(printf '%s.spec.js ' $SPECS)
+          case "$LEG" in
+            chromium-live) RUN="$LIVE" ;;
+            chromium-*) RUN="$SPECS $CHROMIUM"; WEIGHTS=29:34:37 ;;
+            webkit-*) RUN="$SPECS $LIVE" ;;
+          esac
+          FILES=$(printf '%s.spec.js ' $RUN)
           # Playwright passes over a name without a file.
           ls $FILES > /dev/null
-          ./in-image.sh \
+          ./in-image.sh env PWTEST_SHARD_WEIGHTS="$WEIGHTS" \
             npx playwright test --project="$BROWSER" --reporter=list \
-            --shard="$SHARD" \
+            ${SHARD:+--shard="$SHARD"} \
             $FILES
 
       # The list reporter writes no HTML report; the per-test screenshot
@@ -260,17 +281,17 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-results-${{ matrix.browser }}-${{ matrix.shard }}
+          name: playwright-results-${{ matrix.leg }}
           path: OnaPlotter.UiTests/test-results/
           retention-days: 7
 
-      - name: Dump logs on failure
+      - name: Dump OnaPlotter log on failure
         if: failure()
-        run: |
-          echo "=== OnaPlotter log ==="
-          tail -200 onaplotter.log || true
-          echo "=== docker compose logs ==="
-          docker compose -f docker/docker-compose.dev.yml logs --tail=200 || true
+        run: tail -200 onaplotter.log
+
+      - name: Dump SignalK logs on failure
+        if: failure() && matrix.live
+        run: docker compose -f docker/docker-compose.dev.yml logs --tail=200
 
       - name: Stop OnaPlotter
         if: always()
@@ -280,7 +301,7 @@ jobs:
           fi
 
       - name: Stop dev SignalK stack
-        if: always()
+        if: always() && matrix.live
         run: docker compose -f docker/docker-compose.dev.yml down
 
   # Packages the Release build as the SignalK-webapp NPM shape and
