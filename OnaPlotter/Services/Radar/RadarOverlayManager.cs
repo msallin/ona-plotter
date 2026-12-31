@@ -34,8 +34,8 @@ namespace OnaPlotter.Services.Radar;
 /// radars the stream does not cover (a plugin without the relay, a
 /// dropped connection until its replay arrives) or whose status or
 /// range nothing has supplied yet. With every radar followed it only
-/// retries overlay starts and range pushes an earlier pass left
-/// undone.</para>
+/// retries the capability fetches, overlay starts and pushes an earlier
+/// pass left undone.</para>
 /// <para><b>Ordering.</b> Every pass that changes overlays or the list
 /// (list applied, stream change, poll result, user toggle, token change)
 /// runs under one gate, so an untick can't interleave with an enable
@@ -603,21 +603,10 @@ public sealed class RadarOverlayManager
         }
         // The stream follows every listed radar and has nothing new to
         // say, so no stream pass runs: retry here what a previous pass
-        // left undone.
-        if (HasPendingOverlayWork()) await RetryOverlaysAsync(ct);
+        // left undone (a capability fetch, an overlay start, a push the
+        // chart didn't take).
+        await RetryOverlaysAsync(ct);
     }
-
-    // An overlay the auto-toggle wants open that isn't (its capability
-    // fetch failed, or the chart wasn't ready), or a range or antenna
-    // offset the chart didn't take. The second range of a dual-range radar also
-    // counts while the first shows; retrying it costs no I/O.
-    private bool HasPendingOverlayWork() =>
-        _roster.Radars.Any(r =>
-            (!_unsupportedServer
-             && RadarOverlayAutoToggle.Decide(r.Status, _overlays.IsOpen(r.Id), IsUserDisabled(r.Id))
-                == RadarOverlayAction.Enable)
-            || (r.Range is int range && _overlays.LacksRange(r.Id, range))
-            || (OffsetOf(r) is { } offset && _overlays.LacksOffset(r.Id, offset)));
 
     // Null while the radar said neither (a brand without the controls, or
     // not yet): the chart keeps what it has.
