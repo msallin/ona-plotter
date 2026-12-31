@@ -236,9 +236,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
             : null;
         if (boat == _boat) return;
         _boat = boat;
-        // A drawn projection moves; an overlay with an own CPA point and
-        // no projection yet (no fix before) gets one.
-        if (!_lines.DrewOwnProjection && !HasOwnCpaOverlay()) return;
+        if (!HasOwnCpaOverlay()) return;
         _linesDirty = true;
         _host.RequestFrame();
     }

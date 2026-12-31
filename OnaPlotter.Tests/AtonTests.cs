@@ -246,4 +246,35 @@ public class AtonTests
         await Assert.That(changed).IsFalse();
         await Assert.That((a.Name, a.Mmsi, a.TypeId, a.TypeName)).IsEqualTo(("BUOY 17", "992111234", 14, "Lateral Starboard"));
     }
+
+    [Test]
+    [Arguments("name", "\"BUOY\"")]
+    [Arguments("mmsi", "\"992111235\"")]
+    [Arguments("sensors.ais.class", "\"BASE\"")]
+    [Arguments("atonType", "2147483647")]
+    [Arguments("atonType", "-2147483648")]
+    [Arguments("", "{\"name\":\"BUOY\"}")]
+    [Arguments("", "{\"atonType\":{\"id\":14}}")]
+    [Arguments("", "{\"virtual\":true}")]
+    [Arguments("", "{\"offPosition\":true}")]
+    [Arguments("", "{\"navigation\":{\"position\":{\"latitude\":47.5,\"longitude\":8.5}}}")]
+    public async Task WhatTellsSomethingNew_IsAChange(string path, string json)
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+
+        await Assert.That(Apply(a, path, Parse(json))).IsTrue();
+        await Assert.That(Apply(a, path, Parse(json))).IsFalse();
+    }
+
+    [Test]
+    [Arguments(47.6, 8.5)]
+    [Arguments(47.5, 8.6)]
+    public async Task APositionThatMovedOnOneAxis_IsAChange(double latitude, double longitude)
+    {
+        var a = new Aton("atons.urn:mrn:imo:mmsi:992111234");
+        Apply(a, "navigation.position", Parse("""{"latitude":47.5,"longitude":8.5}"""));
+
+        await Assert.That(Apply(a, "navigation.position",
+            JsonSerializer.SerializeToElement(new { latitude, longitude }))).IsTrue();
+    }
 }

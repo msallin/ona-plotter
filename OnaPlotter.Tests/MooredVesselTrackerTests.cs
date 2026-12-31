@@ -30,7 +30,7 @@ public class MooredVesselTrackerTests
     public async Task SlowVessel_ReturnsFalse_UntilHoldElapses()
     {
         // Dwell is 60 s. First tick tracks, 30 s in still false,
-        // 61 s in flips to true.
+        // 60 s in flips to true.
         var t = new MooredVesselTracker();
         var v = Vessel("ctx1", sogMs: 0.1);
         var t0 = TestClock.FixedUtcNow;
@@ -39,7 +39,7 @@ public class MooredVesselTrackerTests
         await Assert.That(t.TrackedCount).IsEqualTo(1);
 
         await Assert.That(t.IsMoored(v, t0.AddSeconds(30))).IsFalse();
-        await Assert.That(t.IsMoored(v, t0.AddSeconds(61))).IsTrue();
+        await Assert.That(t.IsMoored(v, t0.AddSeconds(60))).IsTrue();
     }
 
     [Test]
@@ -101,6 +101,9 @@ public class MooredVesselTrackerTests
 
         await Assert.That(t.TrackedCount).IsEqualTo(1)
             .Because("ctx1 + ctx3 dropped, ctx2 retained");
+        // What an earlier cleanup kept is no reason to keep it now.
+        t.Cleanup([]);
+        await Assert.That(t.TrackedCount).IsEqualTo(0);
     }
 
     [Test]

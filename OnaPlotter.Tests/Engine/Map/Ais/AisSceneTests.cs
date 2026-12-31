@@ -584,6 +584,32 @@ public class AisSceneTests
     }
 
     [Test]
+    public async Task Changes_TrailStartSurvivesAWindowThatGrowsTheScene()
+    {
+        var scene = Holding(1, Vessel(A, identity: Identity(), trail: Wire((1, 1), (2, 2), (3, 3))));
+        AisVesselPayload[] arrivals = [Vessel(A, append: Wire((4, 4))),
+            .. Enumerable.Range(1, 40).Select(i => Vessel($"vessels.{i}", identity: Identity()))];
+        Accept(scene, Delta(2, 1, arrivals));
+
+        var (changed, _) = Take(scene);
+
+        await Assert.That(changed.Single(c => c.Slot == 0).TrailChangedFrom).IsEqualTo(3L);
+    }
+
+    [Test]
+    public async Task ASlotPastTheLastOne_IsNotLive_HoweverManyAreHeld()
+    {
+        var scene = Holding(1);
+        var live = new List<bool>();
+        for (int i = 0; i < 40; i++)
+        {
+            Accept(scene, Delta(i + 2, i + 1, [Vessel($"vessels.{i}", identity: Identity())]));
+            live.Add(scene.IsLive(scene.SlotCount));
+        }
+        await Assert.That(live).DoesNotContain(true);
+    }
+
+    [Test]
     public async Task Changes_AddedThenRemovedInOneWindow_IsNotReported()
     {
         var scene = Holding(1);

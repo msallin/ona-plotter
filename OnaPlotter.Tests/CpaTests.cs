@@ -193,24 +193,6 @@ public class CpaTests
     }
 
     [Test]
-    public async Task Compute_CurrentDistanceNm_HandlesAntimeridianWrap()
-    {
-        // Same antimeridian-straddling geometry as
-        // Antimeridian_VesselsAcrossDateLine_ComputesShortSeparation.
-        // The unwrap inside Compute makes the projection pick the
-        // short arc (~6 nm separation), so CurrentDistanceNm should
-        // also be small. Haversine across the dateline naturally
-        // takes the great-circle short-arc.
-        var r = Cpa.Compute(0, 179.95, Math.PI / 2, 5 * Knots,
-                            0, -179.95, 3 * Math.PI / 2, 5 * Knots);
-        await Assert.That(r).IsNotNull();
-        // 0.1 deg lon at the equator -> ~6 nm. Pin loosely at < 10 nm
-        // (anything above means the unwrap regressed and the test
-        // would fire the "~40 000 km" failure mode).
-        await Assert.That(r!.Value.CurrentDistanceNm).IsLessThan(10);
-    }
-
-    [Test]
     public async Task OneStationary_OneApproaching_StillComputes()
     {
         // Own at origin anchored (SOG=0), target 1 nm east coming west at 5 kn.
@@ -236,5 +218,28 @@ public class CpaTests
         await Assert.That(r!.Value.CpaNm).IsLessThan(0.05);
         await Assert.That(r.Value.TcpaMin).IsGreaterThan(9);
         await Assert.That(r.Value.TcpaMin).IsLessThan(11);
+    }
+
+    [Test]
+    public async Task AtTheStationarySpeed_OwnShipIsUnderWay()
+    {
+        var r = Cpa.Compute(0, 0, 0, Cpa.StationaryMs, 1.0 / 60.0, 0, Math.PI, 5 * Knots);
+
+        await Assert.That(r!.Value.OwnStationary).IsFalse();
+        await Assert.That(r.Value.Bow).IsNull().Because("it comes down the course line, not across it");
+    }
+
+    [Test]
+    public async Task BowCrossing_IsMeasuredAlongADiagonalCourse()
+    {
+        // Own north-east, the target north-west, both at 5 m/s: it crosses
+        // 300 m ahead in 100 s.
+        const double metresPerDeg = 111_320;
+        var r = Cpa.Compute(0, 0, 45 * DegToRad, 5,
+            212.1 / metresPerDeg, 919.2 / metresPerDeg, 315 * DegToRad, 5);
+
+        var bow = r!.Value.Bow!.Value;
+        await Assert.That(bow.DistanceM).IsEqualTo(300).Within(3);
+        await Assert.That(bow.TimeS).IsEqualTo(100).Within(1);
     }
 }

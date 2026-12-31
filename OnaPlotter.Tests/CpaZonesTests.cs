@@ -141,6 +141,8 @@ public class CpaZonesTests
     public async Task NonFinitePassage_None()
     {
         await Assert.That(CpaZones.Assess(Coastal, P(double.NaN, 100), Threat.Alarm)).IsEqualTo(Threat.None);
+        // Not even with a bow crossing that would raise by itself.
+        await Assert.That(CpaZones.Assess(Coastal, P(double.NaN, 100, bowM: 10), Threat.None)).IsEqualTo(Threat.None);
         await Assert.That(CpaZones.Assess(Coastal, P(10, double.PositiveInfinity), Threat.Alarm)).IsEqualTo(Threat.None);
     }
 
@@ -198,5 +200,21 @@ public class CpaZonesTests
         double nm = 1852;
         await Assert.That(CpaZones.Assess(Coastal, P(0.4 * nm, 600, 0.55 * nm, 590), Threat.Alarm)).IsEqualTo(Threat.Warn);
         await Assert.That(CpaZones.Assess(Coastal, P(0.7 * nm, 600, 0.75 * nm, 590), Threat.Warn)).IsEqualTo(Threat.None);
+    }
+
+    [Test]
+    public async Task ExactlyOnTheLimits_Raises()
+    {
+        await Assert.That(CpaZones.Assess(Coastal, P(926, 720, ownStationary: true), Threat.None)).IsEqualTo(Threat.Warn);
+        // Too wide to raise by passing: the crossing of the bow does.
+        await Assert.That(CpaZones.Assess(Coastal, P(800, 720, 926, 720), Threat.None)).IsEqualTo(Threat.Warn);
+        await Assert.That(CpaZones.Assess(Coastal, P(800, 100, 100, 0), Threat.None)).IsEqualTo(Threat.Alarm)
+            .Because("it is crossing the course line now");
+    }
+
+    [Test]
+    public async Task ACrossingThirtySecondsAgo_StillHolds()
+    {
+        await Assert.That(CpaZones.Assess(Coastal, P(800, 100, 100, -30), Threat.Alarm)).IsEqualTo(Threat.Alarm);
     }
 }

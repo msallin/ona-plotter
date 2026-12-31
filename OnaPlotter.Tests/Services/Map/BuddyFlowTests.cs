@@ -196,6 +196,33 @@ public sealed class BuddyFlowTests : IDisposable
     }
 
     [Test]
+    public async Task A_List_Read_On_A_Link_Is_Not_Asked_For_Again()
+    {
+        await HaveFriendAsync();
+
+        _time.Advance(3 * BuddyFlow.HintReadInterval);
+
+        await Assert.That(_plugin.Reads).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Refused_Change_The_Latest_List_Already_Has_Is_Told_As_Done()
+    {
+        await HaveFriendAsync();
+        var held = _plugin.Held = new();
+        _plugin.Write = ApiResult.Fail("refused", 404);
+        var toggle = ToggleAsync(remove: true);
+        // A later read is answered before the one the refusal asked for.
+        _plugin.List = [];
+        _client.Connect();
+
+        held.SetResult([]);
+        await toggle;
+
+        await Assert.That(_toasts.Shown).IsEquivalentTo([(ToastLevel.Success, "Removed Friend from buddies")]);
+    }
+
+    [Test]
     public async Task An_Answer_From_Before_A_New_Link_Does_Not_Settle_It()
     {
         await HaveFriendAsync();

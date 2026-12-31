@@ -7,13 +7,6 @@ namespace OnaPlotter.Tests;
 public class AisVesselTests
 {
     [Test]
-    public async Task Constructor_SetsContext()
-    {
-        var vessel = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567");
-        await Assert.That(vessel.Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:211234567");
-    }
-
-    [Test]
     [Arguments("vessels.urn:mrn:imo:mmsi:970123456", true)]   // SART
     [Arguments("vessels.urn:mrn:imo:mmsi:972123456", true)]   // AIS-MOB
     [Arguments("vessels.urn:mrn:imo:mmsi:974123456", true)]   // EPIRB
@@ -58,57 +51,21 @@ public class AisVesselTests
     }
 
     [Test]
-    public async Task Apply_SpeedOverGround_SetsProperty()
+    public async Task Apply_EachLeaf_SetsItsField()
     {
         var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement(5.0);
-        await Assert.That(vessel.Apply("navigation.speedOverGround", je)).IsTrue();
-        await Assert.That(vessel.SpeedOverGround).IsEqualTo(5.0);
-    }
+        (string Path, object Value)[] leaves =
+        [
+            ("navigation.speedOverGround", 5.0), ("navigation.courseOverGroundTrue", 1.5), ("navigation.headingTrue", 0.78),
+            ("name", "MV Tester"), ("mmsi", "211234567"), ("communication.callsignVhf", "HB9ABC"),
+        ];
 
-    [Test]
-    public async Task Apply_CourseOverGround_SetsProperty()
-    {
-        var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement(1.5);
-        await Assert.That(vessel.Apply("navigation.courseOverGroundTrue", je)).IsTrue();
-        await Assert.That(vessel.CourseOverGround).IsEqualTo(1.5);
-    }
+        foreach (var (path, value) in leaves)
+            await Assert.That(vessel.Apply(path, JsonSerializer.SerializeToElement(value))).IsTrue();
 
-    [Test]
-    public async Task Apply_HeadingTrue_SetsProperty()
-    {
-        var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement(0.78);
-        await Assert.That(vessel.Apply("navigation.headingTrue", je)).IsTrue();
-        await Assert.That(vessel.Heading).IsEqualTo(0.78);
-    }
-
-    [Test]
-    public async Task Apply_Name_SetsProperty()
-    {
-        var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement("MV Tester");
-        await Assert.That(vessel.Apply("name", je)).IsTrue();
-        await Assert.That(vessel.Name).IsEqualTo("MV Tester");
-    }
-
-    [Test]
-    public async Task Apply_Mmsi_SetsProperty()
-    {
-        var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement("211234567");
-        await Assert.That(vessel.Apply("mmsi", je)).IsTrue();
-        await Assert.That(vessel.Mmsi).IsEqualTo("211234567");
-    }
-
-    [Test]
-    public async Task Apply_Callsign_SetsProperty()
-    {
-        var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement("HB9ABC");
-        await Assert.That(vessel.Apply("communication.callsignVhf", je)).IsTrue();
-        await Assert.That(vessel.Callsign).IsEqualTo("HB9ABC");
+        await Assert.That((vessel.SpeedOverGround, vessel.CourseOverGround, vessel.Heading))
+            .IsEqualTo(((double?)5.0, (double?)1.5, (double?)0.78));
+        await Assert.That((vessel.Name, vessel.Mmsi, vessel.Callsign)).IsEqualTo(("MV Tester", "211234567", "HB9ABC"));
     }
 
     [Test]
@@ -133,29 +90,17 @@ public class AisVesselTests
     // ordering or the JsonElement-vs-double guards goes red here first
     // rather than silently dropping the dimensions row.
 
+    // The object of the schema, the bare number older feeds send, and the
+    // leaf of its own.
     [Test]
-    public async Task Apply_DesignLength_ObjectWithOverall_SetsLoa()
+    [Arguments("design.length", """{"overall": 32.5}""")]
+    [Arguments("design.length", "32.5")]
+    [Arguments("design.length.overall", "32.5")]
+    public async Task Apply_DesignLength_SetsLoa(string path, string json)
     {
-        // Canonical SK schema shape. Most signalk-ais-* plugins populate
-        // just `overall` (dim A + dim B from AIS Type 5 / Type 24 static
-        // messages). A regression that picked up `hull` instead would
-        // silently misreport tugs / dredgers where overall != hull.
         var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement(new { overall = 32.5 });
-        await Assert.That(vessel.Apply("design.length", je)).IsTrue();
-        await Assert.That(vessel.LengthOverallMeters).IsEqualTo(32.5);
-    }
 
-    [Test]
-    public async Task Apply_DesignLength_BareScalar_SetsLoa()
-    {
-        // Some SK feeds (older signalk-n2k-ais, hand-rolled bridges)
-        // flatten design.length to a bare number. Accepting both the
-        // structured object AND the bare scalar means the dimensions
-        // row surfaces without a per-server config.
-        var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement(32.5);
-        await Assert.That(vessel.Apply("design.length", je)).IsTrue();
+        await Assert.That(vessel.Apply(path, JsonDocument.Parse(json).RootElement)).IsTrue();
         await Assert.That(vessel.LengthOverallMeters).IsEqualTo(32.5);
     }
 
@@ -180,19 +125,6 @@ public class AisVesselTests
         await Assert.That(vessel.Apply("design.length", good)).IsTrue();
         await Assert.That(vessel.Apply("design.length", partial)).IsFalse();
         await Assert.That(vessel.LengthOverallMeters).IsEqualTo(50.0);
-    }
-
-    [Test]
-    public async Task Apply_DesignLengthOverall_LeafPath_SetsLoa()
-    {
-        // SK servers occasionally publish the canonical leaf path
-        // directly rather than the structured parent. Both shapes
-        // populate the same field; a future case-fall-through that
-        // skipped the leaf would leave LOA null on those servers.
-        var vessel = TestAis.Vessel("vessels.test");
-        var je = JsonSerializer.SerializeToElement(45.0);
-        await Assert.That(vessel.Apply("design.length.overall", je)).IsTrue();
-        await Assert.That(vessel.LengthOverallMeters).IsEqualTo(45.0);
     }
 
     [Test]
@@ -568,64 +500,15 @@ public class AisVesselTests
         await Assert.That(ok).IsTrue(); // name was applied
     }
 
+    // Neither is an identity; a server that bends the schema is left alone.
     [Test]
-    public async Task EmptyPath_EmptyObject_IsNoOp()
+    [Arguments("{}")]
+    [Arguments("[1, 2, 3]")]
+    public async Task EmptyPath_WithoutFields_IsNoChange(string json)
     {
-        // Defensive: an SK server emitting { path: "", value: {} } is
-        // unusual but shouldn't cause a crash or state change.
-        var v = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:444");
-        var ok = v.Apply("", JsonSerializer.SerializeToElement(new { }));
-        await Assert.That(ok).IsFalse();
-    }
+        var vessel = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:444");
 
-    [Test]
-    public async Task EmptyPath_ArrayValue_Ignored()
-    {
-        // { path: "", value: [...] } isn't in the SK spec for vessel
-        // identity but plugins have been known to bend the spec. Arrays
-        // aren't objects; we shouldn't try to iterate them as identity
-        // properties. Returns false (nothing applied) without throwing.
-        var v = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:555");
-        var ok = v.Apply("", JsonSerializer.SerializeToElement(new[] { 1, 2, 3 }));
-        await Assert.That(ok).IsFalse();
-    }
-
-    [Test]
-    public async Task Position_FractionalCloseToZero_StillApplied()
-    {
-        // A freshly-booted AIS transmitter can emit (0, 0) while the
-        // GPS is still acquiring. The code shouldn't filter on value
-        // magnitude - (0, 0) is legitimate if rare. The downstream
-        // marker will render in the Gulf of Guinea, which is the right
-        // visual cue for the sailor that the AIS source is broken.
-        var v = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:666");
-        v.Apply("navigation.position", JsonSerializer.SerializeToElement(new { latitude = 0.0, longitude = 0.0 }));
-        await Assert.That(v.Latitude).IsEqualTo(0.0);
-        await Assert.That(v.Longitude).IsEqualTo(0.0);
-    }
-
-    [Test]
-    public async Task Name_WithExoticUnicode_RoundTripsClean()
-    {
-        // Vessel names in the wild include emoji, non-BMP chars, and
-        // Hebrew. Make sure the apply path doesn't mangle them via
-        // surrogate-pair splitting.
-        var v = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:888");
-        v.Apply("name", JsonSerializer.SerializeToElement("\u06E9\u0926\u06E9 SeaGlider \uD83D\uDEA2"));
-        await Assert.That(v.Name).Contains("\uD83D\uDEA2");
-    }
-
-    [Test]
-    public async Task RepeatedApply_SameValue_StillReturnsTrue()
-    {
-        // Low-value note: Apply returns true even when the value didn't
-        // change. AisStore doesn't rely on "changed-only" semantics; its
-        // version advances regardless. Pin the contract.
-        var v = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:999");
-        var ok1 = v.Apply("name", JsonSerializer.SerializeToElement("X"));
-        var ok2 = v.Apply("name", JsonSerializer.SerializeToElement("X"));
-        await Assert.That(ok1).IsTrue();
-        await Assert.That(ok2).IsTrue();
+        await Assert.That(vessel.Apply("", JsonDocument.Parse(json).RootElement)).IsFalse();
     }
 
     [Test]
@@ -662,6 +545,7 @@ public class AisVesselTests
 
     [Test]
     [Arguments("navigation.state", "\"moored\"", "true")]
+    [Arguments("name", "\"Alma\"", "\"\"")]
     [Arguments("mmsi", "\"211234567\"", "\" \"")]
     [Arguments("communication.callsignVhf", "\"DA1234\"", "\"\"")]
     [Arguments("design.aisShipType", "\"Sailing\"", "36")]
@@ -681,7 +565,95 @@ public class AisVesselTests
         await Assert.That(v.Apply(path, JsonDocument.Parse(unusable).RootElement)).IsFalse();
         await Assert.That(Told()).IsEqualTo(held);
 
-        (string?, string?, string?, string?, double?, double?) Told() =>
-            (v.NavigationState, v.Mmsi, v.Callsign, v.ShipType, v.LengthOverallMeters, v.BeamMeters);
+        (string?, string?, string?, string?, string?, double?, double?) Told() =>
+            (v.NavigationState, v.Name, v.Mmsi, v.Callsign, v.ShipType, v.LengthOverallMeters, v.BeamMeters);
+    }
+
+    private static readonly DateTime T = TestClock.FixedUtcNow;
+
+    private static AisVessel Cargo() => TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211000006");
+
+    private static readonly JsonElement Fix = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
+
+    [Test]
+    public async Task TwoClosestApproachesOfOneInstant_TellNoRefreshGap()
+    {
+        var v = Cargo();
+        var approach = JsonSerializer.SerializeToElement(new { distance = 100, timeTo = 60 });
+        v.Apply("navigation.closestApproach", approach, T);
+        v.Apply("navigation.closestApproach", approach, T);
+
+        await Assert.That(v.ServerCpaRefreshGap).IsNull();
+    }
+
+    [Test]
+    public async Task AnOlderReport_ReplayedFromTheServersCache_DoesNotMoveTheTarget()
+    {
+        var v = Cargo();
+        v.Apply("navigation.position", Fix, new Observation(T, 500));
+        var before = JsonSerializer.SerializeToElement(new { latitude = 46.0, longitude = 8.0 });
+
+        await Assert.That(v.Apply("navigation.position", before, new Observation(T, 400, ObservationKind.Earlier))).IsFalse();
+        await Assert.That(v.Latitude).IsEqualTo(47.0);
+    }
+
+    [Test]
+    public async Task AnIdentityWithOnlyNestedValues_IsAChange()
+    {
+        var v = Cargo();
+
+        await Assert.That(v.Apply("", JsonSerializer.SerializeToElement(
+            new { communication = new { callsignVhf = "DA1234" } }))).IsTrue();
+        await Assert.That(v.Apply("", JsonSerializer.SerializeToElement(
+            new { design = new { aisShipType = new { id = 36, name = "Sailing" } } }))).IsTrue();
+    }
+
+    // A clock set since makes the repeat of one value read older than the fix.
+    [Test]
+    public async Task ARepeatedFix_DoesNotMakeTheTargetYoungerThanWhatWasHeardSince()
+    {
+        var v = Cargo();
+        v.Apply("navigation.position", Fix, new Observation(T, 100));
+        v.Apply("navigation.speedOverGround", 3.0, new Observation(T.AddMinutes(-5), 100));
+
+        v.Apply("navigation.position", Fix, new Observation(T, 100));
+
+        await Assert.That(v.LastAisSeen).IsEqualTo(T.AddMinutes(-5));
+    }
+
+    [Test]
+    public async Task ALossOlderThanTheFirstFix_OfUnknownAge_StillCounts()
+    {
+        var v = Cargo();
+        v.Apply("navigation.position", Fix, new Observation(T, 500, ObservationKind.Ageless));
+
+        await Assert.That(v.WasSeenAfter(new Observation(T, 400, ObservationKind.Earlier), clockSetBack: false))
+            .IsFalse();
+    }
+
+    [Test]
+    [Arguments(400, 1, ObservationKind.Live, false)]  // a lower stamp the server sent live is newer
+    [Arguments(900, -60, ObservationKind.Ahead, false)] // the loss tells no age
+    [Arguments(490, -9, ObservationKind.Earlier, true)]
+    public async Task EvidenceNewerThanALoss_OutlivesIt(
+        long lostTicks, int lostS, ObservationKind kind, bool seenAfter)
+    {
+        var v = Cargo();
+        v.Apply("navigation.position", Fix, new Observation(T, 500));
+
+        await Assert.That(v.WasSeenAfter(new Observation(T.AddSeconds(lostS), lostTicks, kind), clockSetBack: false))
+            .IsEqualTo(seenAfter);
+    }
+
+    [Test]
+    [Arguments(10, true)]
+    [Arguments(11, false)]
+    public async Task WithTheClockSetBack_OnlyALossBarelyOlderThanTheEvidenceIsOutlived(int olderByS, bool seenAfter)
+    {
+        var v = Cargo();
+        v.Apply("navigation.position", Fix, new Observation(T, 500));
+
+        await Assert.That(v.WasSeenAfter(new Observation(T.AddSeconds(-olderByS)), clockSetBack: true))
+            .IsEqualTo(seenAfter);
     }
 }

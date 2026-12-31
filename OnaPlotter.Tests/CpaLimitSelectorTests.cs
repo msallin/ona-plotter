@@ -243,4 +243,42 @@ public class CpaLimitSelectorTests
         await Assert.That(CpaLimitSelector.IsOvertaken(Own(0, 7), 0, 200, double.NaN, 5 * Kn, false)).IsFalse();
         await Assert.That(CpaLimitSelector.IsOvertaken(Own(0, 7), 0, 0, 0, 5 * Kn, false)).IsFalse();
     }
+
+    [Test]
+    public async Task ASpeedExactlyOnAThreshold_IsOnTheFasterSide()
+    {
+        await Assert.That(CpaLimitSelector.OwnStopped(CpaLimitSelector.StoppedMs, false)).IsFalse();
+        await Assert.That(CpaLimitSelector.BothSlow(CpaLimitSelector.SlowSpeedMs, 1, false)).IsFalse();
+        await Assert.That(CpaLimitSelector.BothSlow(1, CpaLimitSelector.SlowSpeedMs, false)).IsFalse();
+        await Assert.That(Select(0, CpaLimitSelector.FastTargetMs)).IsEqualTo(CpaLimitSet.Normal);
+        await Assert.That(Select(5, CpaLimitSelector.StoppedMs)).IsEqualTo(CpaLimitSet.Normal);
+
+        static CpaLimitSet Select(double ownMs, double targetMs) => CpaLimitSelector.Select(
+            new CpaLimitSelector.Inputs(ownMs, false, targetMs, false, false, false, false, TimeSpan.Zero));
+    }
+
+    [Test]
+    public async Task Overtaking_UpToTheRangeAndDownToAStoppingTarget()
+    {
+        await Assert.That(CpaLimitSelector.IsOvertaken(Own(0, 7), 0, CpaLimitSelector.OvertakeRangeM, 0, 2, false))
+            .IsTrue();
+        await Assert.That(CpaLimitSelector.IsOvertaken(Own(0, 7), 0, 200, 0, CpaLimitSelector.StoppedMs, false))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task MakingNoMoreWayThanTheTarget_IsNotOvertaking()
+    {
+        var own = new Cpa.OwnSnapshot(0, 0, 0, 5, 5);
+        await Assert.That(CpaLimitSelector.IsOvertaken(own, 0, 200, 0, 5, false)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(90, 200, 0)]    // dead ahead on an easterly course
+    [Arguments(60, 250, -100)] // on its quarter, on a course between the axes
+    public async Task Overtaking_OnAnyCourse(int cogDeg, int eastM, int northM)
+    {
+        await Assert.That(CpaLimitSelector.IsOvertaken(
+            Own(cogDeg, 7), eastM, northM, cogDeg * Math.PI / 180, 5 * Kn, false)).IsTrue();
+    }
 }

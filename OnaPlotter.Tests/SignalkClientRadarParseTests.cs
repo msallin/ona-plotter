@@ -12,6 +12,7 @@ public class SignalkClientRadarParseTests
     [Test]
     [Arguments("radars.r1.targets.t1.position", "r1", "t1")]
     [Arguments("radars.192.168.1.42.targets.T001.position", "192.168.1.42", "T001")] // an IPv4 hardware id
+    [Arguments("radars.r1.targets.targets.position", "r1", "targets")] // the first separator splits
     public async Task Parse_AFieldOfATarget(string path, string radarId, string targetId)
     {
         var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath(path);

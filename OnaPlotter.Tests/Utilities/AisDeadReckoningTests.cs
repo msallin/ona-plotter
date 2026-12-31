@@ -101,4 +101,11 @@ public class AisDeadReckoningTests
             JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 }));
         await Assert.That(v.PositionUpdatedUtc).IsEqualTo(TestClock.FixedUtcNow);
     }
+
+    [Test]
+    public async Task ACappedExtrapolation_AdvancesByTheCapOnly()
+    {
+        var p = AisDeadReckoning.PositionAt(Target(age: TimeSpan.FromSeconds(90)), Now, TimeSpan.FromSeconds(60));
+        await Assert.That((p!.Value.Latitude - 47.0) * MetresPerDegLat).IsEqualTo(300.0).Within(1.0);
+    }
 }
