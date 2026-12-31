@@ -45,14 +45,15 @@ export function attachDeadman(dotNetRef, methodName) {
     };
 
     // Not in the capture phase: input a deeper handler stops does not
-    // count.
+    // count. Passive, so that no browser holds a scroll back until a busy
+    // page has answered the press.
     document.addEventListener('pointerdown', onInput, { passive: true });
-    document.addEventListener('keydown', onInput, { passive: true });
+    document.addEventListener('keydown', onInput);
 
     _detach = () => {
         document.removeEventListener('pointerdown', onInput);
         document.removeEventListener('keydown', onInput);
-        if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+        clearTimeout(pendingTimer);
         _detach = null;
     };
 

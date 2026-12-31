@@ -3,7 +3,6 @@
 let audioCtx = null;
 let alarmInterval = null;
 let secondTone = null;
-let unlockArmed = false;
 
 // Browsers start an AudioContext 'suspended' until the page has seen a
 // user gesture, and iOS later moves a running one to 'interrupted'
@@ -11,7 +10,9 @@ let unlockArmed = false;
 // (backgrounding). Alarms fire from SignalK deltas with no preceding
 // tap, so gesture listeners stay on until the context is running: the
 // next tap anywhere revives it before an alarm needs it.
-// Capture + passive so chart pans and Blazor clicks are untouched.
+// In the capture phase: a handler that stops the tap for itself, as the
+// chart's does, does not keep it from here. Passive, so that no browser
+// holds a scroll or a tap back until a busy page has answered it.
 // Both ends of a press: a finger's pointerdown doesn't count as a gesture
 // that may start audio, its pointerup and touchend do.
 const GESTURES = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'];
@@ -25,7 +26,6 @@ const PEAK_GAIN = 0.15;
 // callers skip the beep instead of throwing into Blazor's error UI.
 function ensureContext() {
     if (!audioCtx || audioCtx.state === 'closed') {
-        if (typeof window.AudioContext !== 'function') return null;
         try {
             audioCtx = new window.AudioContext();
         } catch (_) {
@@ -53,15 +53,10 @@ function onStateChange() {
 // ever instead of rejecting, so the listeners are on before it is called
 // and every later gesture calls it again.
 function resumeContext(ctx) {
-    if (ctx.state === 'running') {
-        disarmGestureUnlock();
-        return;
-    }
+    if (ctx.state === 'running') return;
     armGestureUnlock();
     try {
-        ctx.resume().then(
-            () => { if (ctx.state === 'running') disarmGestureUnlock(); },
-            () => {});
+        ctx.resume().catch(() => {});
     } catch (_) {
         // Refused outright: the next gesture tries again.
     }
@@ -72,15 +67,12 @@ function onGesture() {
     if (ctx) resumeContext(ctx);
 }
 
+// Arming twice adds no second listener: the document knows them by function.
 function armGestureUnlock() {
-    if (unlockArmed || typeof document === 'undefined') return;
-    unlockArmed = true;
     for (const type of GESTURES) document.addEventListener(type, onGesture, GESTURE_OPTS);
 }
 
 function disarmGestureUnlock() {
-    if (!unlockArmed) return;
-    unlockArmed = false;
     for (const type of GESTURES) document.removeEventListener(type, onGesture, GESTURE_OPTS);
 }
 
