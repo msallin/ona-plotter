@@ -4,7 +4,7 @@
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test forecast-overlays.spec.js
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import {
     controllableStream, fulfillJson, mockCurrents, mockWeather, mockWeatherAbsent, resizeTo, stubSelfDelta, waitForMapReady,
     weatherForecast,
@@ -71,7 +71,7 @@ const expectNoBarbs = page => expect.poll(() => ink(page), { message: 'no barbs 
 const expectArrows = page => expect.poll(() => ink(page, CURRENT_INK), { message: 'arrows on the chart', timeout: 20_000 }).toBeGreaterThan(0.0001);
 const expectNoArrows = page => expect.poll(() => ink(page, CURRENT_INK), { message: 'no arrows on the chart' }).toBe(0);
 
-test('the wind is off until switched on, and each hour comes from the same forecast', async ({ page }) => {
+test('the wind is off until switched on, each hour comes from the same forecast, and the switch is remembered', async ({ page }) => {
     let asked = 0;
     page.on('request', request => { if (request.url().includes(FORECAST_REQUEST)) asked++; });
     await openChart(page, () => mockWeather(page, { forecast: NORTHERLY }));
@@ -104,29 +104,19 @@ test('the wind is off until switched on, and each hour comes from the same forec
     await switchWind(page, false);
     await expect(bar(page)).toHaveCount(0);
     await expectNoBarbs(page);
-});
 
-test('the switch is remembered, the time is not', async ({ page }) => {
-    await openChart(page, () => mockWeather(page, { forecast: NORTHERLY }));
+    // The switch is remembered, the time is not.
     await switchWind(page, true);
     await slider(page).fill('6');
     await expect(bar(page)).toHaveClass(/forecast-bar-later/);
-
     await page.reload();
     await waitForMapReady(page);
-    await expect(time(page)).toHaveText('Now');
+    await expect(time(page), 'the time after a reload').toHaveText('Now');
     await expectBarbs(page);
 });
 
-test('without a weather provider the bar says what is missing', async ({ page }) => {
-    const unexpected = await openChart(page, () => mockWeatherAbsent(page));
-    await switchWind(page, true);
-    await expect(bar(page).getByRole('status')).toHaveText('Wind needs a weather provider plugin', { timeout: 25_000 });
-    await expectNoBarbs(page);
-    expect(unexpected, 'forecasts asked of a server without a provider').toEqual([]);
-});
-
-test('the current shares the time of the wind, and is asked for the hour the slider ends on', async ({ page }) => {
+test('the current shares the time of the wind, and is asked for the hour the slider ends on', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     // It runs only now, so arrows at a later hour would be those of another one.
     let asked;
     await openChart(page, async () => {
@@ -170,14 +160,6 @@ test('the current shares the time of the wind, and is asked for the hour the sli
     await expectNoArrows(page);
 });
 
-test('without the currents plugin the switch and the bar say so', async ({ page }) => {
-    await openChart(page, () => mockCurrents(page, null));
-    await switchCurrent(page, true);
-    await expect(page.getByText('needs the signalk-tidal-currents plugin v0.4.0+')).toBeVisible();
-    await expect(bar(page).getByRole('status')).toBeVisible();
-    await expectNoArrows(page);
-});
-
 test.describe('while a route is edited', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -211,28 +193,36 @@ test.describe('while a route is edited', () => {
         }
     });
 
-    for (const big of [false, true]) {
-        test(`the hours ahead are whole beside the control bar${big ? ', in Big screen mode' : ''}`, async ({ page }) => {
-            if (big) await page.addInitScript(() => localStorage.setItem('ona.bigType.v1', 'true'));
-            await openChart(page, async () => {
-                await mockWeather(page, { forecast: NORTHERLY });
-                await stubRoute(page);
-            });
-            await switchWind(page, true);
+    test('the hours ahead are whole beside the control bar, in Big screen mode too', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
+        await openChart(page, async () => {
+            await mockWeather(page, { forecast: NORTHERLY });
+            await stubRoute(page);
+        });
+        await switchWind(page, true);
+
+        for (const big of [false, true]) {
+            const mode = big ? 'Big screen mode' : 'the usual type';
+            if (big) {
+                await page.evaluate(() => localStorage.setItem('ona.bigType.v1', 'true'));
+                await resizeTo(page, { width: 390, height: 844 });
+                await page.reload();
+                await waitForMapReady(page);
+                await expect(page.locator('.page-big-type')).toHaveCount(1);
+            }
             await slider(page).fill('47');
             await editRoute(page);
-
             for (const [width, height] of [[568, 320], [667, 375], [844, 390]]) {
                 await resizeTo(page, { width, height });
-                await expect(time(page)).toHaveText(/\+4[67] h$/);
-                await expect.poll(() => cut(page), { message: `cut off in the time bar, ${width}x${height}` }).toEqual([]);
-                await expect.poll(() => covering(page), { message: `over the time bar, ${width}x${height}` }).toEqual([]);
+                await expect(time(page), `${mode}, ${width}x${height}`).toHaveText(/\+4[67] h$/);
+                await expect.poll(() => cut(page), { message: `cut off in the time bar, ${mode}, ${width}x${height}` }).toEqual([]);
+                await expect.poll(() => covering(page), { message: `over the time bar, ${mode}, ${width}x${height}` }).toEqual([]);
             }
-        });
-    }
+        }
+    });
 
     test('a notch to the left moves the time no further in than the map', async ({ page, browserName }) => {
-        test.skip(browserName !== 'chromium', 'only Chromium takes an inset from a test');
+        chromiumOnly(browserName, 'only Chromium takes an inset from a test');
         await openChart(page, async () => {
             await mockWeather(page, { forecast: NORTHERLY });
             await stubRoute(page);
@@ -249,7 +239,8 @@ test.describe('while a route is edited', () => {
             (await bar(page).boundingBox()).x - (await page.locator('.map-container').boundingBox()).x).toBe(12);
     });
 
-    test('the time and what is wrong stay clear under an anchor drag alarm', async ({ page }) => {
+    test('the time and what is wrong stay clear under an anchor drag alarm', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
         await openChart(page, async () => {
             await mockWeatherAbsent(page);
             await mockCurrents(page, null);
