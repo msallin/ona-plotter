@@ -45,6 +45,8 @@ public class NotificationTextTests
     [Arguments("notifications.plugin.somePluginAlert.detail", "DETAIL", "plugin some plugin alert detail")]
     [Arguments("notifications.heartbeat", "HEARTBEAT", "heartbeat")]
     [Arguments("foo.bar", "BAR", "foo bar")]
+    // An acronym in a camel case name keeps its capitals.
+    [Arguments("notifications.environment.fire.engineMMSI", "FIRE", "engine MMSI")]
     [Arguments("notifications.", "", "")]
     public async Task DeriveTitleAndDefault_NamesThePath(string path, string title, string message)
     {
