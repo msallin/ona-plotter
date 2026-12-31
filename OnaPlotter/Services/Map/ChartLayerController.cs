@@ -195,10 +195,9 @@ public sealed class ChartLayerController
         foreach (var chart in listed)
             if (next.TryAdd(chart.Identifier, Owned(chart))) nextOrder.Add(chart.Identifier);
         // The new list's charts first, then the ones it drops (the old
-        // list's order), then any other drawn chart.
+        // list's order).
         var touched = new List<string>(nextOrder);
         touched.AddRange(_listedOrder.Where(id => !next.ContainsKey(id)));
-        touched.AddRange(_applied.Keys.Where(id => !next.ContainsKey(id) && !_listed.ContainsKey(id)).Order(StringComparer.Ordinal));
         InBatch(() =>
         {
             // A drawn chart the server stops offering comes off the map
