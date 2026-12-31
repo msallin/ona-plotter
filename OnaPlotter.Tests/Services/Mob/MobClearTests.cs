@@ -35,6 +35,7 @@ public class MobClearTests
     }
 
     private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SecondAttempt = TimeSpan.FromSeconds(1);
     private const string NotOnServer = "MOB cancel not on the server yet";
 
     private static MobBoat Online(string pluginTail = "beacon")
@@ -83,16 +84,93 @@ public class MobClearTests
     }
 
     [Test]
-    public async Task Cancel_The_Server_Gives_No_Answer_To_Says_So()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Cancel_The_Server_Gives_No_Answer_To_Says_So_At_The_Second_Attempt_And_Once(bool isPlugins)
+    {
+        using var boat = Online();
+        if (isPlugins) boat.RaiseFromPlugin("A");
+        else boat.RaiseElsewhere("A");
+        boat.DeliverStream();
+        boat.FailingVerbs.Add("LIST");
+
+        boat.Service.ClearAll();
+        // A plugin's next alarm has the same id: without the list none is
+        // deleted.
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(isPlugins ? 0 : 1);
+        await Assert.That(boat.Toasts.Warnings).IsEmpty();
+
+        boat.Clock.Advance(SecondAttempt);
+        await Assert.That(boat.Toasts.Warnings.Single())
+            .StartsWith($"{NotOnServer}: no answer from the server - ");
+
+        Wait(boat, 3);
+        await Assert.That(boat.Toasts.Warnings.Count()).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Cancel_The_Server_Has_Says_Nothing_When_One_List_Is_Lost()
     {
         using var boat = Online();
         boat.RaiseElsewhere("A");
         boat.DeliverStream();
+        boat.Sent.Clear();
         boat.FailingVerbs.Add("LIST");
         boat.Service.ClearAll();
+        await Assert.That(boat.ServerMobs).IsEmpty();
 
+        boat.FailingVerbs.Clear();
+        Wait(boat, 3);
+
+        // The second look finds nothing left, and is the last.
+        await Assert.That(boat.SentCount("LIST")).IsEqualTo(2);
+        await Assert.That(boat.SentCount("DELETE")).IsEqualTo(2);
+        await Assert.That(boat.Toasts.Warnings).IsEmpty();
+    }
+
+    [Test]
+    public async Task Cancel_Says_Nothing_When_Lists_Are_Lost_One_At_A_Time()
+    {
+        using var boat = Online();
+        // No answer to the raise: it may still land, so the cancel goes on
+        // looking after its DELETE.
+        boat.HoldRequests = true;
+        boat.Service.Raise("A", null, null);
+        boat.InFlight.Single(r => r.Verb == "POST").Complete(MobBoat.Outcome.AnswerLost);
+        boat.Service.ClearAll();
+
+        var answers = new Queue<MobBoat.Outcome>([MobBoat.Outcome.Ok, MobBoat.Outcome.Fail, MobBoat.Outcome.Ok, MobBoat.Outcome.Fail]);
+        while (answers.TryDequeue(out var answer))
+        {
+            boat.InFlight.Single(r => r.Verb == "LIST").Complete(answer);
+            foreach (var delete in boat.InFlight.Where(r => r.Verb == "DELETE").ToArray()) delete.Complete(MobBoat.Outcome.Ok);
+            boat.Clock.Advance(TimeSpan.FromSeconds(10));
+        }
+        boat.Settle();
+
+        await Assert.That(boat.ServerMobs).IsEmpty();
+        await Assert.That(boat.Toasts.Warnings).DoesNotContain(t => t.StartsWith(NotOnServer, StringComparison.Ordinal));
+    }
+
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task Cancel_The_Server_Did_Not_Take_Says_So_At_Once_And_Once(bool isListLost, bool throws)
+    {
+        using var boat = Online();
+        boat.RaiseElsewhere("A");
+        boat.DeliverStream();
+        (throws ? boat.ThrowingVerbs : boat.FailingVerbs).Add("DELETE");
+        if (isListLost) boat.FailingVerbs.Add("LIST");
+
+        boat.Service.ClearAll();
         await Assert.That(boat.Toasts.Warnings.Single())
-            .StartsWith($"{NotOnServer}: no answer from the server - ");
+            .StartsWith($"{NotOnServer}: {(throws ? "request" : "network")} - ");
+
+        Wait(boat, 3);
+        await Assert.That(boat.SentCount("DELETE")).IsGreaterThan(2);
+        await Assert.That(boat.Toasts.Warnings.Count()).IsEqualTo(1);
     }
 
     [Test]
