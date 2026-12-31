@@ -533,7 +533,7 @@ public sealed class RadarOverlayManager
     private async Task RestartOverlaysAsync()
     {
         var ct = _run;
-        bool done = await RunPassAsync("overlay restart after a token change", ct, async () =>
+        await RunPassAsync("overlay restart after a token change", ct, async () =>
         {
             await _gate.WaitAsync(ct);
             try
@@ -542,9 +542,13 @@ public sealed class RadarOverlayManager
                 foreach (var id in ids) await DisableAsync(id, ct);
                 foreach (var id in ids) await EnableAsync(id, userInitiated: false, ct);
             }
-            finally { _gate.Release(); }
+            finally
+            {
+                _gate.Release();
+                // Also after a failed start: that overlay is off now.
+                RaiseChanged();
+            }
         });
-        if (done) RaiseChanged();
     }
 
     // --- REST poll fallback ---------------------------------------------
