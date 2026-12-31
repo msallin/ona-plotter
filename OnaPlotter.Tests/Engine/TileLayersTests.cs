@@ -243,6 +243,32 @@ public class TileLayersTests
         await Assert.That(host.Tiles.CancelReplacement(rain)).IsFalse();
     }
 
+    // The frame clock is set past the deadline, so one tick decides both.
+    [Test]
+    public async Task A_Takeover_And_A_Stall_In_One_Tick_Still_Ask_For_The_Frame_That_Settles_Them()
+    {
+        var (host, bridge) = Make();
+        var takes = host.Tiles.Add("a/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 0, 1);
+        var stalls = host.Tiles.Add("b/{z}/{x}/{y}", 1, 18, 0, null, SceneSlot.BaseCharts, 1, 1);
+        bridge.Settle();
+        host.Tiles.ReplaceUrl(takes, "a2/{z}/{x}/{y}", bridge.Clock);
+        host.Tiles.ReplaceUrl(stalls, "b2/{z}/{x}/{y}", bridge.Clock);
+        bridge.Frame();
+        int stagedStalls = bridge.Sources.Single(s => s.Value == "b2/{z}/{x}/{y}").Key;
+        foreach (int id in bridge.Pending.Where(p => p.Value.Source == stagedStalls).Select(p => p.Key).ToArray())
+            bridge.Fail(id, 404);
+        bridge.Frame();
+        await Assert.That(host.Tiles.IsSwapStalled(stalls)).IsFalse();
+
+        bridge.Clock += SwapCoordinator.SwapTimeoutMs;
+        bridge.LoadAll();
+        bridge.Frame();
+
+        await Assert.That(host.Tiles.IsSwapPending(takes)).IsFalse();
+        await Assert.That(host.Tiles.IsSwapStalled(stalls)).IsTrue();
+        await Assert.That(bridge.FrameRequested).IsTrue();
+    }
+
     [Test]
     public async Task Unknown_Layers_Answer_Nothing()
     {

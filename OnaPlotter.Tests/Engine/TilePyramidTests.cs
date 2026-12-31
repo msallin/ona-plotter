@@ -375,12 +375,36 @@ public class TilePyramidTests
     [Arguments(50.0, 0.0, 40.0, 10.0)]            // south above north
     [Arguments(-91.0, 0.0, 10.0, 10.0)]           // past the pole
     [Arguments(0.0, double.NaN, 10.0, 10.0)]      // non-finite
+    [Arguments(double.NegativeInfinity, 0.0, 10.0, 10.0)]
+    [Arguments(0.0, 0.0, double.PositiveInfinity, 10.0)]
+    [Arguments(0.0, 0.0, 10.0, double.NaN)]
+    [Arguments(0.0, 0.0, 91.0, 10.0)]             // past the other pole
+    [Arguments(0.0, 0.0, 10.0, 600.0)]
     [Arguments(0.0, -600.0, 10.0, 10.0)]          // longitude out of range
     public async Task Covering_MalformedBounds_AreIgnored(double south, double west, double north, double east)
     {
         var chart = new ChartTileSource(0, 18, 0, new GeoBounds(south, west, north, east));
         var cam = Camera(800, 600, new WorldPoint(0.5, 0.5), 8, 0);
         await Assert.That(TilePyramid.Covering(cam, 8, 0, chart).Count).IsEqualTo(TilePyramid.Covering(cam, 8, 0).Count);
+    }
+
+    [Test]
+    [Arguments(-90.0, -540.0, 90.0, 540.0)]
+    [Arguments(10.0, 5.0, 10.0, 6.0)]
+    public async Task Bounds_Up_To_The_Poles_And_A_World_Around_Are_Taken(double south, double west, double north, double east)
+    {
+        var chart = new ChartTileSource(0, 18, 0, new GeoBounds(south, west, north, east));
+
+        await Assert.That(chart.WorldBounds).IsNotNull();
+    }
+
+    // West and east alike are no way round the world.
+    [Test]
+    public async Task Bounds_Of_No_Width_Have_None()
+    {
+        var bounds = new ChartTileSource(0, 18, 0, new GeoBounds(South: 10, West: 5, North: 20, East: 5)).WorldBounds!.Value;
+
+        await Assert.That(bounds.SouthEast.X).IsEqualTo(bounds.NorthWest.X);
     }
 
     // --- Draw list and fallback ---------------------------------------------

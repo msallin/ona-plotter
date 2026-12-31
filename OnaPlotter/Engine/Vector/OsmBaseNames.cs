@@ -18,56 +18,69 @@ public static class OsmBaseNames
     // Of the cities, those a chart of a whole coast has: the large ports.
     private const ushort MajorCityRank = 12;
 
-    // The rules of a layer follow each other, and one for the first ranks of a
-    // value is followed by one for the others.
-    private static readonly NameRule[] AllRules =
+    // A rule for the first ranks of a value is followed by one for the others.
+    private static readonly NameLayer[] AllLayers =
     [
-        new("place", "class", "city", NameClass.MajorCity, MajorCityRank),
-        new("place", "class", "city", NameClass.City),
-        new("place", "class", "town", NameClass.Town),
-        new("place", "class", "village", NameClass.Village),
-        new("place", "class", "island", NameClass.Island),
-        new("place", "class", "suburb", NameClass.Suburb),
-        new("place", "class", "quarter", NameClass.Suburb),
-        new("place", "class", "neighbourhood", NameClass.Hamlet),
-        new("place", "class", "hamlet", NameClass.Hamlet),
-        new("place", "class", "isolated_dwelling", NameClass.Hamlet),
-        new("water_name", "class", "ocean", NameClass.Sea),
-        new("water_name", "class", "sea", NameClass.Sea),
-        new("water_name", "class", "bay", NameClass.Bay),
-        new("water_name", "class", "strait", NameClass.Strait),
-        new("water_name", "class", "lake", NameClass.Lake),
-        new("waterway", "class", "river", NameClass.River),
-        new("waterway", "class", "canal", NameClass.Canal),
-        new("poi", "subclass", "marina", NameClass.Marina),
-        new("poi", "subclass", "harbour", NameClass.Harbour),
-        new("poi", "subclass", "dock", NameClass.Dock),
-        // The tiles do not tell a sailing club from a school or a federation:
-        // all of them get the plain look, without the anchor.
-        new("poi", "subclass", "sailing", NameClass.Dock),
-        new("poi", "subclass", "harbour_master", NameClass.Dock),
-        new("poi", "subclass", "ferry_terminal", NameClass.FerryTerminal),
-        new("park", "class", NameRule.AnyValue, NameClass.Park) { Except = OsmBaseStyle.NotReserveClasses },
-        new("aerodrome_label", "class", "international", NameClass.Airport),
-        new("aerodrome_label", "class", "public", NameClass.Airport),
-        new("aerodrome_label", "class", "regional", NameClass.Airport),
-        new("aerodrome_label", "class", "military", NameClass.Airport),
-        new("aerodrome_label", "class", "private", NameClass.Airport),
-        new("aerodrome_label", "class", "other", NameClass.Airport),
+        new("place", "class",
+        [
+            new("city", NameClass.MajorCity, MajorCityRank),
+            new("city", NameClass.City),
+            new("town", NameClass.Town),
+            new("village", NameClass.Village),
+            new("island", NameClass.Island),
+            new("suburb", NameClass.Suburb),
+            new("quarter", NameClass.Suburb),
+            new("neighbourhood", NameClass.Hamlet),
+            new("hamlet", NameClass.Hamlet),
+            new("isolated_dwelling", NameClass.Hamlet),
+        ]),
+        new("water_name", "class",
+        [
+            new("ocean", NameClass.Sea),
+            new("sea", NameClass.Sea),
+            new("bay", NameClass.Bay),
+            new("strait", NameClass.Strait),
+            new("lake", NameClass.Lake),
+        ])
+        { HasWholeLines = true },
+        new("waterway", "class",
+        [
+            new("river", NameClass.River),
+            new("canal", NameClass.Canal),
+        ]),
+        new("poi", "subclass",
+        [
+            new("marina", NameClass.Marina),
+            new("harbour", NameClass.Harbour),
+            new("dock", NameClass.Dock),
+            // The tiles do not tell a sailing club from a school or a
+            // federation: all of them get the plain look, without the anchor.
+            new("sailing", NameClass.Dock),
+            new("harbour_master", NameClass.Dock),
+            new("ferry_terminal", NameClass.FerryTerminal),
+        ]),
+        new("park", "class",
+        [
+            new(NameRule.AnyValue, NameClass.Park) { Except = OsmBaseStyle.NotReserveClasses },
+        ]),
+        new("aerodrome_label", "class",
+        [
+            new("international", NameClass.Airport),
+            new("public", NameClass.Airport),
+            new("regional", NameClass.Airport),
+            new("military", NameClass.Airport),
+            new("private", NameClass.Airport),
+            new("other", NameClass.Airport),
+        ]),
     ];
 
-    public static ReadOnlySpan<NameRule> Rules => AllRules;
+    public static ReadOnlySpan<NameLayer> Layers => AllLayers;
 
     /// <summary>Whether the names of a class are ever shown from tiles of this
     /// zoom: the camera is one zoom further in, or at the last zoom of the tiles
     /// any.</summary>
     public static bool IsShownAt(NameClass name, int tileZoom) =>
         tileZoom >= OsmBaseStyle.MaxZoom || Of(name).MinZoom <= tileZoom + 1;
-
-    /// <summary>Whether the lines of a layer come whole into every tile they
-    /// touch, so that one tile alone can tell their middle; those of the others
-    /// end a little past the tile's edge.</summary>
-    public static bool HasWholeLines(ReadOnlySpan<char> layer) => layer is "water_name";
 
     /// <summary>What stands before a name of a class to say what it is. In
     /// text presentation (U+FE0E), or some browsers draw a coloured emoji.</summary>

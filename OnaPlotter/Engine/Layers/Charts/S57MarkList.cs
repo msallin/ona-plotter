@@ -185,8 +185,8 @@ internal sealed class S57MarkList
         SortByDepth(from, to - from);
     }
 
-    // Those of one depth stay in the order they are in, the more dangerous over
-    // the others.
+    // Those of one depth stay in the order they are in, which is by priority:
+    // the more dangerous over the others.
     private void SortByDepth(int from, int count)
     {
         var marks = _marks.AsSpan(from, count);
@@ -197,7 +197,7 @@ internal sealed class S57MarkList
             float depth = marks[i].DepthM;
             // Deepest first; without one over all, but what looks deep under all.
             uint key = float.IsNaN(depth) ? priority == S57Symbols.DeepHazard ? 0 : uint.MaxValue : ~DepthOrder.Of(depth);
-            keys[i] = (ulong)key << 32 | (uint)priority << 24 | (uint)i;
+            keys[i] = (ulong)key << 32 | (uint)i;
         }
         keys.Sort(marks);
     }

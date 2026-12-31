@@ -118,6 +118,10 @@ public class OsmBaseStyleTests
         if (zoom == 14) await Assert.That(drawn.Count).IsEqualTo(OsmBaseStyle.Style.Rules.Length - 1);
     }
 
+    // What points and marks are spaced for.
+    [Test]
+    public async Task A_Tile_Is_Shown_512_Px_Wide() => await Assert.That(OsmBaseStyle.Chart.DisplayTilePx).IsEqualTo(512);
+
     [Test]
     public async Task A_Layer_No_Rule_Can_Match_Is_Not_Bound()
     {

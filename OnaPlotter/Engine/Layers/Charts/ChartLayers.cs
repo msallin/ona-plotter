@@ -72,9 +72,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// batch (<see cref="MapFrame.Invalidate"/>, contract §9), and the slot
 /// chains are the renderer's, so nothing is pushed again.</para>
 /// <para><b>Costs.</b> The calls run when the helm or the chart list
-/// changes something; the frame stage costs two checks when nothing is
-/// pending and allocates nothing. Not thread safe; the page's calls and
-/// the frame share the one WASM thread.</para>
+/// changes something; the frame stage costs a pass over the charts when
+/// nothing is pending and allocates nothing. Not thread safe; the page's
+/// calls and the frame share the one WASM thread.</para>
 /// </summary>
 public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDisposable
 {
@@ -87,16 +87,14 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private readonly StalledSwapRetry _retry;
     private readonly List<Chart> _charts = [];
     private readonly Dictionary<string, Chart> _byId = new(StringComparer.Ordinal);
-    private (int? ZIndex, bool Overlay)[] _stack = new (int?, bool)[8];
-    private double[] _opacities = new double[8];
-    private int _removals;
+    private (int? ZIndex, bool Overlay)[] _stack = [];
+    private double[] _opacities = [];
     private double _ranAtMs;
     // The legend's shades; null until first asked for.
     private DepthShade[]? _shades;
     // What the shades were made from.
     private (long Theme, ChartFilter Filter, ChartFilterLimits Limits) _shadesOf;
     private bool _hasDepths, _hasPalettes;
-    private bool _swapsPending;
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="attribution">The map's attribution line, shared with the
@@ -186,7 +184,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         _host.RequestFrame();
         chart.Removing = true;
         chart.CoveredBy = coveredBy;
-        _removals++;
     }
 
     /// <summary>The draw order, bottom to top: each drawn id gets z
@@ -250,13 +247,13 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     {
         _ranAtMs = t;
         _filters.FollowTheme();
-        if (_removals > 0)
+        if (IsAnyLeaving())
         {
             for (int i = _charts.Count - 1; i >= 0; i--)
                 if (MayGo(_charts[i])) RemoveNow(_charts[i]);
             Restack();
         }
-        if (_swapsPending) CheckSwaps();
+        CheckSwaps();
         var sign = _retry.Take();
         if (sign != RetrySign.None) RetryStalled(sign, t);
     }
@@ -279,11 +276,17 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     {
         get
         {
-            if (_removals == 0) return null;
             foreach (var chart in _charts)
                 if (MayGo(chart)) return _ranAtMs + 1;
             return null;
         }
+    }
+
+    private bool IsAnyLeaving()
+    {
+        foreach (var chart in _charts)
+            if (chart.Removing) return true;
+        return false;
     }
 
     // Its successor covers the view, or there is none, or that one leaves too.
@@ -298,23 +301,17 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     private void CheckSwaps()
     {
         var tiles = _host.Tiles;
-        bool pending = false;
         foreach (var chart in _charts)
         {
             if (!chart.Staged) continue;
             var state = tiles.SettleSwap(chart.Batch);
-            if (state == SwapState.Pending)
-            {
-                pending = true;
-                continue;
-            }
+            if (state == SwapState.Pending) continue;
+            chart.Staged = false;
             if (state == SwapState.Done)
             {
-                chart.Staged = false;
                 chart.Drawn = chart.Descriptor;
                 continue;
             }
-            chart.Staged = false;
             // The drawn edition stays, and so does its credit.
             chart.Stalled = chart.Descriptor;
             _retry.Waiting = true;
@@ -324,7 +321,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
             SetDescriptor(chart, chart.Drawn);
             if (!logged) _logger.LogWarning("[chart] {Id}: the new edition's tiles did not load; the edition drawn stays", chart.Id);
         }
-        _swapsPending = pending;
     }
 
     // The same slot: keep the layer, its place and z; stage what changed.
@@ -334,7 +330,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     {
         Stage(chart, want);
         chart.Removing = false;
-        _removals--;
     }
 
     private void Stage(Chart chart, Descriptor want)
@@ -364,7 +359,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         if (chart.Drawn.TilesEqual(want)) return;
         _host.Tiles.ReplaceUrl(chart.Batch, want.Url, _host.Bridge.Now(), SourceOf(want));
         chart.Staged = true;
-        _swapsPending = true;
     }
 
     private static ChartTileSource SourceOf(Descriptor want) => want.Style is { } style
@@ -381,7 +375,6 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
 
     private void RemoveNow(Chart chart)
     {
-        if (chart.Removing) _removals--;
         _charts.Remove(chart);
         _byId.Remove(chart.Id);
         try { _host.Tiles.Remove(chart.Batch); }
@@ -434,11 +427,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     // takes the place of, which goes right below that one.
     private void Restack()
     {
-        if (_stack.Length < _charts.Count)
-        {
-            _stack = new (int?, bool)[Math.Max(_charts.Count, _stack.Length * 2)];
-            _opacities = new double[_stack.Length];
-        }
+        Buffers.EnsureCapacityDiscarding(ref _stack, _charts.Count);
+        Buffers.EnsureCapacityDiscarding(ref _opacities, _charts.Count);
         int n = 0;
         foreach (var chart in _charts)
             if (!chart.IsReplaced) _stack[n++] = (chart.Z, chart.Descriptor.Overlay);

@@ -123,14 +123,46 @@ public class NameReaderTests
     }
 
     [Test]
-    public async Task Every_Rule_Is_Read_And_Every_Class_Has_A_Look()
+    public async Task Each_Kind_Of_Feature_Gives_Its_Class_Of_Name()
     {
-        foreach (var rule in OsmBaseNames.Rules.ToArray())
+        (string Layer, string Key, string Value, NameClass Class)[] kinds =
+        [
+            ("place", "class", "city", NameClass.City), ("place", "class", "town", NameClass.Town),
+            ("place", "class", "village", NameClass.Village), ("place", "class", "island", NameClass.Island),
+            ("place", "class", "suburb", NameClass.Suburb), ("place", "class", "quarter", NameClass.Suburb),
+            ("place", "class", "neighbourhood", NameClass.Hamlet), ("place", "class", "hamlet", NameClass.Hamlet),
+            ("place", "class", "isolated_dwelling", NameClass.Hamlet), ("water_name", "class", "ocean", NameClass.Sea),
+            ("water_name", "class", "sea", NameClass.Sea), ("water_name", "class", "bay", NameClass.Bay),
+            ("water_name", "class", "strait", NameClass.Strait), ("water_name", "class", "lake", NameClass.Lake),
+            ("waterway", "class", "river", NameClass.River), ("waterway", "class", "canal", NameClass.Canal),
+            ("poi", "subclass", "marina", NameClass.Marina), ("poi", "subclass", "harbour", NameClass.Harbour),
+            ("poi", "subclass", "dock", NameClass.Dock), ("poi", "subclass", "sailing", NameClass.Dock),
+            ("poi", "subclass", "harbour_master", NameClass.Dock), ("poi", "subclass", "ferry_terminal", NameClass.FerryTerminal),
+            ("park", "class", "nature_reserve", NameClass.Park), ("aerodrome_label", "class", "international", NameClass.Airport),
+            ("aerodrome_label", "class", "public", NameClass.Airport), ("aerodrome_label", "class", "regional", NameClass.Airport),
+            ("aerodrome_label", "class", "military", NameClass.Airport), ("aerodrome_label", "class", "private", NameClass.Airport),
+            ("aerodrome_label", "class", "other", NameClass.Airport),
+        ];
+        foreach (var (layer, key, value, kind) in kinds)
         {
-            var names = Read(t => t.Layer(rule.Layer, l => l.Points([5, 5], (rule.Key, rule.Value == NameRule.AnyValue ? "nature_reserve" : rule.Value), ("name", "N"),
-                ("rank", rule.Class == NameClass.City ? 20 : 1))).Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 9, 9)])));
-            await Assert.That(names.Select(n => n.Class)).IsEquivalentTo([rule.Class]);
+            var names = Read(t => t.Layer(layer, l => l.Points([5, 5], (key, value), ("name", "N"), ("rank", 20)))
+                .Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 9, 9)])));
+            await Assert.That(names.Select(n => n.Class)).IsEquivalentTo([kind]).Because($"{layer} {value}");
         }
+    }
+
+    [Test]
+    [Arguments("place", "class", "continent")]
+    [Arguments("water_name", "class", "pond")]
+    [Arguments("waterway", "class", "ditch")]
+    [Arguments("poi", "subclass", "cafe")]
+    [Arguments("aerodrome_label", "class", "heliport")]
+    public async Task A_Feature_Of_Another_Kind_Has_No_Name(string layer, string key, string value) =>
+        await Assert.That(Read(t => t.Layer(layer, l => l.Points([5, 5], (key, value), ("name", "N"))))).IsEmpty();
+
+    [Test]
+    public async Task Every_Class_Has_A_Look()
+    {
         foreach (var kind in Enum.GetValues<NameClass>()) await Assert.That(OsmBaseNames.Of(kind).Most).IsGreaterThan(0);
         await Assert.That(() => OsmBaseNames.Of((NameClass)200)).Throws<ArgumentOutOfRangeException>();
     }
@@ -231,6 +263,7 @@ public class NameReaderTests
         await Assert.That(Read(World, quantum: 1)).IsEquivalentTo(Read(World));
         // Brooks have names close up only; the canal is shown at no such zoom.
         await Assert.That(Kinds(Read(World, new TileId(10, 5, 5)))).IsEqualTo("Elbe:River Town:Town");
+        await Assert.That(Kinds(Read(World, new TileId(RiverAreas.FirstZoom, 5, 5)))).IsEqualTo("Elbe:River Town:Town");
         // Tiles of small scale have the great rivers, and few of their banks.
         await Assert.That(Kinds(Read(World, new TileId(8, 5, 5)))).IsEqualTo(
             "Elbe:River Alster:River Round the island:River Town:Town");
@@ -250,6 +283,89 @@ public class NameReaderTests
         await Assert.That(string.Join(' ', Read(World).Select(n => n.Class))).IsEqualTo("River Brook Brook");
     }
 
+    // Each is named in the middle of its short line.
+    private static string Classes(Action<MvtWriter> water, params (int X, int Y)[] rivers) => string.Join(' ', Read(t =>
+    {
+        t.Layer("waterway", l =>
+        {
+            foreach (var (x, y) in rivers) l.Line([[x - 100, y, x + 100, y]], Named($"{x},{y}", "river"));
+        });
+        water(t);
+    }).Select(n => n.Class));
+
+    // Its corners west and east of its middle are on the ray from there.
+    [Test]
+    public async Task A_River_Is_In_A_Slanted_Area_Only_Inside_Its_Edges()
+    {
+        string classes = Classes(t => t.Layer("water", l => l.Polygon([[2000, 1000, 3000, 2000, 2000, 3000, 1000, 2000]])),
+            (2000, 2000), (1200, 1200));
+
+        await Assert.That(classes).IsEqualTo("River Brook");
+    }
+
+    [Test]
+    public async Task A_River_On_The_West_Or_North_Edge_Of_An_Area_Is_In_It()
+    {
+        string classes = Classes(t => t.Layer("water", l => l.Polygon([TestRings.Rect(800, 3000, 1200, 3400)])),
+            (800, 3200), (1000, 3000));
+
+        await Assert.That(classes).IsEqualTo("River River");
+    }
+
+    [Test]
+    public async Task A_Line_Around_A_River_Is_No_Area()
+    {
+        string classes = Classes(t => t.Layer("water", l => l.Line([[0, 0, 900, 0, 900, 900, 0, 900, 0, 0]])), (500, 500));
+
+        await Assert.That(classes).IsEqualTo("Brook");
+    }
+
+    [Test]
+    public async Task A_River_Found_In_Two_Areas_Counts_Once()
+    {
+        string classes = Classes(t => t.Layer("water", l => l
+            .Polygon([TestRings.Rect(0, 0, 400, 400)])
+            .Polygon([TestRings.Rect(0, 0, 500, 500)])
+            .Polygon([TestRings.Rect(0, 2900, 400, 3100)])), (200, 200), (200, 3000));
+
+        await Assert.That(classes).IsEqualTo("River River");
+    }
+
+    // A comb of corners around the river, of exactly so many bytes: a corner is
+    // two, or three with a long step, and one long step at the end makes the
+    // count odd.
+    [Test]
+    [Arguments(0, "River")]
+    [Arguments(1, "Brook")]
+    public async Task An_Area_Of_More_Than_32_KiB_Is_Passed_Over(int over, string kind)
+    {
+        static byte[] Area(int corners, int longSteps, bool isOdd = false)
+        {
+            var ring = new List<int> { 0, 0 };
+            for (int i = 1; i <= corners; i++) ring.AddRange([i % 2 == 0 ? 0 : i <= 2 * longSteps ? 100 : 1, i / 8]);
+            ring.AddRange([4000, corners / 8, 4000, 0]);
+            if (isOdd) ring.AddRange([3900, 0]);
+            return new MvtWriter().Layer("water", l => l.Polygon([[.. ring]])).ToArray();
+        }
+        static int Bytes(byte[] tile)
+        {
+            var index = new MvtTileIndex();
+            MvtReader.Index(tile, index);
+            return index.Feature(0, 0).Length;
+        }
+        int target = 32 * 1024 + over;
+        int corners = 16_000;
+        while (Bytes(Area(corners + 8, 0)) <= target - 8) corners += 8;
+        bool isOdd = (target - Bytes(Area(corners, 0))) % 2 != 0;
+        byte[] area = Area(corners, (target - Bytes(Area(corners, 0, isOdd))) / 2, isOdd);
+        await Assert.That(Bytes(area)).IsEqualTo(target);
+        byte[] river = new MvtWriter().Layer("waterway", l => l.Line([[1900, 100, 2100, 100]], Named("Elbe", "river"))).ToArray();
+
+        var names = Read([.. river, .. area], Id);
+
+        await Assert.That(string.Join(' ', names.Select(n => n.Class))).IsEqualTo(kind);
+    }
+
     // Far more than a real tile has.
     [Test]
     public async Task Of_The_Rivers_Of_One_Tile_The_First_128_Are_Looked_For_In_The_Areas()
@@ -263,20 +379,6 @@ public class NameReaderTests
 
         await Assert.That(names.Where(n => n.Class == NameClass.Brook).Select(n => n.Text)).IsEquivalentTo(["River 128", "River 129"]);
         await Assert.That(names.Length).IsEqualTo(130);
-    }
-
-    [Test]
-    public async Task Every_Area_Is_Looked_At_Until_Each_River_Has_One()
-    {
-        static void World(MvtWriter t) => t
-            .Layer("waterway", l => l
-                .Line([[0, 100, 200, 100]], Named("First", "river"))
-                .Line([[0, 3000, 200, 3000]], Named("Second", "river")))
-            .Layer("water", l => l
-                .Polygon([TestRings.Rect(0, 0, 400, 400)], ("class", "river"))
-                .Polygon([TestRings.Rect(0, 2900, 400, 3100)], ("class", "river")));
-
-        await Assert.That(string.Join(' ', Read(World).Select(n => n.Class))).IsEqualTo("River River");
     }
 
     [Test]

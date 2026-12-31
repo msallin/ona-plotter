@@ -139,7 +139,7 @@ public static class MvtReader
             switch (field)
             {
                 case 1 when reader.TryBytes(wire, out var text):
-                    value = new MvtValue(MvtValueKind.String, text.Start, text.Length, 0, false);
+                    value = new MvtValue(MvtValueKind.String, text.Start, text.Length, 0);
                     break;
                 case 2 when reader.TryFloat(wire, out number):
                 case 3 when reader.TryDouble(wire, out number):
@@ -155,8 +155,8 @@ public static class MvtReader
                     // Zigzag: 0, 1, 2, 3 are 0, -1, 1, -2.
                     value = Numeric(MvtValueKind.Int, MvtGeometry.Unzigzag(bits));
                     break;
-                case 7 when reader.TryVarint(wire, out bits):
-                    value = new MvtValue(MvtValueKind.Bool, 0, 0, 0, bits != 0);
+                case 7 when reader.TryVarint(wire, out _):
+                    value = new MvtValue(MvtValueKind.Bool, 0, 0, 0);
                     break;
                 default:
                     if (reader.Failure == DecodeFailure.None) reader.Skip(wire);
@@ -165,6 +165,6 @@ public static class MvtReader
         }
         return reader.Failure;
 
-        static MvtValue Numeric(MvtValueKind kind, double number) => new(kind, 0, 0, number, false);
+        static MvtValue Numeric(MvtValueKind kind, double number) => new(kind, 0, 0, number);
     }
 }

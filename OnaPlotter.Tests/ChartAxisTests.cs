@@ -6,6 +6,8 @@ public sealed class ChartAxisTests
 {
     [Test]
     [Arguments(5.9, 23.9, 0, 40)]
+    // With the margin exactly to the top of four steps.
+    [Arguments(1, 19, 0, 20)]
     [Arguments(10, 12, 8, 16)]
     [Arguments(12, 12, 8, 16)]
     [Arguments(0, 0, 0, 4)]

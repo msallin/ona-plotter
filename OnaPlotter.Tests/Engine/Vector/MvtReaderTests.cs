@@ -60,7 +60,6 @@ public class MvtReaderTests
         await Assert.That(string.Join(" ", values.Select(v => v.Kind)))
             .IsEqualTo("String Double Double Int Int Int Bool Bool");
         await Assert.That(values.Skip(1).Take(5).Select(v => v.Number)).IsEquivalentTo([1.5, -2.25, -7, ulong.MaxValue, -3]);
-        await Assert.That(values[6].Flag && !values[7].Flag).IsTrue();
     }
 
     [Test]

@@ -15,7 +15,7 @@ public enum MvtValueKind : byte { None, String, Double, Int, Bool }
 /// <summary>A tag's value. <see cref="Start"/> and <see cref="Length"/> are
 /// a string's bytes in the tile; <see cref="Number"/> any number's
 /// value.</summary>
-public readonly record struct MvtValue(MvtValueKind Kind, int Start, int Length, double Number, bool Flag);
+public readonly record struct MvtValue(MvtValueKind Kind, int Start, int Length, double Number);
 
 /// <summary>
 /// Where one tile's layers, their key and value tables and their features

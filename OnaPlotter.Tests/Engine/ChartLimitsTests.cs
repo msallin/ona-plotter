@@ -283,6 +283,35 @@ public class ChartLimitsTests
         await Assert.That(rig.Limits.Notice).IsEqualTo(Enlarged(2));
     }
 
+    // The tile with the damaged mark ends where the view begins.
+    [Test]
+    [Arguments(1, 0)]
+    [Arguments(-1, 0)]
+    [Arguments(0, 1)]
+    [Arguments(0, -1)]
+    public async Task A_Mark_That_Does_Not_Read_Is_Not_Missed_Where_Its_Tile_Only_Touches_The_View(int east, int south)
+    {
+        var (x, y) = (2 * 1202 + (east < 0 ? 1 : 0), 2 * 1602 + (south < 0 ? 1 : 0));
+        byte[] damaged = new MvtWriter()
+            .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 20.0)))
+            .Layer("WRECKS", l => l.Feature(MvtGeometryType.Point, [MvtWriter.Command(1, 1)])).ToArray();
+        var rig = new S57Rig { Server = (z, tx, ty) => (z, tx, ty) == (13, x + east, y + south) ? damaged : z == 12 ? 404 : Depths() };
+        rig.Host.Camera.SetViewport(60, 60, 1);
+        void Look(double tx, double ty, double zoom) => rig.Host.MoveCamera(static (camera, to) => camera.JumpTo(to.At, to.zoom, 0),
+            (At: new WorldPoint(tx / 8192, ty / 8192), zoom));
+        Look(x + east + 0.5, y + south + 0.5, 13);
+        rig.Settle();
+
+        // Half the view from the edge the two tiles share: 30 px at zoom 12,
+        // where a tile of zoom 13 is 128.
+        double half = 30.0 / 128;
+        Look(east == 0 ? x + 0.5 : east > 0 ? x + 1 - half : x + half, south == 0 ? y + 0.5 : south > 0 ? y + 1 - half : y + half, 12);
+        rig.Settle();
+
+        await Assert.That(rig.Host.Tiles.Layers[0].Tiles.Selection.Draw.ToArray().Select(t => (t.Id.Z, t.Id.X, t.Id.Y))).Contains((13, x + east, y + south));
+        await Assert.That(rig.Limits.Notice).IsEqualTo(Enlarged(2));
+    }
+
     // Too many points to fill: the island is not drawn, and the sea around it is.
     [Test]
     public async Task A_Tile_Drawn_Without_One_Of_Its_Areas_Is_Missing_That()

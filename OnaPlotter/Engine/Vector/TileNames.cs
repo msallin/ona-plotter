@@ -67,14 +67,23 @@ public readonly record struct TileName(long Key, long TextKey, WorldPoint Anchor
     public bool IsPiece => Class is NameClass.River or NameClass.Canal or NameClass.Brook;
 }
 
-/// <summary>Which features of a tile have a name worth showing.</summary>
+/// <summary>The names of one tile layer.</summary>
 /// <param name="Layer">The tile layer.</param>
-/// <param name="Key">The tag that says what the feature is; one per
-/// layer.</param>
-/// <param name="Value">Its value.</param>
+/// <param name="Key">The tag that says what a feature is.</param>
+/// <param name="Rules">Which of its values have a name worth showing.</param>
+public sealed record NameLayer(string Layer, string Key, NameRule[] Rules)
+{
+    /// <summary>The lines of the layer come whole into every tile they touch,
+    /// so that one tile alone can tell their middle; those of other layers end
+    /// a little past the tile's edge.</summary>
+    public bool HasWholeLines { get; init; }
+}
+
+/// <summary>Which features of a layer have a name worth showing.</summary>
+/// <param name="Value">The value of the layer's tag.</param>
 /// <param name="MaxRank">Only features of this rank or a lower one; the
 /// others take the next rule that fits.</param>
-public readonly record struct NameRule(string Layer, string Key, string Value, NameClass Class, ushort MaxRank = ushort.MaxValue)
+public readonly record struct NameRule(string Value, NameClass Class, ushort MaxRank = ushort.MaxValue)
 {
     /// <summary>The <see cref="Value"/> of a rule that takes every value but
     /// those in <see cref="Except"/>.</summary>

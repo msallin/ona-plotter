@@ -64,11 +64,10 @@ public sealed class NameReader
     // brooks.
     private bool _read;
 
-    // The bound layer: its rules and keys, and for each value the first rule it
+    // The bound layer: its names and keys, and for each value the first rule it
     // fits, looked up when a feature has it: most values are translations.
     private int _extent;
-    private bool _wholeLines;
-    private int _firstRule, _endRule;
+    private NameLayer _named = null!;
     private byte[] _slotOfKey = [];
     private int _keyCount;
     private int[] _ruleOfValue = [];
@@ -137,25 +136,21 @@ public sealed class NameReader
 
     private bool Bind(ReadOnlySpan<byte> tile, MvtTileIndex index)
     {
-        var rules = OsmBaseNames.Rules;
-        int first = 0;
-        while (first < rules.Length && !index.LayerNamed(tile, _layer, rules[first].Layer)) first++;
-        if (first == rules.Length || index.Layer(_layer).KeyCount > MaxKeys) return false;
-        // Those of a layer follow each other.
-        _firstRule = first;
-        _endRule = first + 1;
-        while (_endRule < rules.Length && rules[_endRule].Layer == rules[first].Layer) _endRule++;
+        var layers = OsmBaseNames.Layers;
+        int at = 0;
+        while (at < layers.Length && !index.LayerNamed(tile, _layer, layers[at].Layer)) at++;
+        if (at == layers.Length || index.Layer(_layer).KeyCount > MaxKeys) return false;
+        _named = layers[at];
         _keyCount = index.Layer(_layer).KeyCount;
         Buffers.EnsureCapacityDiscarding(ref _slotOfKey, _keyCount);
         _slotOfKey.AsSpan(0, _keyCount).Clear();
-        if (!Want(tile, index, rules[first].Key, Slot.Class)) return false;
+        if (!Want(tile, index, _named.Key, Slot.Class)) return false;
         Want(tile, index, "rank", Slot.Rank);
         Want(tile, index, "name:latin", Slot.Latin);
         Want(tile, index, "name:en", Slot.English);
         Want(tile, index, "name_int", Slot.International);
         Want(tile, index, "name", Slot.Local);
 
-        _wholeLines = OsmBaseNames.HasWholeLines(rules[first].Layer);
         _extent = index.Layer(_layer).Extent;
 
         int values = index.Layer(_layer).ValueCount;
@@ -180,8 +175,8 @@ public sealed class NameReader
         rule = Absent;
         var value = index.Value(_layer, classValue);
         if (value.Kind != MvtValueKind.String) return rule;
-        var rules = OsmBaseNames.Rules;
-        for (int i = _firstRule; i < _endRule && rule == Absent; i++)
+        var rules = _named.Rules;
+        for (int i = 0; i < rules.Length && rule == Absent; i++)
             if (OsmBaseNames.IsShownAt(rules[i].Class, _tile.Z) && Takes(rules[i], MvtTileIndex.Text(tile, value))) rule = i;
         return rule;
     }
@@ -198,7 +193,7 @@ public sealed class NameReader
     {
         if (_feature.Type is not (MvtGeometryType.Point or MvtGeometryType.LineString)) return;
         ushort rank = RankOf(index);
-        var rules = OsmBaseNames.Rules;
+        var rules = _named.Rules;
         while (rank > rules[rule].MaxRank) rule++;
 
         if (MvtGeometry.DecodePoints(tile, _feature) != DecodeFailure.None || _feature.PartCount == 0) return;
@@ -225,7 +220,7 @@ public sealed class NameReader
         }
         (x, y) = (0, 0);
         // A whole line is measured to its ends, a cut one within the tile.
-        double low = _wholeLines ? double.NegativeInfinity : 0, high = _wholeLines ? double.PositiveInfinity : _extent;
+        double low = _named.HasWholeLines ? double.NegativeInfinity : 0, high = _named.HasWholeLines ? double.PositiveInfinity : _extent;
         for (int i = 0; i < _feature.PartCount; i++)
         {
             var line = _feature.Part(i);
@@ -234,7 +229,7 @@ public sealed class NameReader
             length = within;
             (x, y) = PointAlong(line, low, high, within / 2);
         }
-        return length > 0 && (!_wholeLines || IsInside(x, y));
+        return length > 0 && (!_named.HasWholeLines || IsInside(x, y));
     }
 
     // Half open: a point on the edge of two tiles is in one of them.
