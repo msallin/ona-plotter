@@ -1911,6 +1911,22 @@ public class GlEngineHostTests
     }
 
     [Test]
+    public async Task Uploads_That_Keep_Failing_Stop_Asking_For_Frames()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        var track = rig.Host.Scene.Create(SceneSlot.Tracks, BatchKind.Lines);
+        rig.Host.Scene.Set(track, default, new float[LineRecord.Floats]);
+        rig.Bridge.ThrowOnUpload = true;
+        rig.Host.RequestFrame();
+
+        for (int i = 0; i < GlEngineHost.MaxFailedFrames; i++)
+            await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
     public async Task The_Fake_Renderer_Refuses_A_Draw_Order_That_Splits_A_Coverage_Group()
     {
         var bridge = new FakeGlBridge();
