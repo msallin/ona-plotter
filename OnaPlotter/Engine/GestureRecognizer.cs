@@ -527,22 +527,18 @@ public sealed class GestureRecognizer
     // finds (its menu is open; a new touch is a new gesture).
     private void DropLostPointers(int id, PointerKind kind, double t)
     {
-        bool dropped = false;
         for (int i = _pointerCount - 1; i >= 0; i--)
         {
             ref var p = ref _pointers[i];
             if (p.Id == id || t - p.LastT > StalePointerMs)
-            {
                 RemovePointerAt(i, p.Last, t, cancelled: true);
-                dropped = true;
-            }
         }
         if (_pointerCount > 0 && (_phase == Phase.LongPressed || (_phase == Phase.PinchEnded && kind == PointerKind.Mouse)))
         {
             while (_pointerCount > 0) RemovePointerAt(_pointerCount - 1, _pointers[_pointerCount - 1].Last, t, cancelled: true);
-            dropped = true;
         }
-        if (dropped) EndInteractionIfIdle(t);
+        // What came to rest before this press ends before it.
+        EndInteractionIfIdle(t);
     }
 
     private void OnMove(int id, ScreenPoint pos, double t)

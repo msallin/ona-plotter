@@ -367,6 +367,18 @@ public class GestureRecognizerTests
     }
 
     [Test]
+    public async Task A_Coast_That_Ran_Out_Between_Frames_Is_Settled_Before_The_Next_Press()
+    {
+        var (r, _) = Fling();
+
+        r.Down(2, 300, 300, 1000); // no frame since the lift
+
+        await Assert.That(r.All.TakeLast(2).Select(e => e.Kind))
+            .IsEquivalentTo([GestureKind.InteractionEnd, GestureKind.Press], CollectionOrdering.Matching);
+        await Assert.That(r.BoundsChanges).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Lost_Lift_Told_By_A_Later_Move_Elsewhere_Is_No_Tap()
     {
         var r = new Rig();
