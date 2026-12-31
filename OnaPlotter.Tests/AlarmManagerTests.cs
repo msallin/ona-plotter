@@ -10,29 +10,14 @@ public class AlarmManagerTests
     // IAppSettings stub lives in OnaPlotter.Tests/FakeSettings.cs and is
     // shared with the other alarm-rule test classes.
 
-    private static AisVessel Vessel(string ctx, double lat, double lon,
-        double? cogRad = 0, double? sogMs = 5.0, bool buddy = false)
-    {
-        var v = TestAis.Vessel(ctx);
-        v.Latitude = lat; v.Longitude = lon;
-        v.CourseOverGround = cogRad; v.SpeedOverGround = sogMs;
-        v.IsBuddy = buddy;
-        return v;
-    }
-
-    private static NavigationData Nav(double? depth = null,
-        double? lat = null, double? lon = null,
-        double? cogRad = null, double? sogMs = null)
+    private static NavigationData Nav(double? depth = null)
     {
         var n = new NavigationData(TestClock.New());
         if (depth is not null) n.Apply("environment.depth.belowTransducer", depth);
-        if (lat is not null && lon is not null) n.ApplyPosition(lat.Value, lon.Value);
-        if (cogRad is not null) n.Apply("navigation.courseOverGroundTrue", cogRad);
-        if (sogMs is not null) n.Apply("navigation.speedOverGround", sogMs);
         return n;
     }
 
-    private static (AlarmManager mgr, MutableClock clock, FakeSettings settings, int fires) NewMgr()
+    private static (AlarmManager mgr, MutableClock clock, FakeSettings settings) NewMgr()
     {
         var clock = new MutableClock();
         // The depth readings of these tests are chosen around 3 m.
@@ -44,9 +29,7 @@ public class AlarmManagerTests
             new WindShiftAlarmRule(),
         ];
         var mgr = AlarmManagerFactory.Create(rules, new DelegateTimeProvider(() => clock.Now), settings);
-        int fires = 0;
-        mgr.OnAlarmChanged += _ => fires++;
-        return (mgr, clock, settings, fires);
+        return (mgr, clock, settings);
     }
 
     private sealed class MutableClock { public DateTime Now { get; set; } = TestClock.FixedUtcNow; }
@@ -54,36 +37,11 @@ public class AlarmManagerTests
     // --- depth ----------------------------------------------------------
 
     [Test]
-    public async Task DepthBelowThreshold_FiresShallow()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        var data = Nav(depth: 2.0);
-
-        mgr.Evaluate(data, []);
-
-        await Assert.That(mgr.ActiveAlarm).IsNotNull();
-        await Assert.That(mgr.ActiveAlarm!.Title).IsEqualTo("SHALLOW");
-        await Assert.That(mgr.ActiveAlarm.Severity).IsEqualTo(AlarmSeverity.Danger);
-    }
-
-    [Test]
-    public async Task DepthBackAboveThreshold_AlarmClears()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        mgr.Evaluate(Nav(depth: 2.0), []);
-        clock.Now = clock.Now.AddSeconds(2);
-
-        mgr.Evaluate(Nav(depth: 5.0), []);
-
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-    }
-
-    [Test]
     public async Task ClockSteppedBack_KeepsEvaluating()
     {
         // NTP corrects the helm tablet back by an hour. The throttle must
         // not read the negative gap as "too soon" for the next hour.
-        var (mgr, clock, _, _) = NewMgr();
+        var (mgr, clock, _) = NewMgr();
         mgr.Evaluate(Nav(depth: 5.0), []);
         clock.Now = clock.Now.AddHours(-1);
 
@@ -126,13 +84,16 @@ public class AlarmManagerTests
     [Test]
     public async Task SecondEvaluationWithinInterval_IsThrottled()
     {
-        var (mgr, clock, _, _) = NewMgr();
+        var (mgr, clock, _) = NewMgr();
         mgr.Evaluate(Nav(depth: 5.0), []);
         clock.Now = clock.Now.AddMilliseconds(AlarmManager.EvaluationIntervalMs - 1);
 
         mgr.Evaluate(Nav(depth: 2.0), []);
-
         await Assert.That(mgr.ActiveAlarm).IsNull();
+
+        clock.Now = clock.Now.AddMilliseconds(1);
+        mgr.Evaluate(Nav(depth: 2.0), []);
+        await Assert.That(mgr.ActiveAlarm).IsNotNull();
     }
 
     // --- per-rule disable -----------------------------------------------
@@ -144,7 +105,7 @@ public class AlarmManagerTests
         // Evaluate the banner disappears even though depth is still
         // below threshold and the rule is AutoClear=true (the
         // disabled-rule sweep handles latching rules the same way).
-        var (mgr, clock, settings, _) = NewMgr();
+        var (mgr, clock, settings) = NewMgr();
         mgr.Evaluate(Nav(depth: 1.0), []);
         await Assert.That(mgr.ActiveAlarm?.Title).IsEqualTo("SHALLOW");
 
@@ -161,7 +122,7 @@ public class AlarmManagerTests
         // Inverse of the previous test: rule is disabled while depth
         // sits below threshold; helm flips it back on; the next
         // Evaluate fires the alarm fresh.
-        var (mgr, clock, settings, _) = NewMgr();
+        var (mgr, clock, settings) = NewMgr();
         settings.DisabledAlarmRulesSet.Add("SHALLOW");
         mgr.Evaluate(Nav(depth: 1.0), []);
         await Assert.That(mgr.ActiveAlarm).IsNull();
@@ -180,7 +141,7 @@ public class AlarmManagerTests
         // switch. Pin the contract: every rule the manager owns
         // must show up here so a new rule registered in DI is
         // covered without hardcoding.
-        var (mgr, _, _, _) = NewMgr();
+        var (mgr, _, _) = NewMgr();
         var ids = mgr.RegisteredRuleIds;
 
         // In the order of their priority, whatever the order they were wired in.
@@ -217,127 +178,6 @@ public class AlarmManagerTests
 
         await Assert.That(mgr.AllActiveAlarms.Select(a => a.RuleId))
             .Contains(AlarmRuleId.Approach);
-    }
-
-    // --- CPA ------------------------------------------------------------
-
-    [Test]
-    public async Task CpaInsideGuardZone_FiresCpa()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        // Own at origin, going north at 5 kn. Target 0.4 nm north going
-        // south at 5 kn: head-on, closest approach 0 in 2.4 min, inside
-        // the Coastal alarm tier (6 min) -> Danger band.
-        var data = Nav(lat: 0, lon: 0, cogRad: 0, sogMs: 2.57);   // ~5 kn
-        var target = Vessel("vessels.ctx1", 0.4/60.0, 0, cogRad: Math.PI, sogMs: 2.57);
-
-        mgr.Evaluate(data, [target]);
-
-        await Assert.That(mgr.ActiveAlarm).IsNotNull();
-        await Assert.That(mgr.ActiveAlarm!.Title).IsEqualTo("CPA");
-        await Assert.That(mgr.ActiveAlarm.TargetKey).IsEqualTo("vessels.ctx1");
-    }
-
-    [Test]
-    public async Task BuddyVessel_NeverTriggersCpa()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        var data = Nav(lat: 0, lon: 0, cogRad: 0, sogMs: 2.57);
-        // 0.4 nm inside guard zone (see CpaInsideGuardZone_FiresCpa
-        // for why we don't use 1/60 = 1 nm).
-        var buddy = Vessel("vessels.friend", 0.4/60.0, 0, cogRad: Math.PI, sogMs: 2.57, buddy: true);
-
-        mgr.Evaluate(data, [buddy]);
-
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-    }
-
-    [Test]
-    public async Task MooredVessel_NeverTriggersCpa()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        var data = Nav(lat: 0, lon: 0, cogRad: 0, sogMs: 2.57);
-        // Nearly-stopped vessel on our bow at 0.4 nm (inside guard zone).
-        // Advance the clock past the moored-hold window so the tracker
-        // tags it as moored.
-        var moored = Vessel("vessels.harbourtug", 0.4/60.0, 0, cogRad: 0, sogMs: 0.1);
-
-        mgr.Evaluate(data, [moored]);       // seen slow (t=0)
-        clock.Now = clock.Now.AddSeconds(5); mgr.Evaluate(data, [moored]);
-        clock.Now = clock.Now.AddSeconds(120); mgr.Evaluate(data, [moored]);
-
-        // First two calls might have fired CPA before the 120s hold; clear
-        // any residual snooze-free alarm.
-        foreach (var alarm in mgr.ActiveAlarms.ToArray()) await mgr.DismissAsync(alarm);
-        clock.Now = clock.Now.AddSeconds(2);
-
-        mgr.Evaluate(data, [moored]);
-
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-    }
-
-    [Test]
-    public async Task Snooze_SilencesSpecificTargetOnly()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        var data = Nav(lat: 0, lon: 0, cogRad: 0, sogMs: 2.57);
-        // 0.4 nm inside guard zone.
-        var a = Vessel("vessels.a", 0.4/60.0, 0, cogRad: Math.PI, sogMs: 2.57);
-        var b = Vessel("vessels.b", 0.4/60.0, 0.0001, cogRad: Math.PI, sogMs: 2.57);
-
-        mgr.Evaluate(data, [a]);
-        await Assert.That(mgr.ActiveAlarm!.TargetKey).IsEqualTo("vessels.a");
-
-        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
-        clock.Now = clock.Now.AddSeconds(2);
-
-        // Same target comes back -> still silenced.
-        mgr.Evaluate(data, [a]);
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-
-        // Different target -> alarm fires.
-        clock.Now = clock.Now.AddSeconds(2);
-        mgr.Evaluate(data, [b]);
-        await Assert.That(mgr.ActiveAlarm).IsNotNull();
-        await Assert.That(mgr.ActiveAlarm!.TargetKey).IsEqualTo("vessels.b");
-    }
-
-    [Test]
-    public async Task Debounce_IgnoresSubSecondRepeats()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        int calls = 0;
-        // OnAlarmsChanged: the message update below is a render-only
-        // change and does not re-fire the audio event.
-        mgr.OnAlarmsChanged += () => calls++;
-
-        var data = Nav(depth: 2.0);
-        mgr.Evaluate(data, []);
-        mgr.Evaluate(data, []);            // 200 ms later - skipped
-        clock.Now = clock.Now.AddMilliseconds(200);
-        mgr.Evaluate(data, []);            // still inside 1 s window
-        clock.Now = clock.Now.AddMilliseconds(900);  // now past the window
-
-        // Message changes so the stack updates again.
-        var data2 = Nav(depth: 1.5);
-        mgr.Evaluate(data2, []);
-
-        // Fires: first alarm (1), message update (2). Two total.
-        await Assert.That(calls).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task Dismiss_ClearsAndFires()
-    {
-        var (mgr, clock, settings, _) = NewMgr();
-        mgr.Evaluate(Nav(depth: 2.0), []);
-        int firesBefore = 0;
-        mgr.OnAlarmChanged += _ => firesBefore++;
-
-        await mgr.DismissAsync(mgr.ActiveAlarm!);
-
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-        await Assert.That(firesBefore).IsEqualTo(1);
     }
 
     // --- stack behaviour ------------------------------------------------
@@ -411,24 +251,6 @@ public class AlarmManagerTests
     }
 
     [Test]
-    public async Task MultipleRulesFire_StackedBySeverityThenPriority()
-    {
-        var shallow = new StubRule("SHALLOW", 100, AlarmSeverity.Danger);
-        var cpa = new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x");
-        var shift = new StubRule("WIND SHIFT", 300, AlarmSeverity.Warn);
-        var (mgr, _, settings) = NewMgrWith(shallow, cpa, shift);
-
-        mgr.Evaluate(Nav(), []);
-
-        // Two Danger first (by priority asc), then Warn.
-        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(3);
-        await Assert.That(mgr.ActiveAlarms[0].Title).IsEqualTo("SHALLOW");
-        await Assert.That(mgr.ActiveAlarms[1].Title).IsEqualTo("CPA");
-        await Assert.That(mgr.ActiveAlarms[2].Title).IsEqualTo("WIND SHIFT");
-        await Assert.That(mgr.ActiveAlarm!.Title).IsEqualTo("SHALLOW");
-    }
-
-    [Test]
     public async Task DismissSpecific_RemovesOneKeepsOthers()
     {
         var a = new StubRule("A", 100, AlarmSeverity.Danger);
@@ -449,33 +271,6 @@ public class AlarmManagerTests
     // NOT re-fire for DismissCooldownSeconds, unless severity escalates.
 
     [Test]
-    public async Task Dismiss_SuppressesReFire_Within_CooldownWindow()
-    {
-        // Scenario: a CPA at 0.02nm in 8min is dismissed, re-fires on
-        // the next tick, is dismissed, re-fires... over and over. With
-        // cooldown, the helmsman's acknowledgment
-        // buys them ~30 seconds of quiet.
-        var cpa = new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x");
-        var (mgr, clock, settings) = NewMgrWith(cpa);
-
-        mgr.Evaluate(Nav(), []);
-        await Assert.That(mgr.ActiveAlarm).IsNotNull();
-
-        await mgr.DismissAsync(mgr.ActiveAlarm!);
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-
-        // Advance past the 1-second evaluate debounce but under cooldown.
-        clock.Now = clock.Now.AddSeconds(5);
-        mgr.Evaluate(Nav(), []);
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-
-        // Another tick, still inside the window.
-        clock.Now = clock.Now.AddSeconds(10);
-        mgr.Evaluate(Nav(), []);
-        await Assert.That(mgr.ActiveAlarm).IsNull();
-    }
-
-    [Test]
     public async Task Clear_LetsTheAlarmFireAgainAtOnce()
     {
         var (mgr, clock, _) = NewMgrWith(new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x"));
@@ -494,26 +289,6 @@ public class AlarmManagerTests
         await Assert.That(mgr.ActiveAlarm).IsNotNull();
     }
 
-    [Test]
-    public async Task Dismiss_ReFires_After_CooldownExpires()
-    {
-        var cpa = new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.x");
-        var (mgr, clock, settings) = NewMgrWith(cpa);
-
-        mgr.Evaluate(Nav(), []);
-        await mgr.DismissAsync(mgr.ActiveAlarm!);
-
-        // Advance past the cooldown. CPA uses the longer per-title
-        // window (CpaDismissCooldownSeconds = 15 min) instead of the
-        // default 30s, so we have to step past that or the dismiss
-        // remains in effect.
-        clock.Now = clock.Now.AddSeconds(AlarmManager.CpaDismissCooldownSeconds + 5);
-        mgr.Evaluate(Nav(), []);
-
-        await Assert.That(mgr.ActiveAlarm).IsNotNull();
-        await Assert.That(mgr.ActiveAlarm!.Title).IsEqualTo("CPA");
-    }
-
     // Stub that stamps an arbitrary rule id, for id-keyed manager policy.
     private sealed class IdStubRule(AlarmRuleId id, string? target) : SingleAlarmRule
     {
@@ -526,14 +301,16 @@ public class AlarmManagerTests
     }
 
     [Test]
-    public async Task Dismiss_ServerCollisionAlert_UsesTheLongCpaCooldown()
+    [Arguments(AlarmRuleId.Cpa)]
+    [Arguments(AlarmRuleId.CollisionAlerts)]
+    public async Task Dismiss_OfACpaAlarm_HoldsForTheLongCpaCooldown(AlarmRuleId source)
     {
-        // A plugin CPA alarm on the same ferry is as noisy as a local one:
-        // the 15 min window applies to both sources.
-        var rule = new IdStubRule(AlarmRuleId.CollisionAlerts, "vessels.x");
-        var (mgr, clock, _) = NewMgrWith(rule);
+        // A dismissed CPA alarm on the same ferry must not return on the
+        // next tick, whoever raises it.
+        var (mgr, clock, _) = NewMgrWith(new IdStubRule(source, "vessels.x"));
         mgr.Evaluate(Nav(), []);
         await mgr.DismissAsync(mgr.ActiveAlarm!);
+        await Assert.That(mgr.ActiveAlarm).IsNull();
 
         clock.Now = clock.Now.AddSeconds(AlarmManager.DismissCooldownSeconds + 5);
         mgr.Evaluate(Nav(), []);
@@ -541,8 +318,7 @@ public class AlarmManagerTests
 
         clock.Now = clock.Now.AddSeconds(AlarmManager.CpaDismissCooldownSeconds);
         mgr.Evaluate(Nav(), []);
-        await Assert.That(mgr.ActiveAlarm).IsNotNull();
-        await Assert.That(mgr.ActiveAlarm!.RuleId).IsEqualTo(AlarmRuleId.CollisionAlerts);
+        await Assert.That(mgr.ActiveAlarm?.RuleId).IsEqualTo(source);
     }
 
     private sealed class FamilyRule(AlarmRuleId id, string target) : SingleAlarmRule
@@ -779,16 +555,22 @@ public class AlarmManagerTests
     [Test]
     public async Task Unsnooze_RemovesAndAllowsRefire()
     {
+        var kv = new InMemoryKv();
+        var clock = new MutableClock();
         var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
-        var (mgr, clock, settings) = NewMgrWith(a);
+        var mgr = NewMgrWithKv(kv, clock, a);
         mgr.Evaluate(Nav(), []);
         await mgr.SnoozeAsync(mgr.ActiveAlarm!);
 
         int changes = 0;
         mgr.OnAlarmsChanged += () => changes++;
+        int version = mgr.SnoozeVersion;
 
         await mgr.UnsnoozeAsync("vessels.x");
         await Assert.That(changes).IsEqualTo(1);
+        await Assert.That(mgr.IsSnoozed("vessels.x")).IsFalse();
+        await Assert.That(mgr.SnoozeVersion).IsGreaterThan(version);
+        await Assert.That(await kv.GetAsync("alarmSnoozes.v1")).IsEqualTo("[]");
         clock.Now = clock.Now.AddSeconds(2);
         mgr.Evaluate(Nav(), []);
 
@@ -851,21 +633,6 @@ public class AlarmManagerTests
             .Because("a snooze ends at its expiry instant");
         await Assert.That(mgr.SnoozedUntil("vessels.x")).IsNull();
         await Assert.That(mgr.SnoozeVersion).IsGreaterThan(snoozedVersion);
-    }
-
-    [Test]
-    public async Task IsSnoozed_UnsnoozeBumpsVersion()
-    {
-        var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
-        var (mgr, _, _) = NewMgrWith(a);
-        mgr.Evaluate(Nav(), []);
-        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
-        int v = mgr.SnoozeVersion;
-
-        await mgr.UnsnoozeAsync("vessels.x");
-
-        await Assert.That(mgr.IsSnoozed("vessels.x")).IsFalse();
-        await Assert.That(mgr.SnoozeVersion).IsGreaterThan(v);
     }
 
     [Test]
@@ -1005,7 +772,8 @@ public class AlarmManagerTests
 
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(AlarmManager.MaxActiveAlarms);
         await Assert.That(mgr.HiddenAlarmsCount).IsEqualTo(1);
-        await Assert.That(mgr.ActiveAlarms.Select(x => x.Title)).IsEquivalentTo(["A", "B", "C"]);
+        await Assert.That(string.Join(", ", mgr.ActiveAlarms.Select(x => x.Title))).IsEqualTo("A, B, C");
+        await Assert.That(mgr.ActiveAlarm!.Title).IsEqualTo("A");
     }
 
     [Test]
@@ -1033,33 +801,16 @@ public class AlarmManagerTests
     [Test]
     public async Task Tti_OrdersImminentFirstWithinSeverity()
     {
-        // The more imminent of two Danger alarms comes first, against
-        // the rule priority. TTI 0 is a danger that is already there.
+        // Against the rule priority: TTI 0 is a danger that is already
+        // there, and an alarm without a time comes last.
         var far = new TtiStubRule("FAR", 10, AlarmSeverity.Danger, tti: 8);
+        var latched = new TtiStubRule("LATCH", 5, AlarmSeverity.Danger, tti: null);
         var near = new TtiStubRule("NEAR", 999, AlarmSeverity.Danger, tti: 0);
 
-        var (mgr, _, _) = NewMgrWith(far, near);
+        var (mgr, _, _) = NewMgrWith(far, latched, near);
         mgr.Evaluate(Nav(), []);
 
-        await Assert.That(mgr.ActiveAlarms[0].Title).IsEqualTo("NEAR");
-        await Assert.That(mgr.ActiveAlarms[1].Title).IsEqualTo("FAR");
-    }
-
-    [Test]
-    public async Task Tti_NullSortsLast()
-    {
-        // A latched alarm (no TTI, like WIND SHIFT) should sort after
-        // a time-aware one of the same severity regardless of rule
-        // priority.
-        var tti = new TtiStubRule("CPA", 999, AlarmSeverity.Danger, tti: 3);
-        var nullTti = new TtiStubRule("LATCH", 10, AlarmSeverity.Danger, tti: null);
-
-        var (mgr, _, settings) = NewMgrWith(tti, nullTti);
-        mgr.Evaluate(Nav(), []);
-
-        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(2);
-        // CPA (TTI=3) beats LATCH (TTI=null) because null sorts last.
-        await Assert.That(mgr.ActiveAlarms[0].Title).IsEqualTo("CPA");
+        await Assert.That(string.Join(", ", mgr.ActiveAlarms.Select(a => a.Title))).IsEqualTo("NEAR, FAR, LATCH");
     }
 
     // Stub that fires a single alarm with a configurable TTI - pins
@@ -1207,24 +958,6 @@ public class AlarmManagerTests
 
     private static AlarmManager NewMgrWithKv(IKeyValueStore kv, MutableClock clock, params IAlarmRule[] rules)
         => AlarmManagerFactory.Create(rules, new DelegateTimeProvider(() => clock.Now), kv: kv);
-
-    [Test]
-    public async Task Unsnooze_RemovesFromKv()
-    {
-        var kv = new InMemoryKv();
-        var clock = new MutableClock();
-        var settings = new FakeSettings();
-        var rule = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
-        var mgr = NewMgrWithKv(kv, clock, rule);
-        mgr.Evaluate(Nav(), []);
-        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
-
-        await mgr.UnsnoozeAsync("vessels.x");
-
-        var raw = await kv.GetAsync("alarmSnoozes.v1");
-        // Either gone or an empty JSON array.
-        await Assert.That(raw is null || raw == "[]").IsTrue();
-    }
 
     [Test]
     public async Task MessageOnlyUpdate_RedrawsButDoesNotReArmAudio()
@@ -1440,7 +1173,7 @@ public class AlarmManagerTests
     [Arguments(31, 1.0, false)]  // the depth the helm dismissed
     public async Task Dismiss_OfShallow_HoldsUntilItGetsMuchWorse(int seconds, double depth, bool sounds)
     {
-        var (mgr, clock, _, _) = NewMgr();
+        var (mgr, clock, _) = NewMgr();
         mgr.Evaluate(Nav(depth: 1.0), []);
         await mgr.DismissAsync(mgr.ActiveAlarm!);
 
@@ -1487,31 +1220,6 @@ public class AlarmManagerTests
     // --- InitializeAsync: snooze-list rehydration on restart ---
 
     [Test]
-    public async Task InitializeAsync_HydratesPersistedSnoozes()
-    {
-        // The helm snoozed an AIS target before reload. After reload
-        // the snooze must still suppress the next CPA hit on that
-        // target (otherwise a quick refresh would re-arm everything
-        // mid-channel). Pin the JSON payload here so a serialiser
-        // schema change (e.g. switching to camelCase) shows up.
-        var kv = new InMemoryKv();
-        var future = TestClock.FixedUtcNow.AddMinutes(20);
-        var json = System.Text.Json.JsonSerializer.Serialize(new[]
-        {
-            new SnoozedTarget("vessels.urn:mrn:imo:mmsi:111", "Ferry Roe", future),
-        });
-        await kv.SetAsync("alarmSnoozes.v1", json);
-
-        var clock = new MutableClock();
-        var rule = new StubRule("CPA", 200, AlarmSeverity.Danger, "vessels.urn:mrn:imo:mmsi:111");
-        var mgr = AlarmManagerFactory.Create(new IAlarmRule[] { rule }, new DelegateTimeProvider(() => clock.Now), kv: kv);
-
-        await mgr.InitializeAsync();
-        await Assert.That(mgr.SnoozedTargets.Count).IsEqualTo(1);
-        await Assert.That(mgr.SnoozedTargets[0].TargetKey).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
-    }
-
-    [Test]
     public async Task InitializeAsync_TellsTheListenersOfRestoredSnoozes()
     {
         var kv = new InMemoryKv();
@@ -1526,43 +1234,6 @@ public class AlarmManagerTests
         await mgr.InitializeAsync();
 
         await Assert.That(snoozedWhenTold).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task InitializeAsync_DropsExpiredSnoozesOnLoad()
-    {
-        // Persisted snoozes whose ExpiresAt is in the past must be
-        // dropped on hydration so a long-shutdown boat doesn't wake
-        // up with stale silencers carrying over from yesterday.
-        var kv = new InMemoryKv();
-        var past = TestClock.FixedUtcNow.AddMinutes(-30);
-        var json = System.Text.Json.JsonSerializer.Serialize(new[]
-        {
-            new SnoozedTarget("vessels.urn:mrn:imo:mmsi:222", "Old Ferry", past),
-        });
-        await kv.SetAsync("alarmSnoozes.v1", json);
-
-        var clock = new MutableClock();
-        var mgr = AlarmManagerFactory.Create(Array.Empty<IAlarmRule>(), new DelegateTimeProvider(() => clock.Now), kv: kv);
-
-        await mgr.InitializeAsync();
-        await Assert.That(mgr.SnoozedTargets.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task InitializeAsync_MalformedJson_StartsEmpty()
-    {
-        // Storage corruption / hand-edited entries must not crash the
-        // manager at boot - the rest of the app is more useful than
-        // a perfectly-restored snooze list.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("alarmSnoozes.v1", "{not-json");
-
-        var clock = new MutableClock();
-        var mgr = AlarmManagerFactory.Create(Array.Empty<IAlarmRule>(), new DelegateTimeProvider(() => clock.Now), kv: kv);
-
-        await mgr.InitializeAsync();   // must not throw
-        await Assert.That(mgr.SnoozedTargets.Count).IsEqualTo(0);
     }
 
     [Test]

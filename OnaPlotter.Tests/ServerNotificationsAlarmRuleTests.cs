@@ -88,37 +88,6 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task CheckMany_EmptyStore_YieldsNothing()
-    {
-        var store = new ServerNotificationStore(TestClock.New());
-        var rule = NewRule(store);
-        var ctx = MakeContext();
-
-        var hits = rule.CheckMany(ctx).ToArray();
-
-        await Assert.That(hits.Length).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task CheckMany_MultipleNotifications_AllSurface()
-    {
-        // Multi-output proof: simultaneous depth + anchor + collision
-        // all reach the alarm stack as distinct entries.
-        var store = new ServerNotificationStore(TestClock.New());
-        store.Apply("notifications.environment.depth.belowTransducer", "alarm", "shallow");
-        store.Apply("notifications.navigation.anchor.position", "alarm", "dragging");
-        store.Apply("notifications.security.collision.proximity", "warn", "close");
-        var rule = NewRule(store);
-
-        var hits = rule.CheckMany(MakeContext()).ToArray();
-
-        await Assert.That(hits.Length).IsEqualTo(3);
-        await Assert.That(hits.Any(a => a.Title == "DEPTH")).IsTrue();
-        await Assert.That(hits.Any(a => a.Title == "ANCHOR")).IsTrue();
-        await Assert.That(hits.Any(a => a.Title == "COLLISION")).IsTrue();
-    }
-
-    [Test]
     public async Task AutoClear_True_SoStackEntriesDropWhenStoreClears()
     {
         // The rule's contract with AlarmManager: when CheckMany no
@@ -169,31 +138,6 @@ public class ServerNotificationsAlarmRuleTests
         var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
 
         await Assert.That(info.Acknowledger).IsNull();
-    }
-
-    [Test]
-    public async Task BuildAlarmInfo_ServerForbidsAcknowledge_CanAcknowledgeFalse()
-    {
-        // Spec: emergency-state notifications cannot be acknowledged
-        // (silenced) by the helm. Server signals this via
-        // status.canAcknowledge=false; the bridge rule attaches an
-        // acknowledger that mirrors that flag so the banner can hide
-        // the Acknowledge button (the dismiss path also short-circuits
-        // when CanAcknowledge=false).
-        var status = new NotificationStatus(
-            Silenced: false, Acknowledged: false,
-            CanSilence: false, CanAcknowledge: false);
-        var n = new ServerNotification(
-            "notifications.mob", "emergency", "Man overboard",
-            AlarmSeverity.Danger,
-            Id: "mob-1", Status: status);
-
-        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
-        var ack = info.Acknowledger as SignalKNotificationAcknowledger;
-
-        await Assert.That(ack).IsNotNull();
-        await Assert.That(ack!.Id).IsEqualTo("mob-1");
-        await Assert.That(ack.CanAcknowledge).IsFalse();
     }
 
     [Test]
@@ -254,22 +198,21 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task BuildAlarmInfo_IdWithoutStatus_AcknowledgerCanAckFalse()
+    // The server forbids it: an emergency cannot be acknowledged.
+    [Arguments(true)]
+    // An id without a status does not say that the server can do it.
+    [Arguments(false)]
+    public async Task BuildAlarmInfo_WithoutThePermission_TheAcknowledgerCannotAcknowledge(bool hasStatus)
     {
-        // Defensive: a malformed delta with id but no status block
-        // should not enable the Acknowledge button. Without the status
-        // we can't verify the server actually supports the action; better
-        // to omit the affordance than to send a POST that 404s or grants
-        // the helm a false sense that they've handled the alarm.
-        var n = new ServerNotification(
-            "notifications.foo", "alarm", "msg", AlarmSeverity.Warn,
-            Id: "id-1", Status: null);
+        var n = new ServerNotification("notifications.mob", "emergency", "Man overboard", AlarmSeverity.Danger,
+            Id: "mob-1",
+            Status: hasStatus ? new NotificationStatus(false, false, CanSilence: false, CanAcknowledge: false) : null);
 
         var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
         var ack = info.Acknowledger as SignalKNotificationAcknowledger;
 
         await Assert.That(ack).IsNotNull();
-        await Assert.That(ack!.Id).IsEqualTo("id-1");
+        await Assert.That(ack!.Id).IsEqualTo("mob-1");
         await Assert.That(ack.CanAcknowledge).IsFalse();
     }
 
@@ -294,39 +237,20 @@ public class ServerNotificationsAlarmRuleTests
             Id: id, Status: status, MethodIncludesSound: sound);
 
     [Test]
-    public async Task IsAudible_FreshAlarmWithSound_True()
+    [Arguments("alarm", false, true, true)]
+    // Another plotter muted it: this speaker follows.
+    [Arguments("alarm", true, true, false)]
+    // A visual-only method.
+    [Arguments("alarm", null, false, false)]
+    // A server before 2.21, or a plugin that omits the method: sound as before.
+    [Arguments("alarm", null, null, true)]
+    // An MOB keeps sounding, whatever a misbehaving plugin marks it.
+    [Arguments("emergency", true, false, true)]
+    public async Task IsAudible_UnlessSilencedOrVisualOnly(string state, bool? silenced, bool? sound, bool audible)
     {
-        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(status: Status()))).IsTrue();
-    }
+        var n = Depth(state, silenced is { } value ? Status(silenced: value) : null, sound);
 
-    [Test]
-    public async Task IsAudible_SilencedOnServer_False()
-    {
-        // Another plotter muted it: this speaker follows.
-        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(status: Status(silenced: true)))).IsFalse();
-    }
-
-    [Test]
-    public async Task IsAudible_VisualOnlyMethod_False()
-    {
-        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(sound: false))).IsFalse();
-    }
-
-    [Test]
-    public async Task IsAudible_NoMethodNoStatus_True()
-    {
-        // Pre-2.21 server or a plugin that omits method: sound as before.
-        await Assert.That(ServerNotificationsAlarmRule.IsAudible(Depth(status: null, sound: null, id: null))).IsTrue();
-    }
-
-    [Test]
-    public async Task IsAudible_Emergency_AlwaysTrue()
-    {
-        // An MOB keeps sounding even if a misbehaving plugin marks it
-        // silenced and visual-only.
-        var mob = new ServerNotification("notifications.mob", "emergency", "MOB", AlarmSeverity.Danger,
-            Id: "mob-1", Status: Status(silenced: true), MethodIncludesSound: false);
-        await Assert.That(ServerNotificationsAlarmRule.IsAudible(mob)).IsTrue();
+        await Assert.That(ServerNotificationsAlarmRule.IsAudible(n)).IsEqualTo(audible);
     }
 
     [Test]

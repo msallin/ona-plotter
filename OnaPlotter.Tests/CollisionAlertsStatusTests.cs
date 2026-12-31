@@ -19,11 +19,14 @@ public class CollisionAlertsStatusTests
     }
 
     [Test]
-    public async Task Watching_Coastal_NotQuiet()
+    [Arguments("coastal", CollisionAlertsPreset.Coastal)]
+    [Arguments("offshore", CollisionAlertsPreset.Offshore)]
+    public async Task Watching_NotQuiet(string wire, CollisionAlertsPreset preset)
     {
-        var s = Parse("""{"evaluating":true,"preset":"coastal","quiet":null}""");
+        var s = Parse($$"""{"evaluating":true,"preset":"{{wire}}","quiet":null}""");
+
         await Assert.That(s).IsEqualTo(new CollisionAlertsStatus(
-            true, CollisionAlertsPreset.Coastal, CollisionAlertsQuiet.None, TestClock.FixedUtcNow));
+            true, preset, CollisionAlertsQuiet.None, TestClock.FixedUtcNow));
     }
 
     [Test]
@@ -53,13 +56,6 @@ public class CollisionAlertsStatusTests
     {
         var s = Parse("""{"evaluating":true,"preset":"\ud800","quiet":"\ud800"}""");
         await Assert.That(s).IsEqualTo(new CollisionAlertsStatus(true, null, CollisionAlertsQuiet.None, TestClock.FixedUtcNow));
-    }
-
-    [Test]
-    public async Task Offshore_Maps()
-    {
-        await Assert.That(Parse("""{"evaluating":true,"preset":"offshore"}""").Preset)
-            .IsEqualTo(CollisionAlertsPreset.Offshore);
     }
 
     [Test]

@@ -36,6 +36,7 @@ public class CollisionAlertPathsTests
     [Arguments("radar:nav1034A-17", "targets.radar:nav1034A-17")]
     [Arguments("camera:c1", "targets.camera:c1")]
     [Arguments("plainkey", "vessels.plainkey")]
+    [Arguments("radar:nav:1", "targets.radar:nav:1")]
     public async Task TargetRefFromPath_OnlySensorTypesGoToTargets(string id, string expected)
     {
         await Assert.That(CollisionAlertPaths.TargetRefFromPath(CollisionAlertPaths.Prefix + id))
@@ -49,6 +50,8 @@ public class CollisionAlertPathsTests
     [Arguments("targets.radar:r1-T7", "targets.radar:r1-T7")]
     [Arguments("targets.radar:192.168.1.42-3", "targets.radar:192.168.1.42-3")]
     [Arguments("targets.camera:c1", "targets.camera:c1")]
+    [Arguments("targets.radar:-3", "targets.radar:-3")]
+    [Arguments("targets.radar:.a-3", "targets.radar:.a-3")]
     public async Task LocalTargetKey_Maps(string targetRef, string expected)
     {
         await Assert.That(CollisionAlertPaths.LocalTargetKey(targetRef)).IsEqualTo(expected);
@@ -64,5 +67,11 @@ public class CollisionAlertPathsTests
         var key = CollisionAlertPaths.LocalTargetKey(CollisionAlertPaths.TargetRefFromPath(path));
 
         await Assert.That(key).IsEqualTo(context);
+    }
+
+    [Test]
+    public async Task A_Radar_Context_Without_A_Radar_Id_Names_No_Target()
+    {
+        await Assert.That(RadarTargetIds.FromRadarContext("radar..5")).IsNull();
     }
 }

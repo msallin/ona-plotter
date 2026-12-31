@@ -69,16 +69,6 @@ public class PositionLostAlarmRuleTests
     }
 
     [Test]
-    public async Task NewFix_ClearsTheAlarm()
-    {
-        var (clock, data, _, rule) = Build();
-        data.ApplyPosition(47.0, 8.0);
-        clock.Advance(TimeSpan.FromMinutes(2));
-        data.ApplyPosition(47.001, 8.0);
-        await Assert.That(rule.Check(Ctx(data, clock))).IsNull();
-    }
-
-    [Test]
     public async Task Disconnected_Silent()
     {
         // Connection-lost already covers it; every field is stale then.

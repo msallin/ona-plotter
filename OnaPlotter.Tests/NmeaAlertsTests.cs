@@ -231,4 +231,34 @@ public class NmeaAlertsTests
         rig.SendValue(Port, """{ "state": "alarm" }""");
         await Assert.That(rig.Alarms.ActiveAlarms.Single().Message).IsEqualTo("alarm technical 20 8196");
     }
+
+    [Test]
+    public async Task An_Alert_Is_Silent_Once_The_Servers_Limit_Is_Up()
+    {
+        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
+        var repeats = new NmeaAlertRepeats(time);
+        repeats.Stated("key", null);
+        time.Advance(NmeaAlertRepeats.Silence);
+
+        await Assert.That(repeats.WasSilentAt("key", null)).IsTrue();
+    }
+
+    [Test]
+    [Arguments("can0.c0788c00e7e04312", "can0.35", true)]
+    [Arguments("can0.1a", "can0.35", false)]  // hex, but no CAN name
+    public async Task A_Can_Name_May_Stand_For_An_Address_On_Its_Connection(string named, string addressed, bool mayBe)
+    {
+        await Assert.That(NmeaAlerts.MayBeNameBehind($"{Path}|{named}", $"{Path}|{addressed}")).IsEqualTo(mayBe);
+    }
+
+    [Test]
+    [Arguments(null, Path)]
+    [Arguments("", Path)]
+    [Arguments("can0.35", Path + "|can0.35")]
+    [Arguments("gate|way", Path + "|gate|way")]
+    public async Task A_Key_Names_The_Source_And_Leads_Back_To_The_Path(string? source, string key)
+    {
+        await Assert.That(NmeaAlerts.KeyFor(Path, source)).IsEqualTo(key);
+        await Assert.That(NmeaAlerts.PathOf(key)).IsEqualTo(Path);
+    }
 }

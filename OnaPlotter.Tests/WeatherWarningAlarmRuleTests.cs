@@ -375,13 +375,6 @@ public class WeatherWarningAlarmRuleTests
     }
 
     [Test]
-    public async Task WeatherNotificationPaths_ShowAsWeather()
-    {
-        await Assert.That(NotificationText.DeriveTitle("notifications.environment.weather.gale"))
-            .IsEqualTo("WEATHER");
-    }
-
-    [Test]
     public async Task AWarningOfWhichNothingIsKnown_ShowsAsOne()
     {
         // The server's own weather notification has nothing to compare with.

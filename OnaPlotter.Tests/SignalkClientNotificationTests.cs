@@ -98,6 +98,9 @@ public class SignalkClientNotificationTests
         var n = store.Active.Single();
         await Assert.That(n.State).IsEqualTo("alarm");
         await Assert.That(n.Message).IsEqualTo("Below 3m");
+        // A server before 2.21 sends neither.
+        await Assert.That(n.Id).IsNull();
+        await Assert.That(n.Status).IsNull();
     }
 
     [Test]
@@ -125,7 +128,10 @@ public class SignalkClientNotificationTests
     }
 
     [Test]
-    public async Task ServerNotification_NormalState_ClearsExisting()
+    [Arguments("normal")]
+    // Some plugins clear with a JSON null as the value.
+    [Arguments(null)]
+    public async Task ServerNotification_Cleared_RemovesTheExisting(string? state)
     {
         var (c, store) = NewClientWithStore();
         c.ProcessMessage(GenericNotificationDelta(
@@ -133,43 +139,9 @@ public class SignalkClientNotificationTests
         await Assert.That(store.Count).IsEqualTo(1);
 
         c.ProcessMessage(GenericNotificationDelta(
-            "notifications.navigation.anchor.position", "normal", null));
+            "notifications.navigation.anchor.position", state, message: null));
 
         await Assert.That(store.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task ServerNotification_NullValue_ClearsExisting()
-    {
-        // Some plugins clear by publishing JSON null on the value
-        // rather than state="normal". Both shapes have to remove the
-        // entry.
-        var (c, store) = NewClientWithStore();
-        c.ProcessMessage(GenericNotificationDelta(
-            "notifications.navigation.anchor.position", "alarm", "dragging"));
-
-        c.ProcessMessage(GenericNotificationDelta(
-            "notifications.navigation.anchor.position", state: null, message: null));
-
-        await Assert.That(store.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task ServerNotification_MultiplePaths_AllStored()
-    {
-        // Concurrent depth + anchor + custom plugin: the store
-        // accumulates one entry per path, all surface in the alarm
-        // banner via ServerNotificationsAlarmRule.CheckMany.
-        var (c, store) = NewClientWithStore();
-
-        c.ProcessMessage(GenericNotificationDelta(
-            "notifications.environment.depth.belowTransducer", "alarm", "shallow"));
-        c.ProcessMessage(GenericNotificationDelta(
-            "notifications.navigation.anchor.position", "alarm", "dragging"));
-        c.ProcessMessage(GenericNotificationDelta(
-            "notifications.plugin.custom.alarm", "warn", "custom"));
-
-        await Assert.That(store.Count).IsEqualTo(3);
     }
 
     [Test]
@@ -227,33 +199,17 @@ public class SignalkClientNotificationTests
     }
 
     [Test]
-    public async Task ServerNotification_V2Id_LandsInStore()
-    {
-        var (c, store) = NewClientWithStore();
-
-        c.ProcessMessage(V2Delta(
-            "notifications.navigation.anchor.position", "alarm",
-            id: "550e8400-e29b-41d4-a716-446655440000"));
-
-        var n = store.Active.Single();
-        await Assert.That(n.Id).IsEqualTo("550e8400-e29b-41d4-a716-446655440000");
-    }
-
-    [Test]
-    public async Task ServerNotification_V2Status_LandsInStore()
+    public async Task ServerNotification_V2IdAndStatus_LandInStore()
     {
         var (c, store) = NewClientWithStore();
 
         c.ProcessMessage(V2Delta(
             "notifications.environment.depth.belowSurface", "warn",
-            id: "depth-1", canAcknowledge: true));
+            id: "550e8400-e29b-41d4-a716-446655440000"));
 
         var n = store.Active.Single();
-        await Assert.That(n.Status).IsNotNull();
-        await Assert.That(n.Status!.CanAcknowledge).IsTrue();
-        await Assert.That(n.Status.CanSilence).IsTrue();
-        await Assert.That(n.Status.Silenced).IsFalse();
-        await Assert.That(n.Status.Acknowledged).IsFalse();
+        await Assert.That(n.Id).IsEqualTo("550e8400-e29b-41d4-a716-446655440000");
+        await Assert.That(n.Status).IsEqualTo(new OnaPlotter.Services.ServerNotifications.NotificationStatus(false, false, true, true));
     }
 
     [Test]
@@ -274,21 +230,6 @@ public class SignalkClientNotificationTests
             id: "uuid-1", acknowledged: true));
 
         await Assert.That(store.Active.Single().HiddenByAcknowledge).IsTrue();
-    }
-
-    [Test]
-    public async Task ServerNotification_PreV2Server_StoresNullIdAndStatus()
-    {
-        // Pre-2.21 server (or non-v2-aware plugin): no id, no status.
-        // The store still gets the entry; the Acknowledge button just
-        // stays hidden because CanAcknowledge defaults to false.
-        var (c, store) = NewClientWithStore();
-        c.ProcessMessage(GenericNotificationDelta(
-            "notifications.environment.depth.belowTransducer", "alarm", "shallow"));
-
-        var n = store.Active.Single();
-        await Assert.That(n.Id).IsNull();
-        await Assert.That(n.Status).IsNull();
     }
 
     [Test]

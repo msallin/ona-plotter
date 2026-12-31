@@ -34,6 +34,7 @@ public class NotificationTextTests
     // The course provider names the arrival either way.
     [Arguments("notifications.navigation.course.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
     [Arguments("notifications.navigation.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
+    [Arguments("notifications.navigation.course.nextPoint", "APPROACH", "next point")]
     [Arguments("notifications.navigation.perpendicularPassed", "APPROACH", "perpendicular passed")]
     [Arguments("notifications.navigation.routeComplete", "APPROACH", "route complete")]
     [Arguments("notifications.nmea.alarm.navigational.20.8196", "NAVIGATIONAL", "alarm navigational 20 8196")]
@@ -50,6 +51,7 @@ public class NotificationTextTests
     [Arguments("notifications.environment.wind.Shift", "WIND", "Shift")]
     // An acronym in a camel case name keeps its capitals.
     [Arguments("notifications.environment.fire.engineMMSI", "FIRE", "engine MMSI")]
+    [Arguments("notifications.environment.fire.zoneA", "FIRE", "zone a")]
     [Arguments("notifications.", "", "")]
     public async Task DeriveTitleAndDefault_NamesThePath(string path, string title, string message)
     {

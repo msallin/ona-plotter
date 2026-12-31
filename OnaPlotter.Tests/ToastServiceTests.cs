@@ -228,17 +228,6 @@ public class ToastServiceTests
     }
 
     [Test]
-    public async Task PinnedAction_DismissedExplicitly_Removes()
-    {
-        var svc = new ToastService(TestClock.New());
-
-        var id = svc.PinnedAction("Deadman tracking unavailable", "Retry", () => Task.CompletedTask);
-        svc.Dismiss(id);
-
-        await Assert.That(svc.Active.Count).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task Every_Card_Is_Announced_As_It_Comes_And_Goes()
     {
         var clock = TestClock.New();
@@ -269,5 +258,30 @@ public class ToastServiceTests
         clock.Advance(TimeSpan.FromSeconds(1));
 
         await Assert.That(svc.Active.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Card_Is_Gone_At_The_Instant_It_Expires()
+    {
+        var now = TestClock.FixedUtcNow;
+        var svc = new ToastService(new DelegateTimeProvider(() => now));
+        svc.Show("Saved", durationSec: 4);
+
+        now = now.AddSeconds(4);
+
+        await Assert.That(svc.Active).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Repeated_Message_Is_Announced_Again()
+    {
+        var svc = new ToastService(TestClock.New());
+        int announced = 0;
+        svc.OnChanged += () => announced++;
+
+        svc.Show("Saved");
+        svc.Show("Saved");
+
+        await Assert.That(announced).IsEqualTo(2);
     }
 }

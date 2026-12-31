@@ -296,13 +296,6 @@ public class CollisionAlertsAlarmRuleTests
     }
 
     [Test]
-    public async Task EmptyStore_NothingAndNoThrow()
-    {
-        var r = new Rig();
-        await Assert.That(r.Check()).IsEmpty();
-    }
-
-    [Test]
     [Arguments("Collision risk: ALPHA, CPA 0.42 NM in 6 min", "ALPHA")]
     [Arguments("Collision risk: MMSI 211234567, CPA 0.42 NM in 6 min", "MMSI 211234567")]
     [Arguments("Collision risk: A, B, CPA 1 NM in 1 min", "A, B")]

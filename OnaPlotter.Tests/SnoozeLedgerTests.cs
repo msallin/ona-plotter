@@ -50,6 +50,7 @@ public class SnoozeLedgerTests
     [Arguments(null)]
     [Arguments("null")]
     [Arguments("[]")]
+    [Arguments("{not-json")]
     public async Task Load_WithNothingStored_ChangesNothing(string? stored)
     {
         var kv = new InMemoryKv();

@@ -121,6 +121,24 @@ public class ShallowAlarmRuleTests
     }
 
     [Test]
+    public async Task TheBanner_GoesWhenTheWaterIsDeepEnoughAgain()
+    {
+        var clock = TestClock.New();
+        var nav = new NavigationData(clock);
+        var alarms = AlarmManagerFactory.Create([new ShallowAlarmRule()], clock,
+            new FakeSettings { DepthAlarmThreshold = 3 });
+        nav.Apply("environment.depth.belowTransducer", 1.5);
+        alarms.Evaluate(nav, []);
+        await Assert.That(alarms.ActiveAlarms).HasSingleItem();
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        nav.Apply("environment.depth.belowTransducer", 5.0);
+        alarms.Evaluate(nav, []);
+
+        await Assert.That(alarms.ActiveAlarms).IsEmpty();
+    }
+
+    [Test]
     public async Task After_Dismiss_Silent_While_Still_Shallow()
     {
         // Typical "swell on a shoal" scenario: depth dips back under

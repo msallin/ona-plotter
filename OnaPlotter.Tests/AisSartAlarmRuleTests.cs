@@ -27,12 +27,9 @@ public class AisSartAlarmRuleTests
     [Arguments("")]              // empty
     [Arguments("97012345")]      // only 8 digits
     [Arguments("9701234567")]    // 10 digits
-    public async Task Category_NonDistress_ReturnsNone(string mmsi)
+    [Arguments(null)]
+    public async Task Category_NonDistress_ReturnsNone(string? mmsi)
         => await Assert.That(AisSart.Category(mmsi)).IsEqualTo(BeaconKind.None);
-
-    [Test]
-    public async Task Category_Null_ReturnsNone()
-        => await Assert.That(AisSart.Category(null)).IsEqualTo(BeaconKind.None);
 
     [Test]
     public async Task BeaconText_OfNoBeacon_Throws()
@@ -93,13 +90,6 @@ public class AisSartAlarmRuleTests
         var nav = new NavigationData(TestClock.New());
         if (ownLat is not null && ownLon is not null) nav.ApplyPosition(ownLat.Value, ownLon.Value);
         return new AlarmEvaluationContext(nav, vessels, new FakeSettings(), TestClock.FixedUtcNow, _ => false);
-    }
-
-    [Test]
-    public async Task NoVessels_NoAlarm()
-    {
-        var rule = new AisSartAlarmRule();
-        await Assert.That(rule.Only(Ctx([]))).IsNull();
     }
 
     [Test]
