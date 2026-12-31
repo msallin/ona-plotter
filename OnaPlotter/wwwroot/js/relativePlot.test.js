@@ -13,7 +13,7 @@ import { appCssText } from '../../../scripts/app-css.mjs';
 import { attachDeadman, detachDeadman } from './deadman.js';
 import {
     LAYOUT, FLAG, CODE, FRAME, INSET, PALETTE_TOKENS, RIM_MARGIN_PX, GAP_PX, BANNER_RESERVE_PX, SIDE_LEGEND_FRACTION,
-    SWALLOWED_EVENTS, MIN_USEFUL_RIM_PX,
+    MIN_USEFUL_RIM_PX,
     createPlotState, setPlotData, readPalette, drawPlot, plotFrame, layoutPlot, measureInsets,
     attach, update, detach,
 } from './relativePlot.js';
@@ -58,23 +58,29 @@ function record({
 const code = ({ tone = CODE.toneShip, band = CODE.bandNone, pinned = false, rot = false } = {}) =>
     tone | (band << CODE.bandShift) | (pinned ? CODE.pinned : 0) | (rot ? CODE.hasRotation : 0);
 
-/** A 2D context that logs each drawing call with the style in force. */
+/** A 2D context that logs each drawing call with the style in force. A
+ * fill or stroke carries the path it paints: the steps since beginPath. */
 function recordingContext() {
     const ops = [];
+    let path = [];
+    const step = (op, ...args) => {
+        path.push([op, ...args]);
+        ops.push({ op, args });
+    };
     const ctx = {
         ops,
         fillStyle: '', strokeStyle: '', lineWidth: 1, globalAlpha: 1, dash: [],
         setLineDash(d) { this.dash = d; },
-        setTransform() {},
+        setTransform(...m) { this.transform = m; },
         fillRect(x, y, w, h) { ops.push({ op: 'fillRect', args: [x, y, w, h], fill: this.fillStyle }); },
-        beginPath() { ops.push({ op: 'beginPath' }); },
-        closePath() {},
-        moveTo(x, y) { ops.push({ op: 'moveTo', args: [x, y] }); },
-        lineTo(x, y) { ops.push({ op: 'lineTo', args: [x, y] }); },
-        arc(x, y, r) { ops.push({ op: 'arc', args: [x, y, r] }); },
-        fill() { ops.push({ op: 'fill', fill: this.fillStyle, alpha: this.globalAlpha }); },
+        beginPath() { path = []; },
+        closePath() { step('close'); },
+        moveTo(x, y) { step('moveTo', x, y); },
+        lineTo(x, y) { step('lineTo', x, y); },
+        arc(x, y, r, from, to) { step(to - from >= 2 * Math.PI ? 'circle' : 'arc', x, y, r); },
+        fill() { ops.push({ op: 'fill', path, fill: this.fillStyle, alpha: this.globalAlpha }); },
         stroke() {
-            ops.push({ op: 'stroke', stroke: this.strokeStyle, width: this.lineWidth, alpha: this.globalAlpha, dash: this.dash });
+            ops.push({ op: 'stroke', path, stroke: this.strokeStyle, width: this.lineWidth, alpha: this.globalAlpha, dash: this.dash });
         },
     };
     return ctx;
@@ -97,12 +103,35 @@ function stateWith(packed, w = 400, h = 400) {
 
 /** Index of the first paint op (fill / stroke) in the colour `role`. */
 const firstPaint = (ops, role) => ops.findIndex(o => (o.op === 'fill' && o.fill === role) || (o.op === 'stroke' && o.stroke === role));
-const lastPaint = (ops) => {
-    for (let i = ops.length - 1; i >= 0; i--) if (ops[i].op === 'fill' || ops[i].op === 'stroke') return ops[i];
-    return null;
-};
-const arcs = (ops) => ops.filter(o => o.op === 'arc').map(o => o.args);
+const paints = (ops) => ops.filter(o => o.op === 'fill' || o.op === 'stroke');
+const lastPaint = (ops) => paints(ops).at(-1);
+const arcs = (ops) => ops.filter(o => o.op === 'circle').map(o => o.args);
 const close = (a, b) => Math.abs(a - b) < 1e-9;
+
+/** What a drawing paints, in order: "fill own", "stroke warn 2 dashed". */
+const painted = (ops) => paints(ops).map(o => (o.op === 'fill'
+    ? `fill ${o.fill}`
+    : `stroke ${o.stroke} ${o.width}${o.dash.length ? ' dashed' : ''}`));
+
+/** The path in hundredths of a pixel, relative to (x, y): "M 0,-1300 L 780,910 Z". */
+const outline = (path, x, y) => path.map(([op, px, py, r]) => {
+    const at = () => `${Math.round((px - x) * 100) + 0},${Math.round((py - y) * 100) + 0}`;
+    switch (op) {
+        case 'moveTo': return `M ${at()}`;
+        case 'lineTo': return `L ${at()}`;
+        case 'circle': return `O ${at()} r ${Math.round(r * 100)}`;
+        case 'close': return 'Z';
+        default: return op;
+    }
+}).join(' ');
+
+/** The ops without the rings and the north mark every drawing starts with. */
+const marks = (ops) => paints(ops).slice(paints(ops).findIndex(o => o.op === 'fill' && o.fill === 'ink') + 1);
+const drawn = (packed) => {
+    const ctx = recordingContext();
+    drawPlot(ctx, stateWith(packed));
+    return ctx.ops;
+};
 
 // 400 x 400, no legend or band: centre (200, 200), rim 200 - 22 = 178 px.
 const CX = 200;
@@ -181,16 +210,40 @@ test('a wide screen puts the legend beside the circle, a tall one above it', () 
     assert.equal(f[FRAME.legendY], BANNER_RESERVE_PX + GAP_PX);
     // Beside: the circle is as large as the height allows.
     assert.ok(close(f[FRAME.rim], (698 - BANNER_RESERVE_PX) / 2 - RIM_MARGIN_PX));
+    // and stands in the middle of the room right of the legend.
+    assert.equal(f[FRAME.cx], (GAP_PX + 260 + GAP_PX + 1024) / 2);
+    assert.equal(f[FRAME.cy], (BANNER_RESERVE_PX + 698) / 2);
 
     plotFrame(768, 954, 260, 84, top, f);
     assert.equal(f[FRAME.side], 0);
     assert.equal(f[FRAME.legendX], (768 - 260) / 2);
     // Above: the circle starts under the legend.
-    assert.ok(f[FRAME.cy] - f[FRAME.rim] - RIM_MARGIN_PX >= BANNER_RESERVE_PX + GAP_PX + 84 + GAP_PX - 1e-9);
+    assert.equal(f[FRAME.cx], 768 / 2);
+    assert.equal(f[FRAME.cy], (BANNER_RESERVE_PX + GAP_PX + 84 + GAP_PX + 954) / 2);
 
     // Barely wider than tall: the side legend would shrink the circle.
     plotFrame(800, 760, 220, 22, top, f);
     assert.equal(f[FRAME.side], 0);
+});
+
+test('the legend goes beside the circle from the width that costs the circle nothing', () => {
+    // 500 wide: 28 % for the legend and three gaps leave 336.
+    const f = new Float64Array(FRAME.length);
+    plotFrame(500, 336, 140, 40, insetsOf(), f);
+    assert.equal(f[FRAME.side], 1);
+    plotFrame(500, 337, 140, 40, insetsOf(), f);
+    assert.equal(f[FRAME.side], 0);
+});
+
+test('room kept clear at one side narrows the plot from that side', () => {
+    const f = new Float64Array(FRAME.length);
+    plotFrame(400, 800, 100, 40, insetsOf({ left: 100 }), f);
+    assert.equal(f[FRAME.cx], 250);
+    assert.equal(f[FRAME.legendX], 200);
+    plotFrame(400, 800, 100, 40, insetsOf({ right: 100 }), f);
+    assert.equal(f[FRAME.cx], 150);
+    assert.equal(f[FRAME.legendX], 100);
+    assert.equal(f[FRAME.rim], 150 - RIM_MARGIN_PX);
 });
 
 test('a tiny canvas still gets a circle of at least a pixel', () => {
@@ -200,22 +253,35 @@ test('a tiny canvas still gets a circle of at least a pixel', () => {
 });
 
 const rect = ([l, t, rw, rh]) => ({ left: l, top: t, width: rw, height: rh, right: l + rw, bottom: t + rh });
-const element = (r, children = []) => ({ getBoundingClientRect: () => rect(r), children });
+const element = (r, children = [], className = 'chart-quick-bar') => ({ getBoundingClientRect: () => rect(r), children, className });
 /** A corner HUD stack as the CSS lays it out: a size container, so its own
  * box is zero wide and its cards overflow it. */
-const stack = (...cards) => element([8, 8, 0, 100], cards.map((c) => element(c)));
+const stack = (...cards) => element([8, 8, 0, 100], cards.map((c) => element(c)), 'hud-stack');
+
+/** `document.querySelectorAll` over `elements`, for a list of classes. */
+const byClass = (elements) => (selector) => {
+    const names = selector.split(',').map((s) => s.trim().slice(1));
+    return elements.filter((el) => names.includes(el.className));
+};
 
 /** A document with the given alarm banner stack rectangle
- * ([left, top, width, height]) and HUD obstacles, and the root rectangle. */
-function layoutDocument(w, h, { banner = null, hud = [] } = {}) {
+ * ([left, top, width, height]) and HUD obstacles, and the root, `left` and
+ * `top` into the page. */
+function layoutDocument(w, h, { banner = null, hud = [], left = 0, top = 0 } = {}) {
     return {
-        root: element([0, 0, w, h]),
+        root: element([left, top, w, h]),
         doc: {
             querySelector: (sel) => (sel === '.alarm-banner-stack' && banner ? element(banner) : null),
-            querySelectorAll: () => hud,
+            querySelectorAll: byClass(hud),
         },
     };
 }
+
+const insetsIn = (layout) => {
+    const s = createPlotState();
+    measureInsets(layout.root, layout.doc, s.insets, s.bannerInsets);
+    return [...s.insets];
+};
 
 /** Lays a state out as relayout() does, from a layout document. */
 function layoutIn(w, h, lw, lh, layout) {
@@ -252,6 +318,38 @@ test('an empty banner stack still reserves its band at the edge it sits on', () 
     assert.equal(bottom.insets[INSET.top], 0);
 });
 
+test('each edge keeps clear what reaches in from it, measured from the plot itself', () => {
+    // The plot 1000 x 600, 200 px in and 100 px down the page (a sidebar,
+    // a header); every obstacle is 90 px deep.
+    const at = { left: 200, top: 100 };
+    const inset = (...edges) => insetsIn(layoutDocument(1000, 600, { ...at, ...Object.assign({}, ...edges) }));
+
+    assert.deepEqual(inset({ hud: [stack([210, 300, 80, 200])] }), [0, 0, 0, 90 + GAP_PX]);
+    assert.deepEqual(inset({ hud: [stack([1110, 300, 80, 200])] }), [0, 90 + GAP_PX, 0, 0]);
+    assert.deepEqual(inset({ hud: [stack([500, 110, 400, 80])] }), [90 + GAP_PX, 0, 0, 0]);
+    assert.deepEqual(inset({ hud: [stack([500, 610, 400, 80])] }), [0, 0, 90 + GAP_PX, 0]);
+    assert.deepEqual(inset({ banner: [300, 110, 800, 80] }), [90 + GAP_PX, 0, 0, 0]);
+    assert.deepEqual(inset({ banner: [300, 610, 800, 80] }), [0, 0, 90 + GAP_PX, 0]);
+    // A banner low in the upper half is still the top edge's.
+    assert.deepEqual(inset({ banner: [300, 350, 800, 40] }), [290 + GAP_PX, 0, 0, 0]);
+    // The deeper of two at one edge counts, in either order.
+    const deep = stack([210, 300, 80, 200]), flat = stack([210, 300, 30, 200]);
+    assert.deepEqual(inset({ hud: [deep, flat] }), [0, 0, 0, 90 + GAP_PX]);
+    assert.deepEqual(inset({ hud: [flat, deep] }), [0, 0, 0, 90 + GAP_PX]);
+    // Beside the plot, touching it: nothing to keep clear of.
+    const around = [[100, 300, 100, 100], [1200, 300, 100, 100], [500, 0, 200, 100], [500, 700, 200, 100]];
+    assert.deepEqual(inset({ hud: around.map((r) => stack(r)) }), [0, 0, 0, 0]);
+});
+
+test('the HUD keeps its room as long as the circle stays useful', () => {
+    // 100 px of HUD at the left leave exactly the smallest useful circle.
+    const w = 100 + 2 * (MIN_USEFUL_RIM_PX + RIM_MARGIN_PX);
+    const atLeft = (depth) => layoutIn(w, 1000, 100, 40, layoutDocument(w, 1000, { hud: [stack([0, 300, depth - GAP_PX, 400])] }));
+
+    assert.equal(atLeft(100).frame[FRAME.cx], (100 + w) / 2);
+    assert.equal(atLeft(101).frame[FRAME.cx], w / 2);
+});
+
 test('the HUD stacks and the quick bar keep the circle and the legend clear of them', () => {
     // A tall top-left stack (position, speed, depth), a bottom-right stack
     // (anchor watch), the bottom-centre route card and the quick bar, on an
@@ -286,21 +384,19 @@ test('HUD stacks that would leave no useful circle give up their room, the banne
 test('a hidden or empty HUD stack takes no room', () => {
     // No card, a hidden card, a flat element and one off the plot.
     const hud = [stack(), stack([8, 8, 0, 0]), element([8, 8, 100, 0]), stack([2000, 8, 100, 100])];
-    const layout = layoutDocument(1024, 698, { hud });
-    const s = createPlotState();
-    measureInsets(layout.root, layout.doc, s.insets, s.bannerInsets);
-
-    assert.deepEqual([...s.insets], [0, 0, 0, 0]);
+    assert.deepEqual(insetsIn(layoutDocument(1024, 698, { hud })), [0, 0, 0, 0]);
 });
 
 test('a fallback that is not shown measures nothing, also no banner band', () => {
-    const layout = layoutDocument(0, 0, { banner: [0, 0, 0, 0] });
-    const s = createPlotState();
-    s.insets.fill(9);
-    s.bannerInsets.fill(9);
-    measureInsets(layout.root, layout.doc, s.insets, s.bannerInsets);
+    for (const [w, h] of [[0, 0], [0, 300], [300, 0]]) {
+        const layout = layoutDocument(w, h, { banner: [0, 0, 0, 0] });
+        const s = createPlotState();
+        s.insets.fill(9);
+        s.bannerInsets.fill(9);
+        measureInsets(layout.root, layout.doc, s.insets, s.bannerInsets);
 
-    assert.deepEqual([...s.insets, ...s.bannerInsets], [0, 0, 0, 0, 0, 0, 0, 0]);
+        assert.deepEqual([...s.insets, ...s.bannerInsets], [0, 0, 0, 0, 0, 0, 0, 0], `${w}x${h}`);
+    }
 });
 
 // --- geometry -------------------------------------------------------------------
@@ -313,6 +409,7 @@ test('rings are concentric on the centre at ring step x scale', () => {
     assert.deepEqual(rings.map(a => [a[0], a[1]]), [[CX, CX], [CX, CX], [CX, CX], [CX, CX]]);
     assert.ok(rings.every((a, i) => close(a[2], (i + 1) * 250 * RIM / 1000)));
     assert.equal(ctx.ops[0].fill, 'background');
+    assert.deepEqual(painted(ctx.ops).slice(0, 5), [...Array(4).fill('stroke ring 1'), 'fill ink']);
 });
 
 test('the drawing follows the layout frame', () => {
@@ -347,6 +444,9 @@ test('the north mark points up the screen when north is up and turns with the pl
     const tipNorth = north.ops.find(o => o.op === 'moveTo').args;
     assert.ok(close(tipNorth[0], CX));
     assert.ok(tipNorth[1] < CX - RIM);
+    // A triangle on the rim, pointing outwards.
+    const mark = (ops) => outline(paints(ops).find(o => o.fill === 'ink').path, CX, CX);
+    assert.equal(mark(north.ops), `M 0,${-100 * (RIM + 9)} L 495,${-100 * RIM} L -495,${-100 * RIM}`);
 
     // Course-up heading east (90 degrees): north is to the left.
     const east = recordingContext();
@@ -354,6 +454,7 @@ test('the north mark points up the screen when north is up and turns with the pl
     const tipEast = east.ops.find(o => o.op === 'moveTo').args;
     assert.ok(tipEast[0] < CX - RIM);
     assert.ok(Math.abs(tipEast[1] - CX) < 1e-6);
+    assert.equal(mark(east.ops), `M ${-100 * (RIM + 9)},0 L ${-100 * RIM},-495 L ${-100 * RIM},495`);
 });
 
 test('the own boat points along its rotation from screen up', () => {
@@ -365,6 +466,22 @@ test('the own boat points along its rotation from screen up', () => {
     const path = ctx.ops.slice(0, ownFill).reverse();
     const tip = path.find(o => o.op === 'moveTo').args;
     assert.ok(tip[0] > CX + 10 && Math.abs(tip[1] - CX) < 1e-6);
+});
+
+test('a boat mark is a closed triangle turned about its place', () => {
+    // Up the screen, and 36.87 degrees clockwise (sine 0.6, cosine 0.8).
+    const own = (ownRotRad) => outline(
+        marks(drawn(record({ flags: FLAG.ownPosition | FLAG.ownRotation, ownRotRad })))[0].path, CX, CX);
+
+    assert.equal(own(0), 'M 0,-1300 L 780,910 L -780,910 Z');
+    assert.equal(own(Math.asin(0.6)), 'M 780,-1040 L 78,1196 L -1170,260 Z');
+});
+
+test('without a heading the own boat and a target are dots', () => {
+    const [target, own] = marks(drawn(record({ rangeM: RIM, targets: [{ x: 50, y: 20 }] })));
+
+    assert.equal(outline(target.path, CX, CX), 'O 5000,-2000 r 450');
+    assert.equal(outline(own.path, CX, CX), 'O 0,0 r 650');
 });
 
 test('a target with a known heading is a boat pointing that way, and a tiny anchor circle stays visible', () => {
@@ -384,6 +501,7 @@ test('a target with a known heading is a boat pointing that way, and a tiny anch
 test('zero size or an empty record draws only what it can', () => {
     const none = recordingContext();
     drawPlot(none, stateWith(record(), 0, 300));
+    drawPlot(none, stateWith(record(), 300, 0));
     assert.equal(none.ops.length, 0);
 
     const empty = recordingContext();
@@ -403,6 +521,16 @@ test('without an own position only the frame is drawn', () => {
     assert.equal(arcs(ctx.ops).length, 2);
 });
 
+test('a drawing starts afresh after one that stopped midway', () => {
+    const ctx = recordingContext();
+    ctx.setLineDash([7, 5]);
+    ctx.globalAlpha = 0.25;
+    drawPlot(ctx, stateWith(record({ ringCount: 1 })));
+
+    assert.deepEqual(painted(ctx.ops), ['stroke ring 1', 'fill ink', 'fill own']);
+    assert.equal(paints(ctx.ops).at(-1).alpha, 1);
+});
+
 // --- what each field draws ---------------------------------------------------
 
 test('CPA bands ring the target: alarm in the danger colour, warning in the warn colour', () => {
@@ -418,7 +546,11 @@ test('CPA bands ring the target: alarm in the danger colour, warning in the warn
     const warn = ctx.ops.find(o => o.op === 'stroke' && o.stroke === 'warn');
     assert.equal(alarm.width, 3);
     assert.equal(warn.width, 2);
+    assert.ok(alarm.path[0][1] > warn.path[0][1], 'the alarm ring is round the alarm target');
     assert.ok(ctx.ops.some(o => o.op === 'fill' && o.fill === 'danger'));
+    // The ring lies round the mark; a target out of any band has none.
+    assert.deepEqual(alarm.path.map(([op, , , r]) => [op, r]), [['circle', 11]]);
+    assert.deepEqual(marks(drawn(record({ targets: [{ x: 100, y: 0 }] }))).map(o => o.op), ['fill', 'fill']);
 });
 
 test('tones pick the palette roles; a pinned target is hollow', () => {
@@ -463,13 +595,34 @@ test('a beacon is a crossed circle in the MOB colour, hollow when pinned', () =>
     assert.equal(ctx.ops.filter(o => o.op === 'stroke' && o.stroke === 'mob' && o.dash.length > 0).length, 0);
 });
 
+test('a MOB is a crossed circle at its place with a dashed line from the own boat', () => {
+    // After a beacon, whose slots come before the MOBs'. 1 px to the metre.
+    const [, beacon, , line, mob, cross] = marks(drawn(record({
+        rangeM: RIM, beacons: [{ x: -80, y: -90 }], mobs: [{ x: 50, y: 20 }],
+    })));
+
+    assert.equal(outline(beacon.path, CX, CX), 'O -8000,9000 r 900');
+    assert.equal(outline(line.path, CX, CX), 'M 0,0 L 5000,-2000');
+    assert.deepEqual([line.stroke, line.dash], ['mob', [7, 5]]);
+    assert.equal(outline(mob.path, CX, CX), 'O 5000,-2000 r 1100');
+    assert.equal(outline(cross.path, CX + 50, CX - 20), 'M -638,-638 L 638,638 M 638,-638 L -638,638');
+});
+
 test('the leg ends at the waypoint with its arrival ring, or on the rim when clipped', () => {
     const open = recordingContext();
     drawPlot(open, stateWith(record({ leg: { x: 0, y: 500, arrival: 100 } })));
     const waypoint = arcs(open.ops).filter(a => close(a[0], CX) && close(a[1], CX - 500 * RIM / 1000));
     assert.equal(waypoint.length, 2);
     assert.ok(close(waypoint[1][2], 100 * RIM / 1000));
-    assert.deepEqual(open.ops.find(o => o.op === 'stroke' && o.stroke === 'leg').dash, [7, 5]);
+    const [line, dot, arrival] = marks(open.ops);
+    assert.deepEqual([line.stroke, line.dash], ['leg', [7, 5]]);
+    assert.equal(outline(line.path, CX, CX), `M 0,0 L 0,${-50 * RIM}`);
+    assert.equal(dot.fill, 'leg');
+    assert.deepEqual([arrival.stroke, arrival.width, arrival.dash], ['leg', 1, [2, 4]]);
+
+    // An arrival circle no larger than the waypoint's dot is left out.
+    const small = marks(drawn(record({ rangeM: RIM, leg: { x: 0, y: 50, arrival: 4 } })));
+    assert.deepEqual(small.map(o => o.op), ['stroke', 'fill', 'fill']);
 
     const clipped = recordingContext();
     drawPlot(clipped, stateWith(record({ leg: { x: 0, y: 1000, clipped: true, arrival: 100 } })));
@@ -484,12 +637,39 @@ test('the anchor circle is dashed amber while incomplete and dimmed while raisin
     assert.deepEqual(ring.dash, []);
     assert.equal(ring.alpha, 1);
     assert.ok(arcs(armed.ops).some(a => close(a[2], 40 * RIM / 1000)));
+    // The anchor itself is a dot in the middle.
+    const [circle, dot] = marks(armed.ops);
+    assert.equal(dot.fill, 'anchor');
+    assert.deepEqual(dot.path[0].slice(1), [circle.path[0][1], circle.path[0][2], 3]);
 
     const pending = recordingContext();
     drawPlot(pending, stateWith(record({ anchor: { x: 0, y: 0, r: 40, incomplete: true, raising: true } })));
     const amber = pending.ops.find(o => o.op === 'stroke' && o.stroke === 'warn');
     assert.deepEqual(amber.dash, [7, 5]);
     assert.ok(amber.alpha < 1);
+});
+
+test('nothing is drawn of an anchor or a leg the record does not hold', () => {
+    assert.deepEqual(marks(drawn(record())).map(o => o.fill), ['own']);
+});
+
+test('a dashed outline leaves what is painted after it solid', () => {
+    const pinned = [{ x: 1000, y: 0, code: code({ tone: CODE.toneRadar, pinned: true }) }];
+    const incomplete = marks(drawn(record({ anchor: { x: 0, y: 0, r: 40, incomplete: true }, targets: pinned })));
+    assert.deepEqual(painted(incomplete), ['stroke warn 2 dashed', 'fill warn', 'stroke radar 2', 'fill own']);
+
+    const clipped = marks(drawn(record({ leg: { x: 0, y: 1000, clipped: true }, targets: pinned })));
+    assert.deepEqual(painted(clipped), ['stroke leg 2 dashed', 'stroke radar 2', 'fill own']);
+
+    const arrival = marks(drawn(record({ leg: { x: 0, y: 500, arrival: 100 }, targets: pinned })));
+    assert.deepEqual(painted(arrival),
+        ['stroke leg 2 dashed', 'fill leg', 'stroke leg 1 dashed', 'stroke radar 2', 'fill own']);
+
+    const lost = marks(drawn(record({ flags: FLAG.ownPosition | FLAG.fixLost, beacons: [{ x: 0, y: 1000, pinned: true }] })));
+    assert.deepEqual(painted(lost), ['stroke warn 2 dashed', 'stroke mob 2', 'stroke ink 2.5']);
+
+    const mob = marks(drawn(record({ mobs: [{ x: 0, y: 1000, pinned: true }] })));
+    assert.deepEqual(painted(mob), ['fill own', 'stroke mob 2 dashed', 'stroke mob 2', 'stroke ink 2.5']);
 });
 
 test('a stale fix outlines the own boat in the warning colour instead of filling it', () => {
@@ -539,22 +719,22 @@ test('targets paint lowest priority first, then the own boat, the beacons and th
 // --- state, palette ---------------------------------------------------------------
 
 test('a longer record draws all its targets, a shorter one after it none of the old', () => {
-    const drawn = (s) => {
+    const circles = (s) => {
         const ctx = recordingContext();
         drawPlot(ctx, s);
         return arcs(ctx.ops).length;
     };
     const targets = (n) => record({ targets: Array.from({ length: n }, (_, i) => ({ x: i, y: i })) });
     const s = stateWith(targets(0));
-    const none = drawn(s);
+    const none = circles(s);
     setPlotData(s, targets(1));
-    const perTarget = drawn(s) - none;
+    const perTarget = circles(s) - none;
     assert.ok(perTarget > 0);
 
     setPlotData(s, targets(300));
-    assert.equal(drawn(s), none + 300 * perTarget);
+    assert.equal(circles(s), none + 300 * perTarget);
     setPlotData(s, targets(2));
-    assert.equal(drawn(s), none + 2 * perTarget);
+    assert.equal(circles(s), none + 2 * perTarget);
 });
 
 test('readPalette takes each token and falls back for one the page lacks', () => {
@@ -616,11 +796,7 @@ function fakeBrowser({ dpr = 2, tokens = {} } = {}) {
     globalThis.window = {
         devicePixelRatio: dpr,
         matchMedia(q) {
-            const mq = {
-                query: q, listener: null, removed: false,
-                addEventListener(type, fn) { this.listener = fn; },
-                removeEventListener() { this.removed = true; },
-            };
+            const mq = Object.assign(new EventTarget(), { query: q });
             queries.push(mq);
             return mq;
         },
@@ -630,7 +806,7 @@ function fakeBrowser({ dpr = 2, tokens = {} } = {}) {
         querySelector: (sel) => (sel === '.alarm-banner-stack'
             ? { getBoundingClientRect: () => ({ ...banner }) }
             : null),
-        querySelectorAll: () => hud,
+        querySelectorAll: (sel) => byClass(hud)(sel),
     };
     globalThis.getComputedStyle = () => ({ getPropertyValue: (n) => style.tokens[n] ?? '' });
     globalThis.ResizeObserver = class {
@@ -675,6 +851,7 @@ test('attach draws on the canvas, places the legend, update redraws, detach lets
         assert.equal(attach(canvas, root, legend), true);
         assert.equal(canvas.width, 600);
         assert.equal(canvas.height, 400);
+        assert.deepEqual(ctx.transform, [2, 0, 0, 2, 0, 0]);
         assert.equal(ctx.ops[0].fill, '#000001');
         assert.deepEqual(b.resizeObservers[0].targets, [canvas, legend]);
         // 300 x 200 is wide: the legend sits beside the circle, under the band.
@@ -691,10 +868,10 @@ test('attach draws on the canvas, places the legend, update redraws, detach lets
         assert.equal(b.mutationObservers[0].disconnected, true);
         assert.equal(root.listeners.size, 0);
         assert.equal(canvas.listeners.size, 0);
-        assert.equal(b.queries[0].removed, true);
         ctx.ops.length = 0;
         update(record());
         b.mutationObservers[0].cb([]);
+        b.queries[0].dispatchEvent(new Event('change'));
         assert.equal(ctx.ops.length, 0);
 
         assert.equal(attach(fakeCanvas(null), fakeElement(), fakeElement()), false);
@@ -714,20 +891,25 @@ test('input landing on the fallback stops there, so no chart gesture runs undern
         const root = fakeElement();
         attach(canvas, root, fakeElement());
 
-        for (const type of SWALLOWED_EVENTS) {
-            assert.ok(root.listeners.has(type), type);
-            assert.equal(root.listeners.get(type).opts.passive, false, type);
+        const steering = [
+            'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchmove', 'touchend',
+            'mousemove', 'mouseup', 'click', 'dblclick', 'contextmenu', 'wheel',
+        ];
+        for (const type of steering) {
+            assert.equal(root.listeners.get(type)?.opts.passive, false, type);
             const e = root.dispatch(type);
-            assert.equal(e.stopped, true, type);
+            assert.deepEqual([e.stopped, e.prevented], [true, true], type);
         }
-        for (const type of ['touchstart', 'touchmove', 'contextmenu', 'wheel', 'dblclick']) {
-            assert.equal(root.dispatch(type).prevented, true, type);
-        }
+        // A press keeps its default: the focus leaves a text field.
+        const press = root.dispatch('mousedown');
+        assert.deepEqual([press.stopped, press.prevented], [true, false]);
+        // A scroll already under way cannot be cancelled any more.
+        const late = root.dispatch('touchmove', { cancelable: false });
+        assert.deepEqual([late.stopped, late.prevented], [true, false]);
         // pointerdown and keydown bubble on, untouched (the deadman alarm
         // counts them at the document).
         assert.ok(!root.listeners.has('pointerdown'));
         assert.ok(!root.listeners.has('keydown'));
-        assert.ok(SWALLOWED_EVENTS.includes('contextmenu') && SWALLOWED_EVENTS.includes('touchstart'));
         detach(canvas);
     } finally {
         b.restore();
@@ -852,6 +1034,7 @@ test('a taller alarm banner pushes the layout down', () => {
         const canvas = fakeCanvas(recordingContext(), { width: 400, height: 800, top: 0, bottom: 800 });
         const legend = fakeElement({ width: 200, height: 40, top: 0, bottom: 40 });
         attach(canvas, fakeElement({ width: 400, height: 800, top: 0, bottom: 800 }), legend);
+        assert.equal(legend.dataset.layout, 'top');
         assert.equal(legend.style.top, BANNER_RESERVE_PX + GAP_PX + 'px');
 
         // Two banners stacked (alarmBannerLayout.js updates the root style).
@@ -883,11 +1066,14 @@ test('a restored canvas context and a pixel-ratio change redraw, and the ratio w
         assert.equal(b.queries[0].query, '(resolution: 1dppx)');
         window.devicePixelRatio = 2;
         ctx.ops.length = 0;
-        b.queries[0].listener();
+        b.queries[0].dispatchEvent(new Event('change'));
         assert.ok(ctx.ops.length > 0, 'redrawn after the ratio changed');
         assert.equal(canvas.width, 600);
         assert.equal(b.queries.length, 2);
         assert.equal(b.queries[1].query, '(resolution: 2dppx)');
+        // Back on the first screen its spent query stays silent: one watch.
+        b.queries[0].dispatchEvent(new Event('change'));
+        assert.equal(b.queries.length, 2);
         detach(canvas);
     } finally {
         b.restore();
@@ -903,8 +1089,11 @@ test('a late detach of a replaced fallback leaves the new one attached', () => {
         const newCtx = recordingContext();
         const oldCanvas = fakeCanvas(oldCtx);
         const newCanvas = fakeCanvas(newCtx);
-        attach(oldCanvas, fakeElement(), fakeElement());
+        const oldRoot = fakeElement();
+        attach(oldCanvas, oldRoot, fakeElement());
         attach(newCanvas, fakeElement(), fakeElement());
+        assert.equal(oldRoot.listeners.size, 0, 'the old one is let go at once');
+        assert.equal(b.resizeObservers[0].disconnected, true);
 
         detach(oldCanvas);
         newCtx.ops.length = 0;

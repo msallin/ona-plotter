@@ -156,7 +156,7 @@ export function plotFrame(w, h, legendW, legendH, insets, out) {
     const aw = x1 - x0;
     const ah = y1 - y0;
     const sideRoom = aw - w * SIDE_LEGEND_FRACTION - 3 * GAP_PX;
-    const side = aw > ah && sideRoom >= ah;
+    const side = sideRoom >= ah;
     let areaX0, areaY0, legendX;
     const legendY = y0 + GAP_PX;
     if (side) {
@@ -170,10 +170,9 @@ export function plotFrame(w, h, legendW, legendH, insets, out) {
     }
     const areaW = x1 - areaX0;
     const areaH = y1 - areaY0;
-    const half = (areaW < areaH ? areaW : areaH) / 2 - RIM_MARGIN_PX;
     out[FRAME.cx] = areaX0 + areaW / 2;
     out[FRAME.cy] = areaY0 + areaH / 2;
-    out[FRAME.rim] = half > 1 ? half : 1;
+    out[FRAME.rim] = Math.max(1, Math.min(areaW, areaH) / 2 - RIM_MARGIN_PX);
     out[FRAME.legendX] = legendX;
     out[FRAME.legendY] = legendY;
     out[FRAME.side] = side ? 1 : 0;
@@ -192,7 +191,8 @@ const HUD_OBSTACLES = '.hud-stack, .chart-quick-bar';
  * (a tall corner stack the side, a wide one the top or bottom).
  */
 export function measureInsets(root, doc, all, banner) {
-    for (let i = 0; i < INSET.length; i++) { all[i] = 0; banner[i] = 0; }
+    all.fill(0);
+    banner.fill(0);
     const r = root.getBoundingClientRect();
     if (!(r.width > 0) || !(r.height > 0)) return;
     const stack = doc.querySelector('.alarm-banner-stack');
@@ -201,9 +201,9 @@ export function measureInsets(root, doc, all, banner) {
         const atTop = b.top - r.top < r.height / 2;
         const reach = b.height > 0 ? (atTop ? b.bottom - r.top : r.bottom - b.top) + GAP_PX : 0;
         const edge = atTop ? INSET.top : INSET.bottom;
-        banner[edge] = reach > BANNER_RESERVE_PX ? reach : BANNER_RESERVE_PX;
+        banner[edge] = Math.max(BANNER_RESERVE_PX, reach);
     }
-    for (let i = 0; i < INSET.length; i++) all[i] = banner[i];
+    all.set(banner);
     const box = [0, 0, 0, 0];
     for (const el of doc.querySelectorAll(HUD_OBSTACLES)) {
         if (!readHudBox(el, box)) continue;
@@ -219,18 +219,16 @@ export function measureInsets(root, doc, all, banner) {
         if (left / r.width < cost) { edge = INSET.left; cost = left / r.width; }
         if (right / r.width < cost) { edge = INSET.right; }
         const depth = edge === INSET.top ? top : edge === INSET.bottom ? bottom : edge === INSET.left ? left : right;
-        if (depth > all[edge]) all[edge] = depth;
+        all[edge] = Math.max(all[edge], depth);
     }
 }
 
-/** A fresh plot state with the fallback palette and room for a typical
- * record; its frame is the canvas centre until a layout runs. */
+/** A fresh plot state with the fallback palette, no record and no size. */
 export function createPlotState() {
     const palette = {};
     for (const role of Object.keys(PALETTE_TOKENS)) palette[role] = PALETTE_TOKENS[role][1];
     return {
-        data: new Float64Array(LAYOUT.headerLength + 64 * LAYOUT.targetStride + 8 * LAYOUT.mobStride),
-        length: 0,
+        data: new Float64Array(0),
         cssWidth: 0,
         cssHeight: 0,
         legendWidth: 0,
@@ -253,14 +251,9 @@ export function layoutPlot(state) {
     plotFrame(state.cssWidth, state.cssHeight, state.legendWidth, state.legendHeight, state.bannerInsets, state.frame);
 }
 
-/** Copies a packed record into the state, growing its buffer only when the
- * record outgrows it. */
+/** Takes over a packed record; one that cannot be read leaves the last. */
 export function setPlotData(state, packed) {
-    const n = packed.length;
-    if (n > state.data.length) state.data = new Float64Array(Math.max(n, state.data.length * 2));
-    const d = state.data;
-    for (let i = 0; i < n; i++) d[i] = packed[i];
-    state.length = n;
+    state.data = Float64Array.from(packed);
 }
 
 /** Re-reads the palette from computed CSS (night mode, theme flips). */
@@ -285,9 +278,9 @@ export function drawPlot(ctx, state) {
     ctx.setLineDash(SOLID);
     ctx.fillStyle = p.background;
     ctx.fillRect(0, 0, w, h);
-    if (state.length < LAYOUT.headerLength) return;
-
     const d = state.data;
+    if (d.length < LAYOUT.headerLength) return;
+
     const rim = state.frame[FRAME.rim];
     const rangeM = d[LAYOUT.rangeM];
     // Centre and radius in CSS px, and CSS px per metre.
@@ -347,7 +340,6 @@ function drawRings(ctx, p, d, { cx, cy, rim, scale }) {
     ctx.moveTo(cx + sx * (rim + NORTH_MARK_PX), cy - sy * (rim + NORTH_MARK_PX));
     ctx.lineTo(baseX + sy * half, baseY + sx * half);
     ctx.lineTo(baseX - sy * half, baseY - sx * half);
-    ctx.closePath();
     ctx.fill();
 }
 
@@ -552,10 +544,8 @@ function relayout() {
     legend.dataset.layout = frame[FRAME.side] === 1 ? 'side' : 'top';
     legend.style.left = frame[FRAME.legendX] + 'px';
     legend.style.top = frame[FRAME.legendY] + 'px';
-    const pw = Math.max(1, Math.round(rect.width * dpr));
-    const ph = Math.max(1, Math.round(rect.height * dpr));
-    if (canvas.width !== pw) canvas.width = pw;
-    if (canvas.height !== ph) canvas.height = ph;
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
     attached.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawPlot(attached.ctx, state);
 }
@@ -619,7 +609,7 @@ function onDprChange() {
  * context (the caller retries).
  */
 export function attach(canvas, root, legend) {
-    if (attached) detach(attached.canvas);
+    detach(attached?.canvas);
     const ctx = canvas.getContext('2d');
     if (!ctx) return false;
     const state = createPlotState();
@@ -631,7 +621,7 @@ export function attach(canvas, root, legend) {
     resize.observe(legend);
     // Theme and night mode are classes on <html>; the banner height is an
     // inline custom property there (alarmBannerLayout.js).
-    theme.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'style'] });
+    theme.observe(document.documentElement, { attributeFilter: ['class', 'style'] });
     // A 2D canvas can lose its backing store too (GPU reset, memory
     // pressure); the browser restores it blank.
     canvas.addEventListener('contextrestored', relayout);
