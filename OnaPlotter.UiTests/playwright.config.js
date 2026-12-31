@@ -39,7 +39,9 @@ export default defineConfig({
     testIgnore: ['**/node_modules/**', '**/screenshots.spec.js', '**/boot.spec.js'],
     timeout: 60_000,
     expect: { timeout: 10_000 },
-    fullyParallel: false, // one browser, one app - keep deterministic
+    // So `--shard` splits the tests and not the files, whose lengths differ by
+    // minutes. Tests that need their order say `mode: 'serial'`.
+    fullyParallel: true,
     // The `write` specs put one server back as they found it, each under the
     // other's feet if they ran side by side; and pages drawn on the CPU time out.
     workers: 1,

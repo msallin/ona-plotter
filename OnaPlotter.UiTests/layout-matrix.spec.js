@@ -19,9 +19,6 @@ import {
     atEachViewport, expectTouchTargets, expectWeather, layoutWired, mockCurrents, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork, weatherForecast,
 } from './helpers.js';
 
-// Each test has a page and a mocked server of its own.
-test.describe.configure({ mode: 'parallel' });
-
 // One app start per device: its viewports share the touch and the text size it
 // starts with (big on the helm's screen). The sidebar starts as a rail of icons
 // under 1024 px; the iPad is turned on its side with it opened, as it starts
