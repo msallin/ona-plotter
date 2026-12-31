@@ -212,6 +212,16 @@ async function discardEdit(page, kind = 'Route') {
     }
 }
 
+/**
+ * Waits for a dragging anchor's alarm card and for its banner, which comes up
+ * after the card and moves what lies under the topbar: a control tapped in that
+ * moment slips away from under the finger.
+ */
+async function expectAnchorDrag(page) {
+    await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toBeVisible();
+    await expect(page.locator('.alarm-banner-stack')).toContainText('ANCHOR DRAG');
+}
+
 /** Leaves editing before the first point, which needs no confirmation. */
 async function cancelEmptyEdit(page) {
     await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
@@ -315,7 +325,7 @@ test.describe('HUD while editing a route', () => {
         const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
         const anchorViewports = EDIT_VIEWPORTS.map(vp => ({ ...vp, name: `${vp.name}, anchor drag` }));
         await atEachViewport(page, anchorViewports, async () => {
-            await expect(card).toBeVisible();
+            await expectAnchorDrag(page);
             await startEdit(page);
             await expect(card).toBeVisible();
             const cardBox = await card.boundingBox();
@@ -348,7 +358,7 @@ test.describe('HUD while editing a route', () => {
         await expect(ap).toBeVisible();
 
         const check = async ({ withAnchor, ...vp }) => {
-            if (withAnchor) await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toBeVisible();
+            if (withAnchor) await expectAnchorDrag(page);
             await startEdit(page);
             // One waypoint so the list shows as well, placed on open
             // chart (no marker, card or control in the way).
@@ -362,16 +372,7 @@ test.describe('HUD while editing a route', () => {
             // Compact card: no nudge or mode-engage buttons to hit.
             await expect(ap.locator('.ap-btn, .ap-engage-btn')).toHaveCount(0);
             const stby = ap.locator('.ap-mode-btn', { hasText: 'Stby' });
-            await expect(stby).toBeVisible();
-            // Hit test at the button's centre, then a trial click,
-            // which fails when another element would receive the tap.
-            const hit = await stby.evaluate(btn => {
-                const r = btn.getBoundingClientRect();
-                const el = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-                return btn.contains(el) ? 'stby' : `${el?.tagName}.${el?.className}`;
-            });
-            expect(hit, 'element at the centre of Stby').toBe('stby');
-            await stby.click({ trial: true, timeout: 2000 });
+            await expectTappable(stby, 'autopilot Stby');
 
             // Portrait: the map centre and the lower middle, where a
             // helm plots the next waypoints, still hit the chart, never
@@ -719,11 +720,9 @@ test.describe('Planning on a portrait phone', () => {
             await page.waitForSelector('.hud-stack-bl .hud-card', { state: 'attached', timeout: 15000 });
             const anchor = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
             const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
-            await expect(anchor).toBeVisible();
             await expect(ap).toBeVisible();
-            // The drag alarm's banner takes the room that leaves the open
-            // list only its floor, and it comes up after the card.
-            await expect(page.locator('.alarm-banner-stack')).toContainText('ANCHOR DRAG');
+            // The banner takes the room that leaves the open list only its floor.
+            await expectAnchorDrag(page);
             await editStoredRoute(page);
 
             const header = page.locator('.route-edit-list-header');
@@ -1235,7 +1234,7 @@ test.describe('Anchor drag beside the autopilot card', () => {
         const depth = page.locator('.hud-stack-bl > .hud-card').first();
 
         const check = async (vp) => {
-            await expect(card).toBeVisible();
+            await expectAnchorDrag(page);
             await expect(ap).toBeVisible();
             if (vp.expandDepth) {
                 await depth.click();

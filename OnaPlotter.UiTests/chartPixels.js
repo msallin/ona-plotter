@@ -374,6 +374,29 @@ export async function loseAndRestoreContext(page) {
     await expect(fallback).toHaveAttribute('data-ona-relative-plot', 'hidden');
 }
 
+/**
+ * Watches what the page asks OpenFreeMap for, for a test that loses the GPU
+ * context: what was there must not be asked for again. Call it before the map
+ * opens.
+ */
+export function watchVectorTiles(page) {
+    const asked = [];
+    let came = 0;
+    const from = request => request.url().startsWith('https://tiles.openfreemap.org/');
+    page.on('request', (request) => { if (from(request)) asked.push(request.url()); });
+    page.on('requestfinished', (request) => { if (from(request) && request.url().endsWith('.pbf')) came++; });
+    return {
+        /** Waits until `count` tiles have come, not only been asked for: one
+         * still on its way is lost with the context, and rightly asked for
+         * again. Returns a function that tells what was asked for since. */
+        async allCame(count) {
+            await expect.poll(() => came, { timeout: 30_000, message: 'the tiles beside the view too' }).toBe(count);
+            const before = new Set(asked), { length } = asked;
+            return () => asked.slice(length).map(url => `${url} ${before.has(url) ? 'again' : 'for the first time'}`);
+        },
+    };
+}
+
 /** A 256 px PNG of one RGBA colour, to serve as a chart tile. */
 export const solidPng = ([r, g, b, a = 255]) => tilePng(() => [r, g, b, a]);
 

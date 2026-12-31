@@ -21,7 +21,7 @@ import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, centreOn, openChartWith, waitForMapReady } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
-import { MAP_ONLY, colorsAt, loseAndRestoreContext, mix, near, solidPng, startAt } from './chartPixels.js';
+import { MAP_ONLY, colorsAt, loseAndRestoreContext, mix, near, solidPng, startAt, watchVectorTiles } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
 import { PLACES, vectorTile } from './vectorTile.js';
 
@@ -183,19 +183,17 @@ test.describe('The vector base map', () => {
     for (const offline of [false, true]) {
         test(`comes back after a lost GPU context without a request, ${offline ? 'offline' : 'online'}`, async ({ page, context, pageErrors }) => {
             if (offline) pageErrors.allow(/internetdisconnected|ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|Load failed/i);
+            const tiles = watchVectorTiles(page);
             const served = await openVectorMap(page);
             await expectColors(page, BY_DAY);
-            await expect.poll(() => served.tiles.length, { timeout: 30_000, message: 'the tiles beside the view too' })
-                .toBe(VIEW_TILES);
-            // Every request: offline one gets no tile.
-            const asked = served.requests;
+            const askedSince = await tiles.allCame(VIEW_TILES);
             served.offline = offline;
             if (offline) await context.setOffline(true);
 
             await loseAndRestoreContext(page);
             await page.addStyleTag({ content: MAP_ONLY });
             await expectColors(page, BY_DAY);
-            expect(served.requests, 'nothing asked for again').toBe(asked);
+            expect(askedSince(), 'asked for after the loss').toEqual([]);
         });
     }
 
