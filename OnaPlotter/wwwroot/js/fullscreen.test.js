@@ -25,8 +25,8 @@ function element() {
 }
 
 /** A page on the given device; `ref` records what C# is told. */
-function page({ userAgent = 'Firefox', platform = 'Linux', maxTouchPoints = 0, displayMode = false,
-    fullscreenEnabled = true } = {}) {
+function page({ userAgent = 'Firefox', platform = 'Linux', maxTouchPoints = 0, displayMode = 'browser',
+    standalone, fullscreenEnabled = true } = {}) {
     const classes = new Set();
     const asked = [];
     const document = Object.assign(element(), {
@@ -44,7 +44,10 @@ function page({ userAgent = 'Firefox', platform = 'Linux', maxTouchPoints = 0, d
     });
     // node:test runs each file in a process of its own: nothing to restore.
     globalThis.document = document;
-    globalThis.window = { navigator: {}, matchMedia: () => ({ matches: displayMode }) };
+    globalThis.window = {
+        navigator: { standalone },
+        matchMedia: (query) => ({ matches: query.split(', ').includes(`(display-mode: ${displayMode})`) }),
+    };
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userAgent, platform, maxTouchPoints } });
     const told = [];
     const ref = { invokeMethodAsync: (method, state) => { told.push([method, state]); return Promise.resolve(); } };
@@ -103,15 +106,40 @@ test('on iOS the button toggles the full-bleed class and tells C# itself', () =>
     }
 });
 
+test('a Mac without a multi-touch screen and a touch laptop have the real full screen', () => {
+    for (const device of [{ platform: 'MacIntel', maxTouchPoints: 1 }, { platform: 'Win32', maxTouchPoints: 10 }]) {
+        const p = page(device);
+        const button = element();
+        attachTrigger(button);
+        button.click();
+        assert.deepEqual(p.asked, ['request']);
+        unsubscribe();
+    }
+});
+
+test('an app started from the home screen fills the screen and needs no button', () => {
+    for (const installed of [{ displayMode: 'fullscreen' }, { displayMode: 'standalone' }, { standalone: true }]) {
+        page({ userAgent: 'iPad', ...installed });
+        assert.equal(isSupported(), false);
+        assert.equal(getState(), true);
+    }
+});
+
 test('the button shows where a tap changes something', () => {
-    page({ displayMode: true });
-    assert.equal(isSupported(), false, 'an installed app fills the screen already');
-    page({ userAgent: 'iPad' });
+    page({ userAgent: 'iPad', fullscreenEnabled: false });
     assert.equal(isSupported(), true);
     page();
     assert.equal(isSupported(), true);
     page({ fullscreenEnabled: false });
     assert.equal(isSupported(), false);
+});
+
+test('the button works on iOS also while C# does not listen', () => {
+    const p = page({ userAgent: 'iPhone' });
+    const button = element();
+    attachTrigger(button);
+    button.click();
+    assert.ok(p.classes.has('ios-fullbleed'));
 });
 
 test('a C# side that is gone leaves no unhandled rejection', async () => {

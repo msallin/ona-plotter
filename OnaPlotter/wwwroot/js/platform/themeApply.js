@@ -57,7 +57,7 @@ export function observeSystemScheme(dotNetRef, method) {
 }
 
 export function unobserveSystemScheme() {
-    if (_schemeMql && _schemeListener) _schemeMql.removeEventListener('change', _schemeListener);
+    _schemeMql?.removeEventListener('change', _schemeListener);
     _schemeMql = null;
     _schemeListener = null;
 }

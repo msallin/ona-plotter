@@ -6,7 +6,6 @@
 
 let dotnetRef = null;
 let _attachedBtn = null;
-let _nativeHandler = null;
 
 function isIos() {
     // iPadOS 13+ fakes "MacIntel" in platform; multi-touch is the tell.
@@ -45,11 +44,8 @@ export function subscribe(ref) {
 
 export function unsubscribe() {
     document.removeEventListener('fullscreenchange', notify);
-    if (_attachedBtn && _nativeHandler) {
-        _attachedBtn.removeEventListener('click', _nativeHandler);
-    }
+    _attachedBtn?.removeEventListener('click', onClick);
     _attachedBtn = null;
-    _nativeHandler = null;
     dotnetRef = null;
 }
 
@@ -69,19 +65,18 @@ function toggle() {
     }
 }
 
+function onClick(e) {
+    e.preventDefault();
+    toggle();
+}
+
 // A native listener, not Blazor's @onclick: requestFullscreen needs the
 // call to be synchronous with the user's gesture.
 export function attachTrigger(btn) {
-    if (!btn || btn === _attachedBtn) return;
-    if (_attachedBtn && _nativeHandler) {
-        _attachedBtn.removeEventListener('click', _nativeHandler);
-    }
+    if (!btn) return;
+    _attachedBtn?.removeEventListener('click', onClick);
     _attachedBtn = btn;
-    _nativeHandler = (e) => {
-        e.preventDefault();
-        toggle();
-    };
-    btn.addEventListener('click', _nativeHandler);
+    btn.addEventListener('click', onClick);
 }
 
 // Whether tapping the button changes anything: not once installed, and on

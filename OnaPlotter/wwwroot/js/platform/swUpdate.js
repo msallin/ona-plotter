@@ -38,7 +38,7 @@ let detach = nothing;
  * false when the page has no service worker (unsupported, or not
  * registered yet).
  */
-export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, container = globalThis.navigator?.serviceWorker) {
+export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, container = navigator.serviceWorker) {
     if (!container) return false;
     const reg = await container.getRegistration();
     if (!reg) return false;
@@ -47,13 +47,14 @@ export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, conta
     lastFailure = null;
     failures = 0;
     pollsToRetry = 0;
-    seenBuilds.clear();
     let notified = false;
-    let watching = true;
+    // Ends every listener below at once (detach).
+    const listening = new AbortController();
+    const { signal } = listening;
     // C# may have disposed its reference by the time a callback fires;
     // a rejected call is dropped rather than left unhandled.
     const call = (method, ...args) => {
-        if (watching) dotNetRef.invokeMethodAsync(method, ...args)?.catch?.(() => {});
+        dotNetRef.invokeMethodAsync(method, ...args).catch(() => {});
     };
     // A worker waiting while another controls this page is an update. On
     // a first install nothing controls the page and nothing waits.
@@ -62,19 +63,14 @@ export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, conta
         notified = true;
         call(readyMethod);
     };
-    const watched = new Set();
     // An installing worker ends as 'installed' or, when its install failed
     // or the browser ended it, as 'redundant'.
     const onStateChange = ({ target: worker }) => {
-        worker.removeEventListener('statechange', onStateChange);
-        watched.delete(worker);
         if (worker.state === 'installed') notifyIfWaiting();
         else pollsToRetry = Math.min(2 ** failures++, MAX_RETRY_POLLS);
     };
     const watchInstalling = (worker) => {
-        if (!worker) return;
-        watched.add(worker);
-        worker.addEventListener('statechange', onStateChange);
+        worker?.addEventListener('statechange', onStateChange, { once: true, signal });
     };
     const onMessage = (event) => {
         if (event.data?.type !== 'INSTALL_FAILED') return;
@@ -82,16 +78,12 @@ export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, conta
         call(failedMethod, lastFailure);
     };
     const onUpdateFound = () => watchInstalling(reg.installing);
-    container.addEventListener('message', onMessage);
-    reg.addEventListener('updatefound', onUpdateFound);
+    container.addEventListener('message', onMessage, { signal });
+    reg.addEventListener('updatefound', onUpdateFound, { signal });
     watchInstalling(reg.installing);
     detach = () => {
-        watching = false;
-        container.removeEventListener('message', onMessage);
-        reg.removeEventListener('updatefound', onUpdateFound);
-        for (const worker of watched) worker.removeEventListener('statechange', onStateChange);
+        listening.abort();
         notifyIfWaiting = nothing;
-        detach = nothing;
     };
     notifyIfWaiting();
     return true;
@@ -131,25 +123,23 @@ export async function poll(newBuild) {
  * space, instead of evicting it as "best effort" data. Resolves to
  * 'persistent', 'best-effort' (the browser said no) or 'unsupported'.
  */
-export async function requestPersistentStorage(storage = globalThis.navigator?.storage) {
-    if (!storage?.persist) return 'unsupported';
+export async function requestPersistentStorage(storage = navigator.storage) {
     try {
-        if (await storage.persisted?.()) return 'persistent';
-        return (await storage.persist()) ? 'persistent' : 'best-effort';
-    } catch {
+        return (await storage.persisted() || await storage.persist()) ? 'persistent' : 'best-effort';
+    } catch {   // the API is missing (plain http), or refused
         return 'unsupported';
     }
 }
 
 /** Whether a worker answers this page's requests. It stays so until the page
  *  is loaded again: the worker never claims an open page. */
-export function isControlled(container = globalThis.navigator?.serviceWorker) {
+export function isControlled(container = navigator.serviceWorker) {
     return Boolean(container?.controller);
 }
 
 /** Has the worker delete the stored chart tiles. Returns false when no worker
  *  controls the page. */
-export function clearTiles(container = globalThis.navigator?.serviceWorker) {
+export function clearTiles(container = navigator.serviceWorker) {
     if (!isControlled(container)) return false;
     container.controller.postMessage({ type: 'CLEAR_TILES' });
     return true;
@@ -160,7 +150,7 @@ export function clearTiles(container = globalThis.navigator?.serviceWorker) {
  * taken over. Only the page that asked reloads; other open windows keep
  * running their build. Returns false when no build is waiting.
  */
-export function applyUpdate(container = globalThis.navigator?.serviceWorker, reload = () => location.reload()) {
+export function applyUpdate(container = navigator.serviceWorker, reload = () => location.reload()) {
     const waiting = registration?.waiting;
     if (!container || !waiting) return false;
     container.addEventListener('controllerchange', () => reload(), { once: true });

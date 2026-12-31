@@ -19,8 +19,9 @@ test('a download keeps its file until the browser has had time to ask and take i
     const attached = new Set();
     const clicked = [];
     withGlobal(t, 'document', {
-        createElement: () => ({
-            click() { clicked.push({ href: this.href, name: this.download, attached: attached.has(this) }); },
+        createElement: (tag) => ({
+            tag,
+            click() { clicked.push({ tag: this.tag, href: this.href, name: this.download, attached: attached.has(this) }); },
             remove() { attached.delete(this); },
         }),
         body: { appendChild: (el) => attached.add(el) },
@@ -28,9 +29,11 @@ test('a download keeps its file until the browser has had time to ask and take i
 
     triggerFileDownload('track.gpx', '<gpx/>');
 
-    assert.deepEqual(clicked, [{ href: 'blob:1', name: 'track.gpx', attached: true }]);
+    assert.deepEqual(clicked, [{ tag: 'a', href: 'blob:1', name: 'track.gpx', attached: true }]);
     assert.equal(attached.size, 0);
     assert.equal(await files.get('blob:1').text(), '<gpx/>');
+    // A type the browser can show would open in place of the app.
+    assert.equal(files.get('blob:1').type, 'application/octet-stream');
     t.mock.timers.tick(59_999);
     assert.equal(files.size, 1);
     t.mock.timers.tick(1);
@@ -39,25 +42,30 @@ test('a download keeps its file until the browser has had time to ask and take i
 
 /** A page whose share sheet, clipboard and copy command behave as given;
  * what reached each is in `got`. */
-function sharing(t, { share, writeText, execCommand = () => false }) {
-    const got = { shared: [], written: [], copied: [], focused: 0, inDocument: new Set() };
+function sharing(t, { share, writeText, execCommand = () => false, focused = true }) {
+    const got = { shared: [], written: [], copied: [], copiedFrom: [], focused: [], inDocument: new Set() };
     const navigator = {};
     if (share) navigator.share = async (data) => { await share(); got.shared.push(data); };
     if (writeText) navigator.clipboard = { writeText: async (text) => { await writeText(); got.written.push(text); } };
     withGlobal(t, 'navigator', navigator);
     let box;
     withGlobal(t, 'document', {
-        activeElement: { focus: () => got.focused++ },
-        createElement: () => (box = {
+        activeElement: focused ? { focus: (options) => got.focused.push(options) } : null,
+        createElement: (tag) => (box = {
+            tag,
             style: {},
-            select() {},
-            setSelectionRange(from, to) { this.selection = [from, to]; },
+            select() { this.selection = [0, 0]; },
+            // Without the focus select() gave it, there is no selection to set.
+            setSelectionRange(from, to) { if (this.selection) this.selection = [from, to]; },
             remove() { got.inDocument.delete(this); },
         }),
         body: { appendChild: (el) => got.inDocument.add(el) },
         execCommand: (command) => {
-            const done = execCommand(command);
-            if (done) got.copied.push(box.value.slice(...box.selection));
+            const done = execCommand();
+            if (done && command === 'copy' && got.inDocument.has(box)) {
+                got.copied.push(box.value.slice(...box.selection));
+                got.copiedFrom.push({ tag: box.tag, readOnly: box.readOnly, ...box.style });
+            }
             return done;
         },
     });
@@ -99,13 +107,17 @@ test('without a clipboard, or one that refuses, a selection is copied and the fo
         assert.equal(await shareOrCopy('Pin', '47.6, -3.5'), 'copied');
         assert.deepEqual(got.copied, ['47.6, -3.5']);
         assert.equal(got.inDocument.size, 0);
-        assert.equal(got.focused, 1);
+        assert.deepEqual(got.focused, [{ preventScroll: true }]);
+        // Unseen, and without a keyboard, a scroll or iOS's zoom to small text.
+        assert.deepEqual(got.copiedFrom, [{
+            tag: 'textarea', readOnly: true, position: 'fixed', top: '0', left: '0', opacity: '0', fontSize: '16px',
+        }]);
     }
 });
 
 test('where nothing works the helm is told so', async (t) => {
     for (const execCommand of [() => false, fails('SecurityError')]) {
-        const got = sharing(t, { execCommand });
+        const got = sharing(t, { execCommand, focused: false });
 
         assert.equal(await shareOrCopy('Pin', 'text'), 'unavailable');
         assert.equal(got.inDocument.size, 0);

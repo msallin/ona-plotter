@@ -28,28 +28,23 @@ export function triggerFileDownload(filename, content) {
  *   'unavailable'  - neither worked
  */
 export async function shareOrCopy(title, text) {
-    // Web Share first. AbortError = the helm cancelled the sheet
-    // (still a valid outcome - they saw the sheet, decided not to
-    // send). Other errors = the API barfed; fall through to clipboard.
-    if (typeof navigator.share === 'function') {
-        try {
-            await navigator.share({ title, text });
-            return 'shared';
-        } catch (err) {
-            if (err && err.name === 'AbortError') return 'cancelled';
-            // Anything else (NotAllowedError on insecure context,
-            // DataError on bad payload, etc.) - try clipboard.
-        }
+    // A browser without one of these APIs throws a TypeError, which counts
+    // as a refusal: the next way is tried.
+    try {
+        await navigator.share({ title, text });
+        return 'shared';
+    } catch (err) {
+        // The helm saw the sheet and decided not to send.
+        if (err.name === 'AbortError') return 'cancelled';
     }
     // The Clipboard API needs a secure context (https or localhost) and on
-    // some browsers a tap; where it is missing or refuses, copy a selection.
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        try {
-            await navigator.clipboard.writeText(text);
-            return 'copied';
-        } catch { /* fall through */ }
+    // some browsers a tap.
+    try {
+        await navigator.clipboard.writeText(text);
+        return 'copied';
+    } catch {
+        return copyBySelection(text);
     }
-    return copyBySelection(text) ? 'copied' : 'unavailable';
 }
 
 // A server on plain http, as on many boats, gets neither Web Share nor the
@@ -68,11 +63,11 @@ function copyBySelection(text) {
     box.select();
     box.setSelectionRange(0, text.length);   // select() alone is not enough on iOS
     try {
-        return document.execCommand('copy');
+        return document.execCommand('copy') ? 'copied' : 'unavailable';
     } catch {
-        return false;
+        return 'unavailable';
     } finally {
         box.remove();
-        focused?.focus?.({ preventScroll: true });
+        focused?.focus({ preventScroll: true });
     }
 }
