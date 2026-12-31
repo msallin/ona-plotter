@@ -36,7 +36,8 @@ namespace OnaPlotter.Services.Map;
 /// (<see cref="SignalkChart.IsRenderable"/>). A saved chart the server doesn't
 /// list (server not up yet, provider unmounted, chart deleted) stays
 /// saved and is drawn once a later list carries it; a drawn chart that a
-/// later list drops is taken off the map (its saved choice stays), so no
+/// later list drops is taken off the map (its saved choice stays; the
+/// list of <see cref="ChartCatalog"/> drops none while the page is open), so no
 /// layer is ever drawn without its Layers row and chip. Ids are never
 /// pruned against a list: a charts plugin still scanning its MBTiles
 /// looks the same as a deleted chart. Switching a chart on gives it a

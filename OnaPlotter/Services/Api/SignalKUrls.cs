@@ -30,7 +30,11 @@ public static class SignalKUrls
     public static string UnitPreset(string name) =>
         "/signalk/v1/unitpreferences/presets/" + Uri.EscapeDataString(name);
 
-    public const string ChartsPath = "/signalk/v1/api/resources/charts";
+    /// <summary>The charts of every chart plugin on the server.</summary>
+    public const string ChartsPath = "/signalk/v2/api/resources/charts";
+    /// <summary>The charts of one chart plugin, the first to claim the path:
+    /// for a server or a plugin without <see cref="ChartsPath"/>.</summary>
+    public const string ChartsV1Path = "/signalk/v1/api/resources/charts";
     public const string RoutesPath = "/signalk/v2/api/resources/routes";
     public const string WaypointsPath = "/signalk/v2/api/resources/waypoints";
     public const string NotesPath = "/signalk/v2/api/resources/notes";

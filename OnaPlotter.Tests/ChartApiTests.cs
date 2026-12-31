@@ -326,6 +326,55 @@ public class ChartApiTests
         await Assert.That(skCharts[0].GetTileUrl()).IsEqualTo("https://a/{z}/{x}/{y}");
     }
 
+    private const string OldList = """{ "old": { "tilemapUrl": "/signalk/chart-tiles/old/{z}/{x}/{y}" } }""";
+
+    [Test]
+    public async Task GetAllAsync_Lists_The_Charts_Of_Every_Plugin_From_V2()
+    {
+        // As @signalk/charts-plugin and signalk-charts-provider-simple send them;
+        // those after "enc" are in v2 only.
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(request =>
+            request.RequestUri!.AbsolutePath == SignalKUrls.ChartsPath ? """
+            {
+                "noaa": { "type": "tilelayer", "format": "png", "url": "/signalk/chart-tiles/noaa/{z}/{x}/{y}", "layers": [] },
+                "enc": { "type": "S-57", "format": "pbf", "url": "/signalk/v1/api/resources/charts/enc/{z}/{x}/{y}", "layers": ["DEPARE"] },
+                "kept": { "type": "tilelayer", "format": "png", "url": "/signalk/v1/api/resources/charts/kept/{z}/{x}/{y}", "layers": [], "tileSize": 512 },
+                "online": { "type": "tilelayer", "format": "png", "url": "https://tiles.example/{z}/{y}/{x}", "layers": [] },
+                "radar": { "type": "WMS", "format": "png", "url": "https://radar.example/ows", "layers": ["rain"] },
+                "style": { "type": "mapstyleJSON", "format": "pbf", "url": "https://maps.example/style.json", "layers": [] },
+                "cells": { "type": "S-101", "format": "iso8211", "url": "/signalk/v1/api/resources/charts/cells/cells", "layers": [] }
+            }
+            """ : OldList));
+
+        var charts = SkOnly(await api.GetAllAsync());
+
+        await Assert.That(charts.Select(c => (c.Identifier, c.IsRenderable))).IsEquivalentTo(
+            [("noaa", true), ("enc", true), ("kept", true), ("online", true), ("radar", false), ("style", false), ("cells", false)],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(charts[1].IsS57).IsTrue();
+        await Assert.That(charts[1].GetTileUrl())
+            .IsEqualTo(ApiTestHelpers.TestBase + "/signalk/v1/api/resources/charts/enc/{z}/{x}/{y}");
+    }
+
+    [Test]
+    // Nothing there: an old server or plugin.
+    [Arguments(HttpStatusCode.NotFound, "", true)]
+    [Arguments(HttpStatusCode.OK, "{}", true)]
+    [Arguments(HttpStatusCode.OK, "null", true)]
+    // No answer to go by: the v1 list may lack charts the helm has on.
+    [Arguments(HttpStatusCode.InternalServerError, "", false)]
+    [Arguments(HttpStatusCode.Unauthorized, "", false)]
+    [Arguments(HttpStatusCode.OK, "<html>", false)]
+    public async Task GetAllAsync_Asks_V1_Only_When_V2_Has_No_Charts(HttpStatusCode status, string body, bool asksV1)
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.MockClient(request =>
+            request.RequestUri!.AbsolutePath == SignalKUrls.ChartsPath
+                ? new HttpResponseMessage(status) { Content = new StringContent(body) }
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(OldList) }));
+
+        await Assert.That(SkOnly(await api.GetAllAsync()).Any(c => c.Identifier == "old")).IsEqualTo(asksV1);
+    }
+
     [Test]
     public async Task The_Vector_Base_Map_Is_Always_Listed_With_The_Address_Known()
     {

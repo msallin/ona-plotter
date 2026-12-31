@@ -94,16 +94,6 @@ public class ChartListMergeTests
         await Assert.That(held).IsSameReferenceAs(current);
     }
 
-    [Test]
-    public async Task Apply_Different_Server_Charts_Replace_The_List()
-    {
-        var fetched = WithServer("sk-c");
-
-        var held = ChartListMerge.Apply(WithServer("sk-a"), fetched);
-
-        await Assert.That(held).IsSameReferenceAs(fetched);
-    }
-
     /// <summary>A fully populated server chart, so every field has a
     /// value a change can be told from.</summary>
     private static SignalkChart FullChart() => new()
@@ -202,5 +192,15 @@ public class ChartListMergeTests
         var held = ChartListMerge.Apply(WithServer("sk-a", "sk-b"), fetched);
 
         await Assert.That(held).IsSameReferenceAs(fetched);
+    }
+
+    [Test]
+    public async Task Apply_Keeps_A_Server_Chart_The_Answer_Lacks()
+    {
+        // One of two chart plugins still scans its files.
+        var held = ChartListMerge.Apply(WithServer("sk-a", "sk-b"), WithServer("sk-b", "sk-c"));
+
+        await Assert.That(held.Select(c => c.Identifier)).IsEquivalentTo(
+            WithServer("sk-b", "sk-c", "sk-a").Select(c => c.Identifier), TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 }

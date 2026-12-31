@@ -5,11 +5,10 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Pure rules for the chart list <see cref="ChartCatalog"/> holds.
-/// <c>ChartApi</c> answers every failed or early fetch (server down,
-/// charts plugin still scanning its MBTiles) with the built-in OSM and
-/// OpenSeaMap and the vector base map only, so a
-/// built-ins-only answer says nothing about the server's charts and must
-/// never take them off the page.
+/// <c>ChartApi</c> answers a failed fetch with the built-ins only, and an
+/// early one with the charts of the plugins that are ready: one that still
+/// scans its files is missing without a word. So no answer says that a chart
+/// is gone, and none takes one off the page.
 /// </summary>
 public static class ChartListMerge
 {
@@ -23,8 +22,8 @@ public static class ChartListMerge
 
     /// <summary>
     /// The list to hold once a fetch answered <paramref name="fetched"/>.
-    /// A built-ins-only answer never takes the server's charts away: they
-    /// stay, after the answer's built-ins. Returns <paramref name="current"/>
+    /// A server chart the answer lacks stays, after the answer's; one deleted
+    /// on the server goes with the next page load. Returns <paramref name="current"/>
     /// itself when nothing changes: the same charts in the same order (every
     /// field equal, see <see cref="SameChart"/>). Otherwise a changed name,
     /// tile URL, zoom range or bounds is never dropped.
@@ -32,8 +31,9 @@ public static class ChartListMerge
     public static IReadOnlyList<SignalkChart> Apply(
         IReadOnlyList<SignalkChart> current, IReadOnlyList<SignalkChart> fetched)
     {
-        if (!HoldsServerCharts(fetched) && HoldsServerCharts(current))
-            fetched = [.. fetched, .. current.Where(c => !BuiltInCharts.IsBuiltIn(c.Identifier))];
+        var answered = new HashSet<string>(fetched.Select(c => c.Identifier), StringComparer.Ordinal);
+        List<SignalkChart> kept = [.. current.Where(c => !BuiltInCharts.IsBuiltIn(c.Identifier) && !answered.Contains(c.Identifier))];
+        if (kept.Count > 0) fetched = [.. fetched, .. kept];
         return current.SequenceEqual(fetched, Same) ? current : fetched;
     }
 

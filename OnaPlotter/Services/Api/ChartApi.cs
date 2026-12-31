@@ -6,9 +6,8 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
-/// <summary>HTTP client for the signalk-charts-plugin REST surface
-/// (<c>/signalk/v1/api/vessels/self/resources/charts</c> + the
-/// plugin's per-chart metadata endpoint). Surfaces the helm-visible
+/// <summary>HTTP client for the server's chart list
+/// (<see cref="SignalKUrls.ChartsPath"/>). Surfaces the helm-visible
 /// chart catalogue (id, name, format, zoom range, tile URL) so the
 /// Settings -&gt; Charts page can list / toggle / order them. Read-only;
 /// chart installs happen via the SK admin UI, not here.</summary>
@@ -51,9 +50,11 @@ public sealed class ChartApi : IChartApi
     /// </summary>
     public async Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
     {
-        var url = _baseUrl.Combine(SignalKUrls.ChartsPath);
-        var result = await ResourceHttp.GetJsonAsync(
-            _http, url, _logger, SignalkJsonContext.Default.DictionaryStringJsonElement, ct);
+        var result = await GetListAsync(SignalKUrls.ChartsPath, ct);
+        // Only where the server says that it has no charts there. After a
+        // timeout or an error the shorter v1 list could take charts off the page.
+        if (result.StatusCode == 404 || result is { Success: true, Value: null or { Count: 0 } })
+            result = await GetListAsync(SignalKUrls.ChartsV1Path, ct);
 
         // Built-ins go first: charts switched on together are drawn in this
         // order from the lowest up, and a basemap belongs under the others.
@@ -92,6 +93,10 @@ public sealed class ChartApi : IChartApi
         }
         return charts;
     }
+
+    private Task<ApiResult<Dictionary<string, JsonElement>>> GetListAsync(string path, CancellationToken ct) =>
+        ResourceHttp.GetJsonAsync(
+            _http, _baseUrl.Combine(path), _logger, SignalkJsonContext.Default.DictionaryStringJsonElement, ct);
 
     // One chart that cannot be read must not hide the others.
     private SignalkChart? Read(string key, JsonElement entry)
