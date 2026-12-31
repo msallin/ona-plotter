@@ -245,6 +245,7 @@ public class MobServiceFaultTests
         boat.Connect();
         await Assert.That(boat.ServerMobs.Select(m => m.Message)).IsEquivalentTo(["B"]);
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["B"]);
+        await Assert.That(boat.RanOffThread).IsFalse();
     }
 
     // ---- Raise ------------------------------------------------------
@@ -283,6 +284,25 @@ public class MobServiceFaultTests
         await Up(boat);
         await Assert.That(boat.SentCount("POST")).IsEqualTo(sent);
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+    }
+
+    [Test]
+    public async Task Mob_Cleared_Elsewhere_And_Raised_Again_As_Nothing_Told_Is_Up_For_The_Whole_Boat()
+    {
+        using var boat = Online();
+        boat.HoldRequests = true;
+        boat.Service.Raise("A", Lat, Lon);
+        boat.Drop(_ => MobBoat.Outcome.AnswerLost);
+        boat.ClearElsewhere(boat.ServerMobs.Single().Tail);
+        boat.HoldRequests = false;
+        boat.FailingVerbs.UnionWith(["LIST", "STATE"]);
+        boat.Connect();
+        await Assert.That(boat.WasRaisedAfterClear("A")).IsTrue();
+        boat.LoseStream();
+
+        boat.Settle();
+        await Up(boat, "A");
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
     }
 
     [Test]
@@ -386,25 +406,38 @@ public class MobServiceFaultTests
         await Assert.That(boat.SentCount("DELETE")).IsEqualTo(1);
     }
 
+    /// <param name="status">What the server answers, null when the requests
+    /// throw.</param>
     [Test]
-    public async Task Raise_And_Cancel_Go_On_After_An_Unexpected_Error()
+    [Arguments(null)]
+    [Arguments(401)]
+    [Arguments(503)]
+    public async Task Raise_And_Cancel_Go_On_After_Requests_That_Failed(int? status)
     {
         using var boat = Online();
-        boat.RequestsThrow = true;
+        boat.FailureStatus = status;
+        void Fail(bool on)
+        {
+            boat.RequestsThrow = on && status is null;
+            if (on && status is not null) boat.FailingVerbs.UnionWith(["POST", "LIST", "STATE", "DELETE", "PIN", "GETPIN", "UNPIN"]);
+            else boat.FailingVerbs.Clear();
+        }
+
+        Fail(true);
         boat.Service.Raise("A", Lat, Lon);
         boat.Clock.Advance(Minute);
         await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
         // At the usual pace.
         await Assert.That(boat.SentCount("POST")).IsBetween(2, 10);
-        boat.RequestsThrow = false;
+        Fail(false);
         boat.Clock.Advance(Minute);
         await Up(boat, "A");
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
 
-        boat.RequestsThrow = true;
+        Fail(true);
         boat.Service.ClearAll();
         boat.Clock.Advance(Minute);
-        boat.RequestsThrow = false;
+        Fail(false);
         boat.Clock.Advance(Minute);
         await Up(boat);
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
@@ -562,7 +595,8 @@ public class MobServiceFaultTests
         boat.Service.ClearAll();
         for (int i = 0; i < 3; i++)
         {
-            boat.RepeatStream();
+            boat.Drop();
+            boat.Connect();
             boat.DeliverStream();
             boat.Clock.Advance(Minute);
             await Assert.That(boat.ShownMobs).IsEmpty();
@@ -666,9 +700,12 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Delete_Queued_While_The_Pin_Deactivate_Waits_To_Retry_Is_Sent()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Delete_Queued_While_The_Pin_Deactivate_Waits_To_Retry_Is_Sent(bool mobEndpointOnly)
     {
-        using var boat = Online();
+        using var boat = new MobBoat { MobEndpointOnly = mobEndpointOnly };
+        boat.Connect();
         boat.HoldRequests = true;
         var id = boat.Service.Raise("A", Lat, Lon);
         boat.InFlight.Single(r => r.Verb == "PIN").Complete(MobBoat.Outcome.Ok);
@@ -808,6 +845,24 @@ public class MobServiceFaultTests
         boat.Settle();
         await Up(boat, "A");
         await Assert.That(boat.ServerAlarmCount).IsEqualTo(1);
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsTrue();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Mob_That_Is_Over_Does_Not_Come_Back_After_A_Reload_Without_A_Link(bool cancelledHere)
+    {
+        using var boat = Online();
+        var tail = boat.RaiseElsewhere("B");
+        boat.DeliverStream();
+        if (cancelledHere) boat.Service.ClearAll();
+        else boat.ClearElsewhere(tail);
+        boat.DeliverStream();
+        boat.Drop();
+
+        boat.Reload();
+        await Assert.That(boat.ShownMobs).IsEmpty();
     }
 
     [Test]
