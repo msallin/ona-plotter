@@ -95,7 +95,7 @@ public sealed class AlarmManager : IAlarmManager
         {
             if (_activeAlarmsCache is not null) return _activeAlarmsCache;
             var sorted = SortedEntries();
-            var result = new List<AlarmInfo>(Math.Min(sorted.Length, MaxActiveAlarms + MaxSilentCpaWarnings));
+            var result = new List<AlarmInfo>(sorted.Length);
             int counted = 0, silent = 0;
             for (int i = 0; i < sorted.Length; i++)
             {
@@ -500,12 +500,11 @@ public sealed class AlarmManager : IAlarmManager
             sounding = a;
             break;
         }
-        bool changed =
-            (_lastSounding is null) != (sounding is null)
-            || (_lastSounding is not null && sounding is not null && (
-                _lastSounding.RuleId != sounding.RuleId
-                || _lastSounding.TargetKey != sounding.TargetKey
-                || _lastSounding.Severity != sounding.Severity));
+        // No alarm on either side has no rule, target or severity, so one that
+        // came or went differs too.
+        bool changed = _lastSounding?.RuleId != sounding?.RuleId
+            || _lastSounding?.TargetKey != sounding?.TargetKey
+            || _lastSounding?.Severity != sounding?.Severity;
 
         if (changed)
         {
