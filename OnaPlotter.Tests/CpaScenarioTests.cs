@@ -480,6 +480,8 @@ public class CpaScenarioTests
         {
             r.At(t);
             await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm).Because($"t={t}s");
+            if (t == 0) await Assert.That(r.Alarm(b)!.Message).Contains("T -1′");
+            if (t == 72) await Assert.That(r.Alarm(b)!.Message).StartsWith("HEADON: CPA 0.01nm passing");
         }
         r.At(92);
         await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
@@ -625,17 +627,6 @@ public class CpaScenarioTests
     }
 
     // --- banner text ---------------------------------------------------------------
-
-    [Test]
-    public async Task HeldPastTheClosestApproach_BannerSaysPassing()
-    {
-        var r = new Rig();
-        var b = r.Boat("HEADON", 12 * Kn * 60, 20, 180, 6);
-        r.At(0);
-        await Assert.That(r.Alarm(b)!.Message).Contains("T -1′");
-        for (int t = 10; t <= 70; t += 10) r.At(t);
-        await Assert.That(r.Alarm(b)!.Message).StartsWith("HEADON: CPA 0.01nm passing");
-    }
 
     // --- local judgement off ---------------------------------------------------------
 

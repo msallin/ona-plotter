@@ -97,6 +97,8 @@ internal sealed class MobBoat : IDisposable
 
     /// <summary>Requests that have not been answered.</summary>
     public List<Request> InFlight { get; } = [];
+    /// <summary>What the raises said of their MOB.</summary>
+    public List<NotificationPayload> Raised { get; } = [];
     /// <summary>What the server's list holds that is no MOB of this
     /// boat's.</summary>
     public Dictionary<string, ServerNotificationEnvelope> OtherListed { get; } = [];
@@ -114,6 +116,8 @@ internal sealed class MobBoat : IDisposable
     public string? FailureText { get; set; } = "network";
     /// <summary>Requests throw instead of failing.</summary>
     public bool RequestsThrow { get; set; }
+    /// <summary>Verbs whose requests throw.</summary>
+    public HashSet<string> ThrowingVerbs { get; } = [];
     /// <summary>The server takes raises but answers 501 to a clear, as with
     /// <c>manageNotifications</c> off.</summary>
     public bool ClearsNothing { get; init; }
@@ -407,7 +411,7 @@ internal sealed class MobBoat : IDisposable
     {
         RanOffThread |= Environment.CurrentManagedThreadId != _thread;
         Sent.Add($"{verb} {id}");
-        if (RequestsThrow)
+        if (RequestsThrow || ThrowingVerbs.Contains(verb))
         {
             if (verb == "STATE") _unread.Add(id);
             throw new InvalidOperationException("request");
@@ -482,6 +486,7 @@ internal sealed class MobBoat : IDisposable
                 ? Task.FromResult(ApiResult<string>.Fail("Cannot POST", 404))
                 : boat.Send("POST", body.Message, () =>
                 {
+                    boat.Raised.Add(body);
                     var id = boat.NextId();
                     boat.ServerRaise(body.Message, id, path["mob.".Length..], Api, boat.Clock.GetUtcNow(), body.Position);
                     return ApiResult<string>.Ok(id);

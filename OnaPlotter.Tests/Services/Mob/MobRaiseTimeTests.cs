@@ -101,6 +101,17 @@ public class MobRaiseTimeTests
     }
 
     [Test]
+    public async Task A_Stamp_Exactly_The_Tolerance_Ahead_Of_A_Clock_Set_Back_Is_Believed()
+    {
+        var (raise, clock, _) = NewResolver();
+        raise.Resolve(Mob("wp", null));
+        clock.AdjustTime(new DateTimeOffset(Now.AddMinutes(-2)));
+        var stamp = Now.AddMinutes(-2) + MobRaiseTime.FutureTolerance;
+
+        await Assert.That(raise.Resolve(Mob("wp", stamp))).IsEqualTo(stamp);
+    }
+
+    [Test]
     public async Task FutureStamp_ComingWithinTheTolerance_DoesNotRestartTheCounter()
     {
         // A pin stamped 5 minutes ahead: 4.5 minutes later the stamp is
@@ -153,6 +164,9 @@ public class MobRaiseTimeTests
         // The same stamp again (an ack, a silence) asks for nothing.
         RaiseNotification(store, "srv-1", Now.AddMinutes(-30));
         await Assert.That(changed.Count).IsEqualTo(1);
+        // Nor does an older stamp of something that is no MOB.
+        store.Apply("notifications.navigation.anchor", "alarm", "Dragging", createdAt: Now.AddHours(-2));
+        await Assert.That(raise.Resolve(mob)).IsEqualTo(Now.AddMinutes(-30));
     }
 
     [Test]

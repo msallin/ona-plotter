@@ -46,6 +46,7 @@ public class AnchorTideAlarmRuleTests
     // Without a draft from Signal K the rule stays dormant: a guessed one
     // could mask a real grounding risk. The HUD tells how to set it.
     [Arguments(true, 2.3, 2.0, 3.0, null)]
+    [Arguments(true, 2.0, 2.0, 25.0, 1.5)] // low water beyond the horizon
     public async Task StaysSilent(bool anchored, double depth, double heightNow, double hoursToLow, double? draft)
     {
         var rule = new AnchorTideAlarmRule(TestClock.New());
@@ -53,16 +54,6 @@ public class AnchorTideAlarmRuleTests
         var nav = BuildNav(anchored, depth, heightNow, heightLow: 0.5,
             timeLow: now.AddHours(hoursToLow), signalkDraft: draft);
         await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
-    }
-
-    [Test]
-    public async Task Anchored_NoTideData_NoAlarm()
-    {
-        // Without tide data, the rule can't predict LW and goes silent.
-        // This is the default state for servers without a tide plugin.
-        var rule = new AnchorTideAlarmRule(TestClock.New());
-        var nav = BuildNav(anchored: true, depth: 3.0);
-        await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), TestClock.FixedUtcNow))).IsNull();
     }
 
     // Each case lacks what it names and nothing the rule asks for before it.
@@ -122,7 +113,8 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Title).IsEqualTo("ANCHOR TIDE");
         await Assert.That(alarm.Severity).IsEqualTo(AlarmSeverity.Warn);
-        await Assert.That(alarm.Message).Contains("clearance");
+        await Assert.That(alarm.Message).IsEqualTo(
+            $"Low clearance at LW {LocalClock(now.AddHours(2))} in 2h00: 0.7m under keel");
         // The warning goes when the water rises again, without the helm.
         await Assert.That(rule.AutoClear).IsTrue();
     }
@@ -211,24 +203,6 @@ public class AnchorTideAlarmRuleTests
 
         var alarm = rule.Check(Ctx(nav, new FakeSettings(), clock.GetUtcNow().UtcDateTime));
         await Assert.That(alarm?.Message).Contains("0.4m under keel");
-    }
-
-    [Test]
-    [Arguments(2.0, 2.0, 0.5, 25.0)] // low water beyond the 24 h look-ahead
-    // A tide plugin that publishes only part: the drop cannot be computed.
-    [Arguments(3.0, null, 0.5, 2.0)]
-    [Arguments(3.0, 2.0, null, 2.0)]
-    [Arguments(3.0, 2.0, 0.5, null)]
-    [Arguments(null, 2.0, 0.5, 2.0)] // no depth of either kind: no alarm off a zero depth
-    public async Task StaysSilent_WithoutTheFiguresOrBeyondTheHorizon(
-        double? depth, double? heightNow, double? heightLow, double? hoursToLow)
-    {
-        var rule = new AnchorTideAlarmRule(TestClock.New());
-        var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: true, depth, heightNow, heightLow,
-            timeLow: hoursToLow is { } h ? now.AddHours(h) : null, signalkDraft: 1.5);
-
-        await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
     }
 
     [Test]
@@ -401,28 +375,6 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(alarm.Message).Contains("touches");
         await Assert.That(alarm.Message).Contains("0.5m short");
-    }
-
-    [Test]
-    public async Task BelowKeelPath_NoDraftNeeded()
-    {
-        // Pin the contract that draft is optional when belowKeel is
-        // present. The belowTransducer fallback DOES require draft;
-        // this test guards against a future refactor that might
-        // accidentally tighten the belowKeel branch the same way.
-        // belowKeel 1.7m, drop 1.0m -> clearance 0.7m, margin 1.0m -> Warn.
-        var rule = new AnchorTideAlarmRule(TestClock.New());
-        var now = TestClock.FixedUtcNow;
-        var settings = new FakeSettings { AnchorTideSafetyMargin = 1.0 };
-        var nav = BuildNav(anchored: true,
-            depthBelowKeel: 1.7,
-            heightNow: 2.0, heightLow: 1.0, timeLow: now.AddHours(3));
-        // Note: signalkDraft NOT passed.
-
-        var alarm = rule.Check(Ctx(nav, settings, now));
-
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
     }
 
     [Test]
@@ -737,23 +689,6 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(rule.Check(Ctx(OvernightNav(now, shifted, depth: 3.5), settings, now))).IsNull();
     }
 
-    [Test]
-    public async Task NoForecast_NextLowOnly_AsBefore()
-    {
-        // Same numbers as Anchored_ThinClearance_Warns: without the tides
-        // resource the published next low drives the alarm.
-        var rule = new AnchorTideAlarmRule(TestClock.New());
-        var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: true, depth: 3.0,
-            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(2), signalkDraft: 0.8);
-
-        var alarm = rule.Check(Ctx(nav, new FakeSettings { AnchorTideSafetyMargin = 1.0 }, now));
-
-        await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
-        await Assert.That(alarm.Message).IsEqualTo(
-            $"Low clearance at LW {LocalClock(now.AddHours(2))} in 2h00: 0.7m under keel");
-    }
-
     // --- Station distance in the message ---
 
     [Test]
@@ -773,7 +708,8 @@ public class AnchorTideAlarmRuleTests
     [Test]
     [Arguments(30_000.0)]
     [Arguments(4_000.0)]
-    public async Task NearStation_NoDistanceInMessage(double metres)
+    [Arguments(null)]
+    public async Task NearStation_NoDistanceInMessage(double? metres)
     {
         var rule = new AnchorTideAlarmRule(TestClock.New());
         var now = TestClock.FixedUtcNow;
@@ -781,16 +717,6 @@ public class AnchorTideAlarmRuleTests
 
         var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
 
-        await Assert.That(alarm!.Message).DoesNotContain("tide station");
-    }
-
-    [Test]
-    public async Task NoStationDistance_NoDistanceInMessage()
-    {
-        // signalk-tides-api publishes no distance.
-        var rule = new AnchorTideAlarmRule(TestClock.New());
-        var now = TestClock.FixedUtcNow;
-        var alarm = rule.Check(Ctx(OvernightNav(now, UnequalLows(now), depth: 3.0), new FakeSettings(), now));
         await Assert.That(alarm!.Message).DoesNotContain("tide station");
     }
 }

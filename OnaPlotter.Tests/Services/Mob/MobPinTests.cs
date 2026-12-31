@@ -259,4 +259,124 @@ public class MobPinTests
         await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
         await Assert.That(boat.SentCount("DELETE")).IsEqualTo(0);
     }
+
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
+    private static void Wait(MobBoat boat)
+    {
+        for (int i = 0; i < 3; i++) boat.Clock.Advance(Minute);
+    }
+
+    [Test]
+    [Arguments("PIN", "MOB chart pin queued (offline): server 500")]
+    [Arguments("REPIN", "MOB cross-plotter correlation failed")]
+    public async Task Helm_Is_Told_Once_That_A_Write_Of_The_Pin_Does_Not_Get_Through(string verb, string told)
+    {
+        using var boat = new MobBoat { MobEndpointOnly = true };
+        boat.Connect();
+        boat.FailingVerbs.Add(verb);
+        boat.FailureText = "server 500";
+        boat.Service.Raise("A", Lat, Lon);
+        Wait(boat);
+
+        await Assert.That(boat.SentCount(verb)).IsGreaterThan(2);
+        await Assert.That(boat.Toasts.Warnings.Single()).StartsWith(told);
+        await Assert.That(boat.ShownMobs).IsEquivalentTo(["A"]);
+    }
+
+    [Test]
+    public async Task Pin_Named_By_The_Server_Id_Keeps_That_Name_After_A_Reload_Without_A_Link()
+    {
+        using var boat = new MobBoat { MobEndpointOnly = true };
+        boat.Connect();
+        boat.Service.Raise("A", Lat, Lon);
+        var serverId = boat.ServerMobs.Single().Tail;
+        boat.Drop();
+        boat.Reload();
+
+        await Assert.That(boat.Chart.Waypoints.Single().MobAlarmId).IsEqualTo(serverId);
+        boat.Settle();
+        await Assert.That(boat.SentCount("REPIN")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Pin_Of_A_Cancelled_Mob_Does_Not_Come_Back_After_A_Reload_Without_A_Link()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        boat.Service.Raise("A", Lat, Lon);
+        boat.Service.ClearAll();
+        boat.Drop();
+        boat.Reload();
+
+        await Assert.That(boat.Chart.Waypoints.Where(w => w.IsMobActive)).IsEmpty();
+    }
+
+    [Test]
+    public async Task Second_Cancel_Of_A_Pin_Goes_Out_At_Once_And_Outlives_A_Reload()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        boat.Chart.Load([PinOfTheBeacon("first")]);
+        boat.FailingVerbs.Add("UNPIN");
+        boat.RaiseFromPlugin("A");
+        boat.DeliverStream();
+        boat.Service.ClearAll();
+        for (int i = 0; i < 5; i++) boat.Clock.Advance(Minute);
+        boat.Chart.Load([PinOfTheBeacon("second")]);
+        boat.RaiseFromPlugin("B");
+        boat.DeliverStream();
+        var sent = boat.SentCount("UNPIN");
+
+        boat.Service.ClearAll();
+        await Assert.That(boat.SentCount("UNPIN")).IsGreaterThan(sent);
+
+        boat.Reload();
+        boat.Settle();
+        await Assert.That(boat.ServerPins.Single().Name).IsEqualTo("second");
+    }
+
+    [Test]
+    public async Task Pin_Raised_And_Cancelled_Without_A_Link_Is_The_Servers_Once_Set_Inactive_There()
+    {
+        using var boat = new MobBoat();
+        boat.Service.Raise("A", Lat, Lon);
+        boat.Service.ClearAll();
+
+        boat.Settle();
+
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.Chart.Unconfirmed).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Pin_Of_A_Mob_Ended_Elsewhere_Is_Set_Inactive_When_It_Cannot_Be_Read(bool throws)
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        var id = boat.Service.Raise("A", Lat, Lon);
+        (throws ? boat.ThrowingVerbs : boat.FailingVerbs).Add("GETPIN");
+        boat.Store.Clear(MobPath.Of(id));
+
+        await Assert.That(boat.ServerPins.Single().IsMobActive).IsFalse();
+        await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Closed_Page_Writes_No_More_Pins()
+    {
+        using var boat = new MobBoat();
+        boat.Connect();
+        boat.Service.Raise("A", Lat, Lon);
+        boat.FailingVerbs.Add("UNPIN");
+        boat.Service.ClearAll();
+        boat.Service.Dispose();
+        var sent = boat.SentCount("UNPIN");
+
+        Wait(boat);
+
+        await Assert.That(boat.SentCount("UNPIN")).IsEqualTo(sent);
+    }
 }

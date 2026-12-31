@@ -112,7 +112,7 @@ internal static class RadarTargetIds
         if (!context.StartsWith(AisStore.RadarContextPrefix, StringComparison.Ordinal)) return null;
         var rest = context.AsSpan(AisStore.RadarContextPrefix.Length);
         int dot = rest.IndexOf('.');
-        if (dot <= 0 || rest[(dot + 1)..].IndexOf('.') >= 0) return null;
+        if (dot <= 0) return null;
         var radar = rest[..dot];
         var number = rest[(dot + 1)..];
         if (!IsNumber(number)) return null;

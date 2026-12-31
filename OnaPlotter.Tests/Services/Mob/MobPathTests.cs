@@ -47,6 +47,52 @@ public class MobPathTests
         await Assert.That(MobPath.ServerPathOf(path)).IsEqualTo("notifications.mob.beacon");
     }
 
+    // One MOB, as the server tells of it, or another: what of the message,
+    // the date, the id and the source differs.
+    [Test]
+    [Arguments("m", 1, "a", "s", "m", 1, "a", "t", true)]
+    [Arguments("m", 1, "a", "s", "m", 1, "b", "s", false)]
+    [Arguments("m", 1, "a", "s", "m", 1, null, "s", true)]
+    [Arguments("m", 1, "a", "s", "m", 1, null, "t", false)]
+    [Arguments("m", 1, null, "s", "m", 1, "a", "t", false)]
+    [Arguments("m", 1, null, null, "m", 1, null, "t", true)]
+    [Arguments("m", 1, null, "s", "m", 1, null, null, true)]
+    [Arguments("m", 1, "a", "s", "n", 1, "a", "s", false)]
+    [Arguments("m", 1, "a", "s", "m", 2, "a", "s", false)]
+    public async Task Alarms_Are_The_Same_By_Text_Date_And_Id_Or_Source(string message, int day, string? id, string? source,
+        string otherMessage, int otherDay, string? otherId, string? otherSource, bool same)
+    {
+        MobAlarm one = new(id, message, new DateTime(2026, 5, day, 0, 0, 0, DateTimeKind.Utc), source);
+        MobAlarm other = new(otherId, otherMessage, new DateTime(2026, 5, otherDay, 0, 0, 0, DateTimeKind.Utc), otherSource);
+
+        await Assert.That(one.Is(other)).IsEqualTo(same);
+        await Assert.That(other.Is(one)).IsEqualTo(same);
+    }
+
+    [Test]
+    public async Task A_Newer_Clear_Of_A_Mob_Keeps_What_Only_The_Earlier_One_Knew()
+    {
+        var landUntil = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        var earlier = new PendingAlarmClear("beacon", "id", landUntil);
+
+        await Assert.That(new PendingAlarmClear("beacon", null, Message: "B").Over(earlier))
+            .IsEqualTo(new PendingAlarmClear("beacon", "id", landUntil, "B"));
+        await Assert.That(new PendingAlarmClear("other", null).Over(earlier)).IsEqualTo(new PendingAlarmClear("other", null));
+    }
+
+    // A record an earlier version saved: the name was the alarm id, unless
+    // a raise from here was still on its way.
+    [Test]
+    [Arguments(false, "70a8be31-0be7-4879-acbf-ad0c3e293b6d")]
+    [Arguments(true, null)]
+    public async Task An_Old_Records_Name_Is_Its_Alarm_Id_Unless_The_Raise_May_Still_Land(bool mayLand, string? alarmId)
+    {
+        var old = new PendingClear("70a8be31-0be7-4879-acbf-ad0c3e293b6d", true, null, false, null, null, null, null, null,
+            LandUntil: mayLand ? new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc) : null);
+
+        await Assert.That(old.AlarmClear!.AlarmId).IsEqualTo(alarmId);
+    }
+
     [Test]
     [Arguments("notifications.mob.beacon", null, "source", "notifications.mob.beacon|source")]
     [Arguments("notifications.mob.beacon", null, null, "notifications.mob.beacon")]

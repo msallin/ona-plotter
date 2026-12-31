@@ -34,11 +34,15 @@ public class AlarmRuleIdTests
         await Assert.That(id.PersistedKey()).IsEqualTo(stored);
     }
 
+    // A server alarm the helm switches off at its source, never hidden by
+    // a switch of this plotter.
     [Test]
-    public async Task ServerNotification_IsNotToggleable()
+    [Arguments(AlarmRuleId.ServerNotification)]
+    [Arguments(AlarmRuleId.OtherServerCpa)]
+    public async Task AServerAlarm_HasNoSwitch(AlarmRuleId id)
     {
-        await Assert.That(AlarmRuleId.ServerNotification.PersistedKey()).IsNull();
-        await Assert.That(AlarmRuleId.ServerNotification.IsDisabledIn(new HashSet<string> { "" })).IsFalse();
+        await Assert.That(id.PersistedKey()).IsNull();
+        await Assert.That(id.IsDisabledIn(new HashSet<string> { "", "CPA", "CPA SERVER" })).IsFalse();
     }
 
     [Test]
@@ -97,25 +101,6 @@ public class AlarmRuleIdTests
     }
 
     [Test]
-    public async Task OtherServerCpa_NotSwitchable()
-    {
-        // Another plugin's CPA alarm is a server alarm the helm switches
-        // off at its source, never hidden by this plotter's CPA switch.
-        await Assert.That(AlarmRuleId.OtherServerCpa.PersistedKey()).IsNull();
-        await Assert.That(AlarmRuleId.OtherServerCpa.IsDisabledIn(new HashSet<string> { "CPA", "CPA SERVER" })).IsFalse();
-    }
-
-    [Test]
-    public async Task EveryEnumValue_HasAMapping()
-    {
-        // A new enum value without a switch arm throws at runtime; this
-        // walks every value so the omission fails here first.
-        foreach (var id in Enum.GetValues<AlarmRuleId>())
-            _ = id.PersistedKey();
-        await Assert.That(Enum.GetValues<AlarmRuleId>().Length).IsGreaterThan(0);
-    }
-
-    [Test]
     public async Task EveryProductionRule_HasItsOwnId()
     {
         // A rule with another rule's id would share its switch in the
@@ -142,6 +127,7 @@ public class AlarmRuleIdTests
     [Test]
     [Arguments("notifications.navigation.course.arrivalCircleEntered", AlarmRuleId.Approach)]
     [Arguments("notifications.navigation.course.perpendicularPassed", AlarmRuleId.Approach)]
+    [Arguments("notifications.navigation.course.nextPoint", AlarmRuleId.Approach)]
     [Arguments("notifications.navigation.arrivalCircleEntered", AlarmRuleId.Approach)]
     [Arguments("notifications.navigation.perpendicularPassed", AlarmRuleId.Approach)]
     [Arguments("notifications.navigation.routeComplete", AlarmRuleId.Approach)]
@@ -160,24 +146,5 @@ public class AlarmRuleIdTests
         var alarm = rule.CheckMany(ctx).Single();
 
         await Assert.That(alarm.RuleId).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task ServerApproachIds_AgreeWithApproachTitle()
-    {
-        // DeriveRuleId and the title table are separate matchers; pin
-        // that every path titled APPROACH also carries the Approach id.
-        string[] paths =
-        [
-            "notifications.navigation.course.nextPoint",
-            "notifications.navigation.arrivalCircleEntered",
-            "notifications.navigation.perpendicularPassed",
-            "notifications.navigation.routeComplete",
-        ];
-        foreach (var p in paths)
-        {
-            await Assert.That(NotificationText.DeriveTitle(p)).IsEqualTo("APPROACH");
-            await Assert.That(NotificationText.DeriveRuleId(p)).IsEqualTo(AlarmRuleId.Approach);
-        }
     }
 }

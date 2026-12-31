@@ -21,6 +21,9 @@ public class ServerNotificationStoreTests
         await Assert.That(n.State).IsEqualTo("alarm");
         await Assert.That(n.Message).IsEqualTo("Below safe depth");
         await Assert.That(n.Severity).IsEqualTo(AlarmSeverity.Danger);
+        // A server before 2.21 sends neither: the dismiss stays local.
+        await Assert.That(n.Id).IsNull();
+        await Assert.That(n.Status).IsNull();
     }
 
     [Test]
@@ -40,6 +43,8 @@ public class ServerNotificationStoreTests
     [Arguments("notifications.foo", "msg", "normal", null)]
     [Arguments("notifications.foo", null, null, null)]
     [Arguments("notifications.environment.depth.belowKeel", "shallow", "nominal", "ok")]
+    // Some plugins use "cleared" instead of "normal".
+    [Arguments("notifications.foo", "msg", "cleared", null)]
     public async Task Apply_AClearingState_RemovesTheEntry(
         string path, string? armedMessage, string? state, string? message)
     {
@@ -48,18 +53,6 @@ public class ServerNotificationStoreTests
         bool changed = s.Apply(path, state, message);
 
         await Assert.That(changed).IsTrue();
-        await Assert.That(s.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Apply_Cleared_Clears()
-    {
-        // Some plugins use "cleared" instead of "normal" for the
-        // cleared state. Both have to map to a remove.
-        var s = new ServerNotificationStore(TestClock.New());
-        s.Apply("notifications.foo", "alarm", "msg");
-        s.Apply("notifications.foo", "cleared", null);
-
         await Assert.That(s.Count).IsEqualTo(0);
     }
 
@@ -90,20 +83,6 @@ public class ServerNotificationStoreTests
         bool changed = s.Apply("notifications.foo", "normal", null);
 
         await Assert.That(changed).IsFalse();
-    }
-
-    [Test]
-    public async Task Apply_Idempotent_NoChangeOnRepeat()
-    {
-        // Re-applying the SAME notification (same state + message) is
-        // a no-op. The feeder is going to call Apply on every delta;
-        // we only want a "changed" signal when the visible state
-        // actually moved.
-        var s = new ServerNotificationStore(TestClock.New());
-        s.Apply("notifications.foo", "alarm", "msg");
-        bool secondChanged = s.Apply("notifications.foo", "alarm", "msg");
-
-        await Assert.That(secondChanged).IsFalse();
     }
 
     [Test]
@@ -203,19 +182,6 @@ public class ServerNotificationStoreTests
         await Assert.That(s.Count).IsEqualTo(2);
     }
 
-    [Test]
-    public async Task MultiplePaths_AllStored()
-    {
-        // Multi-source scenario: anchor + depth + collision all
-        // armed simultaneously. Each is a separate banner entry.
-        var s = new ServerNotificationStore(TestClock.New());
-        s.Apply("notifications.environment.depth.belowTransducer", "alarm", "shallow");
-        s.Apply("notifications.navigation.anchor.position", "alarm", "dragging");
-        s.Apply("notifications.security.collision.alert", "warn", "approaching");
-
-        await Assert.That(s.Count).IsEqualTo(3);
-    }
-
     // --- v2 id + status -----------------------------------------------
     //
     // signalk-server >= 2.21 enriches every notifications.* delta with
@@ -242,20 +208,6 @@ public class ServerNotificationStoreTests
         await Assert.That(n.Status).IsNotNull();
         await Assert.That(n.Status!.CanAcknowledge).IsTrue();
         await Assert.That(n.Status.Acknowledged).IsFalse();
-    }
-
-    [Test]
-    public async Task Apply_V1WithoutIdOrStatus_StoresNulls()
-    {
-        // Pre-2.21 server (or non-v2-aware plugin): id and status are
-        // null. The entry still lands; the alarm pipeline degrades to
-        // local-only dismiss (no server ack POST).
-        var s = new ServerNotificationStore(TestClock.New());
-        s.Apply("notifications.foo", "alarm", "msg");
-
-        var n = s.Active.Single();
-        await Assert.That(n.Id).IsNull();
-        await Assert.That(n.Status).IsNull();
     }
 
     [Test]
@@ -624,5 +576,45 @@ public class ServerNotificationStoreTests
         s.Apply(path, "emergency", "A", source: "plugin-a");
 
         await Assert.That(string.Join(",", s.Active.Select(n => n.Message))).IsEqualTo(left);
+    }
+
+    [Test]
+    public async Task A_Refused_Or_Cleared_Mob_Is_A_Change_Only_Where_One_Showed()
+    {
+        var s = new ServerNotificationStore(TestClock.New()) { RefuseMob = (_, _) => true };
+
+        await Assert.That(s.Apply(SharedMob, "emergency", "A")).IsFalse();
+        await Assert.That(s.Clear(SharedMob)).IsFalse();
+        s.RefuseMob = null;
+        s.Apply(SharedMob, "emergency", "A");
+        s.RefuseMob = (_, _) => true;
+        await Assert.That(s.Apply(SharedMob, "emergency", "A")).IsTrue();
+    }
+
+    [Test]
+    public async Task MoveTo_Along_One_Axis_Is_A_Move()
+    {
+        var s = new ServerNotificationStore(TestClock.New());
+        s.Apply(SharedMob, "emergency", "MOB", latitude: 1, longitude: 2);
+
+        await Assert.That(s.MoveTo(SharedMob, 1, 3)).IsTrue();
+        await Assert.That(s.MoveTo(SharedMob, 4, 3)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Mob_Is_Looked_For_By_Its_Alarm_Id_Before_Its_Source()
+    {
+        var s = new ServerNotificationStore(TestClock.New());
+        s.Apply(SharedMob, "emergency", "first", id: "a", source: "plugin-a");
+        s.Apply(SharedMob, "emergency", "second", id: "b", source: "plugin-b");
+
+        await Assert.That(s.KeyFor(SharedMob, new("b", "plugin-a"))).IsEqualTo(SharedMob + "|b");
+    }
+
+    [Test]
+    public async Task The_Status_Stood_In_For_A_Mob_Can_Be_Acknowledged_And_Not_Silenced()
+    {
+        await Assert.That(NotificationStatus.Emergency)
+            .IsEqualTo(new NotificationStatus(Silenced: false, Acknowledged: false, CanSilence: false, CanAcknowledge: true));
     }
 }

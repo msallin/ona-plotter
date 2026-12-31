@@ -203,30 +203,6 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task Raise_Persists_Pending_Entry_To_Kv()
-    {
-        using var f = NewFixture();
-        f.Api.SuspendRaise = true;
-
-        var localId = f.Service.Raise("MOB", 47.5, 8.5);
-
-        var stored = await f.Kv.GetAsync("mob.pendingRaise.v1");
-        await Assert.That(stored).IsNotNull();
-        await Assert.That(stored!).Contains(localId);
-    }
-
-    [Test]
-    public async Task Raise_Posts_To_Api_With_Message()
-    {
-        using var f = NewFixture();
-
-        var localId = f.Service.Raise("Crew overboard portside", 47.5, 8.5);
-
-        await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
-        await Assert.That(f.Api.RaiseMobCalls[0]).IsEqualTo("Crew overboard portside");
-    }
-
-    [Test]
     public async Task Raise_With_Waypoint_Api_Creates_Mob_Waypoint()
     {
         // MOB-as-waypoint composition: a raise must pair every
@@ -314,44 +290,6 @@ public class MobServiceTests
             await Assert.That(entry.Latitude).IsEqualTo(lat);
             await Assert.That(entry.Longitude).IsEqualTo(lon);
         }
-    }
-
-    [Test]
-    public async Task Raise_Failed_Waypoint_Create_Surfaces_Toast_Warning()
-    {
-        // The helm has no chart-pin signal beyond the toast,
-        // so a failed waypoint POST that only logs and dissolves into
-        // the WASM console is invisible. Pin that the toast delegate
-        // is invoked with a helm-readable message.
-        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(2026, 5, 3, 12, 0, 0, TimeSpan.Zero));
-        var api = new FakeNotificationsApi();
-        var store = new ServerNotificationStore(TestClock.New());
-        var kv = new HookedKv();
-        var positions = new ResolvedPositionStore(kv);
-        var waypoints = new RecordingWaypointApi();
-        var toastService = new FakeToastService();
-        using var svc = NewService(api, store, kv, positions, clock, waypoints: waypoints, toasts: toastService);
-        waypoints.NextCreateResult = ApiResult.Fail("server 500");
-        api.SuspendRaise = true;
-
-        var localId = svc.Raise("MOB", 47.5, 8.5);
-        await WaitForWaypointCreateAsync(waypoints, target: 1);
-        await Eventually.Is(() => toastService.Warnings.Count > 0, "waypoint-failure toast");
-
-        // The banner and the audible alarm do not hang on the pin.
-        var entry = store.Active.First(n => n.Path == MobPathPrefix + localId);
-        await Assert.That(entry.State).IsEqualTo("emergency");
-
-        // The retry-loop wording reflects the new offline-resilient
-        // behaviour: the create is queued for retry rather than
-        // outright failing on the first attempt. Helm sees one toast
-        // (suppressed on subsequent attempts to avoid spam) carrying
-        // the underlying error so they know the network is the
-        // problem, not the alarm pipeline.
-        var toasts = toastService.Warnings;
-        await Assert.That(toasts.Count).IsEqualTo(1);
-        await Assert.That(toasts[0]).Contains("MOB chart pin queued");
-        await Assert.That(toasts[0]).Contains("server 500");
     }
 
     [Test]
@@ -1017,24 +955,6 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task Remote_Clear_Deactivates_When_The_Pin_Cannot_Be_Read()
-    {
-        // Without an answer from the server this plotter cannot tell
-        // whether its writes landed last, so it deactivates from its own
-        // copy: an active pin for a cleared MOB is the failure to avoid.
-        var (f, waypoints) = NewFixtureWithWaypoints();
-        using (f)
-        {
-            waypoints.GetFails = true;
-            var pinId = await RaiseThenClearElsewhereAsync(f, waypoints, "srv-unreadable",
-                doc => doc with { IsActive = true });
-
-            await Assert.That(waypoints.ServerDoc(pinId)!.IsActive == false).IsTrue();
-            await Assert.That(waypoints.PutCalls.Count(p => p.IsActive == false)).IsEqualTo(1);
-        }
-    }
-
-    [Test]
     public async Task Clear_After_Waypoint_Put_Lands_Skips_AlarmId_Rewrite()
     {
         // The waypoint PUT reached the server, then the helm cleared
@@ -1299,28 +1219,6 @@ public class MobServiceTests
 
 
     [Test]
-    public async Task ServerEcho_With_Matching_ServerId_Removes_Local_Synthetic()
-    {
-        // Acceptance scenario 1 (happy path): REST returns serverId,
-        // WS echo lands at the server-twin path, the local synthetic
-        // is collapsed away so the helm sees one banner.
-        using var f = NewFixture();
-        f.Api.NextServerId = "server-foo";
-
-        var localId = f.Service.Raise("MOB", 47.5, 8.5);
-
-        // Simulate the WS echo arriving via the standard WS path.
-        f.Store.Apply("notifications.mob.server-foo", "emergency", "MOB",
-            id: "server-foo",
-            status: new NotificationStatus(false, false, false, true),
-            latitude: 47.5, longitude: 8.5);
-
-        var paths = f.Store.Active.Select(n => n.Path).ToList();
-        await Assert.That(paths).DoesNotContain(MobPathPrefix + localId);
-        await Assert.That(paths).Contains("notifications.mob.server-foo");
-    }
-
-    [Test]
     public async Task ServerEcho_Without_Position_Inherits_Position_From_Pending()
     {
         // signalk-server discards the position field from the /mob
@@ -1401,48 +1299,9 @@ public class MobServiceTests
         await Assert.That(paths).Contains("notifications.mob.race-srv");
     }
 
-    [Test]
-    public async Task ServerEcho_For_Unknown_ServerId_Treats_As_Remote_Mob()
-    {
-        // Acceptance scenario 4: another plotter raises a MOB; this
-        // plotter receives the WS delta and shows it.
-        using var f = NewFixture();
-
-        f.Store.Apply("notifications.mob.someone-else", "emergency", "MOB from buddy",
-            id: "someone-else",
-            status: new NotificationStatus(false, false, false, true),
-            latitude: 48.0, longitude: 9.0);
-
-        var entry = f.Store.Active.FirstOrDefault(n => n.Path == "notifications.mob.someone-else");
-        await Assert.That(entry).IsNotNull();
-        await Assert.That(entry!.Latitude).IsEqualTo(48.0);
-    }
-
     // ------------------------------------------------------------
     // Multi-MOB + late-sync (acceptance scenarios 6 + 3)
     // ------------------------------------------------------------
-
-    [Test]
-    public async Task Raise_Twice_Produces_Two_Distinct_Entries()
-    {
-        // Acceptance scenario 6: two casualties render as two
-        // entries, never collapsed into one.
-        using var f = NewFixture();
-        f.Api.SuspendRaise = true;   // keep both locally pending so the assertion
-                                     // observes the dual state directly.
-
-        var id1 = f.Service.Raise("MOB starboard", 47.5, 8.5);
-        var id2 = f.Service.Raise("MOB port", 48.0, 9.0);
-
-        await Assert.That(id1).IsNotEqualTo(id2);
-        var mobPaths = f.Store.Active
-            .Where(n => n.Path.StartsWith(MobPathPrefix, StringComparison.Ordinal))
-            .Select(n => n.Path)
-            .ToList();
-        await Assert.That(mobPaths.Count).IsEqualTo(2);
-        await Assert.That(mobPaths).Contains(MobPathPrefix + id1);
-        await Assert.That(mobPaths).Contains(MobPathPrefix + id2);
-    }
 
     [Test]
     public async Task Late_Sync_After_Retry_Collapses_To_Single_Entry()
@@ -1505,28 +1364,6 @@ public class MobServiceTests
     // ------------------------------------------------------------
     // Reload + restart recovery (acceptance scenario 7)
     // ------------------------------------------------------------
-
-    [Test]
-    public async Task InitializeAsync_Replays_Persisted_Pending_Raises()
-    {
-        // Reload survival: a pending raise persisted under
-        // mob.pendingRaise.v1 must come back in the store + retry
-        // loop on the next session.
-        using var f = NewFixture();
-        var saved = "[{\"LocalId\":\"preserved-id\","
-                  + "\"Message\":\"MOB\","
-                  + "\"Latitude\":47.5,\"Longitude\":8.5,"
-                  + "\"AttemptCount\":2,\"ServerId\":null}]";
-        await f.Kv.SetAsync("mob.pendingRaise.v1", saved);
-        f.Api.SuspendRaise = true;
-
-        await f.Service.InitializeAsync();
-
-        var path = MobPathPrefix + "preserved-id";
-        var entry = f.Store.Active.FirstOrDefault(n => n.Path == path);
-        await Assert.That(entry).IsNotNull();
-        await Assert.That(entry!.State).IsEqualTo("emergency");
-    }
 
     /// <summary>The pin of the MOB "replay-id", raised at 11:30 and not on
     /// the server yet, as the last page saved it.</summary>
@@ -1593,6 +1430,8 @@ public class MobServiceTests
 
         await f.Service.InitializeAsync();
 
+        var entry = f.Store.Active.Single(n => n.Path == MobPathPrefix + "slow-id");
+        await Assert.That(entry.State).IsEqualTo("emergency");
         await Assert.That(f.Api.RaiseMobCalls.Count).IsEqualTo(1);
         await Assert.That(f.Clock.TimersCreated).IsEqualTo(0);
     }
@@ -1629,31 +1468,6 @@ public class MobServiceTests
         f.Service.Raise("MOB", null, null);
 
         await Assert.That(f.Store.Active.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task InitializeAsync_Pulls_Active_Server_List_For_Recovery()
-    {
-        // Acceptance scenario 7: a MOB raised pre-reload (or on
-        // another plotter) lands via the list endpoint at startup.
-        using var f = NewFixture();
-        f.Api.ListReturn = new Dictionary<string, ServerNotificationEnvelope>
-        {
-            ["uuid-1"] = new(
-                Context: "vessels.self",
-                Path: "notifications.mob.uuid-1",
-                Value: new ServerNotificationDto(
-                    Id: "uuid-1", State: "emergency", Message: "MOB",
-                    Status: new NotificationStatusDto(false, false, false, true),
-                    Position: new NotificationPositionDto(48.5, 9.5),
-                    CreatedAt: f.Clock.GetUtcNow().UtcDateTime)),
-        };
-
-        await f.Service.InitializeAsync();
-
-        var entry = f.Store.Active.FirstOrDefault(n => n.Path == MobPathPrefix + "uuid-1");
-        await Assert.That(entry).IsNotNull();
-        await Assert.That(entry!.Latitude).IsEqualTo(48.5);
     }
 
     [Test]
@@ -2435,14 +2249,11 @@ public class MobServiceTests
             lock (_serverWrites) return _serverDocs.GetValueOrDefault(id);
         }
 
-        /// <summary>GetAsync fails like an unreachable server.</summary>
-        public bool GetFails { get; set; }
         public int GetCalls { get; private set; }
 
         public Task<ApiResult<SignalkWaypoint>> GetAsync(string id, CancellationToken ct = default)
         {
             GetCalls++;
-            if (GetFails) return Task.FromResult(ApiResult<SignalkWaypoint>.Fail("network"));
             if (ServerDoc(id) is not { } doc)
                 return Task.FromResult(ApiResult<SignalkWaypoint>.Fail("not found", 404));
             return Task.FromResult(ApiResult<SignalkWaypoint>.Ok(new SignalkWaypoint

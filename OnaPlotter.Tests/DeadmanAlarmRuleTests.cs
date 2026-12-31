@@ -27,21 +27,13 @@ public class DeadmanAlarmRuleTests
     }
 
     [Test]
-    public async Task Disabled_When_Timeout_Is_Zero()
+    [Arguments(120, 0)]  // off, the default: however long nobody touched it
+    [Arguments(4, 5)]    // still inside the window
+    public async Task Silent_While_Off_Or_Inside_The_Window(int idleMinutes, int timeoutMinutes)
     {
-        // Default is 0 = off. Long-dormant tracker must not fire.
-        var (rule, _, now) = Idle(120);
+        var (rule, _, now) = Idle(idleMinutes);
 
-        await Assert.That(rule.Check(Ctx(now, 0))).IsNull();
-    }
-
-    [Test]
-    public async Task Silent_While_Inside_Window()
-    {
-        var (rule, _, now) = Idle(4);
-
-        // 4 min elapsed, 5 min window: quiet.
-        await Assert.That(rule.Check(Ctx(now, 5))).IsNull();
+        await Assert.That(rule.Check(Ctx(now, timeoutMinutes))).IsNull();
     }
 
     [Test]

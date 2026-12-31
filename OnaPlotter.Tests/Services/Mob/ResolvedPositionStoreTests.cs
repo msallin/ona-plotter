@@ -32,4 +32,20 @@ public class ResolvedPositionStoreTests
         store.Save("a", 54.5, 10.2);
         await Assert.That(store.TryGet("a", out _, out _)).IsTrue();
     }
+
+    [Test]
+    public async Task A_Forgotten_Position_Stays_Forgotten_After_A_Reload()
+    {
+        var kv = new InMemoryKv();
+        var store = new ResolvedPositionStore(kv);
+        store.Save("a", 54.5, 10.2);
+        store.Save("b", 54.6, 10.3);
+        store.Forget("a");
+
+        var next = new ResolvedPositionStore(kv);
+        await next.LoadAsync();
+
+        await Assert.That(next.TryGet("a", out _, out _)).IsFalse();
+        await Assert.That(next.TryGet("b", out _, out _)).IsTrue();
+    }
 }

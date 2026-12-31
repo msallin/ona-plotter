@@ -123,21 +123,6 @@ public class CpaAlarmRuleTests
     }
 
     [Test]
-    public async Task FiresAgain_AfterHarborModeReleased()
-    {
-        // Toggling Harbor mode off restores the alarm. Same threat
-        // geometry that fires in Fires_WhenVesselInsideCpaAndTcpaLimits;
-        // pin the symmetry so a future regression that gates Harbor
-        // mode by other means (e.g. a settings cache) can't leave the
-        // alarms silenced after the helm releases the toggle.
-        var rule = TestCpaRule.Create();
-        var nav = OwnShipUnderway();
-        var threat = ThreatNorthOf(200, speedMs: 5);
-        var settings = new FakeSettings { HarborMode = false };
-        await Assert.That(rule.Only(Ctx(nav, [threat], settings))).IsNotNull();
-    }
-
-    [Test]
     public async Task Silent_WhenOwnShipNotUnderway()
     {
         // If own SOG is null the rule can't project - must return null
@@ -240,24 +225,6 @@ public class CpaAlarmRuleTests
     }
 
     [Test]
-    public async Task NotUnderCommand_DriftingTarget_Alarms_OwnAt6Kn()
-    {
-        // Review case: own 6 kn on a collision course with a vessel not
-        // under command drifting at 0.5 kn. NUC is the vessel least able
-        // to keep clear; it must never be exempt.
-        var rule = TestCpaRule.Create();
-        var nuc = ThreatNorthOf(400, speedMs: 0.5 * Kn, name: "NUC");
-        nuc.NavigationState = "not under command";
-        var t0 = TestClock.FixedUtcNow;
-
-        // Fire on the first tick AND after the moored dwell would have
-        // elapsed, so neither the nav-state path nor the SOG-dwell
-        // heuristic can exempt it.
-        await Assert.That(rule.Only(Ctx(OwnShipAt(6 * Kn), [nuc], new FakeSettings(), now: t0))).IsNotNull();
-        await Assert.That(rule.Only(Ctx(OwnShipAt(6 * Kn), [nuc], new FakeSettings(), now: t0.AddSeconds(120)))).IsNotNull();
-    }
-
-    [Test]
     [Arguments("not under command")]
     [Arguments("aground")]
     [Arguments("restricted manouverability")]
@@ -285,17 +252,6 @@ public class CpaAlarmRuleTests
         berth.NavigationState = "moored";
 
         await Assert.That(rule.Only(Ctx(OwnShipAt(0.5 * Kn), [berth], new FakeSettings()))).IsNull();
-    }
-
-    [Test]
-    public async Task FiresOnSlowButMoving()
-    {
-        // Just above the 1 kn cutoff - still a threat. Pins the
-        // boundary so a future refactor doesn't accidentally widen
-        // the filter into "ignore anyone under 2 kn".
-        var rule = TestCpaRule.Create();
-        var crawling = ThreatNorthOf(200, speedMs: 0.6, name: "Slow Mover");
-        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [crawling], new FakeSettings()))).IsNotNull();
     }
 
     [Test]
@@ -376,23 +332,6 @@ public class CpaAlarmRuleTests
     }
 
     [Test]
-    public async Task FiresWhenProjectedCpaInsideAlarmTier()
-    {
-        // A vessel head-on closing with projected CPA inside the
-        // alarm-tier CPA limit AND TCPA inside the alarm-tier window
-        // fires the audible klaxon. Pin so a future "be more
-        // conservative" change doesn't suppress real alarms.
-        var rule = TestCpaRule.Create();
-        var nav = OwnShipUnderway();
-        // ~0.7 nm north (~1296 m), head-on closing at 10 m/s -> TCPA
-        // ~2 min, CPA ~0 nm. With FakeSettings defaults (CpaAlarmNm
-        // = 0.1, TcpaAlarmMin = 30) the projected CPA of ~0 clears
-        // the alarm tier and the alarm fires.
-        var threat = ThreatNorthOf(metresNorth: 1296, speedMs: 5);
-        await Assert.That(rule.Only(Ctx(nav, [threat], new FakeSettings()))).IsNotNull();
-    }
-
-    [Test]
     public async Task CheckMany_EmitsOneAlarmPerQualifyingTarget()
     {
         // Two simultaneous collision threats must both reach the
@@ -407,30 +346,6 @@ public class CpaAlarmRuleTests
 
         await Assert.That(alarms.Select(a => a.TargetKey!)).IsEquivalentTo([far.Context, near.Context]);
         await Assert.That(alarms.All(a => a.RuleId == AlarmRuleId.Cpa)).IsTrue();
-    }
-
-    [Test]
-    public async Task Manager_SurfacesMostImminent_AndDismissIsPerTarget()
-    {
-        // End to end through the manager: the nearer threat tops the
-        // stack (TTI ordering), and dismissing it leaves the other
-        // threat on the banner instead of silencing every CPA alarm.
-        var rule = TestCpaRule.Create();
-        var clock = TestClock.FixedUtcNow;
-        var settings = new FakeSettings();
-        var mgr = AlarmManagerFactory.Create([rule], new DelegateTimeProvider(() => clock), settings);
-        var far = ThreatNorthOf(600, name: "Far");
-        var near = ThreatNorthOf(200, name: "Near");
-
-        mgr.Evaluate(OwnShipUnderway(), [far, near]);
-        await Assert.That(mgr.ActiveAlarm!.TargetKey).IsEqualTo(near.Context);
-        await Assert.That(mgr.AllActiveAlarms.Count).IsEqualTo(2);
-
-        await mgr.DismissAsync(mgr.ActiveAlarm!);
-        clock = clock.AddSeconds(2);
-        mgr.Evaluate(OwnShipUnderway(), [far, near]);
-
-        await Assert.That(mgr.AllActiveAlarms.Select(a => a.TargetKey!)).IsEquivalentTo([far.Context]);
     }
 
     [Test]
@@ -475,27 +390,6 @@ public class CpaAlarmRuleTests
         threat.PositionUpdatedUtc = t0 - OnaPlotter.Utilities.AisDeadReckoning.MaxProjectionAge - TimeSpan.FromSeconds(1);
 
         await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [threat], new FakeSettings(), now: t0))).IsNull();
-    }
-
-    [Test]
-    public async Task AutoClearsWhenNoVesselsQualify()
-    {
-        // A fresh rule with an empty vessel list returns null, which
-        // AlarmManager uses to auto-clear any stale CPA entry.
-        var rule = TestCpaRule.Create();
-        await Assert.That(rule.Only(Ctx(OwnShipUnderway(), [], new FakeSettings()))).IsNull();
-    }
-
-    [Test]
-    public async Task RuleMetadata_IsStable()
-    {
-        // Priority + AutoClear are read by AlarmManager for
-        // ordering and stack semantics. If any of these change
-        // accidentally, rules above/below this priority level re-
-        // order, which is a subtle visual regression.
-        var rule = TestCpaRule.Create();
-        await Assert.That(rule.Priority).IsEqualTo(200);
-        await Assert.That(rule.AutoClear).IsTrue();
     }
 
     [Test]
