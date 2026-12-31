@@ -29,7 +29,8 @@ public enum ChartRenderKind
 
     /// <summary>A known non-tile type (WMS, WMTS, tileJSON), S-57 without
     /// vector tiles, an explicit
-    /// format that is neither raster nor vector, or a ".json" tile URL.</summary>
+    /// format that is neither raster nor vector, a ".json" tile URL, or one
+    /// with a placeholder Ona does not fill in.</summary>
     Unsupported,
 }
 
@@ -97,7 +98,8 @@ public static class ChartRenderKindText
         // other type the odd one out is the format ("tiff").
         if (SignalkChart.IsNonTileType(chart.Type))
             return chart.Type!.Trim();
-        if (!string.IsNullOrWhiteSpace(chart.Format))
+        // A format Ona draws is not what is wrong.
+        if (!string.IsNullOrWhiteSpace(chart.Format) && !SignalkChart.IsDrawnFormat(chart.Format))
             return chart.Format.Trim().ToUpperInvariant();
         return "Unsupported";
     }

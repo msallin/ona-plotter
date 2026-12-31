@@ -246,11 +246,16 @@ public sealed class SignalkChart
     /// unless the format or extension says vector tiles. Any other
     /// type, known ("tilelayer", the MBTiles "overlay" / "baselayer") or not
     /// ("raster", "xyz"), lets the format or extension decide.</item>
-    /// <item>An explicit format is strict: png / jpg / jpeg / webp / gif ->
+    /// <item>A tile URL with a placeholder Ona does not fill in ("{time}",
+    /// "{apikey}") -> Unsupported: no tile of it can be fetched. It fills in
+    /// {z}, {x}, {y}, {-y}, {s} and {r}, as glTiles.js does.</item>
+    /// <item>The URL extension pbf / mvt -> VectorPbf, also under a raster
+    /// format: some servers give every online chart the format png.</item>
+    /// <item>Any other explicit format is strict: png / jpg / jpeg / webp / gif ->
     /// RasterXyz, pbf / mvt -> VectorPbf, anything else -> Unsupported. The
     /// media types the MBTiles spec also allows ("image/png", "image/jpg",
     /// "application/x-protobuf", ...) count as their short form.</item>
-    /// <item>Without a format, the URL extension pbf / mvt -> VectorPbf and
+    /// <item>Without a format, the URL extension
     /// json (a style or TileJSON document) -> Unsupported. Any other
     /// extension (jpg90, png256, php, aspx, ...) or none (the plugin's own
     /// "/signalk/chart-tiles/noaa/{z}/{x}/{y}") -> RasterXyz.</item>
@@ -315,20 +320,46 @@ public sealed class SignalkChart
 
     private static ChartRenderKind ClassifyTiles(string? format, string? tileUrl)
     {
+        if (HasUnknownPlaceholder(tileUrl)) return ChartRenderKind.Unsupported;
+        var ext = TileUrlExtension(tileUrl);
+        if (IsAny(ext, "pbf", "mvt")) return ChartRenderKind.VectorPbf;
         var f = format.AsSpan().Trim();
         if (!f.IsEmpty)
         {
-            if (IsAny(f, "png", "jpg", "jpeg", "webp", "gif",
-                    "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif"))
-                return ChartRenderKind.RasterXyz;
-            if (IsAny(f, "pbf", "mvt", "application/x-protobuf", "application/vnd.mapbox-vector-tile"))
-                return ChartRenderKind.VectorPbf;
-            return ChartRenderKind.Unsupported;
+            return IsRasterFormat(f) ? ChartRenderKind.RasterXyz
+                : IsVectorFormat(f) ? ChartRenderKind.VectorPbf
+                : ChartRenderKind.Unsupported;
         }
-        var ext = TileUrlExtension(tileUrl);
-        if (IsAny(ext, "pbf", "mvt")) return ChartRenderKind.VectorPbf;
         if (ext.Equals("json", StringComparison.OrdinalIgnoreCase)) return ChartRenderKind.Unsupported;
         return ChartRenderKind.RasterXyz;
+    }
+
+    /// <summary>Whether tiles of this <see cref="Format"/> are raster or
+    /// vector tiles.</summary>
+    internal static bool IsDrawnFormat(string format) =>
+        IsRasterFormat(format.AsSpan().Trim()) || IsVectorFormat(format.AsSpan().Trim());
+
+    private static bool IsRasterFormat(ReadOnlySpan<char> format) =>
+        IsAny(format, "png", "jpg", "jpeg", "webp", "gif",
+            "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif");
+
+    private static bool IsVectorFormat(ReadOnlySpan<char> format) =>
+        IsAny(format, "pbf", "mvt", "application/x-protobuf", "application/vnd.mapbox-vector-tile");
+
+    // glTiles.js, compileTemplate: the same names, in the same case.
+    private static bool HasUnknownPlaceholder(string? url)
+    {
+        var rest = url.AsSpan();
+        while (rest.IndexOf('{') is >= 0 and var open)
+        {
+            rest = rest[(open + 1)..];
+            int close = rest.IndexOf('}');
+            if (close < 0) return false;
+            // Other text in braces, such as JSON in a query, goes out as it is.
+            if (close > 0 && char.IsAsciiLetter(rest[0]) && rest[..close] is not ("z" or "x" or "y" or "s" or "r")) return true;
+            rest = rest[(close + 1)..];
+        }
+        return false;
     }
 
     private static bool ClassifyOverlay(string identifier, string? type, string? tileUrl) =>
@@ -377,8 +408,7 @@ public sealed class SignalkChart
     /// when it has none. Query string and fragment are ignored.
     /// <para>Example: "https://t.example/{z}/{x}/{y}.PNG?key=a.b" -> "PNG";
     /// "/signalk/chart-tiles/noaa/{z}/{x}/{y}" -> "";
-    /// "https://t.example/{z}/{x}/{y}@2x.webp" -> "webp";
-    /// "https://t.example/{z}/{x}/{y}.{ext}" -> "" (a placeholder says nothing).</para>
+    /// "https://t.example/{z}/{x}/{y}@2x.webp" -> "webp".</para>
     /// </summary>
     private static ReadOnlySpan<char> TileUrlExtension(string? url)
     {
@@ -388,8 +418,7 @@ public sealed class SignalkChart
         var segment = path[(path.LastIndexOf('/') + 1)..];
         int dot = segment.LastIndexOf('.');
         if (dot < 0 || dot == segment.Length - 1) return default;
-        var ext = segment[(dot + 1)..];
-        return ext.Contains('{') ? default : ext;
+        return segment[(dot + 1)..];
     }
 
     /// <summary>
