@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test first-fix.spec.js
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { controllableStream, waitForMapReady, drawnCamera } from './helpers.js';
 import { mouseDrag } from './editScene.js';
 
@@ -61,7 +61,8 @@ test('the first fix shows the boat, on a course-up chart that follows it', async
     await expect.poll(() => savedView(page)).toMatch(/^4[78](\.\d+)?\|7\.8\d*\|14$/);
 });
 
-test('the first fix leaves a chart the helm has moved', async ({ page }) => {
+test('the first fix leaves a chart the helm has moved', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const fixAt = await openWithoutPosition(page);
     // Nothing is saved until the helm moves the chart.
     expect(await savedView(page)).toBeNull();

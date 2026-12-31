@@ -10,7 +10,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test route-following.spec.js
 
-import { test, expect } from './fixtures.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { screenPointOf } from './helpers.js';
 import {
     LEG_START, ROUTE, ROUTE_POPUP, expectActiveRoute, mockRoute, openActiveRoutePopup, openChart, openSavedRoutePopup, viewRoute, waypointAt,
@@ -18,7 +18,8 @@ import {
 
 const href = id => `/resources/routes/${id}`;
 
-test('a press on a saved waypoint starts the route there, straight from the boat', async ({ page }) => {
+test('a press on a saved waypoint starts the route there, straight from the boat', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const { courseChanges } = await mockRoute(page, { active: false });
     await openChart(page);
     // Its line is there once the popup opens on it.
@@ -33,7 +34,8 @@ test('a press on a saved waypoint starts the route there, straight from the boat
     await expect(page.locator('.toast-item', { hasText: 'from WP 2' })).toBeVisible();
 });
 
-test('the list of the points makes one the next', async ({ page }) => {
+test('the list of the points makes one the next', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const { pointIndexPuts } = await mockRoute(page);
     await openChart(page);
     await expectActiveRoute(page);
@@ -48,7 +50,8 @@ test('the list of the points makes one the next', async ({ page }) => {
     await expect(list).toHaveCount(0);
 });
 
-test('End route here follows a copy that ends there, and leaves the stored route', async ({ page }) => {
+test('End route here follows a copy that ends there, and leaves the stored route', async ({ page, browserName }) => {
+    chromiumOnly(browserName, SHORT_RUN);
     const { courseChanges, routes } = await mockRoute(page, { next: 2 });
     const stored = JSON.stringify(routes[ROUTE.id]);
     await openChart(page);
@@ -123,7 +126,8 @@ test.describe('on a phone', () => {
             expect(inside(await item.boundingBox(), box), await item.textContent()).toBe(true);
     });
 
-    test('the smallest phone tells the routes in Layers apart by name', async ({ page }) => {
+    test('the smallest phone tells the routes in Layers apart by name', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
         await page.setViewportSize({ width: 320, height: 568 });
         await mockLongRoute(page, { active: false });
         await openChart(page);
@@ -169,7 +173,8 @@ test.describe('on a phone', () => {
         }
     });
 
-    test('the list of a saved route opens on the nearest waypoint, and Layers keeps a long name in its row', async ({ page }) => {
+    test('the list of a saved route opens on the nearest waypoint, and Layers keeps a long name in its row', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
         const { fix } = await mockLongRoute(page, { active: false });
         await openChart(page);
         await page.locator('.ctrl-btn', { hasText: 'Layers' }).click();
@@ -194,7 +199,8 @@ test.describe('on a phone', () => {
     });
 
     for (const bigType of [false, true]) {
-        test(`a passage in statute miles fits the route card and the list of the smallest phone${bigType ? ', in Big screen mode' : ''}`, async ({ page }) => {
+        test(`a passage in statute miles fits the route card and the list of the smallest phone${bigType ? ', in Big screen mode' : ''}`, async ({ page, browserName }) => {
+            chromiumOnly(browserName, SHORT_RUN);
             await page.setViewportSize({ width: 320, height: 568 });
             await page.addInitScript(big => {
                 localStorage.setItem('ona.units.v1', 'imperial-us');
