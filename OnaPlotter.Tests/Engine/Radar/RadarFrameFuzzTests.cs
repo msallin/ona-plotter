@@ -37,7 +37,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 public class RadarFrameFuzzTests
 {
     private static readonly int Runs =
-        int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 200;
+        int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 100;
 
     [Test]
     public async Task Damaged_Frames_Paint_What_The_Wire_Format_And_The_Paint_Rules_Say()

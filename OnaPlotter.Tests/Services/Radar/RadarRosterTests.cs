@@ -52,6 +52,18 @@ public class RadarRosterTests
     }
 
     [Test]
+    public async Task Only_A_Read_Lets_An_Unconfirmed_Status_Go()
+    {
+        List(T0, Radar());
+        var later = T0 + 2 * RadarOverlayManager.StreamLiveWindow;
+        _store.ApplyAntennaForward("nav1", -3, later);
+
+        _roster.ApplyStream(T0, later);
+
+        await Assert.That((_roster.Find("nav1")!.Status, _roster.Find("nav1")!.AntennaForward)).IsEqualTo(("standby", -3d));
+    }
+
+    [Test]
     public async Task A_State_That_Was_Read_Before_The_Held_One_Changes_Nothing()
     {
         List(T0, Radar());

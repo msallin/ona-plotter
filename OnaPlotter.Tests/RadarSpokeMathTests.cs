@@ -79,6 +79,12 @@ public class RadarSpokeMathTests
     }
 
     [Test]
+    public async Task ShouldSuppressLowReturn_AMediumReturnOf2_HidesByte1()
+    {
+        await Assert.That(RadarSpokeMath.ShouldSuppressLowReturn("normal", 1, 2, true)).IsTrue();
+    }
+
+    [Test]
     [Arguments(null)]
     [Arguments(int.MinValue)]
     [Arguments(0)]           // the DTO's value for a legend without mediumReturn

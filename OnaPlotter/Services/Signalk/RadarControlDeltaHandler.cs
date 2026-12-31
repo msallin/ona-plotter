@@ -38,8 +38,8 @@ internal sealed class RadarControlDeltaHandler
         if (!TryParsePath(path, out var radarId, out var controlId)) return false;
         if (controlId.SequenceEqual("power"))
         {
-            if (TryReadNumber(value) is not double power || power != Math.Floor(power)
-                || power < int.MinValue || power > int.MaxValue) return false;
+            // Whole and within an int: the cast saturates.
+            if (TryReadNumber(value) is not double power || power != (int)power) return false;
             _store.ApplyPower(radarId.ToString(), (int)power, observedUtc);
             return true;
         }

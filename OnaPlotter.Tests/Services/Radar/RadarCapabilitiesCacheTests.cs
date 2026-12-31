@@ -47,7 +47,7 @@ public class RadarCapabilitiesCacheTests
     public async Task A_Joined_Fetch_That_Ended_With_Its_Page_Is_Made_Again_At_Once()
     {
         var api = new FakeRadarApi();
-        var cache = new RadarCapabilitiesCache(api, new FakeBaseUrl(), TestClock.New(), NullLogger.Instance);
+        var cache = new RadarCapabilitiesCache(api, TestClock.New(), NullLogger.Instance);
         var answer = new TaskCompletionSource();
         api.CapsGate = answer.Task;
         using var page = new CancellationTokenSource();
@@ -72,7 +72,7 @@ public class RadarCapabilitiesCacheTests
     public async Task A_Failure_Of_A_Radar_That_Is_Gone_Does_Not_Hold_Up_The_Next_Of_Its_Id()
     {
         var api = new FakeRadarApi();
-        var cache = new RadarCapabilitiesCache(api, new FakeBaseUrl(), TestClock.New(), NullLogger.Instance);
+        var cache = new RadarCapabilitiesCache(api, TestClock.New(), NullLogger.Instance);
         api.CapsByRadar["gone"] = api.CapsByRadar["kept"] = null;
         await cache.PrefetchAsync(["gone", "kept"], joinRunning: false, CancellationToken.None);
         api.CapsByRadar.Clear();

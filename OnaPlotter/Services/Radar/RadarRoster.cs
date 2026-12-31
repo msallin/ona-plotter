@@ -147,17 +147,6 @@ internal sealed class RadarRoster(RadarStateStore store)
         }
     }
 
-    /// <summary>Forgets every radar: another server has others, also where the
-    /// ids are the same.</summary>
-    public void Clear()
-    {
-        _radars = [];
-        _fieldTimes.Clear();
-        _mergedEntries.Clear();
-        _missingSince.Clear();
-        _stateRead.Clear();
-    }
-
     // Copies the list at the first radar that changes, so a pass that brought
     // nothing new changes no view.
     private void Update(ref List<RadarInfo>? next, int index, RestRead? rest, DateTime now)
@@ -188,20 +177,26 @@ internal sealed class RadarRoster(RadarStateStore store)
         bool covered = store.Covers(id);
         if (store.Entries.TryGetValue(id, out var live)) _mergedEntries[id] = live;
 
-        var status = Newest<string>(
-            Known(held?.Status, times.StatusAt), Known(rest?.State?.Status, rest?.At), restRead: rest is not null,
-            Known(live?.Status, live?.StatusUtc), covered, now);
-        var range = Newest<int>(
-            Known(held?.Range, times.RangeAt), Known(rest?.State?.Range, rest?.At), restRead: rest is not null,
-            Known(live?.Range, live?.RangeUtc), covered, now);
+        bool Trusted<T>(Timed<T>? v) => v is { } x && (covered || now - x.At <= RadarOverlayManager.StreamLiveWindow);
+        Timed<T>? Current<T>(Timed<T>? heldValue, Timed<T>? read, Timed<T>? stream) => Newest(
+            rest is not null && read is null && !Trusted(heldValue) ? null : heldValue,
+            read,
+            Trusted(stream) ? stream : null);
+
+        var status = Current<string>(
+            Known(held?.Status, times.StatusAt), Known(rest?.State?.Status, rest?.At),
+            Known(live?.Status, live?.StatusUtc));
+        var range = Current<int>(
+            Known(held?.Range, times.RangeAt), Known(rest?.State?.Range, rest?.At),
+            Known(live?.Range, live?.RangeUtc));
         // How the antenna is mounted does not go out of date: the offset is
         // always trusted, so a failed read cannot put the picture on the GPS.
         var forward = Newest<double>(
-            Known(held?.AntennaForward, times.ForwardAt), Known(rest?.State?.AntennaForward, rest?.At), restRead: rest is not null,
-            Known(live?.AntennaForward, live?.AntennaForwardUtc), covered: true, now);
+            Known(held?.AntennaForward, times.ForwardAt), Known(rest?.State?.AntennaForward, rest?.At),
+            Known(live?.AntennaForward, live?.AntennaForwardUtc));
         var starboard = Newest<double>(
-            Known(held?.AntennaStarboard, times.StarboardAt), Known(rest?.State?.AntennaStarboard, rest?.At), restRead: rest is not null,
-            Known(live?.AntennaStarboard, live?.AntennaStarboardUtc), covered: true, now);
+            Known(held?.AntennaStarboard, times.StarboardAt), Known(rest?.State?.AntennaStarboard, rest?.At),
+            Known(live?.AntennaStarboard, live?.AntennaStarboardUtc));
 
         _fieldTimes[id] = new FieldTimes(status?.At, range?.At, forward?.At, starboard?.At);
         var merged = new RadarLiveState(status?.Value, range?.Value, forward?.Value, starboard?.Value);
@@ -217,16 +212,11 @@ internal sealed class RadarRoster(RadarStateStore store)
     // A stream value stamped at the very instant a REST read started (or
     // a held value was known) counts as the newer: it reports a change,
     // REST reports a state.
-    private static Timed<T>? Newest<T>(Timed<T>? held, Timed<T>? rest, bool restRead, Timed<T>? stream,
-                                bool covered, DateTime now)
+    private static Timed<T>? Newest<T>(Timed<T>? held, Timed<T>? rest, Timed<T>? stream)
     {
-        bool Trusted(Timed<T> v) => covered || now - v.At <= RadarOverlayManager.StreamLiveWindow;
         Timed<T>? best = rest;
-        if (held is { } h && (!restRead || rest is not null || Trusted(h))
-            && (best is not { } b || h.At > b.At))
-            best = h;
-        if (stream is { } s && Trusted(s) && (best is not { } c || s.At >= c.At))
-            best = s;
+        if (held is { } h && (best is not { } b || h.At > b.At)) best = h;
+        if (stream is { } s && (best is not { } c || s.At >= c.At)) best = s;
         return best;
     }
 

@@ -74,7 +74,7 @@ public sealed class RadarApi : IRadarApi
         if (string.IsNullOrEmpty(radarId)) return null;
         var result = await ResourceHttp.GetJsonAsync(
             _http, _baseUrl.Combine(SignalKUrls.RadarState(radarId)), _logger, ParseState, ct, StateCallTimeout, _time);
-        return result.Success ? result.Value : null;
+        return result.Value;
     }
 
     // Internal for unit testing. Picks status and the values of the range

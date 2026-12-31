@@ -101,6 +101,8 @@ public class RadarPaletteTests
         await Assert.That(p.Rgba[19]).IsEqualTo(0xffffffffu);
         // i = 255: t = 236/237, v = round(255 * (1 - 0.7 * t)) = round(77.25) = 0x4d.
         await Assert.That(p.Rgba[255]).IsEqualTo(0xff4d4d4du);
+        // Half way down the fade.
+        await Assert.That(p.Rgba[137]).IsEqualTo(0xffa6a6a6u);
     }
 
     [Test]
@@ -121,21 +123,22 @@ public class RadarPaletteTests
     }
 
     [Test]
-    public async Task ALegendWithoutPixels_IsTheFallbackPalette()
+    public async Task BytesPastAShortLegend_AreWeakBelowItsMediumReturn()
     {
-        // JSON "pixels": null. The fallback's weak band applies, not the
-        // legend's mediumReturn.
-        var legend = new RadarLegend { MediumReturn = 12, Pixels = null! };
+        var legend = TestLegend();
+        legend.MediumReturn = 12;
         var p = new RadarPalette(legend, clutterFilter: true);
-        await Assert.That(p.Rgba[4]).IsEqualTo(0u);
-        await Assert.That(p.Rgba[5]).IsNotEqualTo(0u);
-        await Assert.That((int)p.Priority[16]).IsEqualTo(300);
+        await Assert.That((p.Rgba[11], p.Rgba[12] != 0)).IsEqualTo((0u, true));
     }
 
+    // The fallback's weak band applies then, not the legend's mediumReturn.
     [Test]
-    public async Task ALegendWithoutAPixelsField_IsTheFallbackPalette()
+    [Arguments("""{ "mediumReturn": 12 }""")]
+    [Arguments("""{ "mediumReturn": 12, "pixels": null }""")]
+    [Arguments("""{ "mediumReturn": 12, "pixels": [] }""")]
+    public async Task ALegendWithoutPixels_IsTheFallbackPalette(string json)
     {
-        var legend = JsonSerializer.Deserialize("""{ "mediumReturn": 12 }""", SignalkJsonContext.Default.RadarLegend);
+        var legend = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.RadarLegend);
         var p = new RadarPalette(legend, clutterFilter: true);
         var fallback = new RadarPalette(null, clutterFilter: true);
         await Assert.That(p.Rgba.SequenceEqual(fallback.Rgba)).IsTrue();

@@ -81,7 +81,7 @@ internal sealed class RadarRings
     /// </summary>
     public bool Update(int count, double rangeMetres, double lat, double lon, Rgba color, double scale, bool moved)
     {
-        bool same = _length > 0 && count == _count && rangeMetres == _range && color == _color;
+        bool same = count == _count && rangeMetres == _range && color == _color;
         if (same && !moved) return false;
         var (_, outerX, outerY, _) = Ellipse(rangeMetres, lat, lon);
         if (same

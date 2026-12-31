@@ -84,8 +84,10 @@ internal sealed class RadarPictureTextures : IDisposable
         // changes it, and that takes them.
         if (Lut is not null && AllResident()) return true;
         if (!EnsureSplit()) return false;
-        if (Lut!.EnsureCreated()) _sendWhole = true;
-        if (Origins!.EnsureCreated()) _sendWhole = true;
+        // The three kinds are made and lost together: a cell part is always
+        // among the new ones, and has all of them sent.
+        Lut!.EnsureCreated();
+        Origins!.EnsureCreated();
         foreach (var part in _parts)
             if (part.EnsureCreated()) _sendWhole = true;
         if (!AllResident())
@@ -130,7 +132,6 @@ internal sealed class RadarPictureTextures : IDisposable
         if (max < 1) return false;
         if (!Fits(_image, max, out var split))
         {
-            Free();
             Undrawable = true;
             _doesNotFit = true;
             if (_fitLog.ShouldLog())

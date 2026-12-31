@@ -436,4 +436,14 @@ public class RadarApiParseTests
 
         await Assert.That(p!.Color).IsEqualTo(new RadarColor(0, (byte)g, 0, (byte)a));
     }
+
+    [Test]
+    public async Task ParseRadarList_AKeyedEntrysOwnIdStands_AndAListedOneWithoutStaysWithout()
+    {
+        var keyed = Parse("""{ "version": "3.4.0", "radars": { "key": { "id": "own" } } }""");
+        var listed = Parse("""{ "version": "3.4.0", "radars": [ { "name": "no id" } ] }""");
+
+        await Assert.That(keyed.Radars.Single().Id).IsEqualTo("own");
+        await Assert.That(listed.Radars.Single().Id).IsEqualTo("");
+    }
 }

@@ -149,7 +149,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     public int LabelVersion { get; private set; }
 
     /// <summary>The rings drawn now (0 for none), for the labels.</summary>
-    public int RingCount => _placed ? _rings.RingCount : 0;
+    public int RingCount => _rings.RingCount;
 
     /// <summary>Ring <paramref name="ring"/>'s top, where its label sits.</summary>
     public WorldPoint RingTop(int ring) => new(_centre.X, _centre.Y + _rings.TopOffset(ring));
@@ -202,11 +202,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     // The antenna swings about the GPS.
     private void TurnAntenna(double heading)
     {
-        bool first = _antennaHeading is null;
         _antennaHeading = heading;
-        if (_antennaOffset == default) return;
-        if (first) CorrectAntenna();
-        else _host.RequestFrame();
+        if (_antennaOffset != default) _host.RequestFrame();
     }
 
     // The antenna was elsewhere than taken for all along, so the echoes
@@ -332,10 +329,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
             _placedHeading = _antennaHeading;
             return true;
         }
-        bool first = _fix is null;
         _fix = (lat, lon);
         (lat, lon) = AntennaAt(lat, lon, _antennaHeading);
-        if (!first && (lat != _latitude || lon != _longitude))
+        if (lat != _latitude || lon != _longitude)
         {
             var from = Projection.ToWorld(_latitude, _longitude);
             var to = Projection.ToWorld(lat, lon);
@@ -429,7 +425,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     // Nothing of the picture on the chart.
     private void TakeOff()
     {
-        if (!_placed && _rings.RingCount == 0) return;
+        if (!_placed) return;
         _placed = false;
         _rings.Clear();
         _host.Scene.Remove(Picture);

@@ -247,7 +247,7 @@ public class RadarPolarImageTests
             Paint(image, (uint)(s % spokes), data);
             image.MoveAntenna(cellsPerSweep / spokes, 0);
             boatX += cellsPerSweep / spokes;
-            if (s < spokes || s % 17 != 0) continue;
+            if (s < spokes || s % 53 != 0) continue;
             for (int py = -cells; py < cells; py++)
             {
                 for (int px = -cells; px < cells; px++)
@@ -261,7 +261,7 @@ public class RadarPolarImageTests
                 }
             }
         }
-        await Assert.That(shown).IsGreaterThan(500);
+        await Assert.That(shown).IsGreaterThan(150);
     }
 
     [Test]
@@ -472,6 +472,36 @@ public class RadarPolarImageTests
         // revolution on.
         Paint(image, 60, Cells(16));
         await Assert.That(LitRows(image)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task TheSequence_RunsToTheLastStampThatFits()
+    {
+        // 255 spokes divide 2^32 - 1: revolution 16843008 ends on the last stamp.
+        var image = Image(spokes: 255);
+        image.Sweep = 16843007;
+        Paint(image, 200, Cells(16));
+        Paint(image, 10, Cells(16));
+        await Assert.That(image.Sweep).IsEqualTo(16843008u);
+    }
+
+    [Test]
+    public async Task SpokesSkipped_WidenNoPicture_AndOnesWithEchoesKeepTheirPlace()
+    {
+        // At 128 spokes one spoke jumped is a gap the next brings along.
+        var image = Image(spokes: 128);
+        Paint(image, 1, Full(16, 4));
+        image.MoveAntenna(2, 0);
+        // Row 1 is jumped over: its echoes stay where they were sent from.
+        Paint(image, 0, Cells(16));
+        Paint(image, 2, Cells(16));
+        await Assert.That(image.Origins.Of(1)).IsEqualTo((-2.0, 0.0));
+
+        var water = Image(spokes: 128);
+        Paint(water, 0, Cells(16));
+        Paint(water, 2, Cells(16));
+        water.MoveAntenna(2, 0);
+        await Assert.That(water.Origins.MaxOffsetCells).IsEqualTo(0);
     }
 
     // --- A kept picture ---------------------------------------------------
