@@ -1,6 +1,5 @@
 @using OnaPlotter.Components.Map.Popups
 @using OnaPlotter.Models
-@inject IConfirmationService Confirmations
 
 @* Server-stored regions (polygonal areas - anchorages, no-go zones,
    fishing areas). Mirrors RoutesSection: show/hide toggle in the
@@ -54,7 +53,7 @@
                 @onclick="() => OnEdit.InvokeAsync(r)"
                 title="Edit region">Edit</button>
         <button class="map-btn route-action-btn route-action-danger"
-                @onclick="() => ConfirmDelete(r)"
+                @onclick="() => OnDelete.InvokeAsync(r)"
                 title="Delete region">Delete</button>
     </RowTemplate>
 </CrudSection>
@@ -71,10 +70,4 @@
     private static bool MatchesRegion(SignalkRegion r, string filter) =>
         (r.Name?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false)
         || (r.Description?.Contains(filter, StringComparison.OrdinalIgnoreCase) ?? false);
-
-    private async Task ConfirmDelete(SignalkRegion region)
-    {
-        bool ok = await Confirmations.ConfirmAsync($"Delete region '{region.DisplayName}'?", "Delete");
-        if (ok) await OnDelete.InvokeAsync(region);
-    }
 }

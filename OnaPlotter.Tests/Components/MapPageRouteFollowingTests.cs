@@ -241,6 +241,19 @@ public class MapPageRouteFollowingTests
         await Assert.That(_course.ActiveId).IsEqualTo("third");
     }
 
+    // The request looks at the server's course once the helm has answered.
+    [Test]
+    public async Task A_Route_That_Is_Followed_By_The_Answer_Is_Not_Deleted()
+    {
+        await using var page = await OpenAsync();
+        page.Confirmations.WhileAsked = () => _course.Follow("r1", 1);
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.DeleteRouteById("r1", isTemporary: false));
+
+        await Assert.That(page.Told).Contains("Delete route 'Route r1' failed: it is being followed, stop the navigation first");
+        await Assert.That(page.Kept("routes").Server.Keys).Contains("r1");
+    }
+
     // --- Ending the active route early (the flow itself: RouteEndFlowTests) ---
 
     /// <summary>The page's routes are the course's: a copy it stores can be

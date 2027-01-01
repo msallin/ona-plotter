@@ -1,9 +1,9 @@
 @* A route's popup: a saved route's (Activate from its first waypoint, or
    from the one where the boat would join it, closing once the server has the
    course) or the active one's (Deactivate, closing first). Edit and Points
-   close first (they take the chart); Delete confirms, and is a saved
-   route's only: one that is followed is not deleted. No ETA: the route card
-   and the list of the points show it. *@
+   close first (they take the chart); Delete asks first (the page does),
+   and is a saved route's only: one that is followed is not deleted. No
+   ETA: the route card and the list of the points show it. *@
 
 <div class="route-popup-body">
     <div class="route-popup-title">@PopupText.RouteTitle(Popup)</div>
@@ -27,8 +27,8 @@
         <button class="route-edit-btn" type="button" @onclick="Edit">Edit</button>
         @if (!Popup.Active)
         {
-            <PopupConfirmButton CssClass="route-delete-btn"
-                                OnConfirm="() => Host.Call(p => p.DeleteRouteById(Popup.Id, _isTemporary), WhatDelete)" />
+            <button class="route-delete-btn" type="button"
+                    @onclick="() => Host.Call(p => p.DeleteRouteById(Popup.Id, _isTemporary), WhatDelete)">Delete</button>
         }
     </div>
 </div>

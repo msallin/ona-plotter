@@ -48,18 +48,20 @@
 
     protected override string? NameOf(SignalkRoute route) => route.Name;
 
+    protected override SignalkRoute? Find(string id) => ResourceStore.GetRoute(id);
+
     private Task Export(SignalkRoute r) => ExportAsync(ShortId.NameOr(r.Name, r.Id),
         () => ResourceExporter.RouteGpx(r), () => ResourceExporter.RouteGeoJson(r));
 
     private Task Delete(SignalkRoute r) =>
-        DeleteAsync(r.Id, ShortId.NameOr(r.Name, r.Id), RouteRequests.DeleteAsync);
+        DeleteAsync(r.Id, now => ShortId.NameOr(now.Name, now.Id), RouteRequests.DeleteAsync);
 
     private Task Keep(SignalkRoute route) =>
         Toasts.CommandAsync("Keep route", () => ResourceStore.UpdateRouteAsync(route.Id, RouteChanges.Keep),
             success: $"Kept route '{ShortId.NameOr(route.Name, route.Id)}'");
 
     private Task DeleteTemporary(SignalkRoute route) =>
-        DeleteAsync(route.Id, ShortId.NameOr(route.Name, route.Id), id => RouteRequests.DeleteTemporaryAsync(id));
+        DeleteAsync(route.Id, now => ShortId.NameOr(now.Name, now.Id), id => RouteRequests.DeleteTemporaryAsync(id));
 
     private static int CountWaypoints(SignalkRoute r) =>
         r.Feature?.Geometry?.Coordinates is { ValueKind: System.Text.Json.JsonValueKind.Array } points

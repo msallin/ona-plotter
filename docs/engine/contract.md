@@ -1349,9 +1349,10 @@ the same for the data and the link, once per waking.
   the popup `data-ona-popup="<kind>"` (`domHookKinds.js` `POPUP`,
   `MapPopupHost.ChromeOf`), one view per kind, positions from
   `CoordinateText` in the helm's format. Actions are the page's
-  `IMapPageCallbacks`; a failing one is logged, never thrown; a destructive
-  one asks twice (`PopupConfirmButton`). The host renders only on its own
-  changes, never on the page's data ticks.
+  `IMapPageCallbacks`; a failing one is logged, never thrown; the page asks
+  before a destructive one (`IConfirmationService`), with the popup left
+  open. The host renders only on its own changes, never on the page's data
+  ticks.
 - **Auto-pan** never runs while the view follows the boat or the helm
   holds the chart (§3.3c), and never undoes a pan of the helm's own.
 - **Layering.** The host sits in the chart's upright `.map-viewport` over

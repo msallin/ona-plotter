@@ -18,7 +18,7 @@ namespace OnaPlotter.Tests.Components;
 /// <see cref="MapPopupHost"/>, the chart's popups: each popup kind renders
 /// its content in a box marked with its <c>data-ona-popup</c> kind and the id
 /// the engine places it by; its actions reach the page's callbacks, a
-/// destructive one after a confirming second tap; the close button, Escape
+/// destructive one on one press, for the page asks; the close button, Escape
 /// and the actions that close it tell the engine; the waypoint tooltip; a box
 /// the engine hides goes, and nothing shows after the engine detached or the
 /// page left.
@@ -299,7 +299,7 @@ public class MapPopupHostTests
     // --- Waypoints and MOBs ---------------------------------------------------------------------
 
     [Test]
-    public async Task The_Waypoint_Popups_Actions_Reach_The_Page_And_Delete_Asks_Twice()
+    public async Task The_Waypoint_Popups_Actions_Reach_The_Page()
     {
         using var rig = new Rig();
         var box = rig.Show(new WaypointPopup("abcdef123456", "", 47.5, 8.5, "2026-12-20T09:05:00Z", false));
@@ -314,31 +314,12 @@ public class MapPopupHostTests
         rig.Cut.Find(".waypoint-share-btn").Click();
 
         rig.Cut.Find(".resource-delete-btn").Click();
-        await Assert.That(rig.Text(".resource-delete-btn")).IsEqualTo("Really?");
-        await Assert.That(rig.Cut.Find(".resource-delete-btn").ClassList).Contains("confirming");
-        rig.Cut.Find(".resource-delete-btn").Click();
 
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[]
         {
             "WaypointGoTo abcdef123456", "WaypointEdit abcdef123456", "WaypointShare abcdef123456",
             "DeleteWaypoint abcdef123456",
         }, CollectionOrdering.Matching);
-        await Assert.That(rig.Text(".resource-delete-btn")).IsEqualTo("Delete");
-    }
-
-    [Test]
-    public async Task A_Delete_Not_Confirmed_Within_Three_Seconds_Starts_Over()
-    {
-        using var rig = new Rig();
-        rig.Show(new NotePopup("n1", "Anchorage", null, 47.5, 8.5, null));
-
-        rig.Cut.Find(".resource-delete-btn").Click();
-        rig.Time.Advance(TwoStepConfirm.Window);
-        rig.Cut.WaitForState(() => rig.Text(".resource-delete-btn") == "Delete");
-        rig.Cut.Find(".resource-delete-btn").Click();
-
-        await Assert.That(rig.Page.Calls).IsEmpty();
-        await Assert.That(rig.Text(".resource-delete-btn")).IsEqualTo("Really?");
     }
 
     [Test]
@@ -456,7 +437,7 @@ public class MapPopupHostTests
     }
 
     [Test]
-    public async Task Only_A_Route_That_Is_Not_Followed_Is_Deleted_After_Confirming()
+    public async Task Only_A_Route_That_Is_Not_Followed_Is_Deleted()
     {
         using var rig = new Rig();
         rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
@@ -472,7 +453,6 @@ public class MapPopupHostTests
             .IsEquivalentTo(new[] { "Deactivate", "Points", "Edit" }, CollectionOrdering.Matching);
         rig.Cut.Find(".route-deactivate-btn").Click();
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, false), 8);
-        rig.Cut.Find(".route-delete-btn").Click();
         rig.Cut.Find(".route-delete-btn").Click();
 
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "closed 7", "DeactivateActiveRoute", "DeleteRouteById r1 temporary" }, CollectionOrdering.Matching);
@@ -495,7 +475,6 @@ public class MapPopupHostTests
         rig.Cut.Find(".note-edit-btn").Click();
         rig.Cut.Find(".note-share-btn").Click();
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "NoteGoTo n1", "NoteEdit n1", "NoteShare n1" }, CollectionOrdering.Matching);
-        rig.Cut.Find(".resource-delete-btn").Click();
         rig.Cut.Find(".resource-delete-btn").Click();
         await Assert.That(rig.Page.Calls).Contains("DeleteNote n1");
     }
@@ -549,7 +528,6 @@ public class MapPopupHostTests
             .IsEquivalentTo(new[] { "Area: 501 m²", "Coords: 47°24.000'N 008°33.000'E, 5 vertices" }, CollectionOrdering.Matching);
         await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled)");
         polygon.QuerySelector(".resource-delete-btn")!.Click();
-        rig.Cut.Find(".resource-delete-btn").Click();
         await Assert.That(rig.Page.Calls.Last()).IsEqualTo("DeleteRegion g2");
     }
 

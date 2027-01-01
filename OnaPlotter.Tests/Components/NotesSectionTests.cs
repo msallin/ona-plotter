@@ -1,9 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -28,19 +26,6 @@ public class NotesSectionTests
         return n;
     }
 
-    /// <summary>Test scaffolding: register a fresh
-    /// <see cref="FakeConfirmationService"/> in DI so the
-    /// section's @inject resolves. Mirrors WaypointsSectionTests'
-    /// Context helper so a future change to either section's
-    /// confirmation flow doesn't drift between the two.</summary>
-    private static (Bunit.BunitContext ctx, FakeConfirmationService confirm) Context()
-    {
-        var ctx = new Bunit.BunitContext();
-        var confirm = new FakeConfirmationService();
-        ctx.Services.AddSingleton<IConfirmationService>(confirm);
-        return (ctx, confirm);
-    }
-
     // Sections render collapsed by default (UX principle: panel opens
     // compact). Every test below that asserts on inner content first
     // clicks the header to expand.
@@ -50,8 +35,7 @@ public class NotesSectionTests
     [Test]
     public async Task EmptyList_SectionHidden()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<NotesSection>(p => p
             .Add(x => x.Notes, Array.Empty<SignalkNote>()));
 
@@ -63,8 +47,7 @@ public class NotesSectionTests
     [Test]
     public async Task NotesPresent_RendersTitleAndCount()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<NotesSection>(p => p
             .Add(x => x.Notes, new[] { Note("n1", "Kelp patch"), Note("n2", "Reef") }));
         Expand(cut);
@@ -78,8 +61,7 @@ public class NotesSectionTests
     [Test]
     public async Task UntitledNote_ShownAsPlaceholder()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<NotesSection>(p => p
             .Add(x => x.Notes, new[] { Note("n1", "") }));
         Expand(cut);
@@ -88,25 +70,9 @@ public class NotesSectionTests
     }
 
     [Test]
-    public async Task DeleteButton_Prompt_NamesAnUntitledNoteByItsShortId()
-    {
-        var (ctx, confirm) = Context();
-        confirm.AutoConfirm = false;
-        using var _ctx = ctx;
-        var cut = ctx.Render<NotesSection>(p => p
-            .Add(x => x.Notes, new[] { Note("abcdef123456", " ") }));
-        Expand(cut);
-
-        cut.Find("button[title='Delete note']").Click();
-
-        await Assert.That(confirm.LastMessage).IsEqualTo("Delete note 'abcdef12'?");
-    }
-
-    [Test]
     public async Task DescriptionTruncated_ToSixtyChars()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var longDesc = new string('x', 80);
         var cut = ctx.Render<NotesSection>(p => p
             .Add(x => x.Notes, new[] { Note("n1", "Title", desc: longDesc) }));
@@ -122,8 +88,7 @@ public class NotesSectionTests
     public async Task EachRowButton_ReportsItsNote()
     {
         var reported = new List<string>();
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         EventCallback<SignalkNote> As(string button) =>
             EventCallback.Factory.Create<SignalkNote>(this, n => reported.Add($"{button} {n.Id} {n.Title}"));
         var cut = ctx.Render<NotesSection>(p => p
@@ -140,23 +105,19 @@ public class NotesSectionTests
         await Assert.That(string.Join(",", reported)).IsEqualTo("focus n1 Kelp,go n1 Kelp,edit n1 Kelp");
     }
 
+    // The page asks, for its popups as well.
     [Test]
-    [Arguments(true, "n1")]
-    [Arguments(false, "")]
-    public async Task DeleteButton_DeletesOnlyOnceConfirmed(bool confirmed, string deleted)
+    public async Task TheDeleteButton_HandsTheRowToThePage_Unasked()
     {
-        var reported = new List<string>();
-        var (ctx, confirm) = Context();
-        using var _ctx = ctx;
-        confirm.AutoConfirm = confirmed;
+        using var ctx = new Bunit.BunitContext();
+        var handed = new List<string>();
         var cut = ctx.Render<NotesSection>(p => p
             .Add(x => x.Notes, new[] { Note("n1", "Kelp") })
-            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkNote>(
-                this, n => reported.Add(n.Id))));
-        Expand(cut);
+            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkNote>(this, i => handed.Add(i.Id))));
+        cut.Find(".section-toggle").Click();
 
         await cut.Find("button[title='Delete note']").ClickAsync(new());
 
-        await Assert.That(string.Join(",", reported)).IsEqualTo(deleted);
+        await Assert.That(string.Join(",", handed)).IsEqualTo("n1");
     }
 }

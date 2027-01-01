@@ -26,8 +26,8 @@
                 @onclick="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)">Share</button>
         @if (!Popup.ClearedMob)
         {
-            <PopupConfirmButton CssClass="resource-delete-btn"
-                                OnConfirm="() => Host.Call(p => p.DeleteWaypoint(Popup.Id), WhatDelete)" />
+            <button class="resource-delete-btn" type="button"
+                    @onclick="() => Host.Call(p => p.DeleteWaypoint(Popup.Id), WhatDelete)">Delete</button>
         }
     </div>
 </div>

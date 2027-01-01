@@ -2,10 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
@@ -17,33 +15,16 @@ namespace OnaPlotter.Tests.Components;
 /// callbacks and the parent's OnToggle / OnEdit / OnNavigate /
 /// OnDelete is worth pinning - misrouting any of them silently
 /// activates the wrong flow.
-///
-/// Delete goes through <see cref="IConfirmationService"/>. We
-/// register <see cref="FakeConfirmationService"/> and flip its
-/// <c>AutoConfirm</c> per test to exercise the accept / decline
-/// paths.
 /// </summary>
 public class RoutesSectionTests
 {
     private static SignalkRoute Route(string id, string? name = null, double? distanceMeters = null) =>
         new() { Id = id, Name = name, Distance = distanceMeters };
 
-    /// <summary>Builds a bUnit TestContext with a FakeConfirmationService
-    /// registered. Returns the context + fake so tests can flip
-    /// AutoConfirm.</summary>
-    private static (Bunit.BunitContext ctx, FakeConfirmationService confirm) Context()
-    {
-        var ctx = new Bunit.BunitContext();
-        var confirm = new FakeConfirmationService();
-        ctx.Services.AddSingleton<IConfirmationService>(confirm);
-        return (ctx, confirm);
-    }
-
     [Test]
     public async Task Hidden_When_No_Routes()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<RoutesSection>();
         await Assert.That(cut.Markup.Trim()).IsEqualTo("");
     }
@@ -51,8 +32,7 @@ public class RoutesSectionTests
     [Test]
     public async Task ShowsRouteName_OrFallsBackToShortId()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("abcd1234-rest", "My Passage"), Route("aabbccdd-x"), Route("11223344-x", " ") }));
         cut.Find(".section-toggle").Click();
@@ -72,8 +52,7 @@ public class RoutesSectionTests
         var copy = body.Deserialize(SignalkJsonContext.Default.SignalkRoute)!;
         copy.Id = "copy";
         copy.Stored = JsonSerializer.SerializeToElement(body, SignalkJsonContext.Default.JsonObject);
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<RoutesSection>(p => p.Add(x => x.Routes, new[] { copy }));
         cut.Find(".section-toggle").Click();
 
@@ -83,8 +62,7 @@ public class RoutesSectionTests
     [Test]
     public async Task DistanceRendered_WhenProvided_ConvertedToNm()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("r", "R", distanceMeters: 1852 * 12.5) }));
         cut.Find(".section-toggle").Click();
@@ -95,8 +73,7 @@ public class RoutesSectionTests
     [Test]
     public async Task Toggle_Click_Fires_OnToggle_WithEnabledTrue()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         (SignalkRoute route, bool enabled)? captured = null;
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("r1", "R1") })
@@ -116,8 +93,7 @@ public class RoutesSectionTests
     [Arguments(2, "edit r1")]
     public async Task ActionButtons_FireWithTheSameRoute(int button, string expected)
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var fired = new List<string>();
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("r1", "R1") })
@@ -131,48 +107,26 @@ public class RoutesSectionTests
         await Assert.That(fired).IsEquivalentTo(new[] { expected });
     }
 
+    // The page asks, for its popups as well.
     [Test]
-    public async Task DeleteButton_ConfirmAccepted_Fires_OnDelete()
+    public async Task TheDeleteButton_HandsTheRowToThePage_Unasked()
     {
-        var (ctx, confirm) = Context();
-        using var _ctx = ctx;
-        confirm.AutoConfirm = true;
-        SignalkRoute? captured = null;
+        using var ctx = new Bunit.BunitContext();
+        var handed = new List<string>();
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("r1", "R1") })
-            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkRoute>(
-                this, r => captured = r)));
+            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkRoute>(this, i => handed.Add(i.Id))));
         cut.Find(".section-toggle").Click();
 
-        cut.FindAll(".route-action-btn")[3].Click();
+        await cut.Find("button[title='Delete route']").ClickAsync(new());
 
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("r1");
-        await Assert.That(confirm.CallCount).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task DeleteButton_ConfirmDeclined_DoesNotFire_OnDelete()
-    {
-        var (ctx, confirm) = Context();
-        using var _ctx = ctx;
-        confirm.AutoConfirm = false;
-        bool fired = false;
-        var cut = ctx.Render<RoutesSection>(p => p
-            .Add(x => x.Routes, new[] { Route("r1", "R1") })
-            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkRoute>(
-                this, _ => fired = true)));
-        cut.Find(".section-toggle").Click();
-
-        cut.FindAll(".route-action-btn")[3].Click();
-        await Assert.That(fired).IsFalse();
+        await Assert.That(string.Join(",", handed)).IsEqualTo("r1");
     }
 
     [Test]
     public async Task ARoutesLength_IsInTheHelmsDistances()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var units = ctx.ShowIn(UnitSystem.NauticalMetric);
         var cut = ctx.Render<RoutesSection>(p => p.Add(x => x.Routes, new[] { Route("r1", "Home", 18_520) }));
         cut.Find(".section-toggle").Click();

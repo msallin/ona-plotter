@@ -85,19 +85,6 @@
     .resource-delete-btn,
     .region-edit-btn { min-height: 44px; padding: 11px 18px; font-size: 0.85rem; }
 }
-/* First tap: full red; a second within 3 s deletes. */
-.resource-delete-btn.confirming {
-    background: var(--sev-danger);
-    color: var(--sk-on-danger);
-    border-color: var(--sev-danger);
-    font-weight: 600;
-    animation: confirm-pulse 0.8s ease-in-out infinite;
-}
-
-@keyframes confirm-pulse {
-    0%, 100% { opacity: 1; }
-    50%      { opacity: 0.75; }
-}
 
 /* Area, coordinates, created; keys dimmer than values. */
 .region-popup-meta {
@@ -196,12 +183,6 @@
 .route-delete-btn:hover {
     background: var(--sev-danger-bg);
     color: var(--sev-danger);
-    border-color: var(--sev-danger);
-}
-/* As for notes and regions. */
-.route-delete-btn.confirming {
-    background: rgba(var(--sev-danger-rgb), 0.25);
-    color: var(--route-popup-fg);
     border-color: var(--sev-danger);
 }
 @media (any-pointer: coarse) {

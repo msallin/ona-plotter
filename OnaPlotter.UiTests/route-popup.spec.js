@@ -15,6 +15,7 @@ import {
     openSavedRoutePopup,
 } from './routeScene.js';
 import { fulfillJson } from './helpers.js';
+import { answerDialog, dialog } from './editScene.js';
 
 test.describe('Route popups', () => {
     /** Holds each DELETE of the course; the function it returns waits for the
@@ -39,7 +40,7 @@ test.describe('Route popups', () => {
         };
     }
 
-    test('stopping dims the route, a refused stop restores it, and the saved route is deleted after "Really?"', async ({ page, pageErrors }) => {
+    test('stopping dims the route, a refused stop restores it, and the saved route is deleted after the question', async ({ page, pageErrors }) => {
         pageErrors.allow(/status of 500 .*\/navigation\/course/);
         const { send } = await mockRoute(page, { next: 2 });
         // Saved, it stays on the chart.
@@ -73,13 +74,13 @@ test.describe('Route popups', () => {
         const button = popup.locator('.route-delete-btn');
         await expect(button).toHaveText('Delete');
         await button.click();
-        // The label stays short, so the popup does not move under the finger,
-        // and nothing is sent yet.
-        await expect(button).toHaveText('Really?');
-        await expect(button).toHaveClass(/\bconfirming\b/);
+        await expect(dialog(page)).toContainText(`Delete route '${ROUTE.name}'?`);
+        await answerDialog(page, 'Cancel');
+        await expect(popup).toBeVisible();
         expect(deletes).toEqual([]);
 
         await button.click();
+        await answerDialog(page, 'Delete');
         await expect.poll(() => deletes.length).toBe(1);
         await expect(page.locator(ROUTE_POPUP)).toHaveCount(0);
     });

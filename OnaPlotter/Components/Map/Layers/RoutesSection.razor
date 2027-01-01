@@ -1,5 +1,4 @@
 @using OnaPlotter.Models
-@inject IConfirmationService Confirmations
 
 @* Routes the user (or GPX import) has stored on the SignalK server, with
    visibility toggles and Go / Points / Edit / Delete per route. Empty guard +
@@ -33,7 +32,7 @@
                     @onclick="() => OnEdit.InvokeAsync(route)"
                     title="Edit route">Edit</button>
             <button class="map-btn route-action-btn route-action-danger"
-                    @onclick="() => ConfirmDelete(route)"
+                    @onclick="() => OnDelete.InvokeAsync(route)"
                     title="Delete route">Delete</button>
         </div>
     </RowTemplate>
@@ -54,17 +53,6 @@
     /// <summary>Lists the route's points.</summary>
     [Parameter] public EventCallback<SignalkRoute> OnPoints { get; set; }
 
-    /// <summary>Fired after the user confirms deletion. Parent handles
-    /// the REST DELETE and removes the route from the map.</summary>
+    /// <summary>Fired by Delete; the parent asks first.</summary>
     [Parameter] public EventCallback<SignalkRoute> OnDelete { get; set; }
-
-    private async Task ConfirmDelete(SignalkRoute route)
-    {
-        // Shared confirmation service - same prompt the Resources
-        // page (and other Layers sections) use. A destructive action
-        // this central to the UI deserves a guard-rail.
-        bool ok = await Confirmations.ConfirmAsync(
-            $"Delete route '{ShortId.NameOr(route.Name, route.Id)}'?", "Delete");
-        if (ok) await OnDelete.InvokeAsync(route);
-    }
 }
