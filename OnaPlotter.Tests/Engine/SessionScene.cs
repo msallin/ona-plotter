@@ -74,7 +74,7 @@ internal static class SessionScene
             }
         }
         Labels(items, scale, layers.Disposables.OfType<ILabelSource>().Where(s => s is not RadarLayer)
-            .Append(ais.Candidates).Append(((AtonLayer)layers.Aton).Set).Append(((MarinePoiLayer)layers.MarinePoi).Set).Distinct());
+            .Append(ais.Candidates).Append(((AtonLayer)layers.Aton).Set).Append(((MarinePoiLayer)layers.MarinePoi).Set).Append(((CrowsNestLayer)layers.CrowsNest).Set).Distinct());
         foreach (var (slot, matrix) in bridge.SlotMatrices.Where(m => !m.Value.AsSpan().SequenceEqual(NoFilter)))
             Add(items, $"filter {slot} {string.Join(' ', matrix)}", default);
         foreach (string url in bridge.Sources.Values) Add(items, "source " + url, default);
