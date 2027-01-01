@@ -163,6 +163,27 @@ public class ResourcesPageTests
     }
 
     [Test]
+    public async Task ARouteWithoutALength_ReadsDashes_InBothLists()
+    {
+        var server = new FakeResourceServer("routes");
+        foreach (var id in new[] { "saved", "copy" })
+        {
+            var route = JsonNode.Parse("""
+                {"name":"R","feature":{"type":"Feature","properties":{},
+                 "geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1]]} } }
+                """)!.AsObject();
+            if (id == "copy") TemporaryRoute.Set(route, "Day sail", "r1");
+            server.Server[id] = route;
+        }
+        var routes = new RouteApi(new HttpClient(server), ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+        using var f = new Fixture(new FakeWaypointApi(), new FakeNoteApi(), "", routes);
+
+        var cut = await f.RenderAsync();
+
+        await Assert.That(cut.FindAll("td").Count(d => d.TextContent == "--")).IsEqualTo(2);
+    }
+
+    [Test]
     public async Task TheFilter_ShowsTheMatchingRows()
     {
         var waypoints = new FakeWaypointApi();
@@ -404,7 +425,7 @@ public class ResourcesPageTests
     }
 
     [Test]
-    [Arguments("Routes", "Passage|2|-")]
+    [Arguments("Routes", "Passage|2|--")]
     [Arguments("Regions", "Shoal|3|Rocks")]
     [Arguments("Notes", "Fuel|47.40000°N 008.50000°E|Diesel")]
     public async Task ARow_TellsWhatTheResourceHolds(string tab, string cells)

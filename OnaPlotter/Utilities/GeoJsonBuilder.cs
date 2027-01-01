@@ -77,7 +77,7 @@ internal static class GeoJsonBuilder
     /// route order), and a top-level <c>distance</c> in metres so the
     /// Layers panel + Resources page can show "12.4 nm" without
     /// recomputing the haversine sum on every render. Peer Signal K
-    /// clients send distance too; without it the Routes layer shows "-".
+    /// clients send distance too; without it the route has no length to show.
     /// <para>
     /// Point names come from <see cref="RoutePointNames.Resolve"/>
     /// (generic <c>WP1</c>, <c>WP2</c>, ... unless

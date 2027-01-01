@@ -11,8 +11,8 @@ namespace OnaPlotter.Components.Map.Popups;
 /// </summary>
 public static class PopupText
 {
-    /// <summary>The dash of a missing date.</summary>
-    public const string MissingDate = "—";
+    /// <summary>What a missing date reads.</summary>
+    public const string MissingDate = Unit.Missing;
 
     private static readonly string[] Days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -69,7 +69,7 @@ public static class PopupText
     }
 
     /// <summary>A resource's creation, the helm's local time: "Sun
-    /// 2026-05-17 13:42", or "—".</summary>
+    /// 2026-05-17 13:42", or "--".</summary>
     public static string CreatedLocal(string? iso, TimeZoneInfo zone)
     {
         if (ParseInstant(iso) is not { } at) return MissingDate;

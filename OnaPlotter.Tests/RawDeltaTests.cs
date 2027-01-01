@@ -36,13 +36,13 @@ public class RawDeltaTests
     }
 
     [Test]
-    [Arguments("""{"name":"signalk-server","version":"2.30.0"}""", "-")]
+    [Arguments("""{"name":"signalk-server","version":"2.30.0"}""", "--")]
     [Arguments("""{"context":"vessels.self","updates":7}""", "self")]
-    [Arguments("""[1,2]""", "-")]
-    [Arguments(""" "Only 'instant' and 'fixed' policies supported" """, "-")]
-    [Arguments("""{"context":"vessels.self","updates":[""", "-")]
+    [Arguments("""[1,2]""", "--")]
+    [Arguments(""" "Only 'instant' and 'fixed' policies supported" """, "--")]
+    [Arguments("""{"context":"vessels.self","updates":[""", "--")]
     [Arguments("""{"context":"vessels.self","updates":[1]}""", "self")]
-    [Arguments("", "-")]
+    [Arguments("", "--")]
     public async Task What_Is_No_Delta_Is_One_Row_With_Its_Text(string json, string context)
     {
         var row = RawDelta.Parse(json, Now).Single();
@@ -133,6 +133,6 @@ public class RawDeltaTests
             """, Now).Single();
 
         await Assert.That((row.TimeLabel, row.ContextLabel, row.SourceLabel, row.Path))
-            .IsEqualTo((Clock(Now), "-", "", "a"));
+            .IsEqualTo((Clock(Now), "--", "", "a"));
     }
 }

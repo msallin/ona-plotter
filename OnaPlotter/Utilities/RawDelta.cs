@@ -12,7 +12,7 @@ namespace OnaPlotter.Utilities;
 ///  "timestamp":"2026-05-01T10:00:00Z","values":[{"path":"navigation.speedOverGround","value":3.2}]}]}
 ///   -> 244000001 | 7 | navigation.speedOverGround | 3.2
 /// {"name":"signalk-server","version":"2.30.0"}
-///   -> - | (raw) | {"name":"signalk-server","version":"2.30.0"}
+///   -> -- | (raw) | {"name":"signalk-server","version":"2.30.0"}
 /// </code>
 /// The labels are made once, not at each render.
 /// </summary>
@@ -32,7 +32,7 @@ internal sealed class RawDelta
         Json = json;
         TimeLabel = utc.ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
         Context = context;
-        ContextLabel = context switch { "" => "-", "vessels.self" => "self", _ => LastPart(context, ':') };
+        ContextLabel = context switch { "" => Unit.Missing, "vessels.self" => "self", _ => LastPart(context, ':') };
         Source = source;
         SourceLabel = LastPart(source, '.');
         Path = path;

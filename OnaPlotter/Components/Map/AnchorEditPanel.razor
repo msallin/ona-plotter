@@ -50,7 +50,7 @@
             <span class="anchor-edit-chain-label">Chain</span>
             <UnitInput CssClass="anchor-edit-chain-input" UnitCssClass="hud-unit"
                        StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Max="@OnaPlotter.Services.Settings.SettingDefaults.AnchorChainLengthM.Max"
-                       IsZeroEmpty="true" Placeholder="–" Disabled="@Busy"
+                       IsZeroEmpty="true" Placeholder="@Unit.Missing" Disabled="@Busy"
                        Value="ChainLengthMeters" OnChange="OnChainLengthChanged" />
         </label>
 
