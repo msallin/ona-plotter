@@ -177,7 +177,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             visibility: BrowserPage.Visibility(context.Logger)));
         var track = context.Own(new OwnTrackLayer(context.Host, view.Animator, context.Logger));
         var rangeScale = context.Own(new RangeScaleLayer(context.Host, BrowserPage.RangeScale(context.ElementId, context.Logger)));
-        var names = context.Own(new MapNames(context.Host, context.Logger, [pois, crowsNest]));
+        var names = context.Own(new MapNames(context.Host, context.Logger, pois));
         var marks = context.Own(new S57Marks(context.Host, context.Logger));
         context.Own(new ChartLimits(context.Host, context.Page, marks, context.Logger));
         var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois, crowsNest]));

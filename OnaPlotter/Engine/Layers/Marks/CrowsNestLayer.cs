@@ -11,10 +11,10 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// The Crow's Nest points on the chart (<see cref="ICrowsNestLayer"/>), under
 /// the marine POIs. They are advisory: none is a danger label or takes a
 /// severity colour, a hazard included. An empty snapshot is "off", so there is
-/// no visibility switch. The plugin does not tell harbours from marinas, so the
-/// base map keeps its harbour names.
+/// no visibility switch. The base map keeps its names: the plugin's sources
+/// need not have every marina.
 /// </summary>
-public sealed class CrowsNestLayer : ICrowsNestLayer, IMarkNames, IHarbourNames, IDisposable
+public sealed class CrowsNestLayer : ICrowsNestLayer, IMarkNames, IDisposable
 {
     /// <summary>Draw order: under the marine POIs.</summary>
     public const int Order = MarinePoiLayer.Order - 1;
@@ -22,7 +22,6 @@ public sealed class CrowsNestLayer : ICrowsNestLayer, IMarkNames, IHarbourNames,
     private const float SizePx = 24;
 
     private readonly MarkSet<CrowsNestMark> _set;
-    private bool _marinas;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -38,17 +37,9 @@ public sealed class CrowsNestLayer : ICrowsNestLayer, IMarkNames, IHarbourNames,
     /// <summary>The marks (tests).</summary>
     internal MarkSet<CrowsNestMark> Set => _set;
 
-    public void SetPoints(CrowsNestMark[] marks)
-    {
-        _marinas = Array.Exists(marks, static m => m is { Point: { Type: CrowsNestType.Marina, Name: not null } });
-        _set.Replace(marks);
-    }
+    public void SetPoints(CrowsNestMark[] marks) => _set.Replace(marks);
 
     public void SetNamesShown(bool shown) => _set.SetNamesShown(shown);
-
-    public bool NamesMarinas => _marinas && _set.ShowsNames;
-
-    public bool NamesHarbours => false;
 
     /// <summary>The mark a hit landed on; false for anything else.</summary>
     public bool TryResolveHit(in HitResult hit, out CrowsNestMark mark) => _set.TryResolve(hit, out mark);
@@ -73,7 +64,7 @@ public sealed class CrowsNestLayer : ICrowsNestLayer, IMarkNames, IHarbourNames,
             id = p.Id;
             lat = p.Lat;
             lon = p.Lon;
-            look = new MarkLook(ShapeOf(p.Type), SizePx, false, p.Name ?? "", false);
+            look = new MarkLook(ShapeOf(p.Type), SizePx, false, mark.Name ?? "", false);
             return id.Length > 0 && double.IsFinite(lat) && double.IsFinite(lon) && Enum.IsDefined(p.Type);
         }
     }

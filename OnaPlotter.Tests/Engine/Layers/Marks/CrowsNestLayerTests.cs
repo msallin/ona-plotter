@@ -47,24 +47,28 @@ public class CrowsNestLayerTests
         var placed = rig.PlacedFor(rig.CrowsNest.Set);
         await Assert.That(placed.Select(p => p.Text)).IsEquivalentTo(["Wreck", "Marina Ona"]);
         await Assert.That(((ILabelSource)rig.CrowsNest.Set).DangerCount).IsEqualTo(0);
-        await Assert.That(rig.CrowsNest.NamesMarinas).IsTrue();
 
         rig.CrowsNest.SetNamesShown(false);
         rig.Bridge.Settle();
         await Assert.That(rig.PlacedFor(rig.CrowsNest.Set)).IsEmpty();
-        await Assert.That(rig.CrowsNest.NamesMarinas).IsFalse();
     }
 
     [Test]
-    [Arguments(CrowsNestType.Marina, "Ona", true)]
-    [Arguments(CrowsNestType.Marina, null, false)]
-    [Arguments(CrowsNestType.BoatRamp, "Ona", false)]
-    public async Task Only_A_Named_Marina_Names_A_Marina(CrowsNestType type, string? name, bool names)
+    public async Task A_Marina_Point_Takes_No_Name_Off_The_Base_Map()
+    {
+        // MapNames leaves names out for these only.
+        await Assert.That((object)new MarkRig().CrowsNest is IHarbourNames).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Point_Without_A_Name_Keeps_Its_Twins()
     {
         var rig = new MarkRig();
-        rig.CrowsNest.SetPoints([Mark(rig, "a", 300, type, name)]);
+        var twin = new MarinePoiPayload("n1", MarinePoiCategory.Marina, 0, 0, "Gosport Marina",
+            new Dictionary<string, string>());
+        rig.CrowsNest.SetPoints([Mark(rig, "a", 300) with { Twin = twin }]);
+        rig.Bridge.Settle();
 
-        await Assert.That(rig.CrowsNest.NamesMarinas).IsEqualTo(names);
-        await Assert.That(rig.CrowsNest.NamesHarbours).IsFalse();
+        await Assert.That(rig.PlacedFor(rig.CrowsNest.Set).Select(p => p.Text)).IsEquivalentTo(["Gosport Marina"]);
     }
 }

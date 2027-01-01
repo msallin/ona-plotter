@@ -58,7 +58,7 @@ public sealed class MapNames : IWakeSource, IDisposable
 
     private readonly GlEngineHost _host;
     private readonly MapNameList _list = new();
-    private readonly IReadOnlyList<IHarbourNames> _others;
+    private readonly IHarbourNames? _others;
     private readonly ILogger _logger;
     private readonly Stage _listStage, _glyphStage, _drawStage;
     private View _view;
@@ -74,12 +74,12 @@ public sealed class MapNames : IWakeSource, IDisposable
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="logger">The page's logger.</param>
-    /// <param name="others">Layers whose harbours are not named again.</param>
-    public MapNames(GlEngineHost host, ILogger logger, IReadOnlyList<IHarbourNames>? others = null)
+    /// <param name="others">A layer whose harbours are not named again.</param>
+    public MapNames(GlEngineHost host, ILogger logger, IHarbourNames? others = null)
     {
         _host = host;
         _logger = logger;
-        _others = others ?? [];
+        _others = others;
         _listStage = new Stage(this, List);
         Glyphs = new GlyphAtlas(host.Bridge, logger, texture: QuadRecord.MapNameTexture, newPerFrame: NewPerFrame, maxHeightPx: MaxAtlasHeightPx);
         _glyphStage = new Stage(this, Glyphs.Update);
@@ -114,18 +114,6 @@ public sealed class MapNames : IWakeSource, IDisposable
     double? IWakeSource.NextWakeMs =>
         _listDueMs is { } list && Labels.NextWorkMs is { } labels ? Math.Min(list, labels) : _listDueMs ?? Labels.NextWorkMs;
 
-    // What any of the other layers names now.
-    private OthersNames NamedByOthers()
-    {
-        bool marinas = false, harbours = false;
-        for (int i = 0; i < _others.Count; i++)
-        {
-            marinas |= _others[i].NamesMarinas;
-            harbours |= _others[i].NamesHarbours;
-        }
-        return new OthersNames(marinas, harbours);
-    }
-
     // The Layers stage: the list of names.
     private void List(double t)
     {
@@ -139,7 +127,7 @@ public sealed class MapNames : IWakeSource, IDisposable
             _list.Clear();
             return;
         }
-        var view = new View(camera.Zoom, camera.ViewportWidth, camera.ViewportHeight, NamedByOthers());
+        var view = new View(camera.Zoom, camera.ViewportWidth, camera.ViewportHeight, new OthersNames(_others?.NamesMarinas == true, _others?.NamesHarbours == true));
         double slack = MapNameList.Slack(camera);
         bool moved = view != _view || Math.Abs(camera.Center.X - _center.X) > slack || Math.Abs(camera.Center.Y - _center.Y) > slack;
         if (!moved && layers.BaseVersion == _base) return;
