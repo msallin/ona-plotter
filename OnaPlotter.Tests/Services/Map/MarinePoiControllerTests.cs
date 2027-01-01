@@ -528,6 +528,26 @@ public class MarinePoiControllerTests
         Tags: new Dictionary<string, string>(),
         LastSeenUtc: new DateTime(2026, 5, 7, 12, 0, 0, DateTimeKind.Utc));
 
+    [Test]
+    public async Task AReadThatEndsAfterTheCategoriesWentOff_DrawsNothing()
+    {
+        var stored = new InMemoryKv();
+        var earlier = NewContext(stored);
+        await earlier.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina));
+        await earlier.Cache.DisposeAsync();
+        var held = new HeldKv();
+        var ctx = NewContext(held);
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
+        var report = ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
+        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, false);
+        await ctx.Controller.OnSettingsChangedAsync();
+
+        held.Read.SetResult(await stored.GetAsync(MarinePoiCache.StorageKey));
+        await report;
+
+        await Assert.That(ctx.Layer.PushedSets[^1]).IsEmpty();
+    }
+
     private static TestContext NewContext(InMemoryKv? storage = null)
     {
         var clock = new FakeTimeProvider();
@@ -537,7 +557,7 @@ public class MarinePoiControllerTests
         var settings = new FakeSettings();
         var map = new FakeMapLayers(MapLayers.Silent with { MarinePoi = layer });
         var controller = new MarinePoiController(
-            service, cache, new PoiChart(map), map, settings,
+            service, cache, new PoiChart(map, NullLogger<PoiChart>.Instance), map, settings,
             NullLogger<MarinePoiController>.Instance, clock);
         return new TestContext(controller, cache, service, layer, settings, clock);
     }

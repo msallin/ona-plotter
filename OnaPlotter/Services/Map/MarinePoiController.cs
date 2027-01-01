@@ -236,7 +236,11 @@ public sealed class MarinePoiController : IAsyncDisposable
             _chart.SetOsm([]);
             return;
         }
-        var pois = await _cache.QueryAsync(_south, _west, _north, _east, enabled);
+        var view = (_south, _west, _north, _east);
+        var pois = await _cache.QueryAsync(view._south, view._west, view._north, view._east, enabled);
+        // A later call draws what is asked for now; drawn late, this would also
+        // hide the Crow's Nest points of POIs that are off.
+        if (_isDisposed || !ReferenceEquals(enabled, _settings.EnabledMarinePois) || view != (_south, _west, _north, _east)) return;
         _chart.SetOsm(ToPayloads(pois, enabled));
     }
 
