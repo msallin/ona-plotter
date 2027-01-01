@@ -143,3 +143,24 @@ test('a tap does nothing to a banner that has just moved', async ({ page }) => {
     await dismiss.tap();
     await expect(warning).toHaveCount(0);
 });
+
+test('a hold under way reaches a danger alarm through its cover', async ({ page }) => {
+    await blockBaseTiles(page);
+    const send = await controllableStream(page, bilge('normal', []));
+    await page.goto('map');
+    await waitForMapReady(page);
+    await holdTheMoment(page);
+    send(bilge('alarm', ['visual']));
+    const body = page.locator('.alarm-banner .alarm-body-hold');
+    await expect(body).toBeVisible({ timeout: 30_000 });
+
+    // The class a hold sets: a real one is over sooner than an alarm comes up.
+    const reached = await body.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const hit = () => el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        const before = hit();
+        el.classList.add('alarm-holding');
+        return { before, held: hit() };
+    });
+    expect(reached).toEqual({ before: false, held: true });
+});
