@@ -124,8 +124,8 @@ public partial class Map
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
-        var pois = new PoiChart(map);
-        var crowsNest = new CrowsNestController(CrowsNestApi, CrowsNestPresence, pois, Settings, Time, CrowsNestLogger);
+        var pois = new PoiChart(map, PoiLogger);
+        var crowsNest = new CrowsNestController(CrowsNestApi, CrowsNestPresence, pois, Settings, SignalkClient, Time, CrowsNestLogger);
         // The panel shows it.
         crowsNest.StatusChanged += () =>
         {

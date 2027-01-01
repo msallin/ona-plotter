@@ -70,11 +70,14 @@ public class CrowsNestApiTests
         var body = new StringBuilder("{");
         for (int i = 0; i <= CrowsNestApi.MaxPoints; i++)
             body.Append(i == 0 ? "" : ",").Append("\"p").Append(i).Append("\":").Append(Entry);
+        body.Append(",\"rock\":").Append(Entry.Replace("Marina", "Hazard"));
         var (api, _) = Build(body.Append('}').ToString());
 
         var answer = (await api.GetPointsAsync(new GeoBounds(0, 0, 1, 1))).Value!;
 
-        await Assert.That(answer.Points.Count).IsEqualTo(CrowsNestApi.MaxPoints);
+        // The hazard behind the limit is kept as well.
+        await Assert.That(answer.Points.Count).IsEqualTo(CrowsNestApi.MaxPoints + 1);
+        await Assert.That(answer.Points[^1].Id).IsEqualTo("rock");
         await Assert.That(answer.IsCut).IsTrue();
     }
 

@@ -14,10 +14,12 @@ namespace OnaPlotter.Services.Map;
 ///
 /// <para>The plugin's sources have 5 s each. One that is slower is missing
 /// from the answer without a word and has its data ready for the next, so
-/// every box is asked for once more after <see cref="RepeatAfter"/>, and a
-/// held point stays while none of its sources answered. A failed request keeps
-/// what is drawn and is made again by itself, as a boat at anchor reports no
-/// new view.</para>
+/// every box is asked for once more after <see cref="RepeatAfter"/>, also when
+/// the helm looked elsewhere in between, and a held point stays while none of
+/// its sources answered. A failed request keeps what is drawn and is made again
+/// by itself, as a boat at anchor reports no new view; at once when the link
+/// comes up, and for a new view no sooner than <see cref="FirstRetry"/> after
+/// the last request.</para>
 ///
 /// <para>There is no cache of our own: the server caches on disk and answers
 /// without internet.</para>
@@ -37,31 +39,32 @@ public sealed class CrowsNestController : IAsyncDisposable
     private readonly CrowsNestPresence _presence;
     private readonly PoiChart _chart;
     private readonly ICrowsNestSettings _settings;
+    private readonly ISignalkClient _client;
     private readonly TimeProvider _time;
     private readonly ILogger<CrowsNestController> _logger;
 
     private GeoBounds? _view;
     private List<CrowsNestPoint> _held = [];
-    private bool _isCut;
-    // The box of the last good answer and when it came.
-    private (GeoBounds Box, long At)? _good;
-    // The load under way.
-    private GeoBounds? _loading;
-    private CancellationTokenSource? _loadCts;
+    private Good? _good;
+    private Load? _load;
+    // The time of the last request.
+    private long _askedAt;
     // The ticks that are on the chart.
     private IReadOnlySet<CrowsNestType>? _onChart;
     private bool _isDisposed;
 
     public CrowsNestController(ICrowsNestApi api, CrowsNestPresence presence, PoiChart chart,
-        ICrowsNestSettings settings, TimeProvider time, ILogger<CrowsNestController> logger)
+        ICrowsNestSettings settings, ISignalkClient client, TimeProvider time, ILogger<CrowsNestController> logger)
     {
         _api = api;
         _presence = presence;
         _chart = chart;
         _settings = settings;
+        _client = client;
         _time = time;
         _logger = logger;
-        presence.Changed += Update;
+        presence.Changed += HandlePresenceChanged;
+        client.OnConnectionChanged += HandleConnectionChanged;
     }
 
     public CrowsNestStatus Status { get; private set; }
@@ -72,16 +75,24 @@ public sealed class CrowsNestController : IAsyncDisposable
     {
         if (!PoiBox.IsRenderable(west, south, east, north, zoom)) return;
         _view = new GeoBounds(south, west, north, east);
-        Update();
+        Update(isNewView: true);
     }
 
     public void OnSettingsChanged()
     {
-        if (!ReferenceEquals(_settings.EnabledCrowsNest, _onChart)) Update();
+        if (!ReferenceEquals(_settings.EnabledCrowsNest, _onChart)) Update(isNewView: false);
+    }
+
+    private void HandlePresenceChanged() => Update(isNewView: false);
+
+    private void HandleConnectionChanged()
+    {
+        if (_client.IsConnected && _load is { IsWaitingToRetry: true } load)
+            Start(load.Box, load.Answers, TimeSpan.Zero);
     }
 
     // What the view, the ticks and the presence now ask for.
-    private void Update()
+    private void Update(bool isNewView)
     {
         if (_isDisposed) return;
         var enabled = _settings.EnabledCrowsNest;
@@ -90,7 +101,6 @@ public sealed class CrowsNestController : IAsyncDisposable
             CancelLoad();
             _held = [];
             _good = null;
-            _isCut = false;
             _chart.SetCrowsNest([]);
             _onChart = enabled;
             SetStatus(CrowsNestStatus.Ready);
@@ -103,62 +113,88 @@ public sealed class CrowsNestController : IAsyncDisposable
         }
         if (_view is not { } view) return;
 
-        if (_loading is { } loading && PoiBox.Covers(loading, view))
+        var delay = MarinePoiController.FetchDebounce;
+        if (_load is { } load && Serves(load.Box, _good is { IsCut: true } cut && cut.Box == load.Box, view))
         {
-            if (Status == CrowsNestStatus.ZoomIn) SetStatus(CrowsNestStatus.Loading);
+            if (load.IsWaitingToRetry && isNewView) Start(load.Box, load.Answers, RetryDelay());
             return;
         }
-        if (_good is { } good && PoiBox.Covers(good.Box, view) && _time.GetElapsedTime(good.At) < FreshFor)
+        if (_good is { } good && Serves(good.Box, good.IsCut, view)
+            && ClockMoment.Now(_time).Since(good.At, _time) is var age && age < FreshFor)
         {
             // One under way for elsewhere would drop these points.
             CancelLoad();
             SetStatus(HeldStatus);
+            if (!good.IsRepeated) Start(good.Box, 1, Max(delay, RepeatAfter - age));
             return;
         }
 
-        CancelLoad();
-        double width = view.East - view.West;
-        double area = (view.North - view.South) * (width < 0 ? width + 360 : width);
-        if (area > MaxBoxSqDeg)
+        if (AreaOf(view) > MaxBoxSqDeg)
         {
+            CancelLoad();
             SetStatus(CrowsNestStatus.ZoomIn);
             return;
         }
-        var box = PoiBox.WithMargin(view, Math.Clamp((Math.Sqrt(MaxBoxSqDeg / area) - 1) / 2, 0, 0.5));
-        _loading = box;
-        _loadCts = new CancellationTokenSource();
+        if (_load is { IsWaitingToRetry: true }) delay = RetryDelay();
         SetStatus(CrowsNestStatus.Loading);
-        _ = LoadAsync(box, _loadCts.Token);
+        Start(BoxFor(view), 0, delay);
     }
 
-    private CrowsNestStatus HeldStatus => _isCut ? CrowsNestStatus.Cut : CrowsNestStatus.Ready;
+    // A view that moves while a request failed must not ask with every move.
+    private TimeSpan RetryDelay() =>
+        Max(MarinePoiController.FetchDebounce, FirstRetry - _time.GetElapsedTime(_askedAt));
+
+    private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
+
+    private static double AreaOf(GeoBounds box)
+    {
+        double width = box.East - box.West;
+        return (box.North - box.South) * (width < 0 ? width + 360 : width);
+    }
+
+    private static GeoBounds BoxFor(GeoBounds view) =>
+        PoiBox.WithMargin(view, Math.Clamp((Math.Sqrt(MaxBoxSqDeg / AreaOf(view)) - 1) / 2, 0, 0.5));
+
+    // A cut box lacks points: it serves no view that would get a clearly
+    // smaller one.
+    private static bool Serves(GeoBounds box, bool isCut, GeoBounds view) =>
+        PoiBox.Covers(box, view) && !(isCut && AreaOf(BoxFor(view)) < AreaOf(box) / 2);
+
+    private CrowsNestStatus HeldStatus => _good is { IsCut: true } ? CrowsNestStatus.Cut : CrowsNestStatus.Ready;
+
+    private void Start(GeoBounds box, int answers, TimeSpan delay)
+    {
+        CancelLoad();
+        var load = _load = new Load(box) { Answers = answers };
+        _ = LoadAsync(load, delay, load.Cancel.Token);
+    }
 
     private void CancelLoad()
     {
-        _loadCts?.Cancel();
-        _loadCts = null;
-        _loading = null;
+        _load?.Cancel.Cancel();
+        _load = null;
     }
 
-    private async Task LoadAsync(GeoBounds box, CancellationToken ct)
+    private async Task LoadAsync(Load load, TimeSpan delay, CancellationToken ct)
     {
         try
         {
-            await Task.Delay(MarinePoiController.FetchDebounce, _time, ct);
-            int failures = 0, answers = 0;
+            await Task.Delay(delay, _time, ct);
+            int failures = 0;
             while (true)
             {
-                var result = await _api.GetPointsAsync(box, ct);
+                _askedAt = _time.GetTimestamp();
+                var result = await _api.GetPointsAsync(load.Box, ct);
                 if (ct.IsCancellationRequested) return;
                 if (result is { Success: true, Value: { } answer })
                 {
-                    _held = Combine(_held, answer, box);
-                    _isCut = answer.IsCut;
-                    _good = (box, _time.GetTimestamp());
+                    _held = Combine(_held, answer, load.Box);
+                    bool isRepeat = ++load.Answers == 2;
+                    _good = new(load.Box, ClockMoment.Now(_time), answer.IsCut, isRepeat);
                     failures = 0;
                     Push();
                     SetStatus(HeldStatus);
-                    if (++answers == 2) break;
+                    if (isRepeat) break;
                     await Task.Delay(RepeatAfter, _time, ct);
                 }
                 else
@@ -170,9 +206,11 @@ public sealed class CrowsNestController : IAsyncDisposable
                         if (ct.IsCancellationRequested) return;
                     }
                     // After a good first answer the points are fresh.
-                    if (answers == 0) SetStatus(CrowsNestStatus.Failed);
+                    if (load.Answers == 0) SetStatus(CrowsNestStatus.Failed);
+                    load.IsWaitingToRetry = true;
                     await Task.Delay(TimeSpan.FromMilliseconds(Backoff.Delay(
                         FirstRetry.TotalMilliseconds, ++failures, MaxRetry.TotalMilliseconds)), _time, ct);
+                    load.IsWaitingToRetry = false;
                 }
             }
         }
@@ -185,7 +223,7 @@ public sealed class CrowsNestController : IAsyncDisposable
             _logger.LogWarning(ex, "[crows-nest] load failed");
         }
         // One that was cancelled has been replaced already.
-        if (!ct.IsCancellationRequested) _loading = null;
+        if (!ct.IsCancellationRequested) _load = null;
     }
 
     /// <summary>The points to hold after <paramref name="answer"/> for
@@ -204,7 +242,9 @@ public sealed class CrowsNestController : IAsyncDisposable
             if (point.Lat >= box.South && point.Lat <= box.North
                 && ChartPosition.LongitudesOverlap(box.West, box.East, point.Lon, point.Lon)
                 && !ids.Contains(point.Id)
-                && !point.Sources.Split(',').Any(answer.Answered.Contains))
+                // A cut answer says nothing of a hazard it does not have.
+                && (answer.IsCut && point.Type == CrowsNestType.Hazard
+                    || !point.Sources.Split(',').Any(answer.Answered.Contains)))
                 points.Add(point);
         }
         return points;
@@ -213,7 +253,15 @@ public sealed class CrowsNestController : IAsyncDisposable
     private void Push()
     {
         var enabled = _settings.EnabledCrowsNest;
-        _chart.SetCrowsNest([.. _held.Where(p => enabled.Contains(p.Type))]);
+        try
+        {
+            _chart.SetCrowsNest([.. _held.Where(p => enabled.Contains(p.Type))]);
+        }
+        catch (Exception ex)
+        {
+            // The load goes on: its repeat draws again.
+            _logger.LogWarning(ex, "[crows-nest] draw failed");
+        }
     }
 
     private void SetStatus(CrowsNestStatus status)
@@ -226,8 +274,21 @@ public sealed class CrowsNestController : IAsyncDisposable
     public ValueTask DisposeAsync()
     {
         _isDisposed = true;
-        _presence.Changed -= Update;
+        _presence.Changed -= HandlePresenceChanged;
+        _client.OnConnectionChanged -= HandleConnectionChanged;
         CancelLoad();
         return ValueTask.CompletedTask;
+    }
+
+    // The last good answer.
+    private sealed record Good(GeoBounds Box, ClockMoment At, bool IsCut, bool IsRepeated);
+
+    // The load under way.
+    private sealed class Load(GeoBounds box)
+    {
+        public GeoBounds Box { get; } = box;
+        public CancellationTokenSource Cancel { get; } = new();
+        public int Answers { get; set; }
+        public bool IsWaitingToRetry { get; set; }
     }
 }
