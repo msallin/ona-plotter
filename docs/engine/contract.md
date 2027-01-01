@@ -642,8 +642,8 @@ out another label, so they share nothing with those:
 Which names and when are on `MapNameList` and `MapNames`. A base chart above
 the map, of images or an electronic one, hides its names where it draws tiles
 (`TileLayers.IsCovered`), but for the gaps of an electronic one's: a name could
-lie on a wreck. The harbours the marine POI and Crow's Nest layers name are
-not named twice (`IHarbourNames`). A failure takes the names off, never the chart
+lie on a wreck. The marine POI layer's harbours are not named twice
+(`IHarbourNames`). A failure takes the names off, never the chart
 (`MapNames.Guard`, §2.2).
 
 ## 7. Hit testing
@@ -1182,8 +1182,8 @@ the same for the data and the link, once per waking.
 - **Crow's Nest points** (`CrowsNestLayer`, `ICrowsNestLayer`) are advisory:
   a hazard of theirs is no Danger label, takes no severity colour and does not
   look like a chart hazard (one slate square for every type). An empty
-  snapshot is "off". Its marinas with a name count for `IHarbourNames`, its
-  harbours never (the plugin does not tell them apart).
+  snapshot is "off". They take no name off the base map (`IHarbourNames`):
+  the plugin's sources need not have every marina.
 - **Hits** go to the popup host (§10.6): `TryResolveHit` gives the
   payload, `TryGetShown` the mark under a key now. See `AtonLayerTests`,
   `MarinePoiLayerTests` and `aton.spec.js`.
