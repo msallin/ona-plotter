@@ -16,7 +16,7 @@ namespace OnaPlotter.Engine.Facades;
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
     IChartLayers, IRainRadarLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
-    IRadarLayer, IMapStyleLayer, ICurrentLayer, IRangeScaleLayer
+    IRadarLayer, IMapStyleLayer, ICurrentLayer, IRangeScaleLayer, ICrowsNestLayer
 {
 
     private NoOpLayers() { }
@@ -82,6 +82,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetAtonsVisible(bool visible) { }
     public void SetMarinePois(MarinePoiPayload[] pois) { }
     public void SetMarinePoisVisible(bool visible) { }
+    public void SetPoints(CrowsNestMark[] marks) { }
 
     // Charts, rain radar.
     public void AddChartLayer(ChartSource source) { }

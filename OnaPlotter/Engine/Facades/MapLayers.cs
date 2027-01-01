@@ -240,6 +240,13 @@ public interface IMarinePoiLayer
     void SetMarinePoisVisible(bool visible);
 }
 
+/// <summary>The points of interest of the Crow's Nest plugin.</summary>
+public interface ICrowsNestLayer
+{
+    /// <summary>Draws the snapshot; an empty one takes all off.</summary>
+    void SetPoints(CrowsNestMark[] marks);
+}
+
 /// <summary>What a shade of an electronic chart stands for.</summary>
 public enum DepthShadeKind
 {
@@ -705,6 +712,7 @@ public sealed record MapLayers
     public required IAisLayer Ais { get; init; }
     public required IAtonLayer Aton { get; init; }
     public required IMarinePoiLayer MarinePoi { get; init; }
+    public required ICrowsNestLayer CrowsNest { get; init; }
     public required IChartLayers Charts { get; init; }
     public required IRainRadarLayer RainRadar { get; init; }
     public required IFlowLayer Wind { get; init; }
@@ -741,6 +749,7 @@ public sealed record MapLayers
     private static MapLayers All(NoOpLayers layers) => new()
     {
         View = layers, RangeScale = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
+        CrowsNest = layers,
         Charts = layers, RainRadar = layers, Wind = layers, Current = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
         Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };

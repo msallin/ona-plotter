@@ -31,7 +31,7 @@ public class MapNamesTests
         /// <param name="slow">Every look at the clock takes a millisecond, so
         /// labels are placed over many frames.</param>
         public Rig(double zoom = 13, bool vector = true, bool slow = false, IHarbourNames? others = null, Action<GlEngineHost>? before = null,
-            bool decodesSlowly = false)
+            bool decodesSlowly = false, IHarbourNames? more = null)
         {
             Bridge.TileFile = File;
             var step = TimeSpan.FromMilliseconds(slow ? 1 : 0.001);
@@ -43,7 +43,7 @@ public class MapNamesTests
             Host.Mount("map");
             Host.Camera.JumpTo(Center, zoom, 0);
             before?.Invoke(Host);
-            Names = new MapNames(Host, Log, others ?? Others);
+            Names = new MapNames(Host, Log, more is null ? [others ?? Others] : [others ?? Others, more]);
             Charts = new ChartLayers(Host, new MapAttribution(Bridge), Log, NoOpLayers.Silent);
             if (vector) Charts.AddChartLayer(new ChartSource("base", "https://v/{z}/{x}/{y}.pbf", 0, 14, null, 0, "", false, OsmBaseStyle.Id));
         }
@@ -720,6 +720,17 @@ public class MapNamesTests
         rig.Settle();
         await Assert.That(rig.Drawn.Count).IsEqualTo(5);
         await Assert.That(rig.Bridge.MapNameDraws.Count).IsEqualTo(draws);
+    }
+
+    [Test]
+    public async Task What_Any_Of_Two_Layers_Names_Is_Left_To_It()
+    {
+        var other = new Rig.Harbours { NamesMarinas = true };
+        var rig = new Rig(16, more: other).WithPoi("marina", "Marina", 0, 10).WithPoi("harbour", "Harbour", 0, 20).Settle();
+        await Assert.That(rig.Drawn).IsEquivalentTo(["\u2693\uFE0E Harbour"]);
+        rig.Others.NamesHarbours = true;
+        rig.Settle();
+        await Assert.That(rig.Drawn).IsEmpty();
     }
 
     [Test]

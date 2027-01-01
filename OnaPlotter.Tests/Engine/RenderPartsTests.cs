@@ -1,3 +1,5 @@
+using OnaPlotter.Engine.Layers.Marks;
+using OnaPlotter.Models;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Engine.Layers.Charts;
 using System.Globalization;
@@ -251,6 +253,23 @@ public class RenderPartsTests
     }
 
     [Test]
+    public async Task The_Crows_Nest_Shapes_Match_Their_Module_And_The_Types()
+    {
+        var js = ReadJs("glCrowsNestSprites.js");
+        var types = Enum.GetValues<CrowsNestType>();
+        foreach (var type in types)
+        {
+            var shape = CrowsNestLayer.ShapeOf(type);
+            await Assert.That(shape.ToString()).IsEqualTo("CrowsNest" + type);
+            string name = "SHAPE_" + Regex.Replace(shape.ToString(), "(?<=[a-z])(?=[A-Z])", "_").ToUpperInvariant();
+            await Assert.That(Regex.Match(js, name + @" = (\d+);").Groups[1].Value).IsEqualTo(((int)shape).ToString())
+                .Because(name);
+        }
+        await Assert.That(Regex.Matches(js, @"export const SHAPE_CROWS_NEST_").Count).IsEqualTo(types.Length);
+        await Assert.That(js).Contains("shape >= SHAPE_CROWS_NEST_MARINA && shape <= SHAPE_CROWS_NEST_OTHER");
+    }
+
+    [Test]
     public async Task The_Annotation_Shapes_Match_The_Annotation_Sprites_Module()
     {
         var js = ReadJs("glAnnotationSprites.js");
@@ -280,7 +299,7 @@ public class RenderPartsTests
     {
         // ChartBuoyCan -> SHAPE_CHART_BUOY_CAN.
         var js = ReadJs("glChartSprites.js");
-        var shapes = Enum.GetValues<SpriteShape>().Where(s => s >= SpriteShape.ChartIslet).ToArray();
+        var shapes = Enum.GetValues<SpriteShape>().Where(s => s >= SpriteShape.ChartIslet && s <= SpriteShape.ChartAreaDepth).ToArray();
         foreach (var shape in shapes)
         {
             string name = "SHAPE_" + Regex.Replace(shape.ToString(), "(?<=[a-z])(?=[A-Z])", "_").ToUpperInvariant();

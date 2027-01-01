@@ -217,6 +217,23 @@ public enum SpriteShape
     /// <summary>The oval under the depth of a hazard's area, which has an edge
     /// of its own.</summary>
     ChartAreaDepth = 114,
+
+    /// <summary>The Crow's Nest points: a slate rounded square (24 px) with a
+    /// white glyph of the type (glCrowsNestSprites.js), in the order of
+    /// <see cref="Models.CrowsNestType"/>.</summary>
+    CrowsNestMarina = 115,
+    CrowsNestBoatRamp = 116,
+    CrowsNestAnchorage = 117,
+    CrowsNestHazard = 118,
+    CrowsNestBusiness = 119,
+    CrowsNestBridge = 120,
+    CrowsNestLock = 121,
+    CrowsNestDam = 122,
+    CrowsNestFerry = 123,
+    CrowsNestInlet = 124,
+    CrowsNestLocalKnowledge = 125,
+    CrowsNestAirport = 126,
+    CrowsNestOther = 127,
 }
 
 /// <summary>The looks a shape comes in: <see cref="SpriteShape.Chevron"/>'s

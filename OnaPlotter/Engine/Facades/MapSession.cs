@@ -170,16 +170,17 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     {
         var atons = context.Own(new AtonLayer(context.Host, context.Glyphs));
         var pois = context.Own(new MarinePoiLayer(context.Host, context.Glyphs));
+        var crowsNest = context.Own(new CrowsNestLayer(context.Host, context.Glyphs));
         var attribution = new MapAttribution(context.Host.Bridge);
         var view = context.Own(new ViewLayer(context.Host, context.Page, context.Logger,
             context.Edits, context.Time, BrowserPage.Keyboard(), BrowserPage.Overlay(context.ElementId, context.Logger),
             visibility: BrowserPage.Visibility(context.Logger)));
         var track = context.Own(new OwnTrackLayer(context.Host, view.Animator, context.Logger));
         var rangeScale = context.Own(new RangeScaleLayer(context.Host, BrowserPage.RangeScale(context.ElementId, context.Logger)));
-        var names = context.Own(new MapNames(context.Host, context.Logger, pois));
+        var names = context.Own(new MapNames(context.Host, context.Logger, [pois, crowsNest]));
         var marks = context.Own(new S57Marks(context.Host, context.Logger));
         context.Own(new ChartLimits(context.Host, context.Page, marks, context.Logger));
-        var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
+        var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois, crowsNest]));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs, context.Time));
         var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger, context.Time,
             visibility: BrowserPage.Visibility(context.Logger)));
@@ -211,6 +212,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             Ais = ais,
             Aton = atons,
             MarinePoi = pois,
+            CrowsNest = crowsNest,
             Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger, marks)),
             RainRadar = context.Own(new RainRadarLayer(context.Host, attribution, context.Logger)),
             Wind = wind,
