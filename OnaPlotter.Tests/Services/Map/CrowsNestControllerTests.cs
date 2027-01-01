@@ -21,6 +21,7 @@ public class CrowsNestControllerTests
         public FakeCrowsNestApi Api { get; } = new() { Points = FakeCrowsNestApi.Answer(Marina, Ramp) };
         public FakeSettings Settings { get; } = new();
         public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
+        public FakeSignalkClient Client { get; } = new();
         public CrowsNestPresence Presence { get; }
         public CrowsNestController Sut { get; }
         public List<string[]> Pushed { get; } = [];
@@ -34,15 +35,22 @@ public class CrowsNestControllerTests
                 NullLogger<CrowsNestPresence>.Instance);
             Presence.Refresh();
             foreach (var type in ticked) _ = Settings.SetCrowsNestAsync(type, true);
-            var chart = new PoiChart(new FakeMapLayers(MapLayers.Silent with { CrowsNest = this }));
-            Sut = new CrowsNestController(Api, Presence, chart, Settings, Time,
+            var chart = new PoiChart(new FakeMapLayers(MapLayers.Silent with { CrowsNest = this }),
+                NullLogger<PoiChart>.Instance);
+            Sut = new CrowsNestController(Api, Presence, chart, Settings, Client, Time,
                 NullLogger<CrowsNestController>.Instance);
         }
 
-        void ICrowsNestLayer.SetPoints(CrowsNestMark[] marks) =>
-            Pushed.Add([.. marks.Select(m => m.Point.Id).Order()]);
+        /// <summary>The layer fails at points.</summary>
+        public bool IsBroken { get; set; }
 
-        public string[] Drawn => Pushed[^1];
+        void ICrowsNestLayer.SetPoints(CrowsNestMark[] marks)
+        {
+            if (IsBroken && marks.Length > 0) throw new InvalidOperationException("layer");
+            Pushed.Add([.. marks.Select(m => m.Point.Id).Order()]);
+        }
+
+        public string[] Drawn => Pushed is [.., var last] ? last : [];
 
         /// <summary>A view 0.2 degrees each way, left alone for the
         /// debounce.</summary>
@@ -182,6 +190,114 @@ public class CrowsNestControllerTests
         await Assert.That(rig.Pushed.Count).IsEqualTo(pushes);
     }
 
+    [Test]
+    public async Task A_Repeat_Lost_To_Another_View_Is_Made_On_The_Way_Back()
+    {
+        using var rig = new Rig(CrowsNestType.Marina);
+        rig.Show();
+        rig.Time.Advance(MarinePoiController.FetchDebounce);
+        await rig.Time.WaitForTimerAsync(CrowsNestController.RepeatAfter, 1);
+        rig.Sut.OnBoundsChanged(-76, 39, -73, 42, 8);
+        rig.Time.Advance(TimeSpan.FromMinutes(20));
+
+        rig.Show();
+        rig.Time.Advance(MarinePoiController.FetchDebounce);
+
+        await Eventually.Is(() => rig.Api.Boxes.Count == 2);
+        await Assert.That(rig.Api.Boxes[1]).IsEqualTo(rig.Api.Boxes[0]);
+        await Assert.That(rig.Drawn).IsEquivalentTo(["a"]);
+    }
+
+    [Test]
+    public async Task A_Cut_Answer_Is_Asked_For_Again_Only_For_A_Clearly_Smaller_Box()
+    {
+        using var rig = new Rig(CrowsNestType.Marina);
+        rig.Api.Points = ApiResult<CrowsNestAnswer>.Ok(FakeCrowsNestApi.Answer(Marina).Value! with { IsCut = true });
+        await rig.LoadAsync();
+        await Assert.That(rig.Sut.Status).IsEqualTo(CrowsNestStatus.Cut);
+
+        rig.Show(-74.55);
+        await Assert.That(rig.Time.TimersCreated).IsEqualTo(2);
+
+        rig.Sut.OnBoundsChanged(-74.55, 40.45, -74.5, 40.5, 14);
+        rig.Time.Advance(MarinePoiController.FetchDebounce);
+
+        await Eventually.Is(() => rig.Api.Boxes.Count == 3);
+        await Assert.That(rig.Api.Boxes[2].North - rig.Api.Boxes[2].South).IsEqualTo(0.1).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task After_Long_Failing_A_Link_Or_A_New_View_Asks_Soon(bool byLink)
+    {
+        using var rig = new Rig(CrowsNestType.Marina);
+        rig.Api.Points = ApiResult<CrowsNestAnswer>.Fail("HTTP 503", 503);
+        rig.Show();
+        rig.Time.Advance(MarinePoiController.FetchDebounce);
+        for (int failure = 1; failure <= 7; failure++)
+        {
+            var wait = TimeSpan.FromSeconds(Math.Min(300, 10 << (failure - 1)));
+            await Eventually.Is(() => rig.Api.Boxes.Count == failure);
+            if (failure < 7) rig.Time.Advance(wait);
+        }
+        rig.Api.Points = FakeCrowsNestApi.Answer(Marina);
+
+        if (byLink) rig.Client.Connect();
+        else
+        {
+            rig.Show(-74.55);
+            rig.Time.Advance(MarinePoiController.FetchDebounce);
+            // Not with every move.
+            await Assert.That(rig.Api.Boxes.Count).IsEqualTo(7);
+            rig.Time.Advance(CrowsNestController.FirstRetry);
+        }
+
+        await Eventually.Is(() => rig.Drawn is ["a"]);
+        await Assert.That(rig.Api.Boxes.Count).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task An_Answer_For_A_View_Left_Behind_Is_Not_Drawn()
+    {
+        using var rig = new Rig(CrowsNestType.Marina);
+        var late = rig.Api.Gate = new();
+        rig.Show();
+        rig.Time.Advance(MarinePoiController.FetchDebounce);
+        await Eventually.Is(() => rig.Api.Boxes.Count == 1);
+        int pushes = rig.Pushed.Count;
+
+        rig.Show(-70);
+        late.SetResult(FakeCrowsNestApi.Answer(Marina));
+
+        await Assert.That(rig.Pushed.Count).IsEqualTo(pushes);
+    }
+
+    [Test]
+    public async Task Points_Are_Asked_For_Again_After_A_Sleep()
+    {
+        using var rig = new Rig(CrowsNestType.Marina);
+        await rig.LoadAsync();
+
+        // The monotonic clock stood still.
+        rig.Time.AdjustTime(TestClock.FixedUtcNow.AddHours(10));
+        rig.Show();
+        rig.Time.Advance(MarinePoiController.FetchDebounce);
+
+        await Eventually.Is(() => rig.Api.Boxes.Count == 3);
+    }
+
+    [Test]
+    public async Task A_Draw_That_Fails_Leaves_The_Status_And_The_Repeat()
+    {
+        using var rig = new Rig(CrowsNestType.Marina);
+        rig.IsBroken = true;
+
+        await rig.LoadAsync();
+
+        await Assert.That(rig.Sut.Status).IsEqualTo(CrowsNestStatus.Ready);
+    }
+
     // Held points against an answer of one source, activecaptain, for the box.
     [Test]
     // A silent source's point stays, an answering source's missing one goes.
@@ -199,6 +315,17 @@ public class CrowsNestControllerTests
 
         await Assert.That(points.Contains(held)).IsEqualTo(stays);
         await Assert.That(points).Contains(Marina);
+    }
+
+    [Test]
+    public async Task A_Cut_Answer_Takes_No_Held_Hazard_Off()
+    {
+        var hazard = FakeCrowsNestApi.Point("h", CrowsNestType.Hazard, sources: "activecaptain");
+
+        var points = CrowsNestController.Combine([hazard], FakeCrowsNestApi.Answer(Marina).Value! with { IsCut = true },
+            new GeoBounds(40, -75, 41, -74));
+
+        await Assert.That(points).Contains(hazard);
     }
 
     [Test]

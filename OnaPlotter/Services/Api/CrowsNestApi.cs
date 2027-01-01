@@ -67,6 +67,7 @@ public sealed class CrowsNestApi : ICrowsNestApi
         var shared = new List<string>();
         var sources = new List<string>();
         bool isCut = false;
+        int others = 0;
         foreach (var field in root.EnumerateObject())
         {
             var entry = field.Value;
@@ -82,13 +83,15 @@ public sealed class CrowsNestApi : ICrowsNestApi
             if (!entry.TryGetField("position", out var position)
                 || position.NumberOf("latitude") is not { } lat || position.NumberOf("longitude") is not { } lon
                 || !ChartPosition.IsOnGlobe(lat, lon) || field.NameOrNull() is not { } id) continue;
-            if (points.Count == MaxPoints)
+            var kind = TypeOf(type.TextOrNull());
+            // A hazard is never cut.
+            if (kind != CrowsNestType.Hazard && ++others > MaxPoints)
             {
                 isCut = true;
                 continue;
             }
             string? name = entry.TextOf("name")?.Trim();
-            points.Add(new CrowsNestPoint(id, TypeOf(type.TextOrNull()), lat, lon,
+            points.Add(new CrowsNestPoint(id, kind, lat, lon,
                 string.IsNullOrEmpty(name) || name.StartsWith("Unnamed ", StringComparison.Ordinal) ? null : name,
                 sources.Count == 1 ? sources[0] : Shared(shared, string.Join(',', sources)),
                 properties.TryGetField("attribution", out var credit) ? Shared(shared, credit) : null,
