@@ -9,7 +9,8 @@ namespace OnaPlotter.Services.Pois;
 /// link (and a few times after it, as the WebSocket accepts before the plugins
 /// have registered), on a change of the login, when the Layers panel opens and
 /// when a list request finds it gone. A read that fails changes nothing: a bad
-/// link must not take the section away.
+/// link must not take the section away. Nor does the first "absent" on a new
+/// link: after a restart of the server the plugin may not be there yet.
 /// </summary>
 public sealed class CrowsNestPresence : IDisposable
 {
@@ -25,6 +26,10 @@ public sealed class CrowsNestPresence : IDisposable
     private CancellationTokenSource? _retryCts;
     private bool _isReading;
     private bool _readAgain;
+    // The link just came up: one "absent" is not believed, and another read
+    // follows.
+    private bool _spareAbsent;
+    private bool _isDoubted;
     private bool _isDisposed;
 
     public CrowsNestPresence(ICrowsNestApi api, ISignalkClient client, LoginStatusPoller login, TimeProvider time,
@@ -64,6 +69,8 @@ public sealed class CrowsNestPresence : IDisposable
         _retryCts?.Cancel();
         _retryCts = null;
         if (!_client.IsConnected) return;
+        _spareAbsent = IsPresent;
+        _isDoubted = false;
         _retryCts = new CancellationTokenSource();
         var token = _retryCts.Token;
         Refresh();
@@ -77,7 +84,7 @@ public sealed class CrowsNestPresence : IDisposable
             foreach (var wait in s_retries)
             {
                 await Task.Delay(wait, _time, ct);
-                if (IsPresent) return;
+                if (IsPresent && !_isDoubted) return;
                 Refresh();
             }
         }
@@ -94,7 +101,10 @@ public sealed class CrowsNestPresence : IDisposable
                 _readAgain = false;
                 var result = await _api.IsPresentAsync();
                 if (_isDisposed) return;
-                if (!result.Success || result.Value == IsPresent) continue;
+                if (!result.Success) continue;
+                _isDoubted = _spareAbsent && !result.Value;
+                _spareAbsent = false;
+                if (_isDoubted || result.Value == IsPresent) continue;
                 IsPresent = result.Value;
                 Changed?.Invoke();
             }
