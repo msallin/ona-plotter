@@ -108,7 +108,7 @@
     margin-left: -6px;
     margin-bottom: -12px;
     border: 6px solid transparent;
-    border-top-color: #fff;
+    border-top-color: var(--panel-bg-strong);
 }
 .ona-map-zoom {
     position: absolute;
