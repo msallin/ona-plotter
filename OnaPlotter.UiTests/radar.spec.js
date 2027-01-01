@@ -14,8 +14,9 @@
 // is red where the chart says it is (and not at its mirror image), north-up
 // and head-up, stays there while the boat moves on, and comes back after a
 // context loss and restore.
-// And the Layers panel's radar row: a refused range shows the radar's
-// again.
+// And the Layers panel's radar row, when a change is refused: the range and
+// the overlay tick show what the radar and the chart have. Only a browser has
+// the state of a box apart from what was rendered.
 //
 //   RADAR=1 BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     SK_USER=admin SK_PASSWORD=admin npx playwright test radar.spec.js
@@ -298,6 +299,20 @@ test.describe('radar on the chart', () => {
 
         await expect.poll(() => refused).toBe(1);
         await expect(select).toHaveValue(range);
+    });
+
+    test('a tick the chart cannot follow does not stay ticked', async ({ page }) => {
+        // Without capabilities no overlay opens.
+        await page.route(/\/radars\/[^/]+\/capabilities$/, (route) => fulfillJson(route, 404, {}));
+        await page.goto('map');
+        await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: 30_000 });
+        const tick = (await openLayersAt(page, 'Radars', 'Ona fake radar')).locator('input');
+        await expect(tick).not.toBeChecked();
+
+        await tick.click();
+
+        await expect(page.locator('.toast-item.toast-error').first()).toBeVisible();
+        await expect(tick).not.toBeChecked();
     });
 
     test.describe('on a touch screen', () => {

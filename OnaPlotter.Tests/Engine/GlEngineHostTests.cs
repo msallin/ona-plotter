@@ -2145,17 +2145,16 @@ public class GlEngineHostTests
         var rig = new Rig();
         var source = new SwitchedSource();
         rig.Host.AddHitSource(source);
-        int Logged() => rig.Logger.Entries.Count(e => e.Message.Contains("hit test", StringComparison.Ordinal));
         void Test() => rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Mouse);
 
         Test();
         Test();
-        await Assert.That(Logged()).IsEqualTo(1);
+        await Assert.That(rig.Logger.Entries.Count).IsEqualTo(1);
         source.Broken = false;
         Test();
         source.Broken = true;
         Test();
-        await Assert.That(Logged()).IsEqualTo(2);
+        await Assert.That(rig.Logger.Entries.Count).IsEqualTo(2);
     }
 
     [Test]

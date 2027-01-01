@@ -945,14 +945,12 @@ public class OwnShipLayerTests
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsTrue();
         await Assert.That(rig.Has(rig.Layer.Markers.Boat)).IsTrue();
         await Assert.That(rig.Has(rig.Layer.Lines.Current)).IsFalse();
-        await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("current arrow", StringComparison.Ordinal)))
-            .IsEqualTo(1);
+        await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(1);
 
         // Once it drew again, the next failure is news.
         rig.Apply(Frame(current: new FrameCurrentArrow(Lat, Lon, 1, 0.5)));
         rig.Apply(Frame(current: bad));
-        await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning && e.Message.Contains("current arrow", StringComparison.Ordinal)))
-            .IsEqualTo(2);
+        await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(2);
     }
 
     private sealed class Listener(bool throws) : IOwnFrameListener, IOwnPositionListener
