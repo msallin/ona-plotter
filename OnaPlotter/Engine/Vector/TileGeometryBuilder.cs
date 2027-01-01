@@ -350,7 +350,7 @@ public sealed class TileGeometryBuilder
             {
                 StylePart.Fill => Step.Polygon,
                 StylePart.Dot => Step.Dots,
-                _ => Step.Lines,
+                StylePart.Line or StylePart.Border => Step.Lines,
             };
         }
         return 1 + _feature.PointCount;

@@ -245,7 +245,7 @@ public sealed class CollisionAlertsPauseService
     {
         PutOutcome.Denied => PauseDeniedMessage,
         PutOutcome.Unanswered => PauseUnansweredMessage,
-        _ => PauseFailedMessage,
+        PutOutcome.Ok or PutOutcome.Failed => PauseFailedMessage,
     };
 
     private static string ResumeMessage(PutOutcome outcome)

@@ -60,7 +60,7 @@ public sealed class ChartOrientation
     {
         OrientationMode.Course => "course",
         OrientationMode.Head => "head",
-        _ => "north",
+        OrientationMode.North => "north",
     };
 
     /// <summary>The bearing <paramref name="mode"/> puts up for
@@ -81,7 +81,7 @@ public sealed class ChartOrientation
         {
             OrientationMode.Course => angles.CourseUpRad,
             OrientationMode.Head => angles.HeadUpRad,
-            _ => null,
+            OrientationMode.North => null,
         };
         return rad is { } r && double.IsFinite(r) ? rad : null;
     }

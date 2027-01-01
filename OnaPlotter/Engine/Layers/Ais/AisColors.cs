@@ -61,7 +61,7 @@ internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
     {
         ChartThemeKind.Light => 0.45,
         ChartThemeKind.HighContrast => 0.3,
-        _ => 1,
+        ChartThemeKind.Dark or ChartThemeKind.Night => 1,
     };
 
     /// <summary>A vector's colour: the role's, a ship-type colour scaled by
@@ -81,7 +81,7 @@ internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
         AisTone.Buddy => Buddy,
         AisTone.Danger => Danger,
         AisTone.Radar => Radar,
-        _ => shipColor,
+        AisTone.Ship => shipColor,
     };
 
     public void Dispose() => _theme.Dispose();

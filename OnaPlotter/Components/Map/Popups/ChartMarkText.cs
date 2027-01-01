@@ -194,7 +194,8 @@ public static class ChartMarkText
             S57Family.Flare => "Light",
             S57Family.Topmark => "Topmark",
             S57Family.Beacon => "Beacon",
-            _ => "Buoy",
+            // An islet has no popup.
+            S57Family.Buoy or S57Family.Islet => "Buoy",
         },
     };
 

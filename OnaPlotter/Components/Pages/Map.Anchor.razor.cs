@@ -50,7 +50,7 @@ public partial class Map
             ToastLevel.Error => Toasts.Error,
             ToastLevel.Warning => Toasts.Warning,
             ToastLevel.Success => Toasts.Success,
-            _ => Toasts.Info,
+            ToastLevel.Info => Toasts.Info,
         };
         show(text);
     }

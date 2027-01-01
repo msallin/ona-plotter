@@ -71,7 +71,7 @@ internal static class S57Symbols
         {
             S57HazardState.Deep => DeepHazard,
             S57HazardState.Dangerous => 3,
-            _ => 2,
+            S57HazardState.None or S57HazardState.Covers or S57HazardState.Awash or S57HazardState.Showing => 2,
         },
     };
 

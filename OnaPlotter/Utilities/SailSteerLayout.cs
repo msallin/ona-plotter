@@ -107,7 +107,7 @@ public static class SailSteerLayout
             ReadoutKind.Label or ReadoutKind.StaleLabel => DialLabel.BoxOnBaseline(X, BaselineY, Text.ToUpperInvariant(),
                 11, bold: Kind == ReadoutKind.StaleLabel, letterSpacingEm: 0.05),
             ReadoutKind.Unit => DialLabel.BoxOnBaseline(X, BaselineY, Text, 10, bold: false),
-            _ => DialLabel.BoxOnBaseline(X, BaselineY, Text, 18, bold: true),
+            ReadoutKind.Value or ReadoutKind.MissingValue => DialLabel.BoxOnBaseline(X, BaselineY, Text, 18, bold: true),
         };
     }
 

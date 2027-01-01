@@ -94,7 +94,8 @@ public partial class Map
             {
                 WriteOutcome.Gone when draft.TryMakeNew() => $". Save again to store it as a new {draft.What}",
                 WriteOutcome.Changed when r.Value is SignalkWaypoint now => WasMoved(draft, now),
-                _ => "",
+                WriteOutcome.Stored or WriteOutcome.Refused or WriteOutcome.Unknown
+                    or WriteOutcome.Gone or WriteOutcome.Changed => "",
             };
             Toasts.Error($"Save {draft.What} '{label}' failed: {r.Error}{next}");
             return;

@@ -46,7 +46,7 @@ internal static class ForecastBarText
             : "Wind needs a weather provider plugin",
         ForecastState.NoData => "No tidal current data on the server: open Tidal Currents Manager",
         ForecastState.LoginNeeded => $"{Name(kind)}: log in to the server",
-        _ => null,
+        ForecastState.Off or ForecastState.Ready or ForecastState.Loading => null,
     };
 
     /// <summary><see cref="Problem"/> for where there is no room for it: the
@@ -64,7 +64,7 @@ internal static class ForecastBarText
             ForecastState.NoProvider => "no source",
             ForecastState.NoData => "no dataset",
             ForecastState.LoginNeeded => "log in",
-            _ => null,
+            ForecastState.Off or ForecastState.Ready or ForecastState.Loading => null,
         };
         return state is null ? null : $"{(kind == ForecastKind.Current ? "Current" : "Wind")}: {state}";
     }

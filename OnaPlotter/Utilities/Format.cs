@@ -90,7 +90,7 @@ public static class Format
             {
                 OnaPlotter.Utilities.Xte.Severity.OnLine => "xte-ok",
                 OnaPlotter.Utilities.Xte.Severity.Drifting => "xte-warn",
-                _ => "xte-danger",
+                OnaPlotter.Utilities.Xte.Severity.OffCourse => "xte-danger",
             }
             : "";
 

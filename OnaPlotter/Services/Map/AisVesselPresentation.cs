@@ -120,7 +120,7 @@ public static class AisVesselPresentation
         {
             Cpa.Threat.Alarm => AisCpaOverlay.Alarm,
             Cpa.Threat.Warn => AisCpaOverlay.Warn,
-            _ => AisCpaOverlay.None,
+            Cpa.Threat.None => AisCpaOverlay.None,
         };
     }
 

@@ -96,19 +96,19 @@ public sealed class AtonLayer : IAtonLayer, IMarkNames, IDisposable
             AtonSide.East => SpriteShape.AtonEast,
             AtonSide.South => SpriteShape.AtonSouth,
             AtonSide.West => SpriteShape.AtonWest,
-            _ => SpriteShape.AtonUnknown,
+            AtonSide.None or AtonSide.Port or AtonSide.Starboard => SpriteShape.AtonUnknown,
         },
         AtonSymbol.Lateral => side switch
         {
             AtonSide.Port => regionB ? SpriteShape.AtonPortB : SpriteShape.AtonPort,
             AtonSide.Starboard => regionB ? SpriteShape.AtonStarboardB : SpriteShape.AtonStarboard,
-            _ => SpriteShape.AtonUnknown,
+            AtonSide.None or AtonSide.North or AtonSide.East or AtonSide.South or AtonSide.West => SpriteShape.AtonUnknown,
         },
         AtonSymbol.IsolatedDanger => SpriteShape.AtonIsolatedDanger,
         AtonSymbol.SafeWater => SpriteShape.AtonSafeWater,
         AtonSymbol.Special => SpriteShape.AtonSpecial,
         AtonSymbol.BaseStation => SpriteShape.AtonBaseStation,
-        _ => SpriteShape.AtonUnknown,
+        AtonSymbol.Unknown => SpriteShape.AtonUnknown,
     };
 
     /// <summary>Whether a symbol warns of a danger: an isolated danger mark

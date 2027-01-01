@@ -183,7 +183,7 @@ public readonly struct DeltaValue
         DeltaValueKind.String => _string!,
         DeltaValueKind.Position => string.Create(CultureInfo.InvariantCulture,
             $"{{\"latitude\":{_a},\"longitude\":{_b}}}"),
-        _ => _element.GetRawText(),
+        DeltaValueKind.Element => _element.GetRawText(),
     };
 
     /// <summary>True when every property is a number or null, i.e. the

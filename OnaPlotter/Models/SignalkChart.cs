@@ -288,7 +288,7 @@ public sealed class SignalkChart
     {
         ChartRenderKind.RasterXyz => true,
         ChartRenderKind.VectorPbf => VectorStyleId is not null,
-        _ => false,
+        ChartRenderKind.StyleJson or ChartRenderKind.Unsupported => false,
     };
 
     // Works out RenderKind, VectorStyleId and IsOverlay from the descriptor as it is now.
