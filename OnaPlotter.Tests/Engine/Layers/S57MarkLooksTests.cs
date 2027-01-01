@@ -32,10 +32,12 @@ public class S57MarkLooksTests
 
     // An islet and a dry rock are land, and have the coast's edge.
     [Test]
-    public async Task What_Is_Land_Is_Edged_As_Land()
+    public async Task What_Is_Land_Is_Filled_And_Edged_As_Land()
     {
+        Rgba Filled(S57Shape shape) => S57MarkLooks.Of(S57Symbol.Of(shape), Look).Fill;
         Rgba Edge(S57Shape shape) => S57MarkLooks.Of(S57Symbol.Of(shape), Look).Stroke;
 
+        await Assert.That(Filled(S57Shape.Islet)).IsEqualTo(Filled(S57Shape.RockDry));
         await Assert.That(Edge(S57Shape.Islet)).IsEqualTo(Edge(S57Shape.RockDry));
         await Assert.That(Edge(S57Shape.Islet)).IsNotEqualTo(Edge(S57Shape.BuoyCan));
         await Assert.That(Edge(S57Shape.RockDanger)).IsEqualTo(Edge(S57Shape.BuoyCan));
