@@ -1117,14 +1117,33 @@ public class MobServiceFaultTests
     }
 
     [Test]
-    public async Task Reload_Finishes_The_Clear_Of_A_Cancelled_Raise_Whose_Server_Id_Is_Known()
+    [Arguments(null)]
+    [Arguments("no-uuid")]
+    public async Task Reload_Finishes_The_Clear_Of_A_Cancelled_Raise_Whose_Server_Id_Is_Known(string? tail)
     {
         using var boat = Online();
-        var serverId = boat.RaiseElsewhere("A");
+        var serverId = boat.RaiseElsewhere("A", tail);
         await boat.Disk.SetAsync("mob.pendingRaise.v1",
             $$"""[{"LocalId":"local","Message":"A","Latitude":1,"Longitude":2,"AttemptCount":1,"ServerId":"{{serverId}}","ClearRequested":true}]""");
         boat.Reload();
         await Assert.That(boat.ShownMobs).IsEmpty();
+
+        boat.Settle();
+        await Up(boat);
+    }
+
+    [Test]
+    public async Task Reload_Clears_A_Cancelled_Raise_That_Lands_Only_Then()
+    {
+        using var boat = Online();
+        const string id = "00000000-0000-4000-9000-000000000001";
+        // The page closed before it had saved the clear as well.
+        await boat.Disk.SetAsync("mob.pendingRaise.v1",
+            $$"""[{"LocalId":"{{id}}","Message":"A","Latitude":1,"Longitude":2,"AttemptCount":1,"ClearRequested":true}]""");
+        boat.Reload();
+        // Nor may the next page forget it while the raise can still land.
+        boat.Reload();
+        boat.RaiseElsewhere("A", tail: id);
 
         boat.Settle();
         await Up(boat);
