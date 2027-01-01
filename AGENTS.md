@@ -591,6 +591,11 @@ same routes and the same course; a waypoint's number alone is then another place
   counts, also when it stands where it stood before (moved on and back). A stream
   that is only behind has told nothing. Each request says which part of the course it
   depends on; a route that moves on refuses a step, not a waypoint the helm chose.
+- A course of this plotter's that the server confirmed is no other client's
+  while the stream has yet to tell it. `CourseQueue` remembers it until the
+  stream tells another destination, or a Stop: the same destination set again
+  by another client is that client's course. A request without a confirmation
+  is not remembered, as it may never have arrived.
 - An arrival stays with its leg. Only a route ended early takes it over
   (`TemporaryRoute.GoesOnFrom`), no other route to the same place.
 - Open, as Signal K has no conditional write: what another client does while a

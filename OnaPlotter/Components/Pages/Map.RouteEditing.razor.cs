@@ -329,11 +329,18 @@ public partial class Map
     // helm is told when it is given up.
     private bool _routeStored;
 
-    private Task SaveRouteCore(bool activate, bool asCopy = false) => RouteSaves.RunAsync(ct =>
+    private async Task SaveRouteCore(bool activate, bool asCopy = false)
     {
-        _routeStored = false;
-        return SaveRouteCoreInner(activate, asCopy, ct);
-    });
+        SignalkRoute? toStart = null;
+        await RouteSaves.RunAsync(async ct =>
+        {
+            _routeStored = false;
+            toStart = await SaveRouteCoreInner(activate, asCopy, ct);
+        });
+        // Outside of the save, which is given up after a while: the helm may
+        // be asked first, for as long as that takes.
+        if (toStart is not null) await StartSavedRouteAsync(toStart);
+    }
 
     /// <summary>One save, from the tap to its answer. The edit may have gone on
     /// meanwhile, and another one may be open.</summary>
@@ -358,14 +365,15 @@ public partial class Map
 
     // Only a save that succeeded ends the edit: after any other the drawing is
     // still there to correct or to save again, and Cancel is one tap away.
-    private async Task SaveRouteCoreInner(bool activate, bool asCopy, CancellationToken ct)
+    /// <returns>The route to start, for Save &amp; Go; null for none.</returns>
+    private async Task<SignalkRoute?> SaveRouteCoreInner(bool activate, bool asCopy, CancellationToken ct)
     {
-        if (ReadRouteSave(activate, asCopy) is not { } save) return;
+        if (ReadRouteSave(activate, asCopy) is not { } save) return null;
         var edit = save.Edit;
         if (save.Changes.IsEmpty && !activate)
         {
             await EndUnchangedRouteEditAsync(edit);
-            return;
+            return null;
         }
 
         // Of its own, for it may end after the edit, when the helm left the
@@ -375,7 +383,7 @@ public partial class Map
         if (!save.Changes.IsEmpty)
         {
             await KeepDraftAsync(save, ct);
-            if (ct.IsCancellationRequested) return;
+            if (ct.IsCancellationRequested) return null;
         }
         ResourceWriteResult<SignalkRoute> r;
         try
@@ -388,7 +396,7 @@ public partial class Map
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             Toasts.LogException(ex, "Save route");
-            return;
+            return null;
         }
         if (!r.Success)
         {
@@ -396,9 +404,9 @@ public partial class Map
                 + (_disposing && edit.HasDraft
                     ? ". It is kept, and offered again the next time the chart opens"
                     : WhatNext(r.Outcome, edit)));
-            return;
+            return null;
         }
-        await FinishRouteSaveAsync(save, r.Value, ct);
+        return await FinishRouteSaveAsync(save, r.Value, ct);
     }
 
     /// <summary>What a save of the open edit has to write now; null, and the
@@ -471,8 +479,10 @@ public partial class Map
 
     /// <summary>The server has <paramref name="save"/> as
     /// <paramref name="route"/>: tells the helm, shows the route, and ends the
-    /// edit and starts the navigation if nothing speaks against it.</summary>
-    private async Task FinishRouteSaveAsync(RouteSave save, SignalkRoute route, CancellationToken ct)
+    /// edit.</summary>
+    /// <returns>The route, if the navigation is to start and nothing speaks
+    /// against it; else null.</returns>
+    private async Task<SignalkRoute?> FinishRouteSaveAsync(RouteSave save, SignalkRoute route, CancellationToken ct)
     {
         var edit = save.Edit;
         bool isNew = save.ExistingId is null;
@@ -518,7 +528,8 @@ public partial class Map
                 ? "Route saved, but navigation was not started: start it in Layers"
                 : $"{goesOn}, and navigation was not started");
         else if (goesOn is not null) Toasts.Warning(goesOn);
-        else if (save.Activate) await StartSavedRouteAsync(route, ct);
+        else if (save.Activate) return route;
+        return null;
     }
 
     /// <summary>What the helm can do about a save that failed.</summary>
@@ -590,13 +601,20 @@ public partial class Map
             ? (href, null, null)
             : (null, Data.CourseNextPointLatitude, Data.CourseNextPointLongitude);
 
-    /// <summary>The second half of Save &amp; Go.</summary>
-    private async Task StartSavedRouteAsync(SignalkRoute route, CancellationToken ct)
+    /// <summary>The second half of Save &amp; Go: asks before it replaces
+    /// another course, as every start, and starts the saved route.</summary>
+    private async Task StartSavedRouteAsync(SignalkRoute route)
+    {
+        if (await MayReplaceCourseAsync(RouteLabel(route), isThereAlready: IsActiveRoute(route.Id)) is not { } replaced) return;
+        await RouteSaves.RunAsync(ct => StartSavedRouteAsync(route, replaced, ct));
+    }
+
+    private async Task StartSavedRouteAsync(SignalkRoute route, SeenLeg replaced, CancellationToken ct)
     {
         try
         {
             var started = await StopFlow.SupersedeWithStartAsync(
-                () => RouteRequests.StartAsync(route.Id, SavedRoutePoints.PointsOf(route), 0, SeenLeg.Of(Data), ct));
+                () => RouteRequests.StartAsync(route.Id, SavedRoutePoints.PointsOf(route), 0, replaced, ct));
             if (!started.Course.Success)
                 Toasts.Error($"Route saved but couldn't start navigation: {started.Course.Error ?? "tap the route in Layers to activate"}");
             // Given up, the helm was told to look whether navigation started.

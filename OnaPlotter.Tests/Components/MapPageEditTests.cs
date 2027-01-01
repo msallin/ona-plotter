@@ -1474,6 +1474,47 @@ public class MapPageEditTests
         await Assert.That(page.Told).Contains("Route saved but couldn't start navigation: tap the route in Layers to activate");
     }
 
+    // Saved whatever the helm answers: the drawing is safe before the question.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Save_And_Go_Over_Another_Course_Saves_And_Then_Asks(bool agrees)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await page.ReceiveAsync("vessels.self", ("navigation.course.nextPoint.position", """{"latitude":45,"longitude":8}"""));
+        page.Confirmations.AutoConfirm = agrees;
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Night run");
+
+        await page.ClickAsync("Save & Go", Bar);
+
+        await Assert.That((page.Confirmations.CallCount, page.Confirmations.LastMessage, page.Confirmations.ConfirmLabel))
+            .IsEqualTo((1, "Replace the active course with 'Night run'?", "Replace"));
+        await Assert.That(page.Kept("routes").Writes).IsEqualTo(1);
+        await Assert.That(OpenName(page)).IsNull();
+        await Assert.That(_courses).IsEquivalentTo(agrees ? ["r1"] : (string[])[]);
+    }
+
+    // The question is no part of the save, which is given up after a while.
+    [Test]
+    public async Task Save_And_Go_Waits_For_The_Answer_To_Its_Question_As_Long_As_It_Takes()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await page.ReceiveAsync("vessels.self", ("navigation.course.nextPoint.position", """{"latitude":45,"longitude":8}"""));
+        page.Confirmations.Holds = true;
+        await EditAsync(page, Harbour);
+        var save = page.ClickAsync("Save & Go", Bar);
+        await page.Until(() => page.Confirmations.IsPending);
+
+        page.Time.Advance(SaveGuard.Limit);
+        await page.Cut.InvokeAsync(() => page.Confirmations.Resolve(true));
+        await save;
+
+        await Assert.That(page.Told).Contains("Navigating route 'Harbour run'");
+        await Assert.That(page.Told).DoesNotContain(m => m.Contains("got no answer"));
+        await Assert.That(_courses).IsEquivalentTo(["r1"]);
+    }
+
     [Test]
     public async Task A_Start_That_Hangs_Is_Given_Up_With_A_Word_On_What_To_Look_At()
     {

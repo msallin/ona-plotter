@@ -791,7 +791,8 @@
     {
         string name = ShortId.NameOr(n.Title, n.Id);
         if (n.Position is { } at)
-            await NavigateCourseAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude), to: name);
+            await NavigateCourseAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude), to: name,
+                (at.Latitude, at.Longitude));
         else TellNoPosition(name);
     }
 
@@ -969,10 +970,19 @@
         HandleDataChangedThrottled();
     });
 
-    /// <summary>Every "Navigate": sets the course and says where to.</summary>
-    private Task NavigateCourseAsync(Func<ICourseApi, Task<ApiResult>> destination, string to) =>
-        Toasts.CommandAsync("Navigate", () => StopFlow.SupersedeWithAsync(() => Course.SetAsync(destination)),
+    /// <summary>Every "Navigate": asks before it replaces a course, sets the new
+    /// one and says where to.</summary>
+    /// <param name="destination">Sets the course.</param>
+    /// <param name="to">What the helm knows the destination as.</param>
+    /// <param name="at">Where it is.</param>
+    private async Task NavigateCourseAsync(Func<ICourseApi, Task<ApiResult>> destination, string to,
+        (double Latitude, double Longitude) at)
+    {
+        bool isThereAlready = SeenLeg.Of(Data) is { Leg.RouteId: "", End: { } end } && NavigationData.IsSameWaypoint(end, at);
+        if (await MayReplaceCourseAsync(to, isThereAlready) is not { } replaced) return;
+        await Toasts.CommandAsync("Navigate", () => StopFlow.SupersedeWithAsync(() => Course.SetAsync(replaced, at, destination)),
             success: $"Navigating to {to}");
+    }
 
     // Act on the link the page was opened with, then drop it from the
     // address, so a reload does not do it again. Silent no-op for a query
@@ -1679,7 +1689,7 @@
         // silently does nothing.
         double lat = contextMenuLat, lon = contextMenuLon;
         await NavigateCourseAsync(course => course.SetDestinationPositionAsync(lat, lon),
-            to: CoordinateText.Position(lat, lon, Settings.PositionFormat));
+            to: CoordinateText.Position(lat, lon, Settings.PositionFormat), (lat, lon));
     }
 
     /// <summary>Position of the open "Forecast here" sheet; null when closed.</summary>
@@ -1772,8 +1782,9 @@
 
     private async Task NavigateToWaypoint(SignalkWaypoint wp)
     {
-        if (wp.Latitude is null || wp.Longitude is null) TellNoPosition(wp.DisplayName);
-        else await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.DisplayName);
+        if (wp is { Latitude: { } lat, Longitude: { } lon })
+            await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.DisplayName, (lat, lon));
+        else TellNoPosition(wp.DisplayName);
     }
 
     /// <summary>The &gt; button of the route HUD card.</summary>

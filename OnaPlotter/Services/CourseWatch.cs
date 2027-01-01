@@ -14,14 +14,31 @@ namespace OnaPlotter.Services;
 /// afterwards (<see cref="IsHelmAtIt"/>).</item>
 /// <item>A Stop waits for nothing. What was asked for before it and has not been
 /// sent is not sent any more.</item>
+/// <item>What the server has confirmed of this plotter's is no course of somebody
+/// else's, however late the stream tells it (<see cref="IsSetByAnother"/>).
+/// Once the stream tells another destination, the same one set again is the
+/// course of whoever set it.</item>
 /// </list>
 /// </summary>
-/// <param name="course">The server's course.</param>
-/// <param name="client">The course as the stream tells it.</param>
-public sealed class CourseQueue(ICourseApi course, ISignalkClient client)
+public sealed class CourseQueue
 {
+    private readonly ICourseApi _course;
+    private readonly ISignalkClient _client;
+    // The courses the server has confirmed from here that the stream has yet to
+    // tell, or told last, oldest first; with the one that is out, if any. The
+    // server is on the last.
+    private readonly List<CourseTarget> _untold = [];
+    private int _revision;
     private Task _last = Task.CompletedTask;
     private int _asked;
+
+    /// <param name="course">The server's course.</param>
+    /// <param name="client">The course as the stream tells it.</param>
+    public CourseQueue(ICourseApi course, ISignalkClient client)
+    {
+        (_course, _client) = (course, client);
+        client.OnDataChanged += Follow;
+    }
 
     /// <summary>A request of the helm's is under way, or waits.</summary>
     public bool IsHelmAtIt => _asked > 0;
@@ -30,10 +47,13 @@ public sealed class CourseQueue(ICourseApi course, ISignalkClient client)
     internal int Stops { get; private set; }
 
     /// <summary>Clears the course, at once.</summary>
-    public Task<ApiResult> StopAsync()
+    public async Task<ApiResult> StopAsync()
     {
         Stops++;
-        return course.ClearAsync();
+        var cleared = await _course.ClearAsync();
+        // Set again from now on, what was sent before is somebody else's.
+        if (cleared.Success) _untold.Clear();
+        return cleared;
     }
 
     /// <summary>Runs a request of the helm's, with all it asks before, once those
@@ -45,17 +65,71 @@ public sealed class CourseQueue(ICourseApi course, ISignalkClient client)
         finally { _asked--; }
     }
 
-    /// <summary>Sets a course that depends on nothing that was there
-    /// before.</summary>
-    public Task<ApiResult> SetAsync(Func<ICourseApi, Task<ApiResult>> request) =>
-        RunAsync(watch => watch.SendUnaskedAsync(request));
+    /// <summary>Sets a course to a point.</summary>
+    /// <param name="replaced">The course the helm agreed to replace; the request
+    /// is refused if another has been set since.</param>
+    /// <param name="at">Where the request sends the boat.</param>
+    /// <param name="request">Sets the course.</param>
+    public Task<ApiResult> SetAsync(SeenLeg replaced, (double Latitude, double Longitude) at,
+        Func<ICourseApi, Task<ApiResult>> request) => RunAsync(async watch =>
+    {
+        var to = CourseTarget.PointAt(at);
+        bool IsNoOther(SeenLeg now) => !IsSetByAnother(replaced, now, to);
+        var asked = await watch.AskAsync();
+        if (asked.Value is not { } before) return ApiResult.NotSent(CourseWatch.NotTold(asked));
+        return IsNoOther(SeenLeg.Of(before)) ? await watch.SetCourseAsync(to, IsNoOther, to.IsHeadedFor, request)
+            : ApiResult.NotSent(CourseRefusals.CourseChanged);
+    });
+
+    /// <summary>Whether <paramref name="now"/> is a course that somebody else has
+    /// set since the helm saw <paramref name="seen"/>
+    /// (<see cref="SeenLeg.IsReplacedBy"/>): not one sent from here, and not one
+    /// that leads where it is wanted to already.</summary>
+    internal bool IsSetByAnother(SeenLeg seen, SeenLeg now, CourseTarget wanted) =>
+        seen.IsReplacedBy(now) && !wanted.IsHeadedFor(now) && !(_untold is [.., var last] && last.IsHeadedFor(now));
+
+    /// <summary>Notes that a course is about to be sent.</summary>
+    internal void Sending(CourseTarget to)
+    {
+        if (_untold.Count == 0) _revision = _client.Data.CourseRevision;
+        _untold.Add(to);
+    }
+
+    /// <summary>Notes what became of a course sent from here. One the server has
+    /// not confirmed is not remembered: it may never have arrived.</summary>
+    internal void Sent(CourseTarget to, ApiResult result)
+    {
+        if (!result.Success) Withdraw(to);
+    }
+
+    /// <summary>Takes back what <see cref="Sending"/> noted.</summary>
+    internal void Withdraw(CourseTarget to)
+    {
+        // Gone already when the stream has told another destination meanwhile.
+        int at = _untold.LastIndexOf(to);
+        if (at >= 0) _untold.RemoveAt(at);
+    }
+
+    private void Follow()
+    {
+        if (_untold.Count == 0 || _client.Data.CourseRevision == _revision) return;
+        _revision = _client.Data.CourseRevision;
+        var now = SeenLeg.Of(_client.Data);
+        for (int i = 0; i < _untold.Count; i++)
+        {
+            if (!_untold[i].IsHeadedFor(now)) continue;
+            _untold.RemoveRange(0, i);
+            return;
+        }
+        _untold.Clear();
+    }
 
     /// <summary>Runs a request that the plotter makes by itself. It is to look at
     /// <see cref="IsHelmAtIt"/> before it sends.</summary>
     public Task<T> RunByItselfAsync<T>(Func<CourseWatch, Task<T>> request) => InTurnAsync(request);
 
     /// <summary>For a request within another.</summary>
-    internal CourseWatch Watch() => new(this, course, client.Data);
+    internal CourseWatch Watch() => new(this, _course, _client.Data);
 
     private async Task<T> InTurnAsync<T>(Func<CourseWatch, Task<T>> request)
     {
@@ -70,6 +144,23 @@ public sealed class CourseQueue(ICourseApi course, ISignalkClient client)
         }
         finally { done.SetResult(); }
     }
+}
+
+/// <summary>Where a request sends the boat: along a route, or to a point. The
+/// default is nowhere.</summary>
+/// <param name="RouteId">Id of the route; empty for a point.</param>
+/// <param name="Point">The point; null for a route.</param>
+internal readonly record struct CourseTarget(string RouteId, (double Latitude, double Longitude)? Point)
+{
+    public static CourseTarget Route(string id) => new(id, null);
+
+    public static CourseTarget PointAt((double Latitude, double Longitude) at) => new("", at);
+
+    /// <summary>Whether <paramref name="course"/> leads there; on a route,
+    /// whichever waypoint is next.</summary>
+    public bool IsHeadedFor(SeenLeg course) => course.Leg.RouteId == RouteId
+        && (Point is not { } point ? RouteId is not null
+            : course.End is { } end && NavigationData.IsSameWaypoint(end, point));
 }
 
 /// <summary>The reasons for not sending that any course request may
@@ -149,6 +240,39 @@ public sealed class CourseWatch
     public Task<ApiResult> SendAsync(Func<SeenLeg, bool> isStillSo, Func<ICourseApi, Task<ApiResult>> request, bool alsoStopped = false) =>
         WhyNot(isStillSo, alsoStopped) is { } why ? Task.FromResult(ApiResult.NotSent(why)) : request(_course);
 
-    internal Task<ApiResult> SendUnaskedAsync(Func<ICourseApi, Task<ApiResult>> request) =>
-        _queue.Stops != _stops ? Task.FromResult(ApiResult.NotSent(CourseRefusals.Stopped)) : request(_course);
+    /// <summary>Sends a request that sets a course (<see cref="SendAsync"/>), and
+    /// notes it for <see cref="CourseQueue.IsSetByAnother"/>. What became of it
+    /// is the caller's to tell (<see cref="CourseQueue.Sent"/>), unless it
+    /// throws.</summary>
+    internal Task<ApiResult> SendCourseAsync(CourseTarget to, Func<SeenLeg, bool> isStillSo,
+        Func<ICourseApi, Task<ApiResult>> request, CancellationToken ct = default) =>
+        SendAsync(isStillSo, async course =>
+        {
+            ct.ThrowIfCancellationRequested();
+            _queue.Sending(to);
+            try { return await request(course); }
+            catch
+            {
+                _queue.Withdraw(to);
+                throw;
+            }
+        });
+
+    /// <summary>Sends a request that sets a course (<see cref="SendAsync"/>).
+    /// Without an answer it counts when the server is found to have taken
+    /// it.</summary>
+    /// <param name="to">Where the request sends the boat.</param>
+    /// <param name="isStillSo">As for <see cref="SendAsync"/>.</param>
+    /// <param name="isTaken">Whether the server's course is the one asked
+    /// for.</param>
+    /// <param name="request">Sets the course.</param>
+    /// <param name="ct">The token the request is given up with.</param>
+    internal async Task<ApiResult> SetCourseAsync(CourseTarget to, Func<SeenLeg, bool> isStillSo,
+        Func<SeenLeg, bool> isTaken, Func<ICourseApi, Task<ApiResult>> request, CancellationToken ct = default)
+    {
+        var set = await SendCourseAsync(to, isStillSo, request, ct);
+        if (set.IsOutcomeUnknown && (await AskAsync()).Value is { } now && isTaken(SeenLeg.Of(now))) set = ApiResult.Ok;
+        _queue.Sent(to, set);
+        return set;
+    }
 }
