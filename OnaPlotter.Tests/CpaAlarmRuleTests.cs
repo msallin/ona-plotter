@@ -499,12 +499,12 @@ public class CpaAlarmRuleTests
         var alarm = rule.Only(Ctx(OwnShipUnderway(), [ThreatNorthOf(600, name: "ALPHA")], new FakeSettings()));
 
         // Head-on at 600 m, closing 10 m/s: CPA ~0, TCPA 1 min.
-        await Assert.That(alarm!.Message).StartsWith("ALPHA: CPA 0.00nm T -1′");
+        await Assert.That(alarm!.Message).StartsWith("ALPHA: CPA 0.00 nm T -1′");
     }
 
     [Test]
-    [Arguments(0.0, "ALPHA: CPA 0.01nm T -0′")]
-    [Arguments(-0.2, "ALPHA: CPA 0.01nm passing")]
+    [Arguments(0.0, "ALPHA: CPA 0.01 nm T -0′")]
+    [Arguments(-0.2, "ALPHA: CPA 0.01 nm passing")]
     public async Task Message_CountsDownUntilTheClosestApproachIsBehind(double tcpaMin, string expected)
     {
         var units = new FakeUnitPreferences().Current;

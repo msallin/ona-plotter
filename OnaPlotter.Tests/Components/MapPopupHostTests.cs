@@ -114,11 +114,11 @@ public class MapPopupHostTests
         await Assert.That(box.QuerySelector(".ais-popup-flag")!.GetAttribute("src"))
             .IsEqualTo("http://sk:3000/signalk/v2/api/resources/flags/mmsi/211000001");
         await Assert.That(rig.Text(".ais-popup-subtitle")).IsEqualTo("MMSI 211000001 · Sailing");
-        await Assert.That(box.QuerySelector(".ais-popup-cpa-danger")!.TextContent).IsEqualTo("0.42nm in 7min");
+        await Assert.That(box.QuerySelector(".ais-popup-cpa-danger")!.TextContent).IsEqualTo("0.42 nm in 7 min");
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[]
         {
-            "CPA0.42nm in 7min", "SOG5.2 kn", "COG212°M", "HDG210°M", "Dist1.23 nm", "BRG045°M", "Last11:58 (2 min ago)",
+            "CPA0.42 nm in 7 min", "SOG5.2 kn", "COG212°M", "HDG210°M", "Dist1.23 nm", "BRG045°M", "Last11:58 (2 min ago)",
         }, CollectionOrdering.Matching);
         await Assert.That(box.QuerySelectorAll(".ais-popup-extern").Select(a => a.GetAttribute("href") ?? "").ToArray())
             .IsEquivalentTo(new[]
@@ -976,7 +976,7 @@ public class MapPopupHostTests
         {
             Cpa = new(0.48, Unit.Miles, 2), TcpaMin = 7.4, Sog = new(6, Unit.MilesPerHour, 1), Range = null,
         }), Identity(), null));
-        await Assert.That(ais.TextContent).Contains("0.48mi in 7min");
+        await Assert.That(ais.TextContent).Contains("0.48 mi in 7 min");
         await Assert.That(ais.TextContent).Contains("SOG6.0 mph");
         await Assert.That(ais.TextContent).Contains("Dist-- mi");
 

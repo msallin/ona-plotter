@@ -481,7 +481,7 @@ public class CpaScenarioTests
             r.At(t);
             await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm).Because($"t={t}s");
             if (t == 0) await Assert.That(r.Alarm(b)!.Message).Contains("T -1′");
-            if (t == 72) await Assert.That(r.Alarm(b)!.Message).StartsWith("HEADON: CPA 0.01nm passing");
+            if (t == 72) await Assert.That(r.Alarm(b)!.Message).StartsWith("HEADON: CPA 0.01 nm passing");
         }
         r.At(92);
         await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);

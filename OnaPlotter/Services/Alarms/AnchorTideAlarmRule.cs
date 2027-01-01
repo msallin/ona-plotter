@@ -162,7 +162,7 @@ public sealed class AnchorTideAlarmRule(TimeProvider time) : SingleAlarmRule
         // Whole minutes, as the text reads: a figure that moved by the second
         // would make the alarm a changed one on every tick.
         int minutesToLw = (int)Math.Round((lw.TimeUtc - ctx.Now).TotalMinutes);
-        string when = minutesToLw < 60 ? $"{minutesToLw}min" : $"{minutesToLw / 60}h{minutesToLw % 60:D2}";
+        string when = minutesToLw < 60 ? $"{minutesToLw} min" : $"{minutesToLw / 60}h{minutesToLw % 60:D2}";
         // Clock time, so the helm can tell which of the night's lows it is.
         string at = Clock(lw.TimeUtc, ctx.Now, zone);
         // The named low is the first at this severity; when a later one
@@ -171,8 +171,8 @@ public sealed class AnchorTideAlarmRule(TimeProvider time) : SingleAlarmRule
         var unit = ctx.Units.Depth;
         string worse = worst.Low.TimeUtc != lw.TimeUtc
             ? worst.Clearance <= 0
-                ? $"; {unit.Text(Math.Abs(worst.Clearance))}{unit.Symbol} short at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
-                : $"; {unit.Text(worst.Clearance)}{unit.Symbol} at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
+                ? $"; {Format.WithUnit(Math.Abs(worst.Clearance), unit)} short at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
+                : $"; {Format.WithUnit(worst.Clearance, unit)} at LW {Clock(worst.Low.TimeUtc, ctx.Now, zone)}"
             : "";
         var d = ctx.Data;
         string far = TidePrediction.IsStationFar(d.TideStationDistance)
@@ -181,8 +181,8 @@ public sealed class AnchorTideAlarmRule(TimeProvider time) : SingleAlarmRule
 
         var severity = SeverityOf(critical.Clearance);
         string message = severity == AlarmSeverity.Danger
-            ? $"Keel touches bottom at LW {at} in {when} ({unit.Text(Math.Abs(critical.Clearance))}{unit.Symbol} short{worse}){far}"
-            : $"Low clearance at LW {at} in {when}: {unit.Text(critical.Clearance)}{unit.Symbol} under keel{worse}{far}";
+            ? $"Keel touches bottom at LW {at} in {when} ({Format.WithUnit(Math.Abs(critical.Clearance), unit)} short{worse}){far}"
+            : $"Low clearance at LW {at} in {when}: {Format.WithUnit(critical.Clearance, unit)} under keel{worse}{far}";
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,

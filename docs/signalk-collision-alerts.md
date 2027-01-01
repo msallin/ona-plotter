@@ -123,7 +123,7 @@ behind charted land); both are optional.
       *0 (running)*, and `vessels.*.navigation.closestApproach` counts the
       boats the plugin is reporting.
 - [ ] Optional: with a boat approaching, the banner reads in OnaPlotter's
-      CPA format (`ALPHA: CPA 0.42nm T -6′`), and acknowledging it on one
+      CPA format (`ALPHA: CPA 0.42 nm T -6′`), and acknowledging it on one
       plotter clears it on the others.
 
 ## What changes in OnaPlotter

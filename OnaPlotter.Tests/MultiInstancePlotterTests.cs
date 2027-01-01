@@ -617,7 +617,7 @@ public class MultiInstancePlotterTests
         var server = new FakeServer();
         var localShallow = new LocalStubRule("SHALLOW", 100, AlarmSeverity.Danger)
         {
-            Message = "Depth 1.8m < 3.0m",
+            Message = "Depth 1.8 m < 3.0 m",
         };
         var a = new Plotter("PlotterA", server, localShallow);
         var b = new Plotter("PlotterB", server);
@@ -638,7 +638,7 @@ public class MultiInstancePlotterTests
         // title ("DEPTH" from the environment.depth.* prefix mapping).
         await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(1);
         await Assert.That(b.Manager.ActiveAlarms[0].Title).IsEqualTo("DEPTH");
-        await Assert.That(b.Manager.ActiveAlarms[0].Message).IsEqualTo("Depth 1.8m < 3.0m");
+        await Assert.That(b.Manager.ActiveAlarms[0].Message).IsEqualTo("Depth 1.8 m < 3.0 m");
         // B's banner also carries the server's acknowledger so B's
         // helm can ack-clear cross-plotter via the regular dismiss
         // path.
@@ -767,10 +767,10 @@ public class MultiInstancePlotterTests
         var server = new FakeServer();
         var aurora = new LocalStubRule("CPA", 200, AlarmSeverity.Danger,
             targetKey: "vessels.urn:mrn:imo:mmsi:111")
-        { Message = "Aurora: CPA 0.20nm in 4min" };
+        { Message = "Aurora: CPA 0.20 nm in 4 min" };
         var beluga = new LocalStubRule("CPA", 200, AlarmSeverity.Danger,
             targetKey: "vessels.urn:mrn:imo:mmsi:222")
-        { Message = "Beluga: CPA 0.10nm in 2min" };
+        { Message = "Beluga: CPA 0.10 nm in 2 min" };
         var a = new Plotter("PlotterA", server, aurora, beluga);
         var b = new Plotter("PlotterB", server);
         server.Connect(a); server.Connect(b);

@@ -107,8 +107,8 @@ public class AlarmUnitsTests
         nav.Apply("navigation.anchor.currentRadius", 42);
         var ctx = In(UnitSystem.NauticalImperialUs, nav, new FakeSettings { DepthAlarmThreshold = 3 });
 
-        await Assert.That(new ShallowAlarmRule().Check(ctx)!.Message).IsEqualTo("Depth 7.5ft < 9.8ft");
-        await Assert.That(new AnchorDragAlarmRule().Check(ctx)!.Message).IsEqualTo("Dragging: 138ft / 98ft radius");
+        await Assert.That(new ShallowAlarmRule().Check(ctx)!.Message).IsEqualTo("Depth 7.5 ft < 9.8 ft");
+        await Assert.That(new AnchorDragAlarmRule().Check(ctx)!.Message).IsEqualTo("Dragging: 138 ft / 98 ft radius");
     }
 
     [Test]
@@ -124,7 +124,7 @@ public class AlarmUnitsTests
 
         string message = new AnchorTideAlarmRule(TestClock.New()).Check(In(UnitSystem.ImperialUs, nav))!.Message;
 
-        await Assert.That(message).Contains("(1.6ft short)");
+        await Assert.That(message).Contains("(1.6 ft short)");
         await Assert.That(message).Contains("tide station 50 mi away");
     }
 
@@ -134,9 +134,9 @@ public class AlarmUnitsTests
         var nav = new NavigationData(TestClock.New());
         nav.ApplyPosition(47, -3);
         string beacon = new AisSartAlarmRule().Only(In(UnitSystem.Metric, nav, null, Vessel(Beacon, "RAFT", 47.01, -3, 0, 0)))!.Message;
-        await Assert.That(beacon).IsEqualTo("RAFT 1.11km");
-        await Assert.That(CpaAlarmFormat.Message("ALPHA", 463, 5.4, "", UnitSystem.Metric)).IsEqualTo("ALPHA: CPA 0.46km T -5′");
-        await Assert.That(CpaAlarmFormat.Message("ALPHA", 463, -1, "", UnitSystem.ImperialUk)).IsEqualTo("ALPHA: CPA 0.29mi passing");
+        await Assert.That(beacon).IsEqualTo("RAFT 1.11 km");
+        await Assert.That(CpaAlarmFormat.Message("ALPHA", 463, 5.4, "", UnitSystem.Metric)).IsEqualTo("ALPHA: CPA 0.46 km T -5′");
+        await Assert.That(CpaAlarmFormat.Message("ALPHA", 463, -1, "", UnitSystem.ImperialUk)).IsEqualTo("ALPHA: CPA 0.29 mi passing");
     }
 
     [Test]
@@ -149,7 +149,7 @@ public class AlarmUnitsTests
         var rule = new CollisionAlertsAlarmRule(store, NoopNotificationsApi.Instance, TestNotificationMonitor.Create(),
             new CpaThreatEvaluator(new MooredVesselTracker()));
 
-        await Assert.That(rule.CheckMany(In(UnitSystem.Metric, new NavigationData(TestClock.New()))).Single().Message).Contains("CPA 0.93km T -6′");
+        await Assert.That(rule.CheckMany(In(UnitSystem.Metric, new NavigationData(TestClock.New()))).Single().Message).Contains("CPA 0.93 km T -6′");
     }
 
     [Test]
@@ -177,13 +177,13 @@ public class AlarmUnitsTests
         var nav = new NavigationData(time);
         nav.Apply("environment.depth.belowKeel", 2.3);
         manager.Evaluate(nav, () => []);
-        await Assert.That(manager.ActiveAlarms.Single().Message).IsEqualTo("Depth 2.3m < 3.0m");
+        await Assert.That(manager.ActiveAlarms.Single().Message).IsEqualTo("Depth 2.3 m < 3.0 m");
 
         units.Set(UnitSystem.NauticalImperialUs);
         time.Advance(TimeSpan.FromSeconds(2));
         manager.Evaluate(nav, () => []);
 
-        await Assert.That(manager.ActiveAlarms.Single().Message).IsEqualTo("Depth 7.5ft < 9.8ft");
+        await Assert.That(manager.ActiveAlarms.Single().Message).IsEqualTo("Depth 7.5 ft < 9.8 ft");
         await Assert.That(sounded).IsEqualTo(1);
     }
 

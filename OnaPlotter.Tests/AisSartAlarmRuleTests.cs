@@ -151,8 +151,8 @@ public class AisSartAlarmRuleTests
 
         await Assert.That(alarms.Select(a => $"{a.Title} {a.TargetKey}: {a.Message}")).IsEquivalentTo(
         [
-            "SART vessels.urn:mrn:imo:mmsi:970000001: MMSI 970000001 0.60nm",
-            "AIS-MOB vessels.urn:mrn:imo:mmsi:972000002: MMSI 972000002 6.00nm",
+            "SART vessels.urn:mrn:imo:mmsi:970000001: MMSI 970000001 0.60 nm",
+            "AIS-MOB vessels.urn:mrn:imo:mmsi:972000002: MMSI 972000002 6.00 nm",
         ]);
     }
 

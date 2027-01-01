@@ -82,7 +82,7 @@ disagree.
 
 The top banner surfaces the most pressing threat. For CPA it reads:
 
-> CPA  *BOAT NAME*: CPA 0.34nm T -8′ - Crossing (S), Give way
+> CPA  *BOAT NAME*: CPA 0.34 nm T -8′ - Crossing (S), Give way
 
 The COLREGS hint after the dash names the encounter and your duty, the same as
 in the popup and the vessel list. It covers Rules 13 to 15 and, by your own
@@ -274,9 +274,9 @@ after an acknowledge, the local rule judges the boat again.
   those three (an alarm or another rule's warning keeps its row), and show
   beside them, at most three. A warning that beeps (its sound on)
   counts like any alarm.
-- **Banner text** — `BOAT: CPA 0.34nm T -8′`; once the closest approach
+- **Banner text** — `BOAT: CPA 0.34 nm T -8′`; once the closest approach
   is behind (the alarm holds up to 30 s past it) it reads
-  `BOAT: CPA 0.01nm passing`.
+  `BOAT: CPA 0.01 nm passing`.
 
 Audio: a beep every
 1 s for `danger` (CPA alarms from either source, SHALLOW) and every 3 s for

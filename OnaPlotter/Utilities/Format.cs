@@ -75,11 +75,14 @@ public static class Format
             : hours.ToString("F1", CultureInfo.InvariantCulture) + "\u00a0h";
     }
 
-    /// <summary>A reading with its unit behind it, for a table or a text;
+    /// <summary>A reading with its unit behind it, for a table or a text,
+    /// with the unit's own digits or <paramref name="decimals"/> of them;
     /// <see cref="Unit.Missing"/> alone for none.
     /// <code>2.6 m/s in knots -> "5.1 kn"    null -> "--"</code></summary>
-    public static string WithUnit(double? si, Unit unit) =>
-        si is double v && double.IsFinite(v) ? $"{unit.Text(v)} {unit.Symbol}" : Unit.Missing;
+    public static string WithUnit(double? si, Unit unit, int? decimals = null) =>
+        si is double v && double.IsFinite(v)
+            ? $"{(decimals is int d ? unit.Text(v, d) : unit.Text(v))} {unit.Symbol}"
+            : Unit.Missing;
 
     /// <summary>Formats ETA as "HH:mm" when it falls on the same local
     /// day as <paramref name="nowLocal"/>, "dd.MM HH:mm" otherwise.
