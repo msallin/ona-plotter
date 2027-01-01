@@ -1,12 +1,14 @@
 name: Publish to npm
 
-# Pattern mirrored from signalk/charts-plugin and
-# signalk/course-provider-plugin: tag-triggered, OIDC trusted publishing,
-# provenance attestation. One job: it stages the SignalK-webapp bundle,
-# pushes it to npm and only then cuts the GitHub Release from the tag, so a
-# release exists only for a version npm has. A version with a hyphen
-# (1.0.0-rc.1) is a pre-release. A run that failed after the publish can be
-# run again: it releases what npm has from this commit.
+# Tag-triggered, as signalk/charts-plugin and signalk/course-provider-plugin
+# publish: OIDC trusted publishing with provenance. The first job builds the
+# SignalK webapp bundle, packs it and starts what it packed; it runs the code
+# of many packages, so it may only read. The second job has the permissions to
+# publish and runs nothing but npm: it publishes that same tarball and only then
+# cuts the GitHub Release from the tag, so a release exists only for a version
+# npm has. A version with a hyphen (1.0.0-rc.1) is a pre-release. A run that
+# failed after the publish can be run again: it releases what npm has from this
+# commit.
 #
 # npm accepts publishes from this workflow through OIDC trusted
 # publishing (npmjs.com package settings -> Trusted publishers), so no
@@ -28,22 +30,19 @@ env:
   DOTNET_INSTALL_DIR: /home/runner/dotnet-pinned
 
 jobs:
-  publish:
+  package:
     permissions:
-      id-token: write   # OIDC trusted publishing (npm provenance)
-      contents: write   # Create the GitHub Release
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.stage.outputs.version }}
+      commit: ${{ steps.stage.outputs.commit }}
+      checksum: ${{ steps.pack.outputs.checksum }}
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
-        with:
-          registry-url: 'https://registry.npmjs.org'
-
-      # OIDC trusted publishing needs npm CLI 11.5.1+; Node 22 ships npm 10.
-      - name: Upgrade npm
-        run: npm install -g npm@^11.5.1
 
       - name: Publish OnaPlotter (Release + AOT)
         run: dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o publish
@@ -64,39 +63,74 @@ jobs:
           # plugin CI results of a version's commit.
           commit="$(git rev-parse HEAD)"
           (cd "$stage" && npm pkg set gitHead="$commit" && npm pkg get gitHead)
-          echo "stage=$stage" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
+      # The checksum is taken before the browser tests' packages run, so that
+      # nothing they do to the tarball gets published. An npm tarball holds
+      # everything under package/.
       - name: npm pack
-        working-directory: ${{ steps.stage.outputs.stage }}
-        run: npm pack
+        id: pack
+        working-directory: staging
+        env:
+          TARBALL: signalk-onaplotter-${{ steps.stage.outputs.version }}.tgz
+        run: |
+          npm pack ./signalk-onaplotter
+          echo "checksum=$(sha256sum "$TARBALL")" >> "$GITHUB_OUTPUT"
+          tar -xzf "$TARBALL"
 
       # As in ci.yml: a package that does not start is not published.
       - name: Start the package in each browser
         uses: ./.github/actions/boot-package
         with:
-          stage: ${{ steps.stage.outputs.stage }}
+          stage: staging/package
 
-      # Publishes the tarball `npm pack` built above, the same file the
-      # GitHub Release carries. Publishing the folder instead would pack
-      # it again with that tarball inside, doubling every download. A
+      # A run that is started again as a whole uploads it again.
+      - name: Upload the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: staging/signalk-onaplotter-*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  # No checkout, no install and no build here: whatever runs in this job can
+  # publish.
+  publish:
+    needs: package
+    permissions:
+      id-token: write   # OIDC trusted publishing (npm provenance)
+      contents: write   # Create the GitHub Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # OIDC trusted publishing needs npm CLI 11.5.1+, which Node has from
+      # 24.5 on.
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: '^24.5.0'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Download the package
+        uses: actions/download-artifact@v8
+        with:
+          name: package
+
+      # Publishes the tarball that was started above, the same file the
+      # GitHub Release carries, and no other: the checksum names it. A
       # pre-release never moves `latest`: it takes the dist-tag its suffix
       # names (-rc.1 -> rc), or `next`. `--provenance` records the CI run in
       # npm's registry so installers can verify the build. npm refuses a
       # version it has, so one it has from this commit is not published but
       # fetched, for the release to carry the same file.
       - name: Publish to npm
-        working-directory: ${{ steps.stage.outputs.stage }}
         env:
-          VERSION: ${{ steps.stage.outputs.version }}
-          COMMIT: ${{ steps.stage.outputs.commit }}
+          VERSION: ${{ needs.package.outputs.version }}
+          COMMIT: ${{ needs.package.outputs.commit }}
+          CHECKSUM: ${{ needs.package.outputs.checksum }}
         run: |
-          tarballs=(signalk-onaplotter-*.tgz)
-          if [[ ${#tarballs[@]} -ne 1 || ! -f "${tarballs[0]}" ]]; then
-            echo "expected exactly one packed tarball, found: ${tarballs[*]}" >&2
-            exit 1
-          fi
+          sha256sum --check --strict <<< "$CHECKSUM"
           package="signalk-onaplotter@$VERSION"
           errors="$(mktemp)"
           if published="$(npm view "$package" gitHead 2>"$errors")"; then
@@ -111,7 +145,7 @@ jobs:
               dist_tag=next
               [[ "$VERSION" =~ -([a-z]+) ]] && dist_tag="${BASH_REMATCH[1]}"
             fi
-            npm publish "./${tarballs[0]}" --provenance --access public --tag "$dist_tag"
+            npm publish "./signalk-onaplotter-$VERSION.tgz" --provenance --access public --tag "$dist_tag"
           else
             cat "$errors" >&2
             exit 1
@@ -126,6 +160,6 @@ jobs:
           name: ${{ github.ref_name }}
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: ${{ steps.stage.outputs.stage }}/signalk-onaplotter-*.tgz
+          files: signalk-onaplotter-*.tgz
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

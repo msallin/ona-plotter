@@ -8,9 +8,6 @@ inputs:
   nuget-cache:
     description: "'true' keeps the downloaded NuGet packages between runs"
     default: 'false'
-  registry-url:
-    description: The npm registry to publish to
-    default: ''
 
 runs:
   using: composite
@@ -38,7 +35,6 @@ runs:
       with:
         node-version: '22'
         cache: npm
-        registry-url: ${{ inputs.registry-url }}
 
     - name: Install JS toolchain
       shell: bash
