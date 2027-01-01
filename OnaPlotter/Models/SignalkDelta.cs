@@ -10,6 +10,7 @@ namespace OnaPlotter.Models;
 public sealed class SignalkDelta
 {
     [JsonPropertyName("context")]
+    [JsonConverter(typeof(KnownContextJsonConverter))]
     public string? Context { get; set; }
 
     [JsonPropertyName("updates")]
@@ -29,7 +30,7 @@ public sealed class SignalkUpdate
     /// through the server's Notifications API, a provider label plus
     /// talker for sensor data. Null when the server sent none.</summary>
     [JsonPropertyName("$source")]
-    [JsonConverter(typeof(LenientStringJsonConverter))]
+    [JsonConverter(typeof(KnownTextJsonConverter))]
     public string? Source { get; set; }
 
     [JsonPropertyName("values")]
@@ -42,7 +43,7 @@ public sealed class SignalkUpdate
 public sealed class SignalkValue
 {
     [JsonPropertyName("path")]
-    [JsonConverter(typeof(LenientStringJsonConverter))]
+    [JsonConverter(typeof(KnownTextJsonConverter))]
     public string? Path { get; set; }
 
     [JsonPropertyName("value")]
