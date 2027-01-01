@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -15,7 +16,8 @@ namespace OnaPlotter.Services.Map;
 /// boat ramp beside a slipway: both named, the names equal and at most
 /// <see cref="SameNameMeters"/> apart, or one unnamed and at most
 /// <see cref="UnnamedMeters"/> apart. One to one, and the Crow's Nest mark is
-/// drawn with the OSM POI as its twin.</item>
+/// drawn with the OSM POI as its twin. A point outside the view takes no part:
+/// its mark would take the POI off the screen.</item>
 /// </list>
 /// </summary>
 internal static class CrowsNestMerge
@@ -25,7 +27,8 @@ internal static class CrowsNestMerge
     internal const double SameNameMeters = 500;
     internal const double UnnamedMeters = 50;
 
-    public static (MarinePoiPayload[] Osm, CrowsNestMark[] CrowsNest) Merge(MarinePoiPayload[] osm, CrowsNestPoint[] points)
+    public static (MarinePoiPayload[] Osm, CrowsNestMark[] CrowsNest) Merge(MarinePoiPayload[] osm, CrowsNestPoint[] points,
+        GeoBounds? view = null)
     {
         if (points.Length == 0) return (osm, []);
         if (osm.Length == 0) return (osm, Array.ConvertAll(points, static p => new CrowsNestMark(p, null)));
@@ -46,7 +49,7 @@ internal static class CrowsNestMerge
 
         var twins = new MarinePoiPayload?[points.Length];
         var paired = new bool[osm.Length];
-        foreach (var (point, poi) in Pairs(osm, points, taken, dropped))
+        foreach (var (point, poi) in Pairs(osm, points, taken, dropped, view))
         {
             if (twins[point] is not null || paired[poi]) continue;
             twins[point] = osm[poi];
@@ -63,7 +66,7 @@ internal static class CrowsNestMerge
     // Every pair that may be one place, the best first: same name, then the
     // nearest, then by id, so that the result is stable.
     private static IEnumerable<(int Point, int Poi)> Pairs(MarinePoiPayload[] osm, CrowsNestPoint[] points,
-        bool[] taken, bool[] dropped)
+        bool[] taken, bool[] dropped, GeoBounds? view)
     {
         var candidates = new List<(double Lat, int Index, string? Name)>();
         for (int i = 0; i < osm.Length; i++)
@@ -77,6 +80,8 @@ internal static class CrowsNestMerge
         {
             var point = points[i];
             if (dropped[i] || point.Type is not (CrowsNestType.Marina or CrowsNestType.BoatRamp)) continue;
+            if (view is { } shown && !(point.Lat >= shown.South && point.Lat <= shown.North
+                && ChartPosition.LongitudesOverlap(shown.West, shown.East, point.Lon, point.Lon))) continue;
             string? name = Normalise(point.Name);
             for (int c = FirstAtLeast(candidates, point.Lat - reach);
                  c < candidates.Count && candidates[c].Lat <= point.Lat + reach; c++)

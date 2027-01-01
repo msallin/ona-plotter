@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
@@ -10,6 +11,8 @@ public class PoiChartTests
     private static readonly MarinePoiPayload Slip = new("w4", MarinePoiCategory.Slipway, 40.5, -74.5, null,
         new Dictionary<string, string>());
     private static readonly CrowsNestPoint SameSlip = FakeCrowsNestApi.Point("openseamap-way_4", CrowsNestType.BoatRamp);
+
+    private static readonly GeoBounds View = new(40, -75, 41, -74);
 
     private sealed class Layers : IMarinePoiLayer, ICrowsNestLayer
     {
@@ -43,19 +46,37 @@ public class PoiChartTests
     {
         var layers = new Layers();
         var chart = layers.Chart;
-        if (osmFirst) chart.SetOsm([Slip]);
+        if (osmFirst) chart.SetOsm([Slip], View);
         chart.SetCrowsNest([SameSlip]);
-        if (!osmFirst) chart.SetOsm([Slip]);
+        if (!osmFirst) chart.SetOsm([Slip], View);
         await Assert.That(layers.Osm[^1]).IsEquivalentTo([Slip]);
         await Assert.That(layers.Marks[^1]).IsEmpty();
 
-        chart.SetOsm([]);
+        chart.SetOsm([], View);
         await Assert.That(layers.Marks[^1].Select(m => m.Point)).IsEquivalentTo([SameSlip]);
 
-        chart.SetOsm([Slip]);
+        chart.SetOsm([Slip], View);
         chart.SetCrowsNest([]);
         await Assert.That(layers.Osm[^1]).IsEquivalentTo([Slip]);
         await Assert.That(layers.Marks[^1]).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_Point_Outside_The_View_Does_Not_Take_A_Poi_Off_The_Screen()
+    {
+        var marina = new MarinePoiPayload("w9", MarinePoiCategory.Marina, 40.5, -74.5, "Ona",
+            new Dictionary<string, string>());
+        var office = FakeCrowsNestApi.Point("activecaptain-1", lat: 40.503, lon: -74.5, name: "Ona");
+        var layers = new Layers();
+        var chart = layers.Chart;
+        chart.SetCrowsNest([office]);
+
+        chart.SetOsm([marina], new GeoBounds(40.499, -74.501, 40.501, -74.499));
+        await Assert.That(layers.Osm[^1]).IsEquivalentTo([marina]);
+
+        chart.SetOsm([marina], View);
+        await Assert.That(layers.Osm[^1]).IsEmpty();
+        await Assert.That(layers.Marks[^1].Single().Twin).IsEqualTo(marina);
     }
 
     [Test]
@@ -64,7 +85,7 @@ public class PoiChartTests
         var layers = new Layers();
         var chart = layers.Chart;
         MarinePoiPayload[] osm = [Slip];
-        chart.SetOsm(osm);
+        chart.SetOsm(osm, View);
 
         chart.SetCrowsNest([]);
         chart.SetCrowsNest([]);
@@ -77,7 +98,7 @@ public class PoiChartTests
     public async Task A_Layer_That_Fails_Leaves_The_Other()
     {
         var layers = new Layers { IsCrowsNestBroken = true };
-        layers.Chart.SetOsm([Slip]);
+        layers.Chart.SetOsm([Slip], View);
         await Assert.That(layers.Osm.Count).IsEqualTo(1);
 
         layers = new Layers { IsOsmBroken = true };

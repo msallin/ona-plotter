@@ -1,3 +1,4 @@
+using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 
@@ -12,13 +13,16 @@ public sealed class PoiChart(IMapLayerSource map, ILogger<PoiChart> logger)
 {
     private MarinePoiPayload[] _osm = [];
     private CrowsNestPoint[] _points = [];
+    // The view the OSM POIs were read for, which comes with every view change.
+    private GeoBounds? _view;
     // What each layer was given last.
     private MarinePoiPayload[]? _osmDrawn;
     private CrowsNestMark[]? _marksDrawn;
 
-    public void SetOsm(MarinePoiPayload[] pois)
+    public void SetOsm(MarinePoiPayload[] pois, GeoBounds view)
     {
         _osm = pois;
+        _view = view;
         Push();
     }
 
@@ -33,7 +37,7 @@ public sealed class PoiChart(IMapLayerSource map, ILogger<PoiChart> logger)
 
     private void Push()
     {
-        var (osm, marks) = CrowsNestMerge.Merge(_osm, _points);
+        var (osm, marks) = CrowsNestMerge.Merge(_osm, _points, _view);
         var layers = map.Layers;
         // Crow's Nest first, and its failure kept here: neither layer's stops
         // the other, and the OSM layer's still reaches its controller.
