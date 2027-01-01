@@ -1426,6 +1426,36 @@ describe('stored tiles that got old', () => {
     });
 });
 
+describe('a tile the page asks for anew', () => {
+    // As it does for one whose image was damaged (js/gl/glTiles.js).
+    const TILES = 'ona-plotter-tiles-v1';
+    const TILE = 'http://boat.local:3000/signalk/chart-tiles/noaa/12/1/2.png';
+    const settle = () => new Promise((r) => { setImmediate(r); });
+    const ask = (w) => fetchEvent(w, TILE, { cache: 'reload' });
+
+    it('comes from the server past every copy, and takes the stored one\'s place', async () => {
+        const w = loadWorker(SUB, { fetch: async () => new Response('good') });
+        await w.caches.seed(TILES, { [TILE]: 'damaged' });
+        assert.equal(await (await ask(w)).text(), 'good');
+        await settle();
+        assert.deepEqual(w.fetchCalls.map((c) => c.cache), ['reload']);
+
+        assert.equal(await (await fetchEvent(w, TILE)).text(), 'good');
+        assert.equal(w.fetchCalls.length, 1, 'from the store');
+    });
+
+    it('fails without the server as one never seen does, and the stored copy stays', async () => {
+        const w = loadWorker(SUB, { browserCopy: async () => new Response('damaged') });
+        await w.caches.seed(TILES, { [TILE]: 'damaged' });
+        const answer = await ask(w);
+        await settle();
+        assert.equal(answer.headers.get('X-Ona-Offline'), '1');
+        assert.equal(await w.caches.text(TILES, TILE), 'damaged');
+        assert.equal(w.caches.writes.length, 0);
+        assert.equal(w.constant('tileRequests').size, 0);
+    });
+});
+
 describe('tile requests that have ended', () => {
     const TILE = 'http://boat.local:3000/signalk/chart-tiles/noaa/12/1/2.png';
     const offline = () => Promise.reject(new TypeError('offline'));

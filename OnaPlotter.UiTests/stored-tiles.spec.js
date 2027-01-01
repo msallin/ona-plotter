@@ -1,15 +1,20 @@
 // The service worker's chart tiles in a real browser's caches, the HTTP cache
 // included: a new edition of a chart reaches a tile that was stored, and one
-// that only the browser has is there without the server. The rules are in
-// js/serviceWorkerRouting.test.js. On a server of the spec's own (workerHost.js).
+// that only the browser has is there without the server; one that came damaged
+// is fetched anew. The rules are in js/serviceWorkerRouting.test.js. On a
+// server of the spec's own (workerHost.js).
 
 import { test, expect } from './fixtures.js';
+import { readFileSync } from 'node:fs';
 import { openUnderWorker, startWorkerHost } from './workerHost.js';
 
+const LOADER = readFileSync(new URL('../OnaPlotter/wwwroot/js/gl/glTiles.js', import.meta.url));
+const PICTURE = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const TILE = '/signalk/chart-tiles/c/12/1/1.png';
 
 let host;
 let edition;
+let body;
 let standIn;
 let asked;
 
@@ -20,9 +25,15 @@ test.use({ storageState: undefined, serviceWorkers: 'allow' });
 
 test.beforeEach(async () => {
     edition = 'first';
+    body = null;
     standIn = false;
     asked = 0;
     host = await startWorkerHost((request, response) => {
+        if (request.url === '/js/gl/glTiles.js') {
+            response.setHeader('content-type', 'text/javascript');
+            response.end(LOADER);
+            return true;
+        }
         if (!request.url.startsWith('/signalk/')) return false;
         asked++;
         // As charts-plugin sends them, with an ETag.
@@ -30,7 +41,7 @@ test.beforeEach(async () => {
         response.setHeader('cache-control', standIn ? 'no-store' : 'public, max-age=7776000');
         response.setHeader('etag', `"${edition}"`);
         if (request.headers['if-none-match'] === `"${edition}"`) response.statusCode = 304;
-        response.end(response.statusCode === 304 ? undefined : edition);
+        response.end(response.statusCode === 304 ? undefined : body ?? edition);
         return true;
     });
 });
@@ -105,4 +116,49 @@ test('a stand-in the server does not want kept is shown and not stored', async (
 
     expect(await stored(page), 'the good tile stays').toBe('first');
     expect(await page.evaluate(async (url) => !!(await caches.match(url)), other)).toBe(false);
+});
+
+/** Gives the page the chart's own tile loader (glTiles.js) as `draw()`, which
+ *  asks for the tile once and tells whether it can be drawn. */
+const startLoader = (page) => page.evaluate(async (template) => {
+    const { createTileLoader, SOURCE_TEXTURE } = await import('/js/gl/glTiles.js');
+    let id = 0;
+    let answer;
+    const loader = createTileLoader({
+        fetch: (url, init) => fetch(url, init),
+        decode: (blob) => createImageBitmap(blob),
+        upload: () => 0,
+        release() {},
+        onReady: () => loader.uploadReady(performance.now()),
+        onLoaded: () => answer(true),
+        onFailed: () => answer(false),
+        now: () => performance.now(),
+        setTimeout: (...timer) => setTimeout(...timer),
+        clearTimeout: (timer) => clearTimeout(timer),
+    });
+    loader.addSource(1, template, SOURCE_TEXTURE);
+    window.draw = () => new Promise((resolve) => {
+        answer = resolve;
+        loader.request(Int32Array.of(++id, 1, 12, 1, 1), 5);
+    });
+}, TILE.replace('12/1/1', '{z}/{x}/{y}'));
+const drawn = (page) => page.evaluate(() => window.draw());
+
+test('a tile that came empty is replaced by the server\'s, and is there after a reload', async ({ page }) => {
+    await openUnderWorker(page, host.url);
+    await startLoader(page);
+    body = '';
+    expect(await drawn(page)).toBe(false);
+    await expect.poll(() => stored(page), 'the worker cannot tell').toBe('');
+
+    // The same edition: asked whether it changed, the server says no.
+    body = PICTURE;
+    expect(await drawn(page)).toBe(true);
+    await expect.poll(() => stored(page)).toContain('PNG');
+
+    const before = asked;
+    await page.reload();
+    await startLoader(page);
+    expect(await drawn(page)).toBe(true);
+    expect(asked, 'from the store').toBe(before);
 });

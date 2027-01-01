@@ -1,6 +1,6 @@
 // Tests for gl/glTiles.js: URL templates, the load path (fetch with the
 // page's credentials rule, decode, an upload under the request id by a
-// frame), the bounds of one frame's uploads and of the bitmaps held,
+// frame), a damaged image asked anew, the bounds of one frame's uploads and of the bitmaps held,
 // unknown sources (a failure on a later task), cancel (abort, no reply, a
 // decode that finishes later dropped), the fetch timeout (abort and
 // status 0), the bound of fetches under way per origin and the queue
@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { memoryView } from './fakeWebGl2.mjs';
 import {
-    SOURCE_BYTES, MAX_TILE_BYTES, TILE_UNUSABLE, createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, MAX_DECODED, FRAME_UPLOAD_BYTES, FRAME_UPLOAD_MS, MAX_FETCHES, OFFLINE_HEADER,
+    SOURCE_BYTES, MAX_TILE_BYTES, TILE_UNUSABLE, createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, MAX_DECODED, FRAME_UPLOAD_BYTES, FRAME_UPLOAD_MS, MAX_DAMAGED, MAX_FETCHES, OFFLINE_HEADER,
 } from '../gl/glTiles.js';
 
 function deferred() {
@@ -408,6 +408,46 @@ test('an image that does not decode is no use, not a server out of reach, and th
         ['loaded', n + 1, 256, 256, PAGE, 120],
     ]);
     assert.equal(r.loader.inflight, 0);
+});
+
+/** Asks for tile x of source 1 and answers it with a file of `size` bytes;
+ *  the cache mode it was asked with. */
+async function askTile(r, id, x, size) {
+    r.request([id, 1, 9, x, 0]);
+    const { init, resolve } = r.fetches.at(-1);
+    resolve({ ok: true, status: 200, blob: async () => ({ size }) });
+    await flush();
+    return init.cache;
+}
+
+test('an image that does not decode is asked anew once, past every stored copy', async () => {
+    const r = rig({ decodable: (file) => file.size > 0 });
+    assert.notEqual(await askTile(r, 1, 0, 0), 'reload');
+    assert.notEqual(await askTile(r, 2, 1, 9), 'reload', 'another tile');
+    assert.equal(await askTile(r, 3, 0, 0), 'reload');
+    assert.equal(await askTile(r, 4, 0, 9), 'reload', 'damaged again');
+    assert.notEqual(await askTile(r, 5, 0, 9), 'reload', 'a good one');
+});
+
+test('a good stored copy is drawn without the server after an image did not decode once', async () => {
+    // As when the device was short of memory for a moment.
+    const r = rig({ decodable: (file) => file.size > 0 });
+    await askTile(r, 1, 0, 0);
+    r.request([2, 1, 9, 0, 0]);
+    r.fetches.at(-1).reject(new TypeError('Failed to fetch'));
+    await flush();
+    assert.equal(r.fetches.at(-1).init.cache, 'reload');
+
+    assert.notEqual(await askTile(r, 3, 0, 9), 'reload');
+    r.loader.uploadReady(120);
+    assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 1, TILE_UNUSABLE], ['failed', 2, 0], ['loaded', 3, 256]]);
+});
+
+test('of the damaged images only the latest are remembered', async () => {
+    const r = rig({ decodable: (file) => file.size > 0 });
+    for (let x = 0; x <= MAX_DAMAGED; x++) await askTile(r, x + 1, x, 0);
+    assert.equal(await askTile(r, 5001, 1, 9), 'reload');
+    assert.notEqual(await askTile(r, 5002, 0, 9), 'reload');
 });
 
 test('one frame uploads tiles in order up to its share of bytes and says that more wait', async () => {

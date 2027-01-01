@@ -14,7 +14,12 @@
 //            it does not know (C# added none, or removed it) fails with
 //            status 0 on a later task, never inside the call;
 //   decode   an image that does not decode (damaged, empty, or no memory for
-//            it) fails as TILE_UNUSABLE;
+//            it) fails as TILE_UNUSABLE. The next request for its URL is
+//            fetched with cache 'reload': the service worker and the browser
+//            would answer with the copy they keep, also after asking the
+//            server, which only says that it has not changed. Only that one
+//            request: the kept copy may be good, and without the server it
+//            is all there is;
 //   upload   a burst of tiles (a warm cache) must not stall a gesture, so
 //            decoded tiles queue and each frame uploads a few of them;
 //   bytes    a file of data is held until C# takes it (takeBytes), which it
@@ -57,6 +62,11 @@ export const TILE_UNUSABLE = -1;
 /** Fetches under way at a time per origin, so a server that hangs does not
  *  keep another's tiles waiting. */
 export const MAX_FETCHES = 24;
+
+/** Damaged images remembered at a time, more than a view has. C# does not say
+ *  which it still wants, and one forgotten costs only another look at its
+ *  stored copy. */
+export const MAX_DAMAGED = 512;
 
 /** Bitmaps held at a time, decoding ones included. */
 export const MAX_DECODED = 24;
@@ -130,6 +140,8 @@ export function createTileLoader(deps) {
     const fetched = new Set();
     const ready = new Set();
     let decoded = 0;
+    // The URLs of images that did not decode, until the next request for them.
+    const damaged = new Set();
 
     function laneOf(template) {
         const origin = ORIGIN.exec(template)?.[0].toLowerCase() ?? '';
@@ -146,7 +158,8 @@ export function createTileLoader(deps) {
             entry.fetching = true;
             entry.ctrl = new AbortController();
             entry.timer = deps.setTimeout(onTimeout, FETCH_TIMEOUT_MS, entry.id);
-            load(entry, tileUrl(entry.parts, entry.z, entry.x, entry.y));
+            entry.url = tileUrl(entry.parts, entry.z, entry.x, entry.y);
+            load(entry);
         }
     }
 
@@ -180,9 +193,10 @@ export function createTileLoader(deps) {
         deps.onFailed(id, 0, deps.now());
     }
 
-    async function load(entry, url) {
+    async function load(entry) {
         try {
-            const response = await deps.fetch(url, {
+            const response = await deps.fetch(entry.url, {
+                cache: damaged.delete(entry.url) ? 'reload' : 'default',
                 signal: entry.ctrl.signal,
                 mode: 'cors',
                 credentials: 'same-origin',
@@ -237,6 +251,8 @@ export function createTileLoader(deps) {
         try {
             bitmap = await deps.decode(entry.file);
         } catch {
+            damaged.add(entry.url);
+            if (damaged.size > MAX_DAMAGED) damaged.delete(damaged.values().next().value);
             // Not status 0: the server answered.
             fail(entry, TILE_UNUSABLE);
         }
@@ -314,7 +330,7 @@ export function createTileLoader(deps) {
                 const entry = {
                     id, z: records[i + 2], x: records[i + 3], y: records[i + 4],
                     parts: source?.parts ?? null, lane: source?.lane ?? null, kind: source?.kind ?? SOURCE_TEXTURE,
-                    fetching: false, ctrl: null, timer: 0, file: null, bitmap: null,
+                    url: '', fetching: false, ctrl: null, timer: 0, file: null, bitmap: null,
                 };
                 inflight.set(id, entry);
                 if (entry.lane === null) {

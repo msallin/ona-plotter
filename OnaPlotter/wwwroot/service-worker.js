@@ -384,7 +384,8 @@ async function getTileCache() {
 // cap. A trim evicts down to TILE_CACHE_MAX_ENTRIES - TILE_TRIM_BATCH so
 // the next few hundred puts don't each trigger another walk. A refreshed
 // tile takes its old copy's place and is not counted. What makes the count
-// differ a little (two requests for one tile) goes with the next walk.
+// differ a little (two requests for one tile, one asked for anew) goes with
+// the next walk.
 const TILE_TRIM_BATCH = 250;
 let tileCount = null;
 let trimInFlight = false;
@@ -432,10 +433,13 @@ function dropTileRequests(clientId, before) {
 }
 
 async function tileCacheFirstInner(request, asked) {
+    // The page could not draw the copy it got (js/gl/glTiles.js): neither the
+    // stored one nor the browser's own will do.
+    const anew = request.cache === 'reload';
     let cache = null;
     try {
         cache = await getTileCache();
-        const cached = await cache.match(request);
+        const cached = anew ? undefined : await cache.match(request);
         if (cached) {
             endTileRequest(asked);
             if (!isFresh(cached) && !refreshing.has(request.url)) {
@@ -455,6 +459,7 @@ async function tileCacheFirstInner(request, asked) {
         response = await fetchTile(request, asked);
     } catch (_) {
         endTileRequest(asked);
+        if (anew) return offlineResponse('Offline');
         const copyAsked = startTileRequest(asked.clientId);
         const copy = await browserCopy(request, copyAsked);
         // Answer a harmless 504 rather than hang.
@@ -489,8 +494,10 @@ async function storeTile(cache, request, response, asked, storedAt) {
 }
 
 /** The server's answer for a tile, past the browser's own copy: a chart
- *  provider lets it keep one for months. */
-const fetchTile = (request, asked) => fetchWithin(TILE_TIMEOUT_MS, request, asked, { cache: 'no-cache' });
+ *  provider lets it keep one for months. One the page asks for anew is sent
+ *  whole: a 304 would bring the browser's copy back. */
+const fetchTile = (request, asked) =>
+    fetchWithin(TILE_TIMEOUT_MS, request, asked, { cache: request.cache === 'reload' ? 'reload' : 'no-cache' });
 
 /** The tile as the browser's own cache has it, however old, or null. There
  *  are the tiles of the session that installed this worker, whose page it did
