@@ -55,7 +55,8 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
     /// cannot be read, which starts at its first.</param>
     /// <param name="index">0-based index of the waypoint in the stored
     /// order.</param>
-    /// <param name="replaced">The course when the helm chose.</param>
+    /// <param name="replaced">The course the helm agreed to replace; the request
+    /// is refused if another has been set since.</param>
     /// <param name="ct">Gives the start up.</param>
     public Task<RouteStartResult> StartAsync(
         string id, RoutePoints? seen, int index, SeenLeg replaced, CancellationToken ct = default) => queue.RunAsync(async watch =>
@@ -63,10 +64,12 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
         if (seen is not null && (await ReadAsync(watch, seen)).Refusal is { } changed) return NotStarted(changed);
         var asked = await watch.AskAsync();
         if (asked.Value is not { } before) return NotStarted(CourseWatch.NotTold(asked));
-        if (replaced.IsReplacedBy(SeenLeg.Of(before))) return NotStarted(CourseRefusals.CourseChanged);
+        var to = CourseTarget.Route(id);
+        bool IsNoOther(SeenLeg now) => !queue.IsSetByAnother(replaced, now, to);
+        if (!IsNoOther(SeenLeg.Of(before))) return NotStarted(CourseRefusals.CourseChanged);
 
         var leg = new RouteLeg(id, Reverse: false, index);
-        var started = await FollowAsync(watch, leg, now => !replaced.IsReplacedBy(now), ct);
+        var started = await FollowAsync(watch, leg, IsNoOther, ct);
         return !started.Success || index == 0 ? new(started) : new(started, await StartLegAtBoatAsync(watch, leg));
 
         static RouteStartResult NotStarted(Refusal why) => new(ApiResult.NotSent(why));
@@ -74,14 +77,10 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
 
     /// <summary>Follows a route on a leg. Without an answer it counts when the
     /// server is found on it.</summary>
-    private static async Task<ApiResult> FollowAsync(
-        CourseWatch watch, RouteLeg leg, Func<SeenLeg, bool> isStillSo, CancellationToken ct = default)
-    {
-        var set = await watch.SendAsync(isStillSo,
-            course => course.SetActiveRouteAsync(leg.RouteId, leg.Index.GetValueOrDefault(), leg.Reverse, ct));
-        return set.IsOutcomeUnknown && (await watch.AskAsync()).Value?.Route is { } at && RouteLeg.Of(at) == leg
-            ? ApiResult.Ok : set;
-    }
+    private static Task<ApiResult> FollowAsync(
+        CourseWatch watch, RouteLeg leg, Func<SeenLeg, bool> isStillSo, CancellationToken ct = default) =>
+        watch.SetCourseAsync(CourseTarget.Route(leg.RouteId), isStillSo, now => now.Leg == leg,
+            course => course.SetActiveRouteAsync(leg.RouteId, leg.Index.GetValueOrDefault(), leg.Reverse, ct), ct);
 
     /// <summary>Starts the leg just started anew, at the boat. It is the course's
     /// leg that is, whosever it is by now.</summary>
@@ -166,8 +165,10 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
             return new(there.Leg == was.Leg && !was.EndsElsewhere(there.End) ? ApiResult.Ok : ApiResult.NotSent(other));
 
         bool IsStillFree(SeenLeg heard) => !was.IsReplacedBy(heard);
+        var point = CourseTarget.PointAt((stopped.Latitude, stopped.Longitude));
         var resumed = stopped.RouteId is not null ? await FollowAsync(watch, was.Leg, IsStillFree)
-            : await watch.SendAsync(IsStillFree, course => course.SetDestinationPositionAsync(stopped.Latitude, stopped.Longitude));
+            : await watch.SetCourseAsync(point, IsStillFree, point.IsHeadedFor,
+                course => course.SetDestinationPositionAsync(stopped.Latitude, stopped.Longitude));
         if (resumed.Refusal?.Kind is RefusalKind.CourseChanged) return new(ApiResult.NotSent(other));
         return resumed.Success && was.StartsElsewhere(before)
             ? new(resumed, await StartLegAtBoatAsync(watch, was.Leg)) : new(resumed);

@@ -1,11 +1,13 @@
+using System.Globalization;
 using System.Net;
 using Bunit;
 using OnaPlotter.Models;
+using OnaPlotter.Tests.Services.Routes;
 
 namespace OnaPlotter.Tests.Components;
 
-/// <summary>What the chart's go-to buttons tell the helm once the server took
-/// the course or refused it.</summary>
+/// <summary>What the chart's go-to buttons ask the helm before they replace a
+/// course, and tell once the server took the new one or refused it.</summary>
 public class MapPageNavigateTests
 {
     private static async Task<MapPageFixture> PageAsync(HttpStatusCode course)
@@ -89,5 +91,106 @@ public class MapPageNavigateTests
             .IsEquivalentTo([($"'{name}' has no position", ToastLevel.Warning)]);
         await Assert.That(sent).IsEmpty();
         await Assert.That(page.Calls).DoesNotContainKey("PanTo");
+    }
+
+    // --- Over a course that is there already ------------------------------------
+
+    private readonly CourseServer _course = new() { Boat = (46.9, 8) };
+
+    /// <summary>The page with a waypoint and a note at 47 N 8 E, and the course
+    /// as the server has it: a route "Passage", a point, or none.</summary>
+    private async Task<MapPageFixture> UnderWayAsync(string? route = null, double? to = null, bool toWaypoint = false)
+    {
+        var page = new MapPageFixture();
+        page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
+        page.Notes.Notes.Add(new() { Id = "n1", Title = "Reef", Position = new() { Latitude = 47, Longitude = 8 } });
+        _course.Store("passage", 48, 49);
+        _course.Store("third", 50, 51);
+        if (route is not null) _course.Follow(route, 0);
+        else if (to is { } lat) _course.Go((lat, 8));
+        // A destination by href is answered here: the course server has no waypoints.
+        if (toWaypoint) _course.Before = name => name == "PUT destination" ? new(HttpStatusCode.OK) : null;
+        page.Answer = r => r.RequestUri!.AbsolutePath.Contains("/navigation/course")
+            ? _course.Http.SendAsync(new HttpRequestMessage(r.Method, r.RequestUri) { Content = r.Content })
+            : null;
+        await page.RenderAsync();
+        string point = _course.Next is not { } next ? "null"
+            : string.Create(CultureInfo.InvariantCulture, $$"""{"latitude":{{next.Lat}},"longitude":{{next.Lon}}}""");
+        await page.ReceiveAsync("vessels.self",
+            ("navigation.course.activeRoute", _course.ActiveId is null ? "null"
+                : """{"href":"/resources/routes/passage","name":"Passage","pointIndex":0,"pointTotal":2,"reverse":false}"""),
+            ("navigation.course.nextPoint.position", point));
+        return page;
+    }
+
+    [Test]
+    [Arguments("waypoint", "passage", "Replace active course 'Passage' with 'Buoy'?")]
+    [Arguments("note", "passage", "Replace active course 'Passage' with 'Reef'?")]
+    [Arguments("here", null, "Replace the active course with '")]
+    [Arguments("waypoint", null, "Replace the active course with 'Buoy'?")]
+    public async Task Over_Another_Course_The_Helm_Is_Asked_And_A_No_Keeps_It(string to, string? route, string question)
+    {
+        await using var page = await UnderWayAsync(route, to: 45);
+        page.Confirmations.AutoConfirm = false;
+
+        await GoAsync(page, to);
+
+        await Assert.That(page.Confirmations.LastMessage).StartsWith(question);
+        await Assert.That((page.Confirmations.CallCount, page.Confirmations.ConfirmLabel)).IsEqualTo((1, "Replace"));
+        await Assert.That(_course.Changes).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("note", null)]
+    [Arguments("note", 47.0)]
+    [Arguments("waypoint", 47.0)]
+    public async Task Without_A_Course_Or_To_Where_It_Goes_Already_Nothing_Is_Asked(string to, double? courseTo)
+    {
+        await using var page = await UnderWayAsync(to: courseTo, toWaypoint: to == "waypoint");
+
+        await GoAsync(page, to);
+
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(0);
+        await Assert.That(page.Told.Single()).StartsWith("Navigating to ");
+    }
+
+    // The helm agreed to replace the course named, not the one set since.
+    [Test]
+    [Arguments("passage")]
+    [Arguments(null)]
+    public async Task A_Course_Set_While_The_Helm_Was_Asked_Is_Not_Replaced(string? route)
+    {
+        await using var page = await UnderWayAsync(route, to: 45);
+        page.Confirmations.WhileAsked = () => _course.Follow("third", 0);
+
+        await GoAsync(page, "note");
+
+        await Assert.That(page.Told).Contains("Navigate failed: the course has changed, check the next waypoint");
+        await Assert.That(_course.ActiveId).IsEqualTo("third");
+    }
+
+    [Test]
+    public async Task A_Course_That_Ended_While_The_Helm_Was_Asked_Holds_Nothing_Back()
+    {
+        await using var page = await UnderWayAsync("passage");
+        page.Confirmations.WhileAsked = () => _course.Go(null);
+
+        await GoAsync(page, "note");
+
+        await Assert.That(page.Told).Contains("Navigating to Reef");
+        await Assert.That(_course.Next).IsEqualTo((47.0, 8.0));
+    }
+
+    [Test]
+    public async Task Without_The_Servers_Course_Nothing_Is_Sent_And_The_Course_Stays()
+    {
+        await using var page = await UnderWayAsync(to: 45);
+        _course.Before = name => name == "GET course" ? new(HttpStatusCode.InternalServerError) : null;
+
+        await GoAsync(page, "note");
+
+        await Assert.That(page.Told.Single()).StartsWith("Navigate failed: ");
+        await Assert.That(_course.Changes).IsEmpty();
+        await Assert.That(_course.Next).IsEqualTo((45.0, 8.0));
     }
 }

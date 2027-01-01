@@ -167,21 +167,26 @@ public partial class Map
     private async Task StartRouteAsync(string id, RoutePoints? seen, int pointIndex)
     {
         string label = ShortId.NameOr(ResourceStore.GetRoute(id)?.Name, id);
-        var replaced = SeenLeg.Of(Data);
-        // If there is another course already, a route or a go-to, of this
-        // plotter or another, don't silently switch - one stray tap on the
-        // route-popup Activate button would drop whatever navigation is
-        // running. Prompt so the intent is explicit. No prompt when nothing
-        // is active, or this exact route is.
-        if (Data.HasActiveCourse && !IsActiveRoute(id))
-        {
-            var prompt = Data.ActiveRouteName is { } active
-                ? $"Replace active course '{active}' with '{label}'?"
-                : $"Replace the active course with '{label}'?";
-            bool ok = await Confirmations.ConfirmAsync(prompt, "Replace");
-            if (!ok) return;
-        }
+        if (await MayReplaceCourseAsync(label, isThereAlready: IsActiveRoute(id)) is not { } replaced) return;
         await NavigateRouteAsync(id, label, seen, pointIndex, replaced);
+    }
+
+    /// <summary>Asks before a course, a route or a go-to, of this plotter or
+    /// another, is replaced: one stray tap would drop whatever navigation is
+    /// running. No question when there is none, or it leads there
+    /// already.</summary>
+    /// <param name="with">What the helm knows the new destination as.</param>
+    /// <param name="isThereAlready">The course leads there already.</param>
+    /// <returns>The course the helm agreed to replace; the request is refused
+    /// if another has been set since. Null when the helm keeps it.</returns>
+    private async Task<SeenLeg?> MayReplaceCourseAsync(string with, bool isThereAlready)
+    {
+        var replaced = SeenLeg.Of(Data);
+        if (!Data.HasActiveCourse || isThereAlready) return replaced;
+        var question = Data.ActiveRouteName is { } active
+            ? $"Replace active course '{active}' with '{with}'?"
+            : $"Replace the active course with '{with}'?";
+        return await Confirmations.ConfirmAsync(question, "Replace") ? replaced : null;
     }
 
     // Activates a saved route on the SignalK server; the course stream then

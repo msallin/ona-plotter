@@ -116,11 +116,15 @@ public sealed class RouteEndFlow(
         bool isOutcomeUnknown = false;
         var followed = await stop.SupersedeWithAsync(async () =>
         {
-            var set = await watch.SendAsync(before.IsStillSo, course => course.ReplaceActiveRouteAsync(id, before.Next));
-            if (!set.IsOutcomeUnknown) return set;
-            if ((await watch.AskAsync()).Value?.Route is { } at && RouteLeg.Of(at).RouteId == id
-                && await requests.CheckCopyAsync(watch, id, copy) is null) return ApiResult.Ok;
-            isOutcomeUnknown = true;
+            var set = await watch.SendCourseAsync(CourseTarget.Route(id), before.IsStillSo,
+                course => course.ReplaceActiveRouteAsync(id, before.Next));
+            if (set.IsOutcomeUnknown)
+            {
+                if ((await watch.AskAsync()).Value?.Route is { } at && RouteLeg.Of(at).RouteId == id
+                    && await requests.CheckCopyAsync(watch, id, copy) is null) set = ApiResult.Ok;
+                else isOutcomeUnknown = true;
+            }
+            queue.Sent(CourseTarget.Route(id), set);
             return set;
         });
         if (followed.Success) return new(true, null);
