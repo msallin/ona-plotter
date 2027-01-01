@@ -124,6 +124,20 @@
     }
 }
 
+/* Small phones: a card of more than one line's width breaks before the summary,
+   not over the edge. In rem, as 100cqi is the corner's width here, 0px; 18rem and both
+   edges fit 320px. */
+@container map (max-width: 399px) {
+    .hud-wx-card:not(.hud-panel-expanded) {
+        width: max-content;
+        max-width: 18rem;
+    }
+    .hud-wx-card:not(.hud-panel-expanded) .hud-wx-title {
+        flex-wrap: wrap;
+        row-gap: 2px;
+    }
+}
+
 /* Narrow and short: the Wx summary wraps after "·", leaving the route card two
    metrics a line between the corners. */
 @container map (max-width: 719px) and (max-height: 440px) {
