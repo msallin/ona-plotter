@@ -155,7 +155,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     public async Task OnBoundsChangedAsync(
         double west, double south, double east, double north, double zoom)
     {
-        if (!IsBboxRenderable(west, south, east, north, zoom)) return;
+        if (!PoiBox.IsRenderable(west, south, east, north, zoom)) return;
         _west = west;
         _south = south;
         _east = east;
@@ -164,36 +164,6 @@ public sealed class MarinePoiController : IAsyncDisposable
         _hasViewport = true;
         await RenderFromCacheAsync();
         ScheduleFetch();
-    }
-
-    /// <summary>
-    /// Returns true when the bbox + zoom combination is something we
-    /// can render against. Catches:
-    /// <list type="bullet">
-    ///   <item><description>NaN / infinity from a half-initialised
-    ///     map.</description></item>
-    ///   <item><description>Out-of-range latitudes.</description></item>
-    ///   <item><description>Zero-area bboxes from before the map's
-    ///     layout.</description></item>
-    /// </list>
-    /// A viewport across the antimeridian is fine, also with
-    /// <c>west &gt; east</c>.
-    /// </summary>
-    internal static bool IsBboxRenderable(double west, double south, double east, double north, double zoom)
-    {
-        if (!double.IsFinite(west) || !double.IsFinite(south)
-            || !double.IsFinite(east) || !double.IsFinite(north)
-            || !double.IsFinite(zoom)) return false;
-        if (south < -90 || north > 90) return false;
-        // Lat span must be non-zero. Use a strict-greater test so a
-        // bounds report with south==north (degenerate) is rejected.
-        if (north <= south) return false;
-        // Lon span: handle the antimeridian case where west > east
-        // (the bbox wraps around). The "degenerate" case is
-        // west == east AND not crossing - reject that. Crossing is
-        // valid (rare but real for Pacific transits).
-        if (west == east) return false;
-        return true;
     }
 
     // The categories the chart shows. OnSettingsChanged fires for ANY
@@ -294,7 +264,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         if (enabled.Count == 0 || _fetched?.Covers(view, enabled) == true) return;
 
         _fetchCts = new CancellationTokenSource();
-        var box = WithMargin(view);
+        var box = PoiBox.WithMargin(view, FetchMargin);
         if (_zoom < MinFetchZoom + 1 || IsTooTall(box)) box = view;
         _pending = new Coverage(box, enabled, HasMargin: box != view);
         _ = FetchAsync(_pending, _fetchCts.Token);
@@ -361,27 +331,11 @@ public sealed class MarinePoiController : IAsyncDisposable
     private bool IsTooTall(GeoBounds box) =>
         box.North - box.South >= _tooTall && _time.GetElapsedTime(_tooTallAt) < TooTallKept;
 
-    /// <summary>The view with <see cref="FetchMargin"/> on each side, no
-    /// further than a pole or the antimeridian. A view across the
-    /// antimeridian gets no margin to its sides.</summary>
-    private static GeoBounds WithMargin(GeoBounds view)
-    {
-        double lat = (view.North - view.South) * FetchMargin;
-        double lon = Math.Max(0, view.East - view.West) * FetchMargin;
-        return new(
-            Math.Max(-90, view.South - lat), Math.Min(view.West, Math.Max(-180, view.West - lon)),
-            Math.Min(90, view.North + lat), Math.Max(view.East, Math.Min(180, view.East + lon)));
-    }
-
     /// <summary>What one fetch asks for: a view, or more than that.</summary>
     private sealed record Coverage(GeoBounds Box, IReadOnlySet<MarinePoiCategory> Categories, bool HasMargin)
     {
         public bool Covers(GeoBounds view, IReadOnlySet<MarinePoiCategory> categories) =>
-            Box.South <= view.South && view.North <= Box.North
-            && Box.West <= view.West && view.East <= Box.East
-            // One of them across the antimeridian: not comparable.
-            && Box.West <= Box.East == view.West <= view.East
-            && categories.IsSubsetOf(Categories);
+            PoiBox.Covers(Box, view) && categories.IsSubsetOf(Categories);
     }
 
     /// <param name="pois">Each has at least one of the
