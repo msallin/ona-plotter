@@ -67,7 +67,7 @@
                  aria-labelledby="confirm-msg">
                 @foreach (var opt in multi.Options)
                 {
-                    <label class="confirm-multichoice-item">
+                    <label class="check-label confirm-multichoice-item">
                         <input type="checkbox"
                                @bind:get="multi.Selected.Contains(opt)"
                                @bind:set="picked => multi.Select(opt, picked)" />

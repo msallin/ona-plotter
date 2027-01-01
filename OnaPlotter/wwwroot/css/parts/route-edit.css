@@ -45,20 +45,10 @@
 /* Words; glyphs on compact maps. */
 .route-edit-glyph { display: none; }
 
-/* Keeps the checkbox beside its label. */
 .route-edit-hazard {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
     flex: 0 0 auto;
     font-size: 0.78rem;
     color: var(--sk-text-muted);
-    cursor: pointer;
-    user-select: none;
-}
-.route-edit-hazard input[type="checkbox"] {
-    margin: 0;
-    cursor: pointer;
 }
 
 .route-edit-hint {
@@ -86,16 +76,10 @@
 }
 
 .route-name-input {
-    background: var(--route-name-bg);
-    border: 1px solid var(--route-name-border);
-    border-radius: 6px;
     padding: 5px 10px;
     font-size: 0.8rem;
-    color: var(--sk-text);
     width: 150px;
-    outline: none;
 }
-.route-name-input:focus { border-color: var(--sk-accent); }
 
 /* The waypoint list; capped, it scrolls inside. */
 .route-edit-list {

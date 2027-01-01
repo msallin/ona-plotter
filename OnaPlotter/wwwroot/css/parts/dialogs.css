@@ -114,23 +114,14 @@
     line-height: 1.4;
     color: var(--sk-text);
 }
-/* Themed by tokens; 44px for a thumb. */
+/* 44px for a thumb, with a mouse too. */
 .confirm-input {
     appearance: none;
     width: 100%;
     box-sizing: border-box;
     padding: 10px 12px;
     font: inherit;
-    color: var(--sk-text);
-    background: var(--sk-surface);
-    border: 1px solid var(--sk-border);
-    border-radius: 6px;
-    outline: none;
     min-height: 44px;
-}
-.confirm-input:focus-visible {
-    border-color: var(--sk-accent-dim);
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
 }
 .confirm-multichoice {
     display: flex;
@@ -140,20 +131,9 @@
     padding-left: 4px;
 }
 .confirm-multichoice-item {
-    display: flex;
-    align-items: center;
     gap: 10px;
-    cursor: pointer;
-    user-select: none;
-    -webkit-user-select: none;
     color: var(--sk-text);
     font-size: 0.95rem;
-}
-.confirm-multichoice-item input[type="checkbox"] {
-    width: 18px;
-    height: 18px;
-    cursor: pointer;
-    accent-color: var(--sk-accent);
 }
 .confirm-actions {
     display: flex;

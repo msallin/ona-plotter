@@ -107,13 +107,13 @@
                     <button class="btn btn-sm btn-primary" disabled="@(_authInFlight || !CanSignIn)" @onclick="SignIn">
                         @(_signingIn ? "Signing in..." : "Sign in")
                     </button>
-                    <label class="form-check m-0">
+                    <label class="form-check check-label">
                         <input class="form-check-input" type="checkbox"
                                @bind:get="AppSettings.RememberSession"
                                @bind:set="AppSettings.SetRememberSessionAsync" />
                         <span class="form-check-label small">Remember session</span>
                     </label>
-                    <label class="form-check m-0"
+                    <label class="form-check check-label"
                            title="Stores the password in plain text in browser localStorage. Anyone with access to this device can read it.">
                         <input class="form-check-input" type="checkbox"
                                @bind="_rememberPassword" />

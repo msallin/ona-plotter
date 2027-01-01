@@ -62,7 +62,7 @@
             </button>
             @* On at first: a week at anchor would hide the passages under its
                swinging. *@
-            <label class="d-inline-flex align-items-center gap-1"
+            <label class="check-label"
                    style="font-size:0.85rem; color:var(--sk-text-muted);"
                    title="Each stay is a single dot at its middle fix; uncheck for the full dashed-grey track">
                 <input type="checkbox" @bind="mapStationaryAsDot" @bind:after="RerenderMapSegments" />
@@ -129,21 +129,21 @@
                              OnExport="@(() => Export(segments[detailIdx]))"
                              OnShare="@(() => Trips.ShareAsync(segments[detailIdx]))" />
         }
-    </div>
 
-    @* The controls of the map. Like the map they stay mounted under the table,
-       for the charts that are switched on; playback rests there. *@
-    <div class="history-controls" hidden="@(State.View == HistoryView.Table)">
-        <HistoryCharts @ref="_charts">
-            <button class="map-btn" @onclick="GoToBoat" title="Center on current boat position">
-                @((MarkupString)Icons.Follow) Boat
-            </button>
-        </HistoryCharts>
-        @if (State.View == HistoryView.Map && points is { Length: > 0 })
-        {
-            <HistoryPlayback Points="points" StartIndex="playbackIndex" OnShow="ShowPlayback"
-                             @bind-Speed="playbackSpeed" />
-        }
+        @* The controls of the map. Like the map they stay mounted under the table,
+           for the charts that are switched on; playback rests there. *@
+        <div class="history-controls" hidden="@(State.View == HistoryView.Table)">
+            <HistoryCharts @ref="_charts">
+                <button class="map-btn" @onclick="GoToBoat" title="Center on current boat position">
+                    @((MarkupString)Icons.Follow) Boat
+                </button>
+            </HistoryCharts>
+            @if (State.View == HistoryView.Map && points is { Length: > 0 })
+            {
+                <HistoryPlayback Points="points" StartIndex="playbackIndex" OnShow="ShowPlayback"
+                                 @bind-Speed="playbackSpeed" />
+            }
+        </div>
     </div>
 </div>
 

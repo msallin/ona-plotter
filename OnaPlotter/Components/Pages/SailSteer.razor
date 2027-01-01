@@ -21,210 +21,213 @@
         <InstrumentEmptyState Connected="SignalkClient.IsConnected" Stale="SignalkClient.IsDataStale"
                               LiveTitle="@live.Title" LiveDetail="@live.Detail" />
     }
-    <svg class="sailsteer-dial" viewBox="0 0 500 500" xmlns="http://www.w3.org/2000/svg">
-        @{
-            // Read once per render: the card rotation, every compass-frame
-            // label position, the lubber line, the hull and the north-up
-            // notice derive from it. True north only, the chart's head-up
-            // rule (ChartRotation.HeadUpTrueRad).
-            RoseHeadingRad = ChartRotation.HeadUpTrueRad(Data);
-            var speed = BoatSpeed.For(Data);
-            var figures = PolarFigures.From(Polar, speed, Data.WindAngleTrue, Data.WindSpeedTrue);
-            // On a reach the best VMG is nothing to steer for: no target then.
-            OptimalPoint? vmgTarget = figures.OnVmgCourse ? figures.Optimum : null;
-            var angles = new Angles(HeadingDeg, Data.WindDirectionTrue * GeoMath.RadToDeg,
-                Data.WindAngleTrue * GeoMath.RadToDeg, vmgTarget?.TwaDeg, Data.WindAngleApparent * GeoMath.RadToDeg);
-            var readouts = CornerReadouts();
-        }
+    <div class="sailsteer-frame">
+        <svg class="sailsteer-dial" viewBox="0 0 500 500" xmlns="http://www.w3.org/2000/svg">
+            @{
+                // Read once per render: the card rotation, every compass-frame
+                // label position, the lubber line, the hull and the north-up
+                // notice derive from it. True north only, the chart's head-up
+                // rule (ChartRotation.HeadUpTrueRad).
+                RoseHeadingRad = ChartRotation.HeadUpTrueRad(Data);
+                var speed = BoatSpeed.For(Data);
+                var figures = PolarFigures.From(Polar, speed, Data.WindAngleTrue, Data.WindSpeedTrue);
+                // On a reach the best VMG is nothing to steer for: no target then.
+                OptimalPoint? vmgTarget = figures.OnVmgCourse ? figures.Optimum : null;
+                var angles = new Angles(HeadingDeg, Data.WindDirectionTrue * GeoMath.RadToDeg,
+                    Data.WindAngleTrue * GeoMath.RadToDeg, vmgTarget?.TwaDeg, Data.WindAngleApparent * GeoMath.RadToDeg);
+                var readouts = CornerReadouts();
+            }
 
-        @* Fixed readouts: true wind top left, apparent top right, SOG and COG at
-           the bottom. HDG, the steering reference, is the pill at the top. *@
+            @* Fixed readouts: true wind top left, apparent top right, SOG and COG at
+               the bottom. HDG, the steering reference, is the pill at the top. *@
 
-        @foreach (var readout in readouts)
-        {
-            @Txt(readout.X, readout.BaselineY, readout.Text, ReadoutCls(readout.Kind))
-        }
+            @foreach (var readout in readouts)
+            {
+                @Txt(readout.X, readout.BaselineY, readout.Text, ReadoutCls(readout.Kind))
+            }
 
-        @* VMG against the polar's target, in the one free spot outside the ring.
-           HTML in a foreignObject, for the shared .perf-meter styles. *@
-        @if (vmgTarget is { } target)
-        {
-            <foreignObject x="@VmgBox.Left" y="@VmgBox.Top" width="@(VmgBox.Right - VmgBox.Left)" height="@(VmgBox.Bottom - VmgBox.Top)">
-                <div xmlns="http://www.w3.org/1999/xhtml" class="sailsteer-vmg-bar"
-                     title="@(speed.IsByLog ? "VMG by log vs polar target" : "VMG by SOG vs polar target: the boat has no log")">
-                    <div class="sailsteer-vmg-bar-label">
-                        @if (Data.IsStale(speed.Channel))
-                        {
-                            <span style="color: var(--sev-warn);">No live @(speed.IsByLog ? "STW" : "SOG")</span>
-                            <span>@Unit.Missing</span>
-                        }
-                        else
-                        {
-                            <span>VMG @PolarSpeed(figures.VmgKn)</span>
-                            <span>@PolarSpeed(target.VmgKn) tgt</span>
-                        }
+            @* VMG against the polar's target, in the one free spot outside the ring.
+               HTML in a foreignObject, for the shared .perf-meter styles. *@
+            @if (vmgTarget is { } target)
+            {
+                <foreignObject x="@VmgBox.Left" y="@VmgBox.Top" width="@(VmgBox.Right - VmgBox.Left)" height="@(VmgBox.Bottom - VmgBox.Top)">
+                    <div xmlns="http://www.w3.org/1999/xhtml" class="sailsteer-vmg-bar"
+                         title="@(speed.IsByLog ? "VMG by log vs polar target" : "VMG by SOG vs polar target: the boat has no log")">
+                        <div class="sailsteer-vmg-bar-label">
+                            @if (Data.IsStale(speed.Channel))
+                            {
+                                <span style="color: var(--sev-warn);">No live @(speed.IsByLog ? "STW" : "SOG")</span>
+                                <span>@Unit.Missing</span>
+                            }
+                            else
+                            {
+                                <span>VMG @PolarSpeed(figures.VmgKn)</span>
+                                <span>@PolarSpeed(target.VmgKn) tgt</span>
+                            }
+                        </div>
+                        <div class="perf-meter">
+                            <div class="perf-meter-fill @(figures.OnTarget ? "" : "off-polar")"
+                                 style="transform: scaleX(@(Math.Clamp(figures.VmgRatio ?? 0, 0, 1).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));"></div>
+                        </div>
                     </div>
-                    <div class="perf-meter">
-                        <div class="perf-meter-fill @(figures.OnTarget ? "" : "off-polar")"
-                             style="transform: scaleX(@(Math.Clamp(figures.VmgRatio ?? 0, 0, 1).ToString("F3", System.Globalization.CultureInfo.InvariantCulture)));"></div>
-                    </div>
-                </div>
-            </foreignObject>
-        }
-
-        @* Lubber line, only heading-up: north up, it would read as a heading of
-           north. *@
-        @if (RoseHeadingRad is not null)
-        {
-            <line x1="@Cx" y1="@Cy" x2="@Cx" y2="@(Cy - LubberOuterR)"
-                  style="stroke: var(--sev-danger);" stroke-width="2.5" opacity="0.85" />
-        }
-
-        @* The turning group holds marks only: a text in it would read sideways.
-           0 - x, not -x: no heading stays +0 and prints "0.0". *@
-        <g class="sailsteer-compass" transform="@Turn(0 - angles.HeadingDeg)">
-
-            <SailSteerRing />
-
-            @* No-go zone either side of the wind: green where a boat on starboard
-               tack points, red for port. Before the laylines, whose ticks lie on
-               top. *@
-            @if (angles.TwdDeg is double bandDeg)
-            {
-                var noGo = TackHeadings.From(bandDeg, NoGoHalfWidthDeg(figures));
-                @SvgArcBand(Cx, Cy, OuterR, RimBandInnerR, noGo.Starboard, bandDeg, "var(--sev-ok)", 0.55)
-                @SvgArcBand(Cx, Cy, OuterR, RimBandInnerR, bandDeg, noGo.Port, "var(--sev-danger)", 0.55)
+                </foreignObject>
             }
 
-            @* True wind, pointing in from where it comes. *@
-            @if (angles.TwdDeg is double twdArrowDeg)
+            @* Lubber line, only heading-up: north up, it would read as a heading of
+               north. *@
+            @if (RoseHeadingRad is not null)
             {
-                <g transform="@Turn(twdArrowDeg)">
-                    <title>True wind direction (where the wind is coming from)</title>
-                    <polygon points="@Arrow(TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth)"
-                             style="fill: var(--sk-accent);" opacity="0.9" />
-                </g>
+                <line x1="@Cx" y1="@Cy" x2="@Cx" y2="@(Cy - LubberOuterR)"
+                      style="stroke: var(--sev-danger);" stroke-width="2.5" opacity="0.85" />
             }
 
-            @* Laylines of the observed TWA, solid: the tick of the tack sailed
-               is at the bow. *@
-            @if (angles.Tacks is { } actual)
-            {
-                @Tick(actual.Starboard, LaylineTickInnerR, LaylineTickOuterR, "var(--sev-ok)",
-                    "Starboard layline (current TWA, actual)")
-                @Tick(actual.Port, LaylineTickInnerR, LaylineTickOuterR, "var(--sev-danger)",
-                    "Port layline (current TWA, actual)")
-            }
+            @* The turning group holds marks only: a text in it would read sideways.
+               0 - x, not -x: no heading stays +0 and prints "0.0". *@
+            <g class="sailsteer-compass" transform="@Turn(0 - angles.HeadingDeg)">
 
-            @* Laylines of the polar's target, dashed. *@
-            @if (angles.TargetTacks is { } targetTick)
-            {
-                @Tick(targetTick.Starboard, TargetTickInnerR, TargetTickOuterR, "var(--sev-ok)",
-                    "Starboard polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
-                @Tick(targetTick.Port, TargetTickInnerR, TargetTickOuterR, "var(--sev-danger)",
-                    "Port polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
-            }
+                <SailSteerRing />
 
-            @* COG: the rose is true north, so never the readout's magnetic
-               number. *@
-            @if (ChartRotation.CourseTrueRad(Data) is double cogTrue)
-            {
-                bool cogHasSpeed = Data.SpeedOverGround is not null;
-                double cogLen = Data.SpeedOverGround is double sog
-                    ? Math.Clamp(Unit.Knots.FromSi(sog) * CogLinePxPerKnot, CogLineMinLength, CogLineMaxLength)
-                    : CogLineLengthWithoutSog;
-                var (cogX, cogY) = Dial.PointRad(Cx, Cy, cogTrue, cogLen);
-                string cogStroke = cogHasSpeed ? "var(--sev-warn)" : "var(--sk-text-muted)";
-                <g>
-                    <title>Course over ground (your actual track, length scaled by speed)</title>
-                    <line x1="@Cx" y1="@Cy" x2="@F(cogX)" y2="@F(cogY)"
-                          style="stroke: @cogStroke;" stroke-width="2" stroke-dasharray="6,4" opacity="0.8" />
-                </g>
-            }
+                @* No-go zone either side of the wind: green where a boat on starboard
+                   tack points, red for port. Before the laylines, whose ticks lie on
+                   top. *@
+                @if (angles.TwdDeg is double bandDeg)
+                {
+                    var noGo = TackHeadings.From(bandDeg, NoGoHalfWidthDeg(figures));
+                    @SvgArcBand(Cx, Cy, OuterR, RimBandInnerR, noGo.Starboard, bandDeg, "var(--sev-ok)", 0.55)
+                    @SvgArcBand(Cx, Cy, OuterR, RimBandInnerR, bandDeg, noGo.Port, "var(--sev-danger)", 0.55)
+                }
 
-            @* Bearing to the waypoint. *@
-            @if (Data.HasActiveCourse && Data.CourseNextPointBearing is not null)
-            {
-                var (wpX, wpY) = Dial.PointRad(Cx, Cy, Data.CourseNextPointBearing.Value, InnerR);
-                <g>
-                    <title>Bearing to the active waypoint</title>
-                    <line x1="@Cx" y1="@Cy" x2="@F(wpX)" y2="@F(wpY)"
-                          style="stroke: var(--sk-cyan);" stroke-width="2.5" opacity="0.9" />
-                </g>
-                <g transform="@Turn(Data.CourseNextPointBearing.Value * GeoMath.RadToDeg)">
-                    <title>Active waypoint marker</title>
-                    <polygon points="@Arrow(WaypointArrowTipR, WaypointArrowBaseR, WaypointArrowHalfWidth)"
-                             style="fill: var(--sk-cyan);" opacity="0.9" />
-                </g>
-            }
+                @* True wind, pointing in from where it comes. *@
+                @if (angles.TwdDeg is double twdArrowDeg)
+                {
+                    <g transform="@Turn(twdArrowDeg)">
+                        <title>True wind direction (where the wind is coming from)</title>
+                        <polygon points="@Arrow(TwdArrowInnerR, TwdArrowOuterR, TwdArrowHalfWidth)"
+                                 style="fill: var(--sk-accent);" opacity="0.9" />
+                    </g>
+                }
 
-        </g>
+                @* Laylines of the observed TWA, solid: the tick of the tack sailed
+                   is at the bow. *@
+                @if (angles.Tacks is { } actual)
+                {
+                    @Tick(actual.Starboard, LaylineTickInnerR, LaylineTickOuterR, "var(--sev-ok)",
+                        "Starboard layline (current TWA, actual)")
+                    @Tick(actual.Port, LaylineTickInnerR, LaylineTickOuterR, "var(--sev-danger)",
+                        "Port layline (current TWA, actual)")
+                }
 
-        @* Apparent wind, off the bow and so outside the turning group; inside the
-           ring and thinner, to tell it from the true wind. Every mark that
-           crosses the card's labels comes before them: they paint over it, and
-           their halo cuts it back. *@
-        @if (angles.AwaDeg is double awaArrowDeg)
-        {
-            <g transform="@Turn(awaArrowDeg)">
-                <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
-                <polygon points="@Arrow(AwdArrowTipR, AwdArrowBaseR, AwdArrowHalfWidth)"
-                         class="sailsteer-awa-arrow" />
+                @* Laylines of the polar's target, dashed. *@
+                @if (angles.TargetTacks is { } targetTick)
+                {
+                    @Tick(targetTick.Starboard, TargetTickInnerR, TargetTickOuterR, "var(--sev-ok)",
+                        "Starboard polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
+                    @Tick(targetTick.Port, TargetTickInnerR, TargetTickOuterR, "var(--sev-danger)",
+                        "Port polar-target layline (optimal upwind / downwind angle for current TWS)", dashed: true)
+                }
+
+                @* COG: the rose is true north, so never the readout's magnetic
+                   number. *@
+                @if (ChartRotation.CourseTrueRad(Data) is double cogTrue)
+                {
+                    bool cogHasSpeed = Data.SpeedOverGround is not null;
+                    double cogLen = Data.SpeedOverGround is double sog
+                        ? Math.Clamp(Unit.Knots.FromSi(sog) * CogLinePxPerKnot, CogLineMinLength, CogLineMaxLength)
+                        : CogLineLengthWithoutSog;
+                    var (cogX, cogY) = Dial.PointRad(Cx, Cy, cogTrue, cogLen);
+                    string cogStroke = cogHasSpeed ? "var(--sev-warn)" : "var(--sk-text-muted)";
+                    <g>
+                        <title>Course over ground (your actual track, length scaled by speed)</title>
+                        <line x1="@Cx" y1="@Cy" x2="@F(cogX)" y2="@F(cogY)"
+                              style="stroke: @cogStroke;" stroke-width="2" stroke-dasharray="6,4" opacity="0.8" />
+                    </g>
+                }
+
+                @* Bearing to the waypoint. *@
+                @if (Data.HasActiveCourse && Data.CourseNextPointBearing is not null)
+                {
+                    var (wpX, wpY) = Dial.PointRad(Cx, Cy, Data.CourseNextPointBearing.Value, InnerR);
+                    <g>
+                        <title>Bearing to the active waypoint</title>
+                        <line x1="@Cx" y1="@Cy" x2="@F(wpX)" y2="@F(wpY)"
+                              style="stroke: var(--sk-cyan);" stroke-width="2.5" opacity="0.9" />
+                    </g>
+                    <g transform="@Turn(Data.CourseNextPointBearing.Value * GeoMath.RadToDeg)">
+                        <title>Active waypoint marker</title>
+                        <polygon points="@Arrow(WaypointArrowTipR, WaypointArrowBaseR, WaypointArrowHalfWidth)"
+                                 style="fill: var(--sk-cyan);" opacity="0.9" />
+                    </g>
+                }
+
             </g>
-        }
 
-        @* The ring's labels, upright, where SailSteerLayout puts them. *@
-        @foreach (var label in SailSteerLayout.Place(angles, readouts, RoseHeadingRad is null ? NorthUpNotice : null))
-        {
-            @RingText(label)
-        }
+            @* Apparent wind, off the bow and so outside the turning group; inside the
+               ring and thinner, to tell it from the true wind. Every mark that
+               crosses the card's labels comes before them: they paint over it, and
+               their halo cuts it back. *@
+            @if (angles.AwaDeg is double awaArrowDeg)
+            {
+                <g transform="@Turn(awaArrowDeg)">
+                    <title>Apparent wind direction (where the wind feels like it's coming from - combines true wind + boat speed)</title>
+                    <polygon points="@Arrow(AwdArrowTipR, AwdArrowBaseR, AwdArrowHalfWidth)"
+                             class="sailsteer-awa-arrow" />
+                </g>
+            }
 
-        @if (RoseHeadingRad is not null)
-        {
-            <g transform="translate(@CentreText)">
-                <title>Your vessel (always points up; the compass rotates underneath)</title>
-                <path d="M 0 -24 Q 9 -8 10 4 L 9 18 L 0 16 L -9 18 L -10 4 Q -9 -8 0 -24 Z"
-                      class="sailsteer-boat-fill sailsteer-boat-stroke"
-                      stroke-width="1.4" stroke-linejoin="round" />
+            @* The ring's labels, upright, where SailSteerLayout puts them. *@
+            @foreach (var label in SailSteerLayout.Place(angles, readouts, RoseHeadingRad is null ? NorthUpNotice : null))
+            {
+                @RingText(label)
+            }
+
+            @if (RoseHeadingRad is not null)
+            {
+                <g transform="translate(@CentreText)">
+                    <title>Your vessel (always points up; the compass rotates underneath)</title>
+                    <path d="M 0 -24 Q 9 -8 10 4 L 9 18 L 0 16 L -9 18 L -10 4 Q -9 -8 0 -24 Z"
+                          class="sailsteer-boat-fill sailsteer-boat-stroke"
+                          stroke-width="1.4" stroke-linejoin="round" />
+                </g>
+            }
+            else
+            {
+                @* North up, a hull pointing up would claim a heading of north. A ring
+                   has no bow, as on the chart. *@
+                <g transform="translate(@CentreText)" class="sailsteer-no-heading">
+                    <title>Your vessel (no true heading: the compass shows north up)</title>
+                    <circle cx="0" cy="0" r="12" fill="none"
+                            class="sailsteer-boat-stroke" stroke-width="3" />
+                    <circle cx="0" cy="0" r="3" class="sailsteer-boat-fill" />
+                </g>
+            }
+
+            @* HDG pill, after the dial so that nothing shows through it. Its height
+               gives label and value a line each. *@
+            <rect x="@HdgPill.Left" y="@HdgPill.Top" width="@(HdgPill.Right - HdgPill.Left)" height="@(HdgPill.Bottom - HdgPill.Top)" rx="6"
+                  class="sailsteer-hdg-pill" />
+            @Txt(Cx, 14, Data.IsHeadingStale ? "No live HDG" : "HDG", LabelCls(Data.IsHeadingStale))
+            @Txt(Cx, 36, Directions.Text(Data.HeadingReading), Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
+            @if (RoseHeadingRad is null)
+            {
+                @* The chart's wording (RotationFallbackChip) for the same
+                   state: heading-up without a true heading shows north up. *@
+                @Txt(Cx, NorthUpNoticeY, NorthUpNotice, "sailsteer-north-up")
+            }
+
+            <g aria-hidden="true">
+                <circle cx="478" cy="22" r="14"
+                        class="@(helpMode ? "sailsteer-help-btn-active" : "sailsteer-help-btn")" />
+                <text x="478" y="22" text-anchor="middle" dominant-baseline="central"
+                      font-size="16" font-weight="700"
+                      class="@(helpMode ? "sailsteer-help-btn-text-active" : "sailsteer-help-btn-text")">?</text>
             </g>
-        }
-        else
-        {
-            @* North up, a hull pointing up would claim a heading of north. A ring
-               has no bow, as on the chart. *@
-            <g transform="translate(@CentreText)" class="sailsteer-no-heading">
-                <title>Your vessel (no true heading: the compass shows north up)</title>
-                <circle cx="0" cy="0" r="12" fill="none"
-                        class="sailsteer-boat-stroke" stroke-width="3" />
-                <circle cx="0" cy="0" r="3" class="sailsteer-boat-fill" />
-            </g>
-        }
 
-        @* HDG pill, after the dial so that nothing shows through it. Its height
-           gives label and value a line each. *@
-        <rect x="@HdgPill.Left" y="@HdgPill.Top" width="@(HdgPill.Right - HdgPill.Left)" height="@(HdgPill.Bottom - HdgPill.Top)" rx="6"
-              class="sailsteer-hdg-pill" />
-        @Txt(Cx, 14, Data.IsHeadingStale ? "No live HDG" : "HDG", LabelCls(Data.IsHeadingStale))
-        @Txt(Cx, 36, Directions.Text(Data.HeadingReading), Data.Heading is null ? "sailsteer-value-lg sailsteer-value-muted" : "sailsteer-value-lg")
-        @if (RoseHeadingRad is null)
-        {
-            @* The chart's wording (RotationFallbackChip) for the same
-               state: heading-up without a true heading shows north up. *@
-            @Txt(Cx, NorthUpNoticeY, NorthUpNotice, "sailsteer-north-up")
-        }
-
-        @* Last, so that nothing takes its taps. *@
-        <g class="sailsteer-help-toggle" @onclick="ToggleHelpMode" role="button"
-           tabindex="0" aria-label="Toggle help labels">
-            <title>Show / hide explanatory labels for the dial symbols</title>
-            <circle cx="478" cy="22" r="14"
-                    class="@(helpMode ? "sailsteer-help-btn-active" : "sailsteer-help-btn")" />
-            <text x="478" y="22" text-anchor="middle" dominant-baseline="central"
-                  font-size="16" font-weight="700"
-                  class="@(helpMode ? "sailsteer-help-btn-text-active" : "sailsteer-help-btn-text")">?</text>
-        </g>
-
-    </svg>
+        </svg>
+        @* Over the "?" that the dial draws: a thumb's target at any size of the dial. *@
+        <button type="button" class="sailsteer-help-toggle" @onclick="ToggleHelpMode"
+                aria-label="Toggle help labels" aria-pressed="@(helpMode ? "true" : "false")"
+                title="Show / hide explanatory labels for the dial symbols"></button>
+    </div>
 
     @* HTML under the dial: labels inside the SVG would not land beside what
        they name. *@

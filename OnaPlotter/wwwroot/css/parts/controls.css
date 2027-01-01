@@ -204,17 +204,68 @@ kbd {
 
 /* ===== Forms ===== */
 
-.form-control, .input-group-text {
-    background: var(--sk-surface);
-    border-color: var(--sk-border);
-    color: var(--sk-text);
+/* The one look of a text field and a dropdown, Bootstrap's included. A part
+   imported later sets their size and place only. */
+.form-control, .form-select, .input-group-text, .route-name-input, .layer-search,
+.resources-filter, .confirm-input, .topbar-search-input, .radar-range-select, .radar-hud-picker, .anchor-edit-chain-input {
+    background-color: var(--field-bg);
+    color: var(--field-ink);
+    border: 1px solid var(--field-border);
+    border-radius: var(--field-radius);
+    min-height: var(--field-min-h);
 }
-.form-control:focus {
-    background: var(--sk-surface-hover);
+.form-control:focus, .form-select:focus, .route-name-input:focus, .layer-search:focus,
+.resources-filter:focus, .confirm-input:focus, .topbar-search-input:focus, .radar-range-select:focus,
+.radar-hud-picker:focus, .anchor-edit-chain-input:focus {
+    background-color: var(--field-bg);
+    color: var(--field-ink);
     border-color: var(--sk-accent);
-    color: var(--sk-text);
+    outline: none;
     /* Follows the theme's accent. */
     box-shadow: 0 0 0 2px rgba(var(--sk-accent-rgb), 0.2);
+}
+/* The browser paints a field it filled in with a pale colour of its own. */
+.form-control:autofill {
+    box-shadow: inset 0 0 0 100px var(--field-bg);
+    -webkit-text-fill-color: var(--field-ink);
+}
+/* WebKit lays the text of a date at the top of a taller box. */
+.form-control[type="date"], .form-control[type="datetime-local"], .form-control[type="time"] {
+    display: inline-flex;
+    align-items: center;
+}
+/* Bootstrap greys these, also in the night. */
+.form-control::placeholder, .route-name-input::placeholder, .layer-search::placeholder,
+.resources-filter::placeholder, .topbar-search-input::placeholder {
+    color: var(--sk-text-muted);
+}
+.form-control:disabled, .form-select:disabled {
+    background-color: var(--field-bg);
+    opacity: 0.55;
+}
+/* A chevron of two gradients, as Bootstrap's picture has a colour of its own. */
+.form-select {
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--field-ink) 50%),
+        linear-gradient(135deg, var(--field-ink) 50%, transparent 50%);
+    background-size: 5px 5px;
+    background-position: right 15px center, right 10px center;
+}
+/* Forced colours drop the gradients: the browser draws its own chevron. */
+@media (forced-colors: active) {
+    .form-select {
+        appearance: auto;
+        -webkit-appearance: auto;
+    }
+}
+@media (any-pointer: coarse) {
+    /* Under 16px iOS Safari zooms on focus. :root outranks the size a part
+       gives its field. */
+    :root .form-control, :root .form-select, :root .route-name-input, :root .layer-search,
+    :root .resources-filter, :root .confirm-input, :root .topbar-search-input, :root .radar-range-select,
+    :root .radar-hud-picker, :root .anchor-edit-chain-input {
+        font-size: 16px;
+    }
 }
 .form-label {
     color: var(--sk-text);
@@ -228,6 +279,91 @@ kbd {
 .form-check-input:checked {
     background-color: var(--sk-accent);
     border-color: var(--sk-accent);
+}
+.form-check-input:focus { border-color: var(--sk-accent); }
+.form-switch .form-check-input {
+    --switch-knob: var(--field-border);
+    border-color: var(--field-border);
+    background-image: radial-gradient(circle closest-side, var(--switch-knob) 0 72%, transparent 78%);
+    background-size: 1em 1em;
+    background-repeat: no-repeat;
+}
+.form-switch .form-check-input:focus {
+    --switch-knob: var(--sk-accent);
+    border-color: var(--sk-accent);
+}
+.form-switch .form-check-input:checked {
+    --switch-knob: var(--sk-on-accent);
+    border-color: var(--sk-accent);
+}
+/* Forced colours drop gradients and our fills: on and off are told by the
+   system's colours. */
+@media (forced-colors: active) {
+    .form-switch .form-check-input {
+        forced-color-adjust: none;
+        --switch-knob: ButtonText;
+        background-color: ButtonFace;
+        border-color: ButtonText;
+    }
+    .form-switch .form-check-input:focus {
+        --switch-knob: ButtonText;
+        border-color: ButtonText;
+    }
+    .form-switch .form-check-input:checked {
+        --switch-knob: HighlightText;
+        background-color: Highlight;
+        border-color: Highlight;
+    }
+}
+
+/* Every checkbox in the accent. Bootstrap's draws itself, its switch keeps its
+   shape. */
+input[type="checkbox"]:not([role="switch"]) {
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    margin: 0;
+    accent-color: var(--sk-accent);
+    cursor: pointer;
+}
+/* A checkbox or switch and its text, tapped as one. */
+.check-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+}
+.check-label.form-check {
+    margin: 0;
+    padding-left: 0;
+}
+.check-label .form-check-input {
+    float: none;
+    margin: 0;
+}
+@media (any-pointer: coarse) {
+    input[type="checkbox"]:not([role="switch"]) {
+        width: 24px;
+        height: 24px;
+    }
+    .check-label {
+        min-width: 44px;
+        min-height: 44px;
+    }
+    /* Every button of Bootstrap's, small and link ones too, and what folds. */
+    .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 44px;
+        min-height: 44px;
+    }
+    summary {
+        min-height: 44px;
+        align-content: center;
+    }
 }
 
 /* Every range input: the browser's white track glares at night. */
@@ -264,6 +400,9 @@ kbd {
     border: none;
     border-radius: 50%;
     background: var(--sk-accent);
+}
+@media (any-pointer: coarse) {
+    .range-slider { height: var(--hud-touch-min); }
 }
 .range-slider:focus-visible {
     outline: 2px solid var(--sk-accent);

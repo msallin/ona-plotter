@@ -3,18 +3,12 @@
 /* Buttons as on the autopilot card. */
 .radar-hud-panel { min-width: 160px; text-align: center; }
 
-/* Only with more than one radar; the range select's height, so swapping it moves
-   nothing. */
+/* Only with more than one radar; a field by controls.css. */
 .radar-hud-picker {
     width: 100%;
     font-size: 0.75rem;
     padding: 2px 6px;
-    min-height: 26px;
     margin: 4px 0;
-    background: var(--hud-btn-bg);
-    color: var(--hud-ink);
-    border: 1px solid var(--hud-btn-border);
-    border-radius: 4px;
 }
 
 .radar-hud-name {
@@ -52,6 +46,10 @@
     font-variant-numeric: tabular-nums;
     color: var(--sk-text);
     min-width: 60px;
+}
+
+@media (any-pointer: coarse) {
+    .radar-hud-range-value { font-size: 16px; }
 }
 
 /* The autopilot's spacing. */

@@ -66,6 +66,7 @@ const COMPONENT_RULES = new Map([
     ['.anchor-edit-chips > .map-btn', 'a chip row that must fit its panel; the 44 px height stays'],
     ['.region-mode-toggle .map-btn', 'two halves of one toggle; the 44 px height stays'],
     ['.note-popup-actions .map-btn', 'the popup\'s buttons share one row and may shrink'],
+    ['.resource-actions .btn', 'wider than a thumb needs, so that Delete stays clear of its neighbour'],
     ['.polar-plot svg', 'a drawing, not an icon'],
     ['.sailsteer-container svg', 'a drawing, not an icon'],
 ]);

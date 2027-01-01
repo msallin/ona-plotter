@@ -3,7 +3,7 @@
 
 <SettingField Name="@Name" Hint="@Hint" More="@More" ChildContent="@ChildContent">
     <Head>
-        <label class="form-check form-switch m-0" for="@Id">
+        <label class="form-check form-switch check-label" for="@Id">
             <input class="form-check-input" type="checkbox" role="switch" id="@Id"
                    @bind:get="Value" @bind:set="OnChange.InvokeAsync" />
             <span class="form-check-label @(Bold ? "fw-bold" : null)">@(Label ?? Name)</span>

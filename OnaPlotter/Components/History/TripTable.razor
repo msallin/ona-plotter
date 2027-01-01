@@ -10,7 +10,7 @@
         <span class="history-muted-sm">
             @(ShowStationary ? Segments.Length : Segments.Count(s => !s.IsStationary)) of @Segments.Length segments
         </span>
-        <label class="d-inline-flex align-items-center gap-1 ms-auto history-text-sm">
+        <label class="check-label ms-auto history-text-sm">
             <input type="checkbox" @bind:get="ShowStationary" @bind:set="show => ShowStationaryChanged.InvokeAsync(show)" />
             Show stationary
         </label>

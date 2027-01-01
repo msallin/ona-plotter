@@ -191,7 +191,7 @@ test.describe('Waypoints, notes and circles', () => {
             await dialog.getByRole('button', { name: 'DMS' }).click();
             await dialog.getByLabel('Longitude').fill('179 59 59.9 W');
             await dialog.getByLabel('Longitude').blur();
-            for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+            for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 667, height: 375 }]) {
                 await page.setViewportSize(viewport);
                 await expect(save(dialog)).toBeInViewport({ ratio: 1 });
                 for (const field of await dialog.locator('input, textarea').all()) {
@@ -199,6 +199,27 @@ test.describe('Waypoints, notes and circles', () => {
                     expect(await field.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
                 }
                 if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}touch-${viewport.width}.png` });
+            }
+        });
+
+        test('the buttons of a dialog that scrolls stay at its foot', async ({ page }) => {
+            await page.goto('map');
+            await waitForMapReady(page);
+            await centreOn(page, BOAT, ZOOM);
+            await clickAt(page, at(48.003, 7.846), { button: 'right' });
+            await page.locator('.ctx-menu-item', { hasText: 'Add Region' }).click();
+            const dialog = page.locator('.waypoint-dialog');
+            for (const viewport of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 320, height: 568 }]) {
+                await page.setViewportSize(viewport);
+                for (const name of ['Save', 'Cancel']) {
+                    await expect(dialog.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 });
+                }
+                // On the water the chart plotter is on its side: what the region is, and
+                // whether it alarms, is not left under the buttons.
+                if (viewport.width > viewport.height) {
+                    await expect(dialog.getByRole('checkbox', { name: 'Hazard' })).toBeInViewport({ ratio: 1 });
+                    await expect(dialog.locator('.region-radius-chips .map-btn.active')).toBeInViewport({ ratio: 1 });
+                }
             }
         });
     });
