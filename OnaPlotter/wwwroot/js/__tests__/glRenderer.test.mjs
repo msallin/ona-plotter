@@ -204,6 +204,10 @@ test('before the first draw the test handle answers from the camera C# has set',
     r.renderer.mount('map');
     r.renderer.setCamera(0.5, 0.5, 256, 0, 1, 256, 256);
     assert.deepEqual(globalThis.__onaMap.screenPointOf(0, 90), { x: 192, y: 128 });
+    r.renderer.setCamera(0.5, 0.5, 256 * 2 ** 3, 0, 1, 256, 256);
+    const out = new Float64Array(4);
+    globalThis.__onaMap.cameraInto(out);
+    assert.equal(out[2], 3);
 });
 
 test('the loop runs one frame per request', () => {

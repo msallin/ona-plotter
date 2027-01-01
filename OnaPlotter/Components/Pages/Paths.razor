@@ -260,7 +260,7 @@
     internal static string? WeatherWarningsValue(OnaPlotter.Services.Weather.WeatherForecastStore store) =>
         store.WarningsSupported switch
         {
-            false => $"not provided by {store.ProviderName ?? "this provider"}",
+            false => $"not provided by {store.ProviderName}",
             true => store.Warnings.Count == 0 ? "none" : $"{store.Warnings.Count} active",
             null => null,
         };
