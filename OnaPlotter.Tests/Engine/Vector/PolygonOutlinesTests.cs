@@ -249,6 +249,17 @@ public class PolygonOutlinesTests
     }
 
     [Test]
+    public async Task A_Tile_Full_Of_Small_Ponds_Is_Compared_To_Its_End()
+    {
+        // 128 rows of 128 ponds too far apart to hide one another, and after
+        // them two waters that meet.
+        var ponds = Enumerable.Range(0, 128 * 128).Select(i => (X: i % 128 * 32, Y: i / 128 * 16)).Select(p => new[] { Rect(p.X + 6, p.Y + 6, p.X + 10, p.Y + 10) });
+        var pieces = PiecesOf([.. ponds, [Rect(0, 3000, 1000, 4000)], [Rect(1000, 3000, 2000, 4000)]]);
+
+        await Assert.That(pieces.Where(p => p.IsShared).Select(p => p.Rule)).IsEquivalentTo([128 * 128, 128 * 128 + 1]);
+    }
+
+    [Test]
     public async Task Any_Waters_Are_Told_Apart_As_Point_By_Point_However_The_Work_Is_Divided()
     {
         int shared = 0;
