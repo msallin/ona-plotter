@@ -195,7 +195,7 @@ public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
     }
 }
 
-/// <summary>A mark's popup (AtoN, marine POI): the text the controller put in
+/// <summary>A mark's popup (AtoN, marine POI, Crow's Nest): the text the controller put in
 /// its payload; live while it shows, closed when the mark leaves or its layer
 /// is hidden.</summary>
 public static class MarkPopups
