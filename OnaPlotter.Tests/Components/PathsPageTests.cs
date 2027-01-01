@@ -181,10 +181,10 @@ public class PathsPageTests
     [Arguments("environment.tide.timeHigh", "\"2026-05-01T14:30:00Z\"", "14:30Z")]
     [Arguments("environment.tide.timeLow", "\"2026-05-01T20:45:00Z\"", "20:45Z")]
     [Arguments("environment.tide.stationName", "\"Cuxhaven\"", "Cuxhaven")]
-    [Arguments("environment.tide.stationName", "\"\"", "–")]
+    [Arguments("environment.tide.stationName", "\"\"", "--")]
     [Arguments("environment.tide.stationDistance", "12000", "12 km")]
     [Arguments("navigation.course.activeRoute.href", "\"/resources/routes/3f2a\"", "3f2a")]
-    [Arguments("navigation.course.activeRoute.href", "\"\"", "–")]
+    [Arguments("navigation.course.activeRoute.href", "\"\"", "--")]
     [Arguments("navigation.course.calcValues.distance", "1500", "1500 m")]
     [Arguments("navigation.course.calcValues.bearingTrue", "1.5707963", "090.0°")]
     [Arguments("navigation.course.calcValues.timeToGo", "600", "10 min")]
@@ -277,7 +277,7 @@ public class PathsPageTests
 
     [Test]
     [Arguments("radars.nav0.targets.7", "(present)", "Published")]
-    [Arguments("radars.nav0.controls.power", "–", "No current value")]
+    [Arguments("radars.nav0.controls.power", "--", "No current value")]
     public async Task TheRadarTargetsRow_IsPublished_OnceTheServerHasOne(string serverPath, string shown, string title)
     {
         await using var boat = new Boat("navigation.position", serverPath);

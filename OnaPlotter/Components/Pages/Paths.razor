@@ -148,7 +148,7 @@
     {
         PathRowState.Live => "(present)",
         PathRowState.NotChecked => RowTitle(state),
-        PathRowState.Missing or PathRowState.Warning => "\u2013",
+        PathRowState.Missing or PathRowState.Warning => Unit.Missing,
     };
 
     private record PathGroup(string Title, List<PathInfo> Paths)
@@ -163,7 +163,7 @@
     // --- Value formatters --------------------------------------------
     // Kept inline so the table row declaration stays one-liner-shaped.
     // Each returns null when the underlying value is null so the column
-    // can render "-" rather than stale/zero data.
+    // can render dashes rather than stale/zero data.
 
     // The GPS keeps its last fix, and an autopilot that sends only changes its
     // last word: "auto (last reported)".

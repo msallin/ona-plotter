@@ -348,7 +348,7 @@ public class MapPopupHostTests
         var box = rig.Show(new WaypointPopup("mob1", "MOB 11:00", 47.5, 8.5, null, ClearedMob: true));
 
         await Assert.That(box.TextContent).Contains("cleared MOB");
-        await Assert.That(box.TextContent).Contains("Created: —");
+        await Assert.That(box.TextContent).Contains("Created: --");
         await Assert.That(box.QuerySelectorAll(".note-popup-actions button").Select(b => b.TextContent).ToArray())
             .IsEquivalentTo(new[] { "Go", "Share" }, CollectionOrdering.Matching);
     }
@@ -894,7 +894,7 @@ public class MapPopupHostTests
         await Assert.That(PopupText.LocalHhMm(null, utc)).IsNull();
         await Assert.That(UnitSystem.NauticalMetric.Area(9_999.5)).IsEqualTo("10,000 m²");
         await Assert.That(UnitSystem.NauticalMetric.Area(2_000_000)).IsEqualTo("2.00 km²");
-        await Assert.That(PopupText.CreatedLocal("", utc)).IsEqualTo("—");
+        await Assert.That(PopupText.CreatedLocal("", utc)).IsEqualTo("--");
         await Assert.That(PopupText.FlagUrl(null, "2 3")).IsEqualTo("/signalk/v2/api/resources/flags/mmsi/2%203");
         await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0, CoordinateFormat.Ddm, Unit.Meters)).IsNull();
     }
