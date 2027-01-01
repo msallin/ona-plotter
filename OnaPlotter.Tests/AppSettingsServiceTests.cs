@@ -531,6 +531,43 @@ public class AppSettingsServiceTests
         await Assert.That(fuel.Count).IsEqualTo(1);
     }
 
+    // === Crow's Nest types ===
+
+    [Test]
+    public async Task CrowsNest_EveryType_IsReadBackAfterAReload()
+    {
+        foreach (var type in Enum.GetValues<CrowsNestType>())
+        {
+            var kv = new InMemoryKv();
+            var svc = SettingsServiceFactory.Create(kv);
+            await svc.InitializeAsync();
+            await svc.SetCrowsNestAsync(type, true);
+
+            var reloaded = SettingsServiceFactory.Create(kv);
+            await reloaded.InitializeAsync();
+
+            await Assert.That(reloaded.EnabledCrowsNest).IsEquivalentTo([type]).Because(type.ToString());
+        }
+    }
+
+    // Whoever keeps the set compares references (ICrowsNestSettings).
+    [Test]
+    public async Task CrowsNest_TheSetIsReplacedAtAChange_AndKeptOtherwise()
+    {
+        var svc = SettingsServiceFactory.Create(new InMemoryKv());
+        await svc.InitializeAsync();
+        var none = svc.EnabledCrowsNest;
+
+        await svc.SetCrowsNestAsync(CrowsNestType.Lock, true);
+        var locks = svc.EnabledCrowsNest;
+        await svc.SetCrowsNestAsync(CrowsNestType.Lock, true);
+
+        await Assert.That(none).IsEmpty();
+        await Assert.That(svc.EnabledCrowsNest).IsSameReferenceAs(locks);
+        await svc.SetCrowsNestAsync(CrowsNestType.Lock, false);
+        await Assert.That(svc.EnabledCrowsNest).IsEmpty();
+    }
+
     // --- Stored values are held to the same range as the setters ------------
 
     [Test]

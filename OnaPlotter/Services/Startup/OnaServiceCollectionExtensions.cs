@@ -56,6 +56,7 @@ public static class OnaServiceCollectionExtensions
         services.AddSingleton<INavPreferences>(sp => sp.GetRequiredService<IAppSettings>());
         services.AddSingleton<IChartSettings>(sp => sp.GetRequiredService<IAppSettings>());
         services.AddSingleton<IMarinePoiSettings>(sp => sp.GetRequiredService<IAppSettings>());
+        services.AddSingleton<ICrowsNestSettings>(sp => sp.GetRequiredService<IAppSettings>());
         services.AddSingleton<IServerSettings>(sp => sp.GetRequiredService<IAppSettings>());
         services.AddSingleton<IVectorBaseSettings>(sp => sp.GetRequiredService<IAppSettings>());
         // The units on screen. Components take them as a cascading parameter, whose
@@ -148,6 +149,8 @@ public static class OnaServiceCollectionExtensions
         services.AddSingleton<IWeatherApi, WeatherApi>();
         // Optional: signalk-tidal-currents.
         services.AddSingleton<ICurrentsApi, CurrentsApi>();
+        // Optional: signalk-crows-nest.
+        services.AddSingleton<ICrowsNestApi, CrowsNestApi>();
         return services;
     }
 
@@ -283,6 +286,7 @@ public static class OnaServiceCollectionExtensions
             sp.GetRequiredService<ILogger<RainRadarSource>>()));
         services.AddSingleton<ServerTrackStore>();
         services.AddSingleton<BuddyFlow>();
+        services.AddSingleton<CrowsNestPresence>();
         // The manager drives one host for the app's life; each Map page's engine
         // attaches its radar layer to it.
         services.AddSingleton<RadarOverlayHost>();

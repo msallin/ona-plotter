@@ -491,6 +491,30 @@ public sealed class AppSettingsService : IAppSettings
     private ImmutableHashSet<MarinePoiCategory> StoredMarinePois()
         => [.. s_marinePois.Where(pair => Of(pair.Value).Value).Select(pair => pair.Key)];
 
+    private static readonly FrozenDictionary<CrowsNestType, Declaration<bool>> s_crowsNest =
+        new Dictionary<CrowsNestType, string>
+        {
+            [CrowsNestType.Marina] = SettingKeys.CrowsNestMarina,
+            [CrowsNestType.BoatRamp] = SettingKeys.CrowsNestBoatRamp,
+            [CrowsNestType.Anchorage] = SettingKeys.CrowsNestAnchorage,
+            [CrowsNestType.Hazard] = SettingKeys.CrowsNestHazard,
+            [CrowsNestType.Business] = SettingKeys.CrowsNestBusiness,
+            [CrowsNestType.Bridge] = SettingKeys.CrowsNestBridge,
+            [CrowsNestType.Lock] = SettingKeys.CrowsNestLock,
+            [CrowsNestType.Dam] = SettingKeys.CrowsNestDam,
+            [CrowsNestType.Ferry] = SettingKeys.CrowsNestFerry,
+            [CrowsNestType.Inlet] = SettingKeys.CrowsNestInlet,
+            [CrowsNestType.LocalKnowledge] = SettingKeys.CrowsNestLocalKnowledge,
+            [CrowsNestType.Airport] = SettingKeys.CrowsNestAirport,
+            [CrowsNestType.Other] = SettingKeys.CrowsNestOther,
+        }.ToFrozenDictionary(pair => pair.Key, pair => Setting.Bool(pair.Value, SettingDefaults.CrowsNestEnabled));
+
+    private ImmutableHashSet<CrowsNestType> _enabledCrowsNest;
+    public IReadOnlySet<CrowsNestType> EnabledCrowsNest => _enabledCrowsNest;
+
+    private ImmutableHashSet<CrowsNestType> StoredCrowsNest()
+        => [.. s_crowsNest.Where(pair => Of(pair.Value).Value).Select(pair => pair.Key)];
+
     private readonly HashSet<string> _enabledChartIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _enabledRouteIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _quickBarChartIds = new(StringComparer.Ordinal);
@@ -569,6 +593,7 @@ public sealed class AppSettingsService : IAppSettings
         _store = store;
         _logger = logger;
         _enabledMarinePois = StoredMarinePois();
+        _enabledCrowsNest = StoredCrowsNest();
     }
 
     private readonly ILogger<AppSettingsService> _logger;
@@ -625,6 +650,7 @@ public sealed class AppSettingsService : IAppSettings
             foreach (var setting in _settings)
                 setting.Load(await LoadString(setting.Key));
             _enabledMarinePois = StoredMarinePois();
+            _enabledCrowsNest = StoredCrowsNest();
             if (await LoadString(SettingKeys.LegacyStandalonePassword) is not null)
                 await RemoveKey(SettingKeys.LegacyStandalonePassword);
             LastManualNightOverrideSunCluster = NormalizeSunCluster(
@@ -1019,6 +1045,14 @@ public sealed class AppSettingsService : IAppSettings
         var declared = s_marinePois[category];
         // The same set again where nothing changes (IMarinePoiSettings).
         _enabledMarinePois = enabled ? _enabledMarinePois.Add(category) : _enabledMarinePois.Remove(category);
+        return SetAsync(declared, enabled);
+    }
+
+    public Task SetCrowsNestAsync(CrowsNestType type, bool enabled)
+    {
+        var declared = s_crowsNest[type];
+        // The same set again where nothing changes (ICrowsNestSettings).
+        _enabledCrowsNest = enabled ? _enabledCrowsNest.Add(type) : _enabledCrowsNest.Remove(type);
         return SetAsync(declared, enabled);
     }
 
