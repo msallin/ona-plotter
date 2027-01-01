@@ -15,7 +15,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// Each is a sprite upright on the screen. They are
 /// <see cref="IVersionedObstacles"/> to labels drawn under them, and hit
 /// (<see cref="IHitSource"/>) where they are drawn; soundings and islets are
-/// not.
+/// not. The hazards among them also keep the names of marks and vessels off
+/// (<see cref="LabelPlacer.NameObstacles"/>).
 ///
 /// <para><b>Depths.</b> A hazard that shows a depth is a ring with its figure
 /// (<see cref="DepthDigits"/>) in the helm's unit, written right after the ring.
@@ -81,6 +82,7 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
         _soundings = new S57Soundings(host.Scene);
         host.AddStage(FramePhase.Layers, this);
         host.AddHitSource(this);
+        if (host.Labels is { } labels) labels.NameObstacles = new Hazards(this);
     }
 
     public void SetUnits(UnitSystem units)
@@ -344,16 +346,23 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     void ILabelObstacles.AddObstaclesTo(LabelGrid grid)
     {
         if (_batch == BatchHandle.None) return;
+        AddMarksTo(grid, hazardsOnly: false);
         var camera = _host.Camera;
-        var marks = _list.Marks;
+        foreach (ref readonly var sounding in _figures.Soundings)
+            Obstacle(grid, camera.WorldToScreen(sounding.At), DepthDigits.Box(_depth.DepthFigure(sounding.DepthM), _depth.LowersTenths));
+    }
+
+    // What the marks cover, or the hazards among them alone.
+    private void AddMarksTo(LabelGrid grid, bool hazardsOnly)
+    {
+        var camera = _host.Camera;
+        var marks = Chosen;
         for (int i = 0; i < marks.Length; i++)
         {
             var box = _boxes[i];
-            if (box.IsEmpty) continue;
+            if (box.IsEmpty || (hazardsOnly && !marks[i].Symbol.IsHazard)) continue;
             Obstacle(grid, camera.WorldToScreen(marks[i].At), box);
         }
-        foreach (ref readonly var sounding in _figures.Soundings)
-            Obstacle(grid, camera.WorldToScreen(sounding.At), DepthDigits.Box(_depth.DepthFigure(sounding.DepthM), _depth.LowersTenths));
     }
 
     private void Obstacle(LabelGrid grid, ScreenPoint at, in PxBox drawn) =>
@@ -387,6 +396,14 @@ public sealed class S57Marks : IFrameStage, IVersionedObstacles, IHitSource, ISh
     {
         _host.RemoveStage(FramePhase.Layers, this);
         _host.RemoveHitSource(this);
+        if (_host.Labels is { } labels) labels.NameObstacles = null;
         Drop();
+    }
+
+    private sealed class Hazards(S57Marks marks) : IVersionedObstacles
+    {
+        public long ObstacleVersion => marks._obstacleVersion;
+
+        public void AddObstaclesTo(LabelGrid grid) => marks.AddMarksTo(grid, hazardsOnly: true);
     }
 }

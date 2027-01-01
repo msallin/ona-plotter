@@ -90,8 +90,8 @@ public readonly record struct PlacedLabel(
 /// </list>
 ///
 /// <para><b>Scheduling.</b> A new pass starts when no pass is running, the
-/// camera or the data changed since the last pass started (or the camera
-/// settled, <see cref="MapCamera.BoundsChanged"/>), and
+/// camera, the data or the <see cref="NameObstacles"/> changed since the last
+/// pass started (or the camera settled, <see cref="MapCamera.BoundsChanged"/>), and
 /// <see cref="DefaultMinPassInterval"/> (200 ms, injectable) of frame time
 /// has passed since the last pass started. Frame time is the <c>t</c> the
 /// host hands <see cref="Tick"/> (JS <c>performance.now()</c>, the clock
@@ -119,17 +119,18 @@ public readonly record struct PlacedLabel(
 /// <para><b>Determinism.</b> The Danger labels of a frame depend only on
 /// the candidates, the metrics, the camera of that frame and the Danger
 /// labels of the previous run (shown first); a pass result only on the
-/// candidates, the metrics, the camera and Danger obstacles of the frame it
-/// started in and the previous pass result (kept first), never on where its
-/// slices fell; what is shown, only on those two and the frame's camera.</para>
+/// candidates, the metrics, the camera, Danger obstacles and
+/// <see cref="NameObstacles"/> of the frame it started in and the previous
+/// pass result (kept first), never on where its slices fell; what is shown,
+/// only on those two and the frame's camera.</para>
 ///
 /// <para><b>Budget.</b> The budget is the one thing measured on a real
 /// clock (the injected tick source; the system clock by default), since it
 /// bounds work done inside the frame: the clock starts when
 /// <see cref="Tick"/> starts.
 /// Not cut short by the budget: the Danger stage, starting a pass (reading,
-/// projecting and sorting its candidates, copying the Danger obstacles) and
-/// composing <see cref="Placed"/>. The pass then places labels until the
+/// projecting and sorting its candidates, copying the Danger obstacles and
+/// reading the name obstacles) and composing <see cref="Placed"/>. The pass then places labels until the
 /// Tick has run for the budget, checking the clock every eight labels and
 /// placing at least eight, so a slow Danger stage shortens the slice
 /// instead of the frame.</para>
@@ -181,6 +182,7 @@ public sealed class LabelPlacer : IDisposable
     private long _dataEpoch;
     private long _passCameraVersion = -1;
     private long _passDataEpoch = -1;
+    private long _passNameObstacles;
     private double _lastPassStartMs = double.NegativeInfinity;
     private bool _settled;
     private bool _startNow;
@@ -222,6 +224,13 @@ public sealed class LabelPlacer : IDisposable
     /// <summary>What a budget is measured on, also that of the placers that
     /// work after this one.</summary>
     internal TimeProvider BudgetClock { get; }
+
+    /// <summary>What the name pills (<see cref="LabelLook.Name"/>) of the
+    /// budgeted pass go around and no other label does, or null. Read at the
+    /// start of a pass, and a new version asks for one.</summary>
+    internal IVersionedObstacles? NameObstacles { get; set; }
+
+    private long NameObstaclesVersion => NameObstacles?.ObstacleVersion ?? 0;
 
     /// <summary>The labels shown: this frame's Danger labels, then those of
     /// the last completed pass still clear of them. Valid until the next
@@ -344,7 +353,8 @@ public sealed class LabelPlacer : IDisposable
         }
         if (!_pass.IsRunning && (_startNow || (PassWanted() && t >= _lastPassStartMs + _minIntervalMs)))
         {
-            _pass.Start(_camera, _sources, _metrics, _danger);
+            _passNameObstacles = NameObstaclesVersion;
+            _pass.Start(_camera, _sources, _metrics, _danger, NameObstacles);
             _lastPassStartMs = t;
             _passCameraVersion = _camera.Version;
             _passDataEpoch = _dataEpoch;
@@ -385,7 +395,8 @@ public sealed class LabelPlacer : IDisposable
     // A pass that showed lower labels pending wants one more: those still
     // unmeasured then were left out of the atlas and go.
     private bool PassWanted() =>
-        _passCameraVersion != _camera.Version || _passDataEpoch != _dataEpoch || _settled || _pass.HadPending;
+        _passCameraVersion != _camera.Version || _passDataEpoch != _dataEpoch
+        || _passNameObstacles != NameObstaclesVersion || _settled || _pass.HadPending;
 
     private void RunDanger()
     {

@@ -599,6 +599,11 @@ them `AddLabelSource` throws.
   budgeted pass, at most one every 200 ms of frame time, that always
   publishes once started. The rules, the one discard and the budget are on
   `LabelPlacer`, `DangerLabels` and `LabelPass`.
+- **Names and hazards.** Besides the other labels, a name pill
+  (`LabelLook.Name`) of the budgeted pass goes around
+  `LabelPlacer.NameObstacles`, the hazards of the electronic charts (§10.0);
+  no other label does. One without room there is left out. They are read at the
+  start of a pass, never per frame, and a new version asks for a pass.
 - **Latency.** A Distress or Danger label shows in the frame that first sees
   it. A lower label follows within the pass interval plus one pass.
 - **Waking.** A pass the interval holds back costs no frames: `NextWorkMs(t)`
@@ -1097,8 +1102,9 @@ the same for the data and the link, once per waking.
 
   - **Hit** where it is drawn: the box of what was written for it (`HitBox` of
     a symbol, `RingBox` of a ring, none for a mark the atlas has no sprite of),
-    in `SceneSlot.ChartMarks`; soundings and islets are not. Labels keep clear of
-    the same boxes.
+    in `SceneSlot.ChartMarks`; soundings and islets are not. The drift figures
+    (§10.7a) keep clear of the same boxes and of the soundings; the name pills of
+    marks, vessels and waypoints of the hazards' boxes only (§6.2).
 
   Which marks are chosen again only when the tiles drawn of an electronic chart or
   of a base chart above one change, or the stack (`TileLayers.MarksVersion`), and

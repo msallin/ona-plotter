@@ -103,13 +103,17 @@ internal sealed class SteppingTimeProvider(TimeSpan step) : TimeProvider
 }
 
 /// <summary>Obstacles of one box of 20 px at screen point (x, y) of the
-/// camera; the test raises the version.</summary>
+/// camera, none once <see cref="IsGone"/>; the test raises the
+/// version.</summary>
 internal sealed class BoxObstacle(MapCamera camera, double x, double y) : IVersionedObstacles
 {
     public long ObstacleVersion { get; set; }
 
+    public bool IsGone { get; set; }
+
     public void AddObstaclesTo(LabelGrid grid)
     {
+        if (IsGone) return;
         var at = camera.WorldToScreen(camera.ScreenToWorld(new ScreenPoint(x, y)));
         grid.Add(new LabelBox(at.X, at.Y, at.X + 20, at.Y + 20, LabelLayout.NoOwner));
     }

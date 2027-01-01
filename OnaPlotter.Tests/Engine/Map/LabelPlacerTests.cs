@@ -51,6 +51,64 @@ public class LabelPlacerTests
         return int.MaxValue;
     }
 
+    // ---- Name obstacles ----
+
+    // A hazard 40 px right of the anchor, inside the label's box.
+    [Test]
+    [Arguments(LabelPriority.Poi, LabelLook.Name, false)]
+    [Arguments(LabelPriority.NamedVessel, LabelLook.Name, false)]
+    [Arguments(LabelPriority.Aton, LabelLook.Name, false)]
+    [Arguments(LabelPriority.Warn, LabelLook.Name, false)]
+    [Arguments(LabelPriority.Danger, LabelLook.Name, true)]
+    [Arguments(LabelPriority.Distress, LabelLook.Name, true)]
+    [Arguments(LabelPriority.Warn, LabelLook.CpaWarn, true)]
+    [Arguments(LabelPriority.OwnShip, LabelLook.Measure, true)]
+    [Arguments(LabelPriority.Poi, LabelLook.RangeRing, true)]
+    public async Task NameObstacles_KeepNamesOffThem_AndNoOtherLabel(LabelPriority priority, LabelLook look, bool shown)
+    {
+        var camera = Camera();
+        var (placer, _) = Single(camera, At(camera, 1, priority, 250, 200) with { Look = look });
+        placer.NameObstacles = new BoxObstacle(camera, 290, 200);
+
+        placer.Tick(0);
+
+        await Assert.That(Keys(placer)).IsEquivalentTo(shown ? [1] : Array.Empty<int>());
+    }
+
+    [Test]
+    public async Task NameObstacles_ThatChange_AreGoneAroundInOnePass_AfterTheInterval()
+    {
+        var camera = Camera();
+        var placer = Placer(camera, budgetMs: Unbounded, minPassInterval: LabelPlacer.DefaultMinPassInterval);
+        placer.AddSource(new FakeLabelSource(At(camera, 1, LabelPriority.Poi, 250, 200)));
+        var hazard = new BoxObstacle(camera, 290, 200) { IsGone = true };
+        placer.NameObstacles = hazard;
+        placer.Tick(0);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+        await Assert.That(placer.NextWorkMs(0)).IsNull();
+
+        hazard.IsGone = false;
+        hazard.ObstacleVersion++;
+        placer.Tick(100);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+        await Assert.That(placer.NextWorkMs(100)).IsEqualTo(200.0);
+        placer.Tick(200);
+        await Assert.That(Keys(placer)).IsEmpty();
+        await Assert.That(placer.NextWorkMs(200)).IsNull();
+
+        // A new version with the same boxes: a pass, and nothing to redraw.
+        long version = placer.Version, passes = placer.PassesCompleted;
+        hazard.ObstacleVersion++;
+        placer.Tick(400);
+        await Assert.That(placer.PassesCompleted).IsEqualTo(passes + 1);
+        await Assert.That(placer.Version).IsEqualTo(version);
+
+        hazard.IsGone = true;
+        hazard.ObstacleVersion++;
+        placer.Tick(600);
+        await Assert.That(Keys(placer)).IsEquivalentTo([1]);
+    }
+
     // ---- Construction and lifecycle ----
 
     [Test]

@@ -9,6 +9,7 @@ using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.ColorMath;
@@ -174,22 +175,50 @@ public class S57MarksTests
 
         current.Set([new FlowSymbol(lat, lon, 1, 1.25f)]);
         rig.Settle();
-        // Placing is rationed: time has to pass for the next pass.
-        void Pass()
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                rig.Host.RequestFrame();
-                rig.Bridge.Settle(1000);
-            }
-        }
-        Pass();
+        Pass(rig);
         await Assert.That(current.Figures.Placed.Length).IsEqualTo(0);
 
         // The marks go with their chart, and the figure comes.
         rig.Charts.RemoveChartLayer("enc");
-        Pass();
+        Pass(rig);
         await Assert.That(current.Figures.Placed.Length).IsEqualTo(1);
+    }
+
+    // Placing is rationed: time has to pass for the next pass.
+    private static void Pass(S57Rig rig)
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            rig.Host.RequestFrame();
+            rig.Bridge.Settle(1000);
+        }
+    }
+
+    [Test]
+    public async Task A_Name_Is_Kept_Off_A_Hazard_And_Off_No_Other_Mark()
+    {
+        // Each name starts 18 px right of its place, the thing beside it 30.
+        WorldPoint wreck = At(0, -0.25), buoy = At(0, -0.1), sounding = At(0, 0.1), rock = At(0, 0.25);
+        static WorldPoint Beside(WorldPoint at) => new(at.X + 30.0 / (256 * 4096), at.Y);
+        var rig = new S57Rig(labels: true)
+        {
+            Server = (z, x, y) => Tile(z, x, y, 1,
+                [Wreck(Beside(wreck)), RedCan(Beside(buoy)), new Sighted("SOUNDG", Beside(sounding), [("DEPTH", 12.0)]), DeepRock(rock)]),
+        }.Settle();
+        static LabelCandidate Name(long key, WorldPoint at) =>
+            new(key, at, 18, 0, LabelAlign.Right, LabelPriority.Aton, LabelLook.Name, "Nun " + key, 28);
+        var names = new FakeLabelSource(Name(1, wreck), Name(2, buoy), Name(3, sounding), Name(4, rock));
+        long[] Shown() => rig.Host.Labels!.Placed.ToArray().Select(p => p.Key).ToArray();
+
+        rig.Host.AddLabelSource(names);
+        Pass(rig);
+
+        await Assert.That(rig.Quads(rig.Marks.SoundingBatch)).IsGreaterThan(0);
+        await Assert.That(Shown()).IsEquivalentTo([2L, 3L, 4L]);
+
+        rig.Charts.RemoveChartLayer("enc");
+        Pass(rig);
+        await Assert.That(Shown()).IsEquivalentTo([1L, 2L, 3L, 4L]);
     }
 
     [Test]
