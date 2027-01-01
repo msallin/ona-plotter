@@ -169,6 +169,7 @@ test('provider: HUD card, Forecast here and Dashboard show the forecast, no WEAT
 const OFFLINE_VIEWPORTS = [
     { name: 'a desktop', width: 1280, height: 800 },
     { name: 'a 320 px phone', width: 320, height: 568 },
+    { name: 'a 360 px phone', width: 360, height: 740 },
     { name: 'a phone in landscape', width: 568, height: 320 },
 ];
 
