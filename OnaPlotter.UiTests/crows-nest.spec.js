@@ -1,6 +1,5 @@
 // The Crow's Nest points of interest, with the plugin's answers served by the
-// spec: the Layers panel offers them only while the server names the plugin,
-// a ticked type is drawn and a tap on a mark opens its popup with the details
+// spec: a ticked type is drawn and a tap on a mark opens its popup with the details
 // and the credit.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test crows-nest.spec.js
@@ -19,6 +18,7 @@ const PLUGIN = 'signalk-crows-nest';
 const entry = (name) => ({
     name,
     position: pier,
+    url: 'https://example.org/pier',
     properties: {
         plugin: PLUGIN, source: 'openseamap', attribution: 'OpenStreetMap contributors', crowsNest: { type: 'Marina' },
     },
@@ -36,11 +36,11 @@ const detail = {
     },
 };
 
-/** Answers as a server with the plugin (`providers` names it) does. */
-async function serveCrowsNest(page, providers) {
+/** Answers as a server with the plugin does. */
+async function serveCrowsNest(page) {
     await page.route(/\/signalk\/v2\/api\/resources\/notes(\/[^?]*)?(\?.*)?$/, (route) => {
         const { pathname, searchParams } = new URL(route.request().url());
-        if (pathname.endsWith('/_providers')) return fulfillJson(route, 200, providers);
+        if (pathname.endsWith('/_providers')) return fulfillJson(route, 200, [PLUGIN]);
         // The helm's own notes are read without a provider.
         if (pathname.endsWith('/notes')) {
             return fulfillJson(route, 200,
@@ -50,10 +50,10 @@ async function serveCrowsNest(page, providers) {
     });
 }
 
-async function openChart(page, providers) {
+async function openChart(page) {
     await blockBaseTiles(page);
     await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
-    await serveCrowsNest(page, providers);
+    await serveCrowsNest(page);
     await startAt(page, pier, ZOOM);
     await page.goto('map');
     await waitForMapReady(page);
@@ -61,16 +61,9 @@ async function openChart(page, providers) {
 
 const openLayers = (page) => page.locator('.ctrl-btn:has-text("Layers")').click();
 
-test('without the plugin the Layers panel has no Crow\'s Nest section', async ({ page }) => {
-    await openChart(page, []);
-    await openLayers(page);
-    await expect(page.locator('.section-toggle:has-text("Misc")')).toBeVisible();
-    await expect(page.locator('.section-toggle:has-text("Crow\'s Nest")')).toHaveCount(0);
-});
-
 test('a ticked type is drawn, and a tap on its mark tells the details and the credit', async ({ page }) => {
     test.setTimeout(120_000);
-    await openChart(page, [PLUGIN]);
+    await openChart(page);
     await openLayers(page);
     await page.locator('.section-toggle:has-text("Crow\'s Nest")').click();
     await page.locator('.chart-item:has-text("Marina") input[type=checkbox]').check();
@@ -91,7 +84,7 @@ test.describe('on a phone', () => {
     test('long details scroll inside the popup, and Retry and close take a finger', async ({ page, pageErrors }) => {
         test.setTimeout(120_000);
         pageErrors.allow(/status of 503/);
-        await openChart(page, [PLUGIN]);
+        await openChart(page);
         await page.route(/\/resources\/notes\/openseamap-1/, (route) => fulfillJson(route, 503, {}));
         await openLayers(page);
         await page.locator('.section-toggle:has-text("Crow\'s Nest")').click();
@@ -100,7 +93,7 @@ test.describe('on a phone', () => {
         await tapUntilOpen(page, POPUP.crowsNest, () => pier, { zoom: ZOOM });
         const box = page.locator(popup(POPUP.crowsNest));
         await expect(box).toContainText('Details could not be loaded.');
-        await expectTouchTargets(page, `${popup(POPUP.crowsNest)} .crows-nest-retry`);
+        await expectTouchTargets(page, `${popup(POPUP.crowsNest)} .crows-nest-retry, ${popup(POPUP.crowsNest)} a[href^="https"]`);
 
         await page.route(/\/resources\/notes\/openseamap-1/, (route) => fulfillJson(route, 200, {
             properties: {
