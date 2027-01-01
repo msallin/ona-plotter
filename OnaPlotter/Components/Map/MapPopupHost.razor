@@ -47,11 +47,8 @@
                 </div>
             </div>
             <div class="ona-popup-tip-container"><div class="ona-popup-tip"></div></div>
-            @if (chrome.CloseButton)
-            {
-                <a class="ona-popup-close-button" role="button" aria-label="Close popup" href="#close"
-                   @onclick="ClosePopup" @onclick:preventDefault><span aria-hidden="true">&#215;</span></a>
-            }
+            <a class="ona-popup-close-button" role="button" aria-label="Close" href="#close"
+               @onclick="ClosePopup" @onclick:preventDefault><span aria-hidden="true">&#215;</span></a>
         </div>
     }
     @if (_tooltip is { } tooltip)

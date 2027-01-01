@@ -168,7 +168,7 @@ test.describe('AtoN popup', () => {
         await open();
         const box = page.locator(popup(POPUP.aton));
         await expect(box.locator('.aton-popup strong')).toHaveText(aton.name);
-        await expect(box.locator('.ona-popup-close-button')).toHaveAttribute('aria-label', 'Close popup');
+        await expect(box.locator('.ona-popup-close-button')).toHaveAttribute('aria-label', 'Close');
 
         // The mark again: its popup closes.
         const mark = await screenPointOf(page, aton);
@@ -186,11 +186,13 @@ test.describe('AtoN popup', () => {
     });
 });
 
-// A note and a MOB of a stubbed server, on a touch screen.
+// A note, a waypoint, a MOB and the own boat of a stubbed server, on a touch
+// screen.
 test.describe('Popup controls on a touch screen', () => {
     test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
     const noteAt = { latitude: 43.1975, longitude: -7.602 };
+    const buoyAt = { latitude: 43.1975, longitude: -7.597 };
     const mobAt = { latitude: 43.2015, longitude: -7.597 };
     const mob = {
         name: 'MOB', createdAt: '2026-01-01T12:00:00Z',
@@ -200,12 +202,19 @@ test.describe('Popup controls on a touch screen', () => {
         },
     };
 
+    const buoy = {
+        name: 'Fairway buoy', feature: {
+            type: 'Feature', properties: {},
+            geometry: { type: 'Point', coordinates: [buoyAt.longitude, buoyAt.latitude] },
+        },
+    };
+
     test.beforeEach(async ({ page }) => {
         test.setTimeout(120_000);
         await blockBaseTiles(page);
         await serveResources(page, {
             notes: { rock: { title: 'Rock', description: 'Dries at low water; keep well to the south of it. '.repeat(3), position: noteAt } },
-            waypoints: { mob },
+            waypoints: { mob, buoy },
         });
         await mockWeatherAbsent(page);
         await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
@@ -215,8 +224,12 @@ test.describe('Popup controls on a touch screen', () => {
         await centreOn(page, boat, ZOOM);
     });
 
-    // A note's pin stands above its position, a MOB's mark is centred on it.
-    const marks = [[POPUP.note, { ...noteAt, latitude: noteAt.latitude + 0.0004 }], [POPUP.mob, mobAt]];
+    // A note's pin stands above its position, the other marks are centred on
+    // theirs.
+    const marks = [
+        [POPUP.note, { ...noteAt, latitude: noteAt.latitude + 0.0004 }], [POPUP.mob, mobAt],
+        [POPUP.waypoint, buoyAt], [POPUP.ownBoat, boat],
+    ];
 
     for (const [kind, onMark] of marks) {
         test(`every control of a ${kind} popup takes a finger, the cross beside the content, on a phone too`, async ({ page }) => {
@@ -228,13 +241,13 @@ test.describe('Popup controls on a touch screen', () => {
     }
 });
 
-/** Every button and link of the open popup is touch sized and its cross,
- * if it has one, stands beside the content. */
+/** Every button and link of the open popup is touch sized and its cross
+ * stands beside the content. */
 async function expectFingerSizedPopup(page, kind) {
     await expectTouchTargets(page, `${popup(kind)} a, ${popup(kind)} button`);
     const gap = await page.locator(popup(kind)).evaluate((el) => {
-        const cross = el.querySelector(':scope > .ona-popup-close-button')?.getBoundingClientRect();
-        return cross ? cross.left - el.querySelector('.ona-popup-content').getBoundingClientRect().right : 0;
+        const cross = el.querySelector(':scope > .ona-popup-close-button').getBoundingClientRect();
+        return cross.left - el.querySelector('.ona-popup-content').getBoundingClientRect().right;
     });
     expect(gap, 'content under the cross').toBeGreaterThanOrEqual(-0.5);
 }
