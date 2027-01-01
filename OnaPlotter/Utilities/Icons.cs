@@ -5,8 +5,8 @@ namespace OnaPlotter.Utilities;
 /// element ready to drop into a Razor component via
 /// <c>@((MarkupString)Icons.X)</c>. Icons are stroke-based currentColor
 /// glyphs that pick up the parent's CSS colour, so a button styled
-/// <c>btn-outline-primary</c> renders the icon in the same primary
-/// shade as its border.
+/// <c>btn-outline-secondary</c> renders the icon in the shade of its
+/// text.
 ///
 /// <para>Two sizes are exposed: 20×20 (default, map controls + Resources
 /// rows) and 14×14 via <see cref="Small"/> (topbar buttons, where a

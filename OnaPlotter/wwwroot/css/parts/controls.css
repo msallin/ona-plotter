@@ -2,10 +2,38 @@
 
 /* ===== Buttons ===== */
 
+/* Bootstrap hard-codes a colour for every state of a button, some of which
+   glare at night, so each is set by its --bs-btn-* token. */
 .btn-primary {
+    --bs-btn-color: var(--sk-on-accent);
+    --bs-btn-bg: var(--sk-accent);
+    --bs-btn-border-color: var(--sk-accent);
+    --bs-btn-hover-color: var(--sk-on-accent);
+    --bs-btn-hover-bg: var(--btn-primary-hover-bg);
+    --bs-btn-hover-border-color: var(--btn-primary-hover-bg);
+    --bs-btn-active-color: var(--sk-on-accent);
+    --bs-btn-active-bg: var(--btn-primary-hover-bg);
+    --bs-btn-active-border-color: var(--btn-primary-hover-bg);
+    --bs-btn-disabled-color: var(--sk-on-accent);
+    --bs-btn-disabled-bg: var(--sk-accent);
+    --bs-btn-disabled-border-color: var(--sk-accent);
     color: var(--sk-on-accent);
     background-color: var(--sk-accent);
     border-color: var(--sk-accent);
+}
+.btn-secondary {
+    --bs-btn-color: var(--sk-text);
+    --bs-btn-bg: var(--sk-surface-hover);
+    --bs-btn-border-color: var(--sk-border);
+    --bs-btn-hover-color: var(--sk-text);
+    --bs-btn-hover-bg: var(--sk-surface);
+    --bs-btn-hover-border-color: var(--sk-accent);
+    --bs-btn-active-color: var(--sk-on-accent);
+    --bs-btn-active-bg: var(--sk-accent);
+    --bs-btn-active-border-color: var(--sk-accent);
+    --bs-btn-disabled-color: var(--sk-text-muted);
+    --bs-btn-disabled-bg: var(--sk-surface-hover);
+    --bs-btn-disabled-border-color: var(--sk-border);
 }
 
 .btn-outline-secondary {
@@ -19,6 +47,16 @@
     border-color: var(--sk-text-muted);
 }
 .btn-outline-danger {
+    --bs-btn-color: var(--sk-red);
+    --bs-btn-border-color: var(--sk-border);
+    --bs-btn-hover-color: var(--sk-on-danger);
+    --bs-btn-hover-bg: var(--sk-red);
+    --bs-btn-hover-border-color: var(--sk-red);
+    --bs-btn-active-color: var(--sk-on-danger);
+    --bs-btn-active-bg: var(--sk-red);
+    --bs-btn-active-border-color: var(--sk-red);
+    --bs-btn-disabled-color: var(--sk-text-muted);
+    --bs-btn-disabled-border-color: var(--sk-border);
     color: var(--sk-red);
     border-color: var(--sk-border);
 }
@@ -27,9 +65,7 @@
     background-color: var(--sk-red);
 }
 
-/* Bootstrap 5.3 hard-codes this button's grey, so the light themes rebind its
-   --bs-btn-* tokens to ours. */
-.theme-effective-light .btn-outline-secondary {
+.btn-outline-secondary {
     --bs-btn-color: var(--sk-text-muted);
     --bs-btn-border-color: var(--sk-border);
     --bs-btn-hover-color: var(--sk-text);
@@ -42,6 +78,15 @@
     --bs-btn-disabled-border-color: var(--sk-border);
 }
 
+.btn-link {
+    --bs-btn-color: var(--sk-accent);
+    --bs-btn-hover-color: var(--sk-accent-dim);
+    --bs-btn-active-color: var(--sk-accent-dim);
+    --bs-btn-disabled-color: var(--sk-text-muted);
+}
+
+/* The accent is too dim a link's ink on the night's black. */
+.night-mode-global .btn-link:not(:disabled) { color: var(--sk-accent-dim); }
 /* Or outline buttons stay white in night mode and ruin dark adaptation. */
 .night-mode-global .btn-outline-secondary {
     color: var(--sk-text-muted);
@@ -148,6 +193,13 @@
 @keyframes hold-fill {
     from { transform: scaleX(0); }
     to   { transform: scaleX(1); }
+}
+
+/* A key's name in running text. Bootstrap's chip stays white at night. */
+kbd {
+    color: var(--sk-text);
+    background: var(--sk-surface-hover);
+    border: 1px solid var(--sk-text-muted);
 }
 
 /* ===== Forms ===== */
