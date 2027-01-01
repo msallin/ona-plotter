@@ -1,3 +1,4 @@
+using OnaPlotter.Components.Map;
 using TUnit.Assertions.Enums;
 using OnaPlotter.Models;
 using System.Net;
@@ -356,7 +357,9 @@ public class MapPageEditTests
         var save = await HoldSaveAsync(page, server, answer.Task);
         await NameAsync(page, "Changed twice");
         // Not the time for another edit, or for none.
-        foreach (Func<Task> end in (Func<Task>[])[() => EditAsync(page, other), () => page.ClickAsync("Cancel", Bar)])
+        // Esc: the panel has no Cancel while it saves.
+        Func<Task> escape = () => page.Cut.InvokeAsync(((IMapShortcutHandler)page.Cut.Instance).DismissAsync);
+        foreach (Func<Task> end in (Func<Task>[])[() => EditAsync(page, other), escape])
         {
             await end();
             await Assert.That(page.Told).Contains($"The {What(name)} is still being saved");

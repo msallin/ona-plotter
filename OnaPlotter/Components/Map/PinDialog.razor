@@ -68,9 +68,9 @@
               placeholder="Description (optional)" rows="4"
               @bind="Draft.Description" @bind:event="oninput"></textarea>
     <div class="dialog-actions">
+        <button class="map-btn" @onclick="OnCancel">Cancel</button>
         <button class="map-btn active" disabled="@(Saving || !Draft.IsComplete)" title="@Draft.Position?.Reason"
                 @onclick="OnSave">@(Saving ? "Saving..." : "Save")</button>
-        <button class="map-btn" @onclick="OnCancel">Cancel</button>
     </div>
 </div>
 

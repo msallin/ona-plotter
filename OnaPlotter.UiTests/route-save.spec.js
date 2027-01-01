@@ -33,6 +33,8 @@ test.describe('Saving a route', () => {
     let refuse;
     /** Whether a write is answered once it is stored. */
     let answers;
+    /** What a write waits for before it is answered. */
+    let held;
 
     /** Stubs the server for `page`, which shares it with every other tab. */
     async function stub(page) {
@@ -53,6 +55,7 @@ test.describe('Saving a route', () => {
             const body = r.request().postDataJSON();
             writes.push({ method, id, name: body.name });
             if (id === NEW_ID) newIds.add(at);
+            await held;
             if (refuse) return fulfillJson(r, 500, { message: 'disk full' });
             stored[id] = body;
             return answers ? fulfillJson(r, 200, { state: 'COMPLETED', statusCode: 200, id }) : r.abort();
@@ -67,6 +70,7 @@ test.describe('Saving a route', () => {
         courses = [];
         refuse = false;
         answers = true;
+        held = undefined;
         stored = { r1: HARBOUR, r2: NORTH };
         await stub(page);
         await startAt(page, { latitude: 48, longitude: 7.85 }, 14);
@@ -103,6 +107,32 @@ test.describe('Saving a route', () => {
 
     const draftsKept = page => page.evaluate(() =>
         Object.keys(localStorage).filter(k => k.includes('route.draft')).length);
+
+    // A tap meant to stop waiting can come when the save has just ended.
+    // On a touch screen the buttons are padded for a finger.
+    test.describe('on a touch screen', () => {
+        test.use({ hasTouch: true });
+
+        for (const [width, height] of [[360, 740], [740, 360]]) {
+            test(`at ${width}x${height} Cancel comes back where "Stop waiting" stood`, async ({ page }) => {
+                await page.setViewportSize({ width, height });
+                await rename(page, 'Harbour run', 'Night run');
+                let release;
+                held = new Promise(resolve => { release = resolve; });
+                refuse = true;
+                await press(page, 'Save');
+                const stop = editBar(page).getByRole('button', { name: 'Stop waiting' });
+                await expect(stop).toBeEnabled({ timeout: 10_000 });
+                const box = await stop.boundingBox();
+
+                release();
+                const cancel = editBar(page).getByRole('button', { name: 'Cancel', exact: true });
+                await expect(cancel).toBeVisible();
+
+                expect(await cancel.boundingBox()).toEqual(box);
+            });
+        }
+    });
 
     test('a route that was not stored is offered again, also after another one was edited', async ({ page }) => {
         await rename(page, 'Harbour run', 'Night run');

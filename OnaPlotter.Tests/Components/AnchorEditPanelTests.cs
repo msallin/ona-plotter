@@ -84,6 +84,19 @@ public class AnchorEditPanelTests
     // ---- Drop mode ----
 
     [Test]
+    public async Task Close_Comes_Before_The_Action()
+    {
+        using var ctx = new Bunit.BunitContext();
+        static string Buttons(IRenderedComponent<AnchorEditPanel> cut) => string.Join("|",
+            cut.FindAll(".anchor-edit-bar > button").Select(b => b.TextContent.Trim()));
+
+        await Assert.That(Buttons(RenderDrop(ctx))).IsEqualTo("Close|Drop");
+        var radius = RenderSetRadius(ctx, canMove: true);
+        radius.Render(p => p.Add(x => x.ShowCloseButton, true));
+        await Assert.That(Buttons(radius)).IsEqualTo("Close|Move|Set");
+    }
+
+    [Test]
     public async Task DropMode_ShowsOnlyDropAndClose_AndReportsTheTaps()
     {
         using var ctx = new Bunit.BunitContext();

@@ -106,6 +106,36 @@ test.describe('Region editing', () => {
         await expect(page.locator(popup(POPUP.region))).toContainText(name);
     }
 
+    // A tap meant to stop waiting can come when the save has just ended.
+    // On a touch screen the buttons are padded for a finger.
+    test.describe('on a touch screen', () => {
+        test.use({ hasTouch: true });
+
+        for (const [width, height] of [[360, 740], [740, 360]]) {
+            test(`at ${width}x${height} Cancel comes back where "Stop waiting" stood`, async ({ page }) => {
+                await dragReefOverBoat(page);
+                await page.setViewportSize({ width, height });
+                let release;
+                const held = new Promise(resolve => { release = resolve; });
+                await page.route(/\/resources\/regions\/g1$/, async route => {
+                    if (route.request().method() !== 'PUT') return route.fallback();
+                    await held;
+                    return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"disk full"}' });
+                });
+                await saveButton(page).click();
+                const stop = editBar(page).getByRole('button', { name: 'Stop waiting' });
+                await expect(stop).toBeEnabled({ timeout: 10_000 });
+                const box = await stop.boundingBox();
+
+                release();
+                const cancel = editBar(page).getByRole('button', { name: 'Cancel', exact: true });
+                await expect(cancel).toBeVisible();
+
+                expect(await cancel.boundingBox()).toEqual(box);
+            });
+        }
+    });
+
     test('a refused save keeps the drawing, and the next one puts it on the chart and into the alarm', async ({ page }) => {
         await dragReefOverBoat(page);
         await page.keyboard.press('Escape');

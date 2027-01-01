@@ -59,20 +59,26 @@
        count toward the minimum ("2 of 3 vertices"). *@
     @{ int vertexCount = Coords?.Length ?? 0; }
     <span class="route-edit-stats">@(vertexCount is > 0 and < MinVertices ? $"{vertexCount} of {MinVertices} vertices" : Stats)</span>
+    @* A save that hangs must not keep the helm from the chart: while it is
+       out, "Stop waiting" stands in Cancel's place, as wide (route-edit.css),
+       so no button moves, here as for the other labels a save changes. Cancel,
+       which asks first, is back where it stood: a tap that comes as the save
+       ends meets nothing that acts at once. *@
+    @if (Saving)
+    {
+        <button class="map-btn route-edit-way-out" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
+                title="Go on without the server's answer; the region may be saved or not"><span>Stop waiting</span></button>
+    }
+    else
+    {
+        <button class="map-btn route-edit-way-out" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnCancel"><span>Cancel</span></button>
+    }
     <button class="map-btn" @onclick="OnUndo"
             disabled="@(Saving || vertexCount == 0)"
             title="@(vertexCount == 0 ? "Nothing to undo" : "Remove last vertex")">Undo</button>
-    <button class="map-btn active" @onclick="OnSave"
+    <button class="map-btn active" data-widest="Saving..." data-idle="Save" @onclick="OnSave"
             disabled="@(Saving || vertexCount < MinVertices)"
-            title="@(vertexCount < MinVertices ? $"Need at least {MinVertices} vertices" : "Save region")">@(Saving ? "Saving..." : "Save")</button>
-    <button class="map-btn" @onclick="OnCancel">Cancel</button>
-    @* A save that hangs must not keep the helm from the chart. There from the
-       start of the save, so that no button moves while the helm waits. *@
-    @if (Saving)
-    {
-        <button class="map-btn" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
-                title="Go on without the server's answer; the region may be saved or not">Stop waiting</button>
-    }
+            title="@(vertexCount < MinVertices ? $"Need at least {MinVertices} vertices" : "Save region")"><span>@(Saving ? "Saving..." : "Save")</span></button>
 </div>
 
 @code {

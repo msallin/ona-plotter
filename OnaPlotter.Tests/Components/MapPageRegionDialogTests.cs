@@ -48,6 +48,20 @@ public class MapPageRegionDialogTests
     }
 
     [Test]
+    [Arguments("Circle", "Cancel|Save")]
+    [Arguments("Polygon", "Cancel|Start drawing")]
+    public async Task The_Dialogs_Buttons_Start_With_Cancel(string shape, string buttons)
+    {
+        var (page, _) = await OpenAsync("Rock");
+        await using var _1 = page;
+
+        await page.ClickAsync(shape, Dialog);
+
+        await Assert.That(await page.Cut.InvokeAsync(() => string.Join("|",
+            page.Cut.FindAll(".dialog-actions button").Select(b => b.TextContent.Trim())))).IsEqualTo(buttons);
+    }
+
+    [Test]
     public async Task The_Picked_Shape_Is_The_Selected_One()
     {
         var (page, _) = await OpenAsync("Rock");

@@ -27,9 +27,19 @@ public class PolygonEditPanelTests
     }
 
     [Test]
+    public async Task Cancel_Comes_First_And_Save_Last()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<PolygonEditPanel>();
+
+        await Assert.That(string.Join("|", cut.FindAll(".route-edit-bar button").Select(b => b.TextContent.Trim())))
+            .IsEqualTo("Cancel|Undo|Save");
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task While_Saving_Cancel_Works_And_Once_It_Is_Slow_Stop_Waiting(bool isSlow)
+    public async Task While_Saving_Stop_Waiting_Stands_In_Cancels_Place(bool isSlow)
     {
         using var ctx = new Bunit.BunitContext();
         List<string> raised = [];
@@ -42,7 +52,12 @@ public class PolygonEditPanelTests
 
         foreach (var button in cut.FindAll("button.map-btn, button.route-edit-wp-remove").Where(b => !b.HasAttribute("disabled"))) button.Click();
 
-        await Assert.That(raised).IsEquivalentTo(isSlow ? ["Cancel", "Stop waiting"] : (string[])["Cancel"]);
+        await Assert.That(raised).IsEquivalentTo(isSlow ? ["Stop waiting"] : (string[])[]);
+        await Assert.That(cut.Find(".route-edit-bar button").TextContent.Trim()).IsEqualTo("Stop waiting");
+
+        // Where the helm reaches for it once the save has ended.
+        cut.Render(p => p.Add(x => x.Saving, false));
+        await Assert.That(cut.Find(".route-edit-bar button").TextContent.Trim()).IsEqualTo("Cancel");
     }
 
     [Test]

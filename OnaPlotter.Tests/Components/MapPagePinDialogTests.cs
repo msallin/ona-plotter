@@ -85,6 +85,20 @@ public class MapPagePinDialogTests
     }
 
     [Test]
+    [Arguments("Create Waypoint")]
+    [Arguments("Add Note")]
+    public async Task The_Dialogs_Buttons_Are_Cancel_And_Then_Save(string menu)
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+
+        await page.ClickAsync(menu);
+
+        await Assert.That(await page.Cut.InvokeAsync(() => string.Join("|",
+            page.Cut.FindAll(".dialog-actions button").Select(b => b.TextContent.Trim())))).IsEqualTo("Cancel|Save");
+    }
+
+    [Test]
     public async Task A_Note_Asks_For_A_Title()
     {
         await using var page = await new MapPageFixture().RenderAsync();
@@ -287,7 +301,7 @@ public class MapPagePinDialogTests
 
         await Assert.That(page.Cut.Find(".position-refused").TextContent.Trim()).IsEqualTo("Latitude goes up to 90°, longitude up to 180°");
         await Assert.That(Field(page, "Latitude").ClassList).Contains("is-invalid");
-        await Assert.That(page.Cut.FindAll($"{Dialog} .dialog-actions button")[0].HasAttribute("disabled")).IsTrue();
+        await Assert.That(page.Cut.Find($"{Dialog} .dialog-actions button.active").HasAttribute("disabled")).IsTrue();
         await Assert.That(server.Writes).IsEqualTo(0);
     }
 

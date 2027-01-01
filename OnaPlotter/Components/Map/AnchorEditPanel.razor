@@ -54,6 +54,15 @@
                        Value="ChainLengthMeters" OnChange="OnChainLengthChanged" />
         </label>
 
+        @* None after a drop: a Close would make an anchor without a radius
+           look like a normal way out. *@
+        @if (ShowCloseButton)
+        {
+            <button class="map-btn" type="button"
+                    @onclick="OnCancelClicked" disabled="@Busy"
+                    title="Close without changing the alarm radius">Close</button>
+        }
+
         @if (CanMove)
         {
             <button class="map-btn anchor-edit-move @(MoveActive ? "active" : "")"
@@ -73,23 +82,15 @@
                 title="@(EffectiveRadius is double er ? $"Set alarm radius to {Radius(er)} {Units.Length.Symbol}" : "Pick a chip first")">
             @(Busy ? "Setting..." : "Set")
         </button>
-        @* None after a drop: a Close would make an anchor without a radius
-           look like a normal way out. *@
-        @if (ShowCloseButton)
-        {
-            <button class="map-btn" type="button"
-                    @onclick="OnCancelClicked" disabled="@Busy"
-                    title="Close without changing the alarm radius">Close</button>
-        }
     }
     else
     {
+        <button class="map-btn" @onclick="OnCancelClicked" disabled="@Busy">Close</button>
         <button class="map-btn active anchor-edit-drop"
                 @onclick="OnDropClicked" disabled="@Busy"
                 title="@(Busy ? "Dropping..." : "Mark the anchor at the current GPS position; set the radius after backing down")">
             @(Busy ? "Dropping..." : "Drop")
         </button>
-        <button class="map-btn" @onclick="OnCancelClicked" disabled="@Busy">Close</button>
     }
 </div>
 
