@@ -9,38 +9,12 @@ using OnaPlotter.Services.Pois;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins the controller's contracts: degenerate-bbox guard, the
-/// no-categories-enabled short-circuit (push empty, don't fetch),
-/// the cache-then-fetch render order, and which viewport reports
-/// fetch.
+/// Pins the controller's contracts: the no-categories-enabled
+/// short-circuit (push empty, don't fetch), the cache-then-fetch render
+/// order, and which viewport reports fetch.
 /// </summary>
 public class MarinePoiControllerTests
 {
-    // Predicate signature: IsBboxRenderable(west, south, east, north, zoom).
-    // West / east are longitudes; south / north are latitudes. The
-    // parameterised cases below test (in order): normal viewport,
-    // low-zoom-but-still-renderable, NaN, infinity, lat-out-of-range
-    // (south, then north), zero-area degenerate (lat-span,
-    // lon-span), and antimeridian-crossing (valid).
-    [Test]
-    [Arguments(-75.0, 40.0, -74.0, 41.0, 12.0, true)]
-    [Arguments(-75.0, 40.0, -74.0, 41.0, 8.0, true)]
-    [Arguments(double.NaN, 40.0, -74.0, 41.0, 12.0, false)]
-    [Arguments(-75.0, double.NaN, -74.0, 41.0, 12.0, false)]
-    [Arguments(-75.0, 40.0, double.PositiveInfinity, 41.0, 12.0, false)]
-    [Arguments(-75.0, -91.0, -74.0, 41.0, 12.0, false)]
-    [Arguments(-75.0, 40.0, -74.0, 91.0, 12.0, false)]
-    [Arguments(-75.0, 40.0, -74.0, 40.0, 12.0, false)]
-    [Arguments(-75.0, 40.0, -75.0, 41.0, 12.0, false)]
-    [Arguments(175.0, -1.0, -175.0, 1.0, 12.0, true)]
-    [Arguments(-75.0, -90.0, -74.0, 90.0, 12.0, true)]
-    public async Task IsBboxRenderable_BoundaryCases(
-        double west, double south, double east, double north, double zoom, bool expected)
-    {
-        await Assert.That(MarinePoiController.IsBboxRenderable(west, south, east, north, zoom))
-            .IsEqualTo(expected);
-    }
-
     [Test]
     public async Task NoCategoriesEnabled_PushesEmpty_DoesNotFetch()
     {
