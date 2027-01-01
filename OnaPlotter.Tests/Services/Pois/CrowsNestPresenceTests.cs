@@ -71,6 +71,34 @@ public class CrowsNestPresenceTests
     }
 
     [Test]
+    public async Task On_A_New_Link_The_First_Absent_Is_Not_Believed()
+    {
+        using var rig = new Rig();
+        rig.Api.Presence = ApiResult<bool>.Ok(true);
+        rig.Client.Connect();
+        rig.Api.Presence = ApiResult<bool>.Ok(false);
+        rig.Client.Disconnect();
+
+        rig.Client.Connect();
+        await Assert.That(rig.Sut.IsPresent).IsTrue();
+
+        await rig.Time.AdvanceWhenArmedAsync(2, TimeSpan.FromSeconds(5));
+        await Eventually.Is(() => !rig.Sut.IsPresent);
+    }
+
+    [Test]
+    public async Task A_Lost_Link_Ends_The_Retries()
+    {
+        using var rig = new Rig();
+        rig.Client.Connect();
+        rig.Client.Disconnect();
+
+        rig.Time.Advance(TimeSpan.FromSeconds(30));
+
+        await Assert.That(rig.Api.PresenceReads).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task A_Change_Of_The_Login_Reads_Again()
     {
         using var rig = new Rig();
