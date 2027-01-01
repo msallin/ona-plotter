@@ -84,7 +84,7 @@ public class CpaScenarioTests
             {
                 Answer = update =>
                 {
-                    foreach (var v in update.Vessels) Latest[v.Context] = v;
+                    foreach (var v in update.Vessels) Latest[v.Payload.Context] = v.Payload;
                     return true;
                 },
             };

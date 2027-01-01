@@ -163,7 +163,7 @@ public class MapSessionTests
         var layer = (OnaPlotter.Engine.Layers.Ais.AisLayer)rig.Session.Layers.Ais;
 
         await Assert.That(rig.Session.Layers.Ais.UpdateAisTargets(new AisUpdatePayload(1, -1,
-            [new AisVesselPayload { Context = "vessels.a", Lat = Lat, Lon = Lon, Static = new AisVesselStatic { Title = "A" } }], [])))
+            [new AisVesselUpdate { Payload = new() { Context = "vessels.a", Lat = Lat, Lon = Lon }, Static = new AisVesselStatic { Title = "A" } }], [])))
             .IsTrue();
         await Assert.That(layer.Scene.Count).IsEqualTo(1);
         await Assert.That(rig.Session.Layers.Ais.FocusVessel("vessels.a")).IsTrue();

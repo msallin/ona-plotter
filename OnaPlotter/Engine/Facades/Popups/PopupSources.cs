@@ -127,8 +127,9 @@ public sealed class OwnBoatPopups(OwnShipLayer ownShip, AisLayer ais) : IPopupSo
 
 /// <summary>An AIS target's popup, from a tap on its marker, its crosses or
 /// its closest-approach segment, and from
-/// <see cref="AisLayer.FocusVessel"/>; live while it shows (the
-/// vessel's every push), closed when the vessel leaves.</summary>
+/// <see cref="AisLayer.FocusVessel"/>; live while it shows (each push that
+/// changes the vessel's state or identity; the popup ages its own text),
+/// closed when the vessel leaves.</summary>
 public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
 {
     private readonly AisLayer _ais;

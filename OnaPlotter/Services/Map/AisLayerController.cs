@@ -48,8 +48,8 @@ public sealed class AisLayerController
     /// accepted push. Diffed against each new build.</summary>
     private Dictionary<string, SentVessel> _sent = new(StringComparer.Ordinal);
 
-    /// <param name="Payload">Last sent dynamic state (Static and trail
-    /// fields cleared so record equality compares only the rest).</param>
+    /// <param name="Payload">Last sent dynamic state, the very record the
+    /// renderer holds.</param>
     /// <param name="Static">Last sent identity fields.</param>
     /// <param name="StaticKey">Inputs <paramref name="Static"/> was built
     /// from; lets an unchanged vessel skip rebuilding its strings.</param>
@@ -70,7 +70,7 @@ public sealed class AisLayerController
 
     /// <summary>The vessels of the push being built; kept so its backing
     /// array is grown once.</summary>
-    private readonly List<AisVesselPayload> _changed = [];
+    private readonly List<AisVesselUpdate> _changed = [];
 
     private int _seq;
     /// <summary>True until the renderer has accepted a full snapshot, and
@@ -129,7 +129,7 @@ public sealed class AisLayerController
     public LatestTargetsView LatestTargets => new(_latest, _latestBuiltAtUtc);
 
     /// <summary>One target of <see cref="LatestTargets"/>: its dynamic
-    /// state (trail fields unset) and its identity fields.</summary>
+    /// state and its identity fields.</summary>
     public readonly record struct LatestTarget(AisVesselPayload Payload, AisVesselStatic Static);
 
     /// <summary>Allocation-free view over the latest build; see
@@ -238,7 +238,7 @@ public sealed class AisLayerController
                 _sent.TryGetValue(v.Context, out var prev);
                 var (vessel, send) = Diff(v, vLat, vLon, in threat, in tick, prev, full);
                 next[v.Context] = vessel;
-                if (send is not null) _changed.Add(send);
+                if (send is { } update) _changed.Add(update);
             }
             catch (Exception ex)
             {
@@ -273,6 +273,8 @@ public sealed class AisLayerController
             BaseSeq: full ? AisUpdatePayload.FullSnapshot : _seq,
             Vessels: _changed.ToArray(),
             Removed: removed);
+        // The trail arrays live no longer than the push.
+        _changed.Clear();
         bool accepted = _map.Layers.Ais.UpdateAisTargets(update);
         if (accepted)
         {
@@ -284,11 +286,15 @@ public sealed class AisLayerController
 
     /// <summary>One vessel of the build: what the renderer holds for it once it
     /// accepted (<paramref name="prev"/> itself when nothing but the trail
-    /// changed), and what to send for that, null for nothing.</summary>
-    private (SentVessel Vessel, AisVesselPayload? Send) Diff(AisVessel v, double lat, double lon,
+    /// changed), and what to send for that, null for nothing. A dynamic state
+    /// equal to the one the renderer holds stays that record, so its readers
+    /// can tell by reference.</summary>
+    private (SentVessel Vessel, AisVesselUpdate? Send) Diff(AisVessel v, double lat, double lon,
         in TargetThreat threat, in AisPayloadBuilder.Tick tick, SentVessel? prev, bool full)
     {
         var payload = AisPayloadBuilder.Build(v, lat, lon, in threat, in tick);
+        bool payloadChanged = prev is null || payload != prev.Payload;
+        if (!payloadChanged) payload = prev!.Payload;
         var key = AisPayloadBuilder.KeyOf(v, tick.Units.Length);
         var identity = prev is not null && prev.StaticKey == key ? prev.Static : AisPayloadBuilder.BuildStatic(v, key);
 
@@ -299,18 +305,19 @@ public sealed class AisLayerController
         {
             var trail = _trailBuffer.GetCoords(v.Context);
             _trailBuffer.MarkSynced(v.Context);
-            return (new SentVessel(payload, identity, key), payload with { Static = identity, Trail = trail });
+            return (new SentVessel(payload, identity, key),
+                new AisVesselUpdate { Payload = payload, Static = identity, Trail = trail });
         }
 
         var delta = _trailBuffer.ConsumeDelta(v.Context);
-        bool payloadChanged = payload != prev.Payload;
         bool identityChanged = identity != prev.Static;
         var vessel = payloadChanged || !ReferenceEquals(identity, prev.Static)
             ? new SentVessel(payload, identity, key)
             : prev;
         if (!payloadChanged && !identityChanged && delta.IsEmpty) return (vessel, null);
-        return (vessel, payload with
+        return (vessel, new AisVesselUpdate
         {
+            Payload = payload,
             Static = identityChanged ? identity : null,
             TrailAppend = delta.Append,
             TrailTrim = delta.Trim,

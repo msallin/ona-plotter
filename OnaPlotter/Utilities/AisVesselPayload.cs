@@ -10,7 +10,7 @@ namespace OnaPlotter.Utilities;
 /// renderer refuses a delta whose base it doesn't hold (map re-init,
 /// deferred update) and <c>AisLayerController</c> answers with a
 /// full snapshot. A vessel the renderer does not hold yet comes with its
-/// <see cref="AisVesselPayload.Static"/>, and a context is listed once.
+/// <see cref="AisVesselUpdate.Static"/>, and a context is listed once.
 /// </summary>
 /// <param name="Seq">Sequence number of this push.</param>
 /// <param name="BaseSeq">Sequence the delta applies on top of; -1 for a
@@ -20,7 +20,7 @@ namespace OnaPlotter.Utilities;
 public sealed record AisUpdatePayload(
     int Seq,
     int BaseSeq,
-    AisVesselPayload[] Vessels,
+    AisVesselUpdate[] Vessels,
     string[] Removed)
 {
     /// <summary><see cref="BaseSeq"/> value marking a full snapshot.</summary>
@@ -109,12 +109,41 @@ public sealed record AisVesselStatic
 }
 
 /// <summary>
+/// One vessel of an <see cref="AisUpdatePayload"/>: its dynamic state, whole,
+/// and what changed of its identity and trail. The renderer applies the
+/// latter and keeps only the results, so the trail arrays live for one push.
+/// Trail points are finite.
+/// </summary>
+public readonly record struct AisVesselUpdate
+{
+    /// <summary>The vessel's dynamic state.</summary>
+    public required AisVesselPayload Payload { get; init; }
+
+    /// <summary>Identity fields when they changed (or on a full
+    /// snapshot); null means "keep what you have".</summary>
+    public AisVesselStatic? Static { get; init; }
+
+    /// <summary>Whole trail as flat <c>[lat0, lon0, ...]</c>, replacing
+    /// the renderer's copy. Set on a full snapshot and for a vessel new to
+    /// the renderer.</summary>
+    public double[]? Trail { get; init; }
+
+    /// <summary>Points to append to the renderer's trail after
+    /// <see cref="TrailTrim"/>.</summary>
+    public double[]? TrailAppend { get; init; }
+
+    /// <summary>Points to drop from the head of the renderer's trail
+    /// (clamped to what it holds).</summary>
+    public int TrailTrim { get; init; }
+}
+
+/// <summary>
 /// Rendered state of one vessel. Every presentation decision (tone,
 /// opacity, label visibility, CPA overlay, popup numbers) is resolved
 /// here, so the chart only applies values. The record is the
 /// complete dynamic state: a null field means "absent" (e.g. no COG
-/// vector), not "unchanged". <see cref="Static"/> and the trail fields
-/// are the exceptions, see their docs.
+/// vector), not "unchanged". What travels as a change, identity and
+/// trail, is on <see cref="AisVesselUpdate"/>.
 /// <para>Every number is finite and every point has both coordinates or
 /// neither: <c>AisLayerController</c> leaves out a target whose Signal K
 /// position, COG or SOG is not a finite number, and a derived point that
@@ -123,10 +152,6 @@ public sealed record AisVesselStatic
 public sealed record AisVesselPayload
 {
     public string Context { get; init; } = "";
-
-    /// <summary>Identity fields when they changed (or on a full
-    /// snapshot); null means "keep what you have".</summary>
-    public AisVesselStatic? Static { get; init; }
 
     public double Lat { get; init; }
     public double Lon { get; init; }
@@ -213,16 +238,4 @@ public sealed record AisVesselPayload
     /// <summary>Most recent AIS evidence, UTC in whole seconds, so a report
     /// within the same second is no change; null for none.</summary>
     public DateTime? LastAisSeen { get; init; }
-
-    /// <summary>Whole trail as flat <c>[lat0, lon0, ...]</c>, replacing
-    /// the renderer's copy. Set on a full snapshot.</summary>
-    public double[]? Trail { get; init; }
-
-    /// <summary>Points to append to the renderer's trail after
-    /// <see cref="TrailTrim"/>.</summary>
-    public double[]? TrailAppend { get; init; }
-
-    /// <summary>Points to drop from the head of the renderer's trail
-    /// (clamped to what it holds).</summary>
-    public int TrailTrim { get; init; }
 }

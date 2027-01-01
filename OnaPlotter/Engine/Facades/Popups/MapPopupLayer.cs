@@ -23,8 +23,9 @@ namespace OnaPlotter.Engine.Facades;
 /// popup or one during an edit closes it.</item>
 /// <item><b>Content</b> goes to the page's host (<see cref="IMapPopupHost"/>)
 /// after the frame or event, never inside it: on open, and again whenever
-/// the feature says it changed (an AIS target's every push), the same box
-/// kept. A feature that leaves the chart closes its box.</item>
+/// the feature says it changed (an AIS target when its state or identity
+/// does; its popup ages its own text), the same box kept. A feature that
+/// leaves the chart closes its box.</item>
 /// <item><b>A failure</b> of a feature, a source or the page's frame closes
 /// the box it was for and is logged once until one shows again; it never
 /// reaches the frame or the input, where it would take the chart

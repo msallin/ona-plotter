@@ -80,7 +80,7 @@ public class MapSessionFuzzTests
     /// <summary>The data the page holds: what a new session is given.</summary>
     private sealed class World
     {
-        public readonly Dictionary<string, (AisVesselPayload Vessel, List<double> Trail)> Vessels = [];
+        public readonly Dictionary<string, (AisVesselUpdate Vessel, List<double> Trail)> Vessels = [];
         public readonly Dictionary<string, AtonPayload> Atons = [];
         public readonly Dictionary<string, MarinePoiPayload> Pois = [];
         public readonly Dictionary<string, Feature> Waypoints = [];
@@ -240,10 +240,10 @@ public class MapSessionFuzzTests
             }
         }
 
-        private AisVesselPayload RandomVessel(string context, AisVesselStatic identity)
+        private AisVesselUpdate RandomVessel(string context, AisVesselStatic identity)
         {
             var (lat, lon) = At();
-            var v = AisPayloads.Vessel(context, lat, lon, identity) with
+            var v = AisPayloads.Vessel(context, lat, lon, identity).WithPayload(p => p with
             {
                 RotationRad = _rng.NextDouble() * 6,
                 MarkerTone = (AisTone)_rng.Next(4),
@@ -251,8 +251,8 @@ public class MapSessionFuzzTests
                 Label = (AisLabel)_rng.Next(3),
                 Opacity = _rng.Next(3) == 0 ? 0.55 : 1,
                 Sog = new(_rng.Next(20), Unit.Knots, 1),
-            };
-            if (_rng.Next(2) == 0) v = v with { VectorEndLat = lat + 0.003, VectorEndLon = lon };
+            });
+            if (_rng.Next(2) == 0) v = v.WithPayload(p => p with { VectorEndLat = lat + 0.003, VectorEndLon = lon });
             if (_rng.Next(4) == 0)
             {
                 var (cpaLat, cpaLon) = At();
@@ -266,7 +266,7 @@ public class MapSessionFuzzTests
             _rng.Next(6) == 0 ? BeaconKind.Sart : BeaconKind.None, _rng.Next(6) == 0,
             _rng.Next(2) == 0 ? AisPayloads.ShipBlue : new Rgba(0xff, 0x88, 0x00, 255));
 
-        private static AisVesselPayload Whole((AisVesselPayload Vessel, List<double> Trail) v) =>
+        private static AisVesselUpdate Whole((AisVesselUpdate Vessel, List<double> Trail) v) =>
             v.Vessel with { Trail = [.. v.Trail], TrailAppend = null, TrailTrim = 0 };
 
         private void AisPush()
@@ -293,7 +293,7 @@ public class MapSessionFuzzTests
                 PushAis(Session);
                 return;
             }
-            var changed = new List<AisVesselPayload>();
+            var changed = new List<AisVesselUpdate>();
             var removed = new List<string>();
             foreach (string context in _world.Vessels.Keys.ToArray())
             {
@@ -323,7 +323,7 @@ public class MapSessionFuzzTests
                 _world.Vessels[added] = v;
                 changed.Add(Whole(v));
             }
-            Did(S($"ais delta {string.Join(' ', changed.Select(c => c.Context))} removed {string.Join(' ', removed)}"), "ais delta");
+            Did(S($"ais delta {string.Join(' ', changed.Select(c => c.Payload.Context))} removed {string.Join(' ', removed)}"), "ais delta");
             if (!Session.Layers.Ais.UpdateAisTargets(AisPayloads.Delta(_aisSeq + 1, _aisSeq, [.. changed], [.. removed])))
                 Fail("the AIS layer refused a good delta: " + string.Join("; ", _rig.Log.Entries.TakeLast(2)));
             _aisSeq++;
@@ -748,7 +748,7 @@ public class MapSessionFuzzTests
             // A kind first: every one gets its share of the taps.
             var kinds = new List<List<(string What, double Lat, double Lon)>>();
             void Add(IEnumerable<(string, double, double)> features) => kinds.Add([.. features]);
-            Add(_world.Vessels.Values.Select(v => (v.Vessel.Context, v.Vessel.Lat, v.Vessel.Lon)));
+            Add(_world.Vessels.Values.Select(v => (v.Vessel.Payload.Context, v.Vessel.Payload.Lat, v.Vessel.Payload.Lon)));
             Add(_world.Atons.Values.Select(a => (a.Context, a.Lat, a.Lon)));
             Add(_world.Pois.Values.Select(p => (p.Id, p.Lat, p.Lon)));
             foreach (var kind in (Dictionary<string, Feature>[])[_world.Waypoints, _world.Mobs, _world.Notes, _world.Regions, _world.Routes])
@@ -894,7 +894,7 @@ public class MapSessionFuzzTests
             if (_rig.Page.Hidden.Contains(_rig.Popups.PopupId)) Fail("the page was told to hide the popup that is open");
             bool ok = content switch
             {
-                AisPopup p => _world.Vessels.TryGetValue(p.Vessel.Context, out var v) && v.Vessel.Lat == p.Vessel.Lat && v.Vessel.Static!.Name == p.Static.Name,
+                AisPopup p => _world.Vessels.TryGetValue(p.Vessel.Context, out var v) && v.Vessel.Payload.Lat == p.Vessel.Lat && v.Vessel.Static!.Name == p.Static.Name,
                 AtonPopup p => _world.Atons.TryGetValue(p.Aton.Context, out var a) && a == p.Aton,
                 MarinePoiPopup p => _world.Pois.TryGetValue(p.Poi.Id, out var poi) && poi.Lat == p.Poi.Lat,
                 MobPopup p => _world.Mobs.TryGetValue(p.Id, out var m) && m.Lat == p.Lat,

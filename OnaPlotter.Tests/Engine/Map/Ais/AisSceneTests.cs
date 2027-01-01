@@ -15,7 +15,7 @@ namespace OnaPlotter.Tests.Engine.Map.Ais;
 /// </summary>
 public class AisSceneTests
 {
-    private static AisScene Holding(int seq, params AisVesselPayload[] vessels)
+    private static AisScene Holding(int seq, params AisVesselUpdate[] vessels)
     {
         var scene = NewScene();
         Accept(scene, Full(seq, vessels));
@@ -274,7 +274,7 @@ public class AisSceneTests
         var scene = Holding(1, vessels);
         await Assert.That(scene.Count).IsEqualTo(300);
         await Assert.That(scene.SlotCount).IsEqualTo(300);
-        await Assert.That(PositionOf(scene, vessels[299].Context)).IsEqualTo(Projection.ToWorld(50 + 299 * 0.01, 11));
+        await Assert.That(PositionOf(scene, vessels[299].Payload.Context)).IsEqualTo(Projection.ToWorld(50 + 299 * 0.01, 11));
     }
 
     // --- field mapping ---------------------------------------------------
@@ -283,7 +283,7 @@ public class AisSceneTests
     public async Task Fields_MapToWorldUnitsAndPlainValues()
     {
         var v = Threat(Vessel(A, lat: 54.3, lon: 10.2, identity: Identity()), AisCpaOverlay.Alarm,
-            cpaLat: 54.31, cpaLon: 10.21, ownLat: 54.32, ownLon: 10.19) with
+            cpaLat: 54.31, cpaLon: 10.21, ownLat: 54.32, ownLon: 10.19).WithPayload(p => p with
         {
             RotationRad = 2.5,
             VectorTone = AisTone.Buddy,
@@ -291,11 +291,11 @@ public class AisSceneTests
             Label = AisLabel.Hidden,
             VectorEndLat = 54.4,
             VectorEndLon = 10.3,
-        };
+        });
         var scene = Holding(1, v);
         int s = SlotOf(scene, A);
         await Assert.That(scene.Context(s)).IsEqualTo(A);
-        await Assert.That(scene.Payload(s)).IsSameReferenceAs(v);
+        await Assert.That(scene.Payload(s)).IsSameReferenceAs(v.Payload);
         await Assert.That(scene[s].Position).IsEqualTo(Projection.ToWorld(54.3, 10.2));
         await Assert.That(scene[s].Rotation).IsEqualTo(2.5);
         await Assert.That(scene[s].Opacity).IsEqualTo(0.55f);
@@ -310,12 +310,12 @@ public class AisSceneTests
     {
         // No rotation (SART beacon) -> NaN; no vector; no own CPA point;
         // CPA points mean nothing without an overlay.
-        var v = Vessel(A, identity: Identity()) with
+        var v = Vessel(A, identity: Identity()).WithPayload(p => p with
         {
             RotationRad = null,
             CpaPointLat = 54.1,
             CpaPointLon = 11.1,
-        };
+        });
         var scene = Holding(1, v, Threat(Vessel(B, identity: Identity()), AisCpaOverlay.Warn, ownLat: null, ownLon: null));
         int a = SlotOf(scene, A);
         await Assert.That(double.IsNaN(scene[a].Rotation)).IsTrue();
@@ -332,7 +332,7 @@ public class AisSceneTests
     public async Task AnOverlayWithoutTheTargetsCpaPoint_IsNotDrawn()
     {
         // There is nowhere to draw it, the own side alone says nothing.
-        var scene = Holding(1, Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm) with { CpaPointLat = null, CpaPointLon = null });
+        var scene = Holding(1, Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm).WithPayload(p => p with { CpaPointLat = null, CpaPointLon = null }));
         var drawn = scene[SlotOf(scene, A)];
         await Assert.That(drawn.CpaOverlay).IsEqualTo(AisCpaOverlay.None);
         await Assert.That(drawn.CpaPoint).IsNull();
@@ -354,7 +354,7 @@ public class AisSceneTests
     {
         // The chip then shows the title alone.
         var threat = Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm);
-        var scene = Holding(1, cpaMissing ? threat with { Cpa = null } : threat with { TcpaMin = null });
+        var scene = Holding(1, cpaMissing ? threat.WithPayload(p => p with { Cpa = null }) : threat.WithPayload(p => p with { TcpaMin = null }));
         await Assert.That(scene[SlotOf(scene, A)].CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
     }
 
@@ -495,22 +495,22 @@ public class AisSceneTests
     {
         var v = Vessel(A, identity: Identity());
         var scene = Holding(1, v);
-        Accept(scene, Delta(2, 1, [v with { Lat = 50 }]));
+        Accept(scene, Delta(2, 1, [v.WithPayload(p => p with { Lat = 50 })]));
         await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position);
-        Accept(scene, Delta(3, 2, [v with { Lat = 50, RotationRad = null }]));
+        Accept(scene, Delta(3, 2, [v.WithPayload(p => p with { Lat = 50, RotationRad = null })]));
         await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position);
-        Accept(scene, Delta(4, 3, [v with { Lat = 50, RotationRad = null, VectorEndLat = 1, VectorEndLon = 1 }]));
+        Accept(scene, Delta(4, 3, [v.WithPayload(p => p with { Lat = 50, RotationRad = null, VectorEndLat = 1, VectorEndLon = 1 })]));
         await Assert.That(Take(scene).Changed[0].What).IsEqualTo(AisSceneChange.Position);
     }
 
-    public static IEnumerable<Func<(AisVesselPayload Next, AisSceneChange Expected)>> SingleFieldChanges()
+    public static IEnumerable<Func<(AisVesselUpdate Next, AisSceneChange Expected)>> SingleFieldChanges()
     {
         var v = Vessel(A, identity: Identity());
-        yield return () => (v with { MarkerTone = AisTone.Danger }, AisSceneChange.Appearance);
-        yield return () => (v with { VectorTone = AisTone.Radar }, AisSceneChange.Appearance);
-        yield return () => (v with { Pulse = true }, AisSceneChange.Appearance);
-        yield return () => (v with { Opacity = 0.4 }, AisSceneChange.Appearance);
-        yield return () => (v with { Label = AisLabel.Hidden }, AisSceneChange.None);
+        yield return () => (v.WithPayload(p => p with { MarkerTone = AisTone.Danger }), AisSceneChange.Appearance);
+        yield return () => (v.WithPayload(p => p with { VectorTone = AisTone.Radar }), AisSceneChange.Appearance);
+        yield return () => (v.WithPayload(p => p with { Pulse = true }), AisSceneChange.Appearance);
+        yield return () => (v.WithPayload(p => p with { Opacity = 0.4 }), AisSceneChange.Appearance);
+        yield return () => (v.WithPayload(p => p with { Label = AisLabel.Hidden }), AisSceneChange.None);
         yield return () => (v with { Static = Identity() with { ShipColor = new Rgba(255, 0, 0, 255) } }, AisSceneChange.Appearance);
         yield return () => (v with { Static = Identity(beacon: BeaconKind.Mob) }, AisSceneChange.Appearance);
         // The marker follows the beacon kind the controller gives, not the MMSI.
@@ -521,17 +521,17 @@ public class AisSceneTests
         yield return () => (v with { Static = Identity(title: "Freya (V7A)") }, AisSceneChange.Cpa);
         yield return () => (v with { Static = Identity() with { Subtitle = "MMSI 211000001" } }, AisSceneChange.None);
         yield return () => (Threat(v, AisCpaOverlay.Warn), AisSceneChange.Cpa);
-        yield return () => (v with { CpaThreat = Cpa.Threat.Alarm }, AisSceneChange.Cpa);
+        yield return () => (v.WithPayload(p => p with { CpaThreat = Cpa.Threat.Alarm }), AisSceneChange.Cpa);
         // Figures without an overlay show nowhere.
-        yield return () => (v with { Cpa = new(0.5, Unit.NauticalMiles, 2) }, AisSceneChange.None);
-        yield return () => (v with { TcpaMin = 4 }, AisSceneChange.None);
-        yield return () => (v with { Sog = new(6.1, Unit.Knots, 1), Range = new(1.2, Unit.NauticalMiles, 2) }, AisSceneChange.None);
+        yield return () => (v.WithPayload(p => p with { Cpa = new(0.5, Unit.NauticalMiles, 2) }), AisSceneChange.None);
+        yield return () => (v.WithPayload(p => p with { TcpaMin = 4 }), AisSceneChange.None);
+        yield return () => (v.WithPayload(p => p with { Sog = new(6.1, Unit.Knots, 1), Range = new(1.2, Unit.NauticalMiles, 2) }), AisSceneChange.None);
         yield return () => (v with { TrailAppend = [54, 11] }, AisSceneChange.Trail);
     }
 
     [Test]
     [MethodDataSource(nameof(SingleFieldChanges))]
-    public async Task Changes_FlagExactlyTheFieldsThatChanged(AisVesselPayload next, AisSceneChange expected)
+    public async Task Changes_FlagExactlyTheFieldsThatChanged(AisVesselUpdate next, AisSceneChange expected)
     {
         var scene = Holding(1, Vessel(A, identity: Identity()));
         long version = scene.Version;
@@ -587,7 +587,7 @@ public class AisSceneTests
     public async Task Changes_TrailStartSurvivesAWindowThatGrowsTheScene()
     {
         var scene = Holding(1, Vessel(A, identity: Identity(), trail: Wire((1, 1), (2, 2), (3, 3))));
-        AisVesselPayload[] arrivals = [Vessel(A, append: Wire((4, 4))),
+        AisVesselUpdate[] arrivals = [Vessel(A, append: Wire((4, 4))),
             .. Enumerable.Range(1, 40).Select(i => Vessel($"vessels.{i}", identity: Identity()))];
         Accept(scene, Delta(2, 1, arrivals));
 
@@ -673,21 +673,21 @@ public class AisSceneTests
     /// fading (an opacity below 1), one in ten in a CPA band with both CPA
     /// points and steady figures, so the overlay, the chip text cache and
     /// the opacity parse all run.</summary>
-    private static AisVesselPayload Harbour(int i, int step, AisVesselStatic? identity = null)
+    private static AisVesselUpdate Harbour(int i, int step, AisVesselStatic? identity = null)
     {
         double lat = 50 + i * 0.01 + step * 1e-5, lon = 11 + step * 1e-5;
-        var v = Vessel($"vessels.urn:mrn:imo:mmsi:{211000000 + i}", lat: lat, lon: lon, identity: identity) with
+        var v = Vessel($"vessels.urn:mrn:imo:mmsi:{211000000 + i}", lat: lat, lon: lon, identity: identity).WithPayload(p => p with
         {
             Opacity = i % 3 == 0 ? 1 : 0.55,
             VectorEndLat = lat + 0.01,
             VectorEndLon = lon,
-        };
+        });
         if (i % 10 != 0) return v;
         return Threat(v, i % 20 == 0 ? AisCpaOverlay.Alarm : AisCpaOverlay.Warn,
             cpaLat: lat + 0.01 + step * 1e-5, cpaLon: lon + 0.01, ownLat: 49.9 + step * 1e-5, ownLon: 11);
     }
 
-    private static AisVesselPayload[][] PositionDeltas(int vessels, int steps) =>
+    private static AisVesselUpdate[][] PositionDeltas(int vessels, int steps) =>
         [.. Enumerable.Range(1, steps).Select(step => Enumerable.Range(0, vessels).Select(i => Harbour(i, step)).ToArray())];
 
     [Test]

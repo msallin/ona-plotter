@@ -39,26 +39,33 @@ internal static class AisPayloads
     /// <summary>A vessel at (<paramref name="lat"/>, <paramref name="lon"/>);
     /// pass <paramref name="identity"/> for a first appearance or a full
     /// snapshot.</summary>
-    public static AisVesselPayload Vessel(string context, double lat = 54.0, double lon = 11.0,
+    public static AisVesselUpdate Vessel(string context, double lat = 54.0, double lon = 11.0,
         AisVesselStatic? identity = null, double[]? trail = null, double[]? append = null, int trim = 0) => new()
     {
-        Context = context,
+        Payload = new()
+        {
+            Context = context,
+            Lat = lat,
+            Lon = lon,
+            RotationRad = 1.0,
+            MarkerTone = AisTone.Ship,
+            VectorTone = AisTone.Ship,
+            Label = AisLabel.Declutter,
+        },
         Static = identity,
-        Lat = lat,
-        Lon = lon,
-        RotationRad = 1.0,
-        MarkerTone = AisTone.Ship,
-        VectorTone = AisTone.Ship,
-        Label = AisLabel.Declutter,
         Trail = trail,
         TrailAppend = append,
         TrailTrim = trim,
     };
 
+    /// <summary><paramref name="v"/> with its dynamic state changed.</summary>
+    public static AisVesselUpdate WithPayload(this AisVesselUpdate v, Func<AisVesselPayload, AisVesselPayload> change) =>
+        v with { Payload = change(v.Payload) };
+
     /// <summary>A vessel in a CPA band with both CPA points.</summary>
-    public static AisVesselPayload Threat(AisVesselPayload v, AisCpaOverlay overlay,
+    public static AisVesselUpdate Threat(AisVesselUpdate v, AisCpaOverlay overlay,
         double cpaLat = 54.01, double cpaLon = 11.01, double? ownLat = 54.02, double? ownLon = 11.0,
-        double cpaNm = 0.12, double tcpaMin = 9) => v with
+        double cpaNm = 0.12, double tcpaMin = 9) => v.WithPayload(p => p with
     {
         CpaOverlay = overlay,
         CpaThreat = overlay == AisCpaOverlay.Alarm ? Cpa.Threat.Alarm : Cpa.Threat.Warn,
@@ -68,14 +75,14 @@ internal static class AisPayloads
         CpaPointLon = cpaLon,
         OwnCpaPointLat = ownLat,
         OwnCpaPointLon = ownLon,
-        MarkerTone = overlay == AisCpaOverlay.Alarm ? AisTone.Danger : v.MarkerTone,
+        MarkerTone = overlay == AisCpaOverlay.Alarm ? AisTone.Danger : p.MarkerTone,
         Pulse = overlay == AisCpaOverlay.Alarm,
-    };
+    });
 
-    public static AisUpdatePayload Full(int seq, params AisVesselPayload[] vessels) =>
+    public static AisUpdatePayload Full(int seq, params AisVesselUpdate[] vessels) =>
         new(seq, AisUpdatePayload.FullSnapshot, vessels, []);
 
-    public static AisUpdatePayload Delta(int seq, int baseSeq, AisVesselPayload[] vessels, params string[] removed) =>
+    public static AisUpdatePayload Delta(int seq, int baseSeq, AisVesselUpdate[] vessels, params string[] removed) =>
         new(seq, baseSeq, vessels, removed);
 
     /// <summary>Flat wire trail for the given (lat, lon) pairs.</summary>

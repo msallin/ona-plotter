@@ -16,7 +16,7 @@ public class AisLabelCandidatesTests
 {
     private static readonly AisLabelView Open = new(HarborMode: false, LabelsVisible: true, Zoom: 14);
 
-    private static (AisScene Scene, AisLabelCandidates Labels) Build(params AisVesselPayload[] vessels)
+    private static (AisScene Scene, AisLabelCandidates Labels) Build(params AisVesselUpdate[] vessels)
     {
         var scene = NewScene();
         if (!scene.Apply(Full(1, vessels))) throw new InvalidOperationException();
@@ -65,7 +65,7 @@ public class AisLabelCandidatesTests
     {
         // The icon (chevron 28, radar triangle 26, beacon bullseye 44), or
         // the CPA-alarm pulse ring at its widest (14 px x 3.2) when larger.
-        var (_, labels) = Build(Vessel(A, identity: Identity(beacon: Kind(sart), radar: radar)) with { Pulse = pulse });
+        var (_, labels) = Build(Vessel(A, identity: Identity(beacon: Kind(sart), radar: radar)).WithPayload(p => p with { Pulse = pulse }));
         var name = Of(Candidates(labels, Open), AisLabelKind.Name).Single();
         await Assert.That(name.SymbolSizePx).IsEqualTo(expected);
     }
@@ -83,21 +83,21 @@ public class AisLabelCandidatesTests
         await Assert.That(Candidates(labels, Open)[0].OffsetXPx).IsEqualTo(expected);
     }
 
-    public static IEnumerable<Func<(AisVesselPayload Vessel, AisLabelView View)>> HiddenNames()
+    public static IEnumerable<Func<(AisVesselUpdate Vessel, AisLabelView View)>> HiddenNames()
     {
         var v = Vessel(A, identity: Identity());
         yield return () => (v, Open with { HarborMode = true });
         yield return () => (v, Open with { LabelsVisible = false });
         yield return () => (v, Open with { Zoom = 11.99 });
         yield return () => (v, Open with { Zoom = double.MinValue });
-        yield return () => (v with { Label = AisLabel.Hidden }, Open);
+        yield return () => (v.WithPayload(p => p with { Label = AisLabel.Hidden }), Open);
         yield return () => (v with { Static = Identity() with { DisplayName = null } }, Open);
         yield return () => (v with { Static = Identity() with { DisplayName = "" } }, Open);
     }
 
     [Test]
     [MethodDataSource(nameof(HiddenNames))]
-    public async Task Name_IsHiddenByEachGate(AisVesselPayload vessel, AisLabelView view)
+    public async Task Name_IsHiddenByEachGate(AisVesselUpdate vessel, AisLabelView view)
     {
         var (_, labels) = Build(vessel);
         await Assert.That(Candidates(labels, view)).IsEmpty();
@@ -145,7 +145,7 @@ public class AisLabelCandidatesTests
     {
         // For a beacon the sender's flag only says whether it has a name;
         // the name is always shown.
-        var (_, labels) = Build(Vessel(A, identity: Identity("SART 1", beacon: BeaconKind.Sart)) with { Label = AisLabel.Hidden });
+        var (_, labels) = Build(Vessel(A, identity: Identity("SART 1", beacon: BeaconKind.Sart)).WithPayload(p => p with { Label = AisLabel.Hidden }));
         var name = Of(Candidates(labels, Closed(ChartGate.All)), AisLabelKind.Name).Single();
         await Assert.That(name.Text).IsEqualTo("SART 1");
         await Assert.That(name.Priority).IsEqualTo(LabelPriority.Distress);
@@ -160,7 +160,7 @@ public class AisLabelCandidatesTests
     {
         // Defence in depth: a beacon with no name still says what it is.
         var identity = Identity(beacon: Kind(category)) with { DisplayName = displayName };
-        var (_, labels) = Build(Vessel(A, identity: identity) with { Label = AisLabel.Hidden });
+        var (_, labels) = Build(Vessel(A, identity: identity).WithPayload(p => p with { Label = AisLabel.Hidden }));
         var name = Of(Candidates(labels, Closed(ChartGate.All)), AisLabelKind.Name).Single();
         await Assert.That(name.Text).IsEqualTo(expected);
         await Assert.That(name.Priority).IsEqualTo(LabelPriority.Distress);
@@ -202,21 +202,21 @@ public class AisLabelCandidatesTests
     }
 
     /// <summary>The three ways an alarm-band target has no chip.</summary>
-    public static IEnumerable<Func<AisVesselPayload>> AlarmsWithoutAChip()
+    public static IEnumerable<Func<AisVesselUpdate>> AlarmsWithoutAChip()
     {
         var v = Vessel(A, identity: Identity("Freya"));
         // A plugin alarm while the own fix is lost: no CPA point, no overlay.
-        yield return () => v with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true };
+        yield return () => v.WithPayload(p => p with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true });
         // An overlay without the own CPA point: the target side only.
         yield return () => Threat(v, AisCpaOverlay.Alarm, ownLat: null, ownLon: null);
         // The band held by hysteresis past TCPA: not closing, so no overlay
         // and no figures.
-        yield return () => v with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true, TcpaMin = null, Cpa = null };
+        yield return () => v.WithPayload(p => p with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true, TcpaMin = null, Cpa = null });
     }
 
     [Test]
     [MethodDataSource(nameof(AlarmsWithoutAChip))]
-    public async Task Name_InTheCpaAlarmBand_WithoutAChip_PassesEveryGate(AisVesselPayload alarmed)
+    public async Task Name_InTheCpaAlarmBand_WithoutAChip_PassesEveryGate(AisVesselUpdate alarmed)
     {
         // Its name is the only text that says which target is alarmed.
         var (_, labels) = Build(alarmed, Vessel(B, identity: Identity("Bodil")));
@@ -233,10 +233,10 @@ public class AisLabelCandidatesTests
     {
         // The sender hides the name of a long-silent target; the alarmed
         // marker is still reserved.
-        var (scene, labels) = Build(Vessel(A, identity: Identity()) with
+        var (scene, labels) = Build(Vessel(A, identity: Identity()).WithPayload(p => p with
         {
             CpaThreat = Cpa.Threat.Alarm, Pulse = true, Label = AisLabel.Hidden,
-        });
+        }));
         var all = Candidates(labels, Open);
         var symbol = all.Single();
         await Assert.That((AisLabelKind)(symbol.Key & 3)).IsEqualTo(AisLabelKind.Symbol);
@@ -288,7 +288,7 @@ public class AisLabelCandidatesTests
         // so no overlay and no chip, and the name is the only label the
         // alarmed target has. It must not be the one the placer drops, and
         // with every gate closed only the alarm's name stays.
-        var (_, labels) = Build(Vessel(A, identity: Identity()) with { CpaThreat = band });
+        var (_, labels) = Build(Vessel(A, identity: Identity()).WithPayload(p => p with { CpaThreat = band }));
         var all = Candidates(labels, Open);
         await Assert.That(all.Length).IsEqualTo(1);
         await Assert.That(all[0].Priority).IsEqualTo(expected);
@@ -362,22 +362,22 @@ public class AisLabelCandidatesTests
         var v = Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm, cpaNm: 0.25, tcpaMin: 12);
         var (scene, labels) = Build(v);
         string first = Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text;
-        scene.Apply(Delta(2, 1, [v with { Lat = 54.001 }]));
+        scene.Apply(Delta(2, 1, [v.WithPayload(p => p with { Lat = 54.001 })]));
         string moved = Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text;
         await Assert.That(moved).IsSameReferenceAs(first);
-        scene.Apply(Delta(3, 2, [v with { TcpaMin = 11 }]));
+        scene.Apply(Delta(3, 2, [v.WithPayload(p => p with { TcpaMin = 11 })]));
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya\n0.25nm  T -11′");
     }
 
     [Test]
     public async Task ChipText_WithoutFigures_IsTheTitle()
     {
-        var v = Threat(Vessel(A, identity: Identity(title: "Freya")), AisCpaOverlay.Alarm) with { Cpa = null };
+        var v = Threat(Vessel(A, identity: Identity(title: "Freya")), AisCpaOverlay.Alarm).WithPayload(p => p with { Cpa = null });
         var (scene, labels) = Build(v);
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya");
-        scene.Apply(Delta(2, 1, [v with { Cpa = new(0.3, Unit.NauticalMiles, 2), TcpaMin = double.PositiveInfinity }]));
+        scene.Apply(Delta(2, 1, [v.WithPayload(p => p with { Cpa = new(0.3, Unit.NauticalMiles, 2), TcpaMin = double.PositiveInfinity })]));
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya");
-        scene.Apply(Delta(3, 2, [v with { Cpa = new(0.3, Unit.NauticalMiles, 2) }]));
+        scene.Apply(Delta(3, 2, [v.WithPayload(p => p with { Cpa = new(0.3, Unit.NauticalMiles, 2) })]));
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya\n0.30nm  T -9′");
     }
 
@@ -445,7 +445,7 @@ public class AisLabelCandidatesTests
         await Assert.That(Of(Candidates(labels, Open with { Zoom = ZoomFor(scene, 60) }), AisLabelKind.CpaChip)[0].Align)
             .IsEqualTo(LabelAlign.Above);
         double zoom85 = ZoomFor(scene, 85);
-        scene.Apply(Delta(2, 1, [v with { CpaOverlay = AisCpaOverlay.None }]));
+        scene.Apply(Delta(2, 1, [v.WithPayload(p => p with { CpaOverlay = AisCpaOverlay.None })]));
         await Assert.That(Of(Candidates(labels, Open with { Zoom = zoom85 }), AisLabelKind.CpaChip)).IsEmpty();
         scene.Apply(Delta(3, 2, [v]));
         // 85 px with no previous placement: the midpoint split says "on the line".
@@ -474,9 +474,9 @@ public class AisLabelCandidatesTests
         string Text() => Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text;
         await Assert.That(Text()).IsEqualTo("Freya\n0.25nm  T -12′");
 
-        scene.Apply(Delta(2, 1, [v with { Cpa = new(0.2, Unit.NauticalMiles, 2) }]));
+        scene.Apply(Delta(2, 1, [v.WithPayload(p => p with { Cpa = new(0.2, Unit.NauticalMiles, 2) })]));
         await Assert.That(Text()).IsEqualTo("Freya\n0.20nm  T -12′");
-        scene.Apply(Delta(3, 2, [v with { Cpa = new(0.2, Unit.NauticalMiles, 2), Static = Identity(title: "Freya II") }]));
+        scene.Apply(Delta(3, 2, [v.WithPayload(p => p with { Cpa = new(0.2, Unit.NauticalMiles, 2) }) with { Static = Identity(title: "Freya II") }]));
         await Assert.That(Text()).IsEqualTo("Freya II\n0.20nm  T -12′");
     }
 
@@ -500,8 +500,8 @@ public class AisLabelCandidatesTests
     {
         // Beacon names, alarm chips, alarm names, alarm symbols, warning
         // chips, warning names, other names; the nearer target first.
-        static AisVesselPayload At(string context, double? range, AisVesselPayload v) =>
-            v with { Context = context, Range = Figure.Of(range, Unit.NauticalMiles, Unit.NauticalMiles, 2) };
+        static AisVesselUpdate At(string context, double? range, AisVesselUpdate v) =>
+            v.WithPayload(p => p with { Context = context, Range = Figure.Of(range, Unit.NauticalMiles, Unit.NauticalMiles, 2) });
         string Ctx(int i) => $"vessels.urn:mrn:imo:mmsi:{213000000 + i}";
         var plain = Vessel(A, identity: Identity("Plain"));
         var (_, labels) = Build(
@@ -509,7 +509,7 @@ public class AisLabelCandidatesTests
             At(Ctx(1), 1.0, plain with { Static = Identity("Near") }),
             At(Ctx(2), 3.0, Threat(plain with { Static = Identity("Warn") }, AisCpaOverlay.Warn)),
             At(Ctx(3), 4.0, Threat(plain with { Static = Identity("Alarm") }, AisCpaOverlay.Alarm)),
-            At(Ctx(4), 5.0, Threat(plain with { Static = Identity("Hidden") }, AisCpaOverlay.Alarm) with { Label = AisLabel.Hidden }),
+            At(Ctx(4), 5.0, Threat(plain with { Static = Identity("Hidden") }, AisCpaOverlay.Alarm).WithPayload(p => p with { Label = AisLabel.Hidden })),
             At(Ctx(5), 9.0, plain with { Static = Identity("SART far", beacon: BeaconKind.Sart) }),
             At(Ctx(6), 6.0, plain with { Static = Identity("SART near", beacon: BeaconKind.Sart) }),
             At(Ctx(7), double.NaN, plain with { Static = Identity("Unknown range") }));
@@ -589,11 +589,11 @@ public class AisLabelCandidatesTests
         await Assert.That(labels.LabelVersion).IsEqualTo(v0);
 
         // A payload that changes nothing a label shows.
-        scene.Apply(Delta(2, 1, [v with { Sog = new(7, Unit.Knots, 1) }]));
+        scene.Apply(Delta(2, 1, [v.WithPayload(p => p with { Sog = new(7, Unit.Knots, 1) })]));
         labels.Rebuild(in Open);
         await Assert.That(labels.LabelVersion).IsEqualTo(v0);
 
-        scene.Apply(Delta(3, 2, [v with { Lat = 54.5 }]));
+        scene.Apply(Delta(3, 2, [v.WithPayload(p => p with { Lat = 54.5 })]));
         labels.Rebuild(in Open);
         await Assert.That(labels.LabelVersion).IsEqualTo(v0 + 1);
 

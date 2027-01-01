@@ -24,8 +24,8 @@ internal sealed class FakeAisLayer : IAisLayer
 
     public FakeAisLayer() => Chart = new FakeMapLayers(MapLayers.Silent with { Ais = this });
 
-    /// <summary>The vessels of the nth push.</summary>
-    public AisVesselPayload[] V(int n) => Updates[n].Vessels;
+    /// <summary>The dynamic states of the nth push's vessels.</summary>
+    public AisVesselPayload[] V(int n) => [.. Updates[n].Vessels.Select(v => v.Payload)];
 
     public bool UpdateAisTargets(AisUpdatePayload update)
     {
