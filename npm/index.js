@@ -45,10 +45,10 @@ function acceptableEncodings(acceptEncoding) {
         if (!name) continue;
         let weight = 1;
         for (const p of params) {
-            const m = /^\s*q\s*=\s*([0-9.]+)\s*$/i.exec(p);
+            const m = /^\s*q\s*=\s*(\d+\.?\d*|\.\d+)\s*$/i.exec(p);
             if (m) weight = Number(m[1]);
         }
-        if (Number.isFinite(weight)) q.set(name, weight);
+        q.set(name, weight);
     }
     const wildcard = q.has('*') ? q.get('*') : 0;
     return ENCODING_PREFERENCE

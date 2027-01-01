@@ -40,8 +40,15 @@ describe('acceptableEncodings', () => {
         assert.deepEqual(acceptableEncodings(' GZIP ; q=0.8 ,BR'), ['br', 'gzip']);
     });
 
-    it('ignores a malformed q value instead of refusing the encoding', () => {
-        assert.deepEqual(acceptableEncodings('br;q=abc'), ['br']);
+    it('ignores a malformed q value and other parameters instead of refusing the encoding', () => {
+        for (const param of ['q=abc', 'q=0abc', 'q=1.2.3', 'xq=0']) {
+            assert.deepEqual(acceptableEncodings(`br;${param}`), ['br'], param);
+        }
+    });
+
+    it('takes a q value written more freely than the standard has it', () => {
+        assert.deepEqual(acceptableEncodings('br;q = 0, gzip'), ['gzip']);
+        assert.deepEqual(acceptableEncodings('br;q=.5, gzip;q=00.8'), ['gzip', 'br']);
     });
 });
 
