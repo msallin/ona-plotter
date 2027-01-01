@@ -1,6 +1,8 @@
 @* An AIS target's popup, from the vessel's last push (live while it shows). Every value is
-   C#'s already (AisVesselPresentation); this only lays them out. *@
+   C#'s already (AisVesselPresentation); this only lays them out. The age in "Last" goes on
+   by itself: a silent target brings no push. *@
 @inject TimeProvider Time
+@implements IDisposable
 
 @{
     var v = Popup.Vessel;
@@ -84,6 +86,27 @@
     [Parameter, EditorRequired] public AisPopup Popup { get; set; } = null!;
 
     [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+
+    private static readonly TimeSpan AgeRefresh = TimeSpan.FromSeconds(5);
+
+    // Runs while there is an age to show.
+    private ITimer? _age;
+
+    protected override void OnParametersSet()
+    {
+        if (Popup.Vessel.LastAisSeen is null) StopAging();
+        else _age ??= Time.CreateTimer(_ => Rerender(), null, AgeRefresh, AgeRefresh);
+    }
+
+    private void Rerender() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => StopAging();
+
+    private void StopAging()
+    {
+        _age?.Dispose();
+        _age = null;
+    }
 
     private Task ToggleBuddy()
     {

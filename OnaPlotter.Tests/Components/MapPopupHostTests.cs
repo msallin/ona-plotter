@@ -42,6 +42,38 @@ public class MapPopupHostTests
         public void ShowPosition(double lat, double lon, double minZoom) => Positions.Add((lat, lon, minZoom));
     }
 
+    /// <summary>A clock that counts the timers not yet disposed.</summary>
+    private sealed class CountingTimeProvider(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        public int LiveTimers { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            LiveTimers++;
+            return new Counted(this, base.CreateTimer(callback, state, dueTime, period));
+        }
+
+        private sealed class Counted(CountingTimeProvider clock, ITimer timer) : ITimer
+        {
+            private bool _disposed;
+
+            public bool Change(TimeSpan dueTime, TimeSpan period) => timer.Change(dueTime, period);
+
+            public void Dispose()
+            {
+                if (!_disposed) clock.LiveTimers--;
+                _disposed = true;
+                timer.Dispose();
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private sealed class Rig : IDisposable
     {
         public Rig(UnitSystem? units = null)
@@ -55,7 +87,7 @@ public class MapPopupHostTests
 
         public BunitContext Ctx { get; } = new();
         public FakeUnitPreferences Units { get; }
-        public FakeTimeProvider Time { get; } = new(Now);
+        public CountingTimeProvider Time { get; } = new(Now);
         public FakeMapPageCallbacks Page { get; } = new();
         public RecordingLogger<MapPopupHost> Log { get; } = new();
         public Control Control { get; } = new();
@@ -126,6 +158,43 @@ public class MapPopupHostTests
                 "https://www.vesselfinder.com/vessels?name=211000001",
             }, CollectionOrdering.Matching);
         await Assert.That(rig.Text(".ais-popup-buddy")).IsEqualTo("☆ Add buddy");
+    }
+
+    [Test]
+    public async Task The_Age_In_The_Ais_Popup_Goes_On_Without_A_Push()
+    {
+        using var rig = new Rig();
+        rig.Show(new AisPopup(Vessel(), Identity(), null));
+        string Last() => rig.Cut.FindAll(".popup-table tr")[^1].TextContent.Trim();
+        await Assert.That(Last()).IsEqualTo("Last11:58 (2 min ago)");
+
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
+
+        rig.Cut.WaitForAssertion(() =>
+        {
+            if (Last() != "Last11:58 (3 min ago)") throw new InvalidOperationException(Last());
+        });
+    }
+
+    [Test]
+    public async Task Only_A_Shown_Age_Keeps_A_Timer_And_It_Stops_With_The_Popup()
+    {
+        using var rig = new Rig();
+        rig.Show(new AisPopup(Vessel(v => v with { LastAisSeen = null }), Identity(), null));
+        await Assert.That(rig.Time.LiveTimers).IsEqualTo(0);
+
+        // The same box: its target is heard, then the popup goes.
+        rig.Host.Show(7, new AisPopup(Vessel(), Identity(), null));
+        await Assert.That(rig.Time.LiveTimers).IsEqualTo(1);
+
+        rig.Host.Show(7, new AisPopup(Vessel(v => v with { LastAisSeen = null }), Identity(), null));
+        await Assert.That(rig.Time.LiveTimers).IsEqualTo(0);
+
+        rig.Host.Show(7, new AisPopup(Vessel(), Identity(), null));
+        rig.Host.Hide(7);
+        await Assert.That(rig.Time.LiveTimers).IsEqualTo(0);
+        rig.Time.Advance(TimeSpan.FromMinutes(1));
+        await Assert.That(rig.Log.Entries).IsEmpty();
     }
 
     [Test]
