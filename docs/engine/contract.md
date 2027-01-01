@@ -725,6 +725,9 @@ uploads). What both sides must hold:
   is no use. Data (damaged, too large) is failed while retained, in the view as
   in the ring, and never downshifts. An image that did not decode is transient:
   the device may have been short of memory, and what lies under it stays drawn.
+  JS fetches it anew then, past the copies of the service worker and the browser,
+  but only once: without the server the next request gets the stored copy, which
+  may be good.
 - **Holes** (`ChartTileSource.Missing`). Where a tile failed, a source shows
   nothing. With `MissingTile.Coarser` the nearest coarser tile there is lies
   under every tile of the view, loaded or not, as a loaded one may have gaps;
@@ -966,7 +969,9 @@ the same for the data and the link, once per waking.
   tile (§8.3), so a slow one is in the cache when the page asks again
   (`service-worker.js`, `hung-tiles.spec.js`). It answers a tile it stored at
   once; one older than a day (`TILE_FRESH_MS`) it then compares with the
-  server's, for the next time the chart asks.
+  server's, for the next time the chart asks. One that did not decode is asked
+  for with cache `reload`: that comes from the server only, and takes the stored
+  one's place.
 - **AIS:** pushed soon after the show and a new link (`AisPushTimer`).
 - **Radar:** §10.5. **Deadlines of the engine:** §9, the page hidden.
 
