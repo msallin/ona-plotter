@@ -30,6 +30,18 @@
 .route-edit-bar > .route-edit-stats {
     flex: 0 0 auto;
 }
+/* A save changes labels, Cancel's to "Stop waiting" among them, and no button
+   may move for it: each is as wide as its widest. */
+.route-edit-bar > [data-widest] {
+    flex-direction: column;
+    gap: 0;
+}
+.route-edit-bar > [data-widest]::after {
+    content: attr(data-widest);
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+}
 /* Words; glyphs on compact maps. */
 .route-edit-glyph { display: none; }
 
@@ -276,6 +288,17 @@
         flex: 0 0 auto;
         min-width: 44px;
         padding: 0 10px;
+    }
+    /* Two lines fit the 44 px button without the padding for a finger. */
+    .route-edit-bar > [data-widest] { padding-block: 4px; }
+    /* A phone has no width to spare: each is as wide as at rest, and a longer
+       label goes on two lines, which the button's height takes. */
+    .route-edit-bar > [data-widest]::after { content: attr(data-idle); }
+    .route-edit-bar > [data-widest] > span {
+        contain: inline-size;
+        align-self: stretch;
+        text-align: center;
+        white-space: normal;
     }
     .route-edit-word { display: none; }
     .route-edit-glyph {

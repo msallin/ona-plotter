@@ -44,10 +44,26 @@ public class RouteEditPanelTests
         await Assert.That(input.GetAttribute("value")).IsEqualTo("Morning Sail");
     }
 
+    // In the markup, so Tab goes the same way.
+    [Test]
+    [Arguments(false, "Cancel|Undo|Reverse|Save copy|Save & Go|Save")]
+    [Arguments(true, "Stop waiting|Undo|Reverse|Save copy|Starting...|Saving...")]
+    public async Task Cancel_Comes_First_And_Save_Last(bool saving, string buttons)
+    {
+        using var ctx = NewContext();
+        var cut = ctx.Render<RouteEditPanel>(p => p
+            .Add(x => x.Saving, saving)
+            .Add(x => x.IsEditingExisting, true)
+            .Add(x => x.Coords, ThreeWaypoints));
+
+        await Assert.That(string.Join("|", cut.FindAll(".route-edit-bar button").Select(b =>
+            b.QuerySelector(".route-edit-word")?.TextContent ?? b.TextContent.Trim()))).IsEqualTo(buttons);
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task While_Saving_Cancel_Works_And_Once_It_Is_Slow_Stop_Waiting(bool isSlow)
+    public async Task While_Saving_Stop_Waiting_Stands_In_Cancels_Place(bool isSlow)
     {
         using var ctx = NewContext();
         List<string> raised = [];
@@ -60,7 +76,12 @@ public class RouteEditPanelTests
 
         foreach (var button in cut.FindAll("button.map-btn").Where(b => !b.HasAttribute("disabled"))) button.Click();
 
-        await Assert.That(raised).IsEquivalentTo(isSlow ? ["Cancel", "Stop waiting"] : (string[])["Cancel"]);
+        await Assert.That(raised).IsEquivalentTo(isSlow ? ["Stop waiting"] : (string[])[]);
+        await Assert.That(cut.Find(".route-edit-bar button").TextContent.Trim()).IsEqualTo("Stop waiting");
+
+        // Where the helm reaches for it once the save has ended.
+        cut.Render(p => p.Add(x => x.Saving, false));
+        await Assert.That(cut.Find(".route-edit-bar button").TextContent.Trim()).IsEqualTo("Cancel");
     }
 
     [Test]

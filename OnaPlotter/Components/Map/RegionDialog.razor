@@ -35,6 +35,7 @@
         <span>Hazard</span>
     </label>
     <div class="dialog-actions">
+        <button class="map-btn" @onclick="OnCancel">Cancel</button>
         @if (Draft.Shape == RegionShape.Circle)
         {
             <button class="map-btn active" @onclick="OnSave"
@@ -45,7 +46,6 @@
             <button class="map-btn active" @onclick="OnStartDrawing"
                     disabled="@Saving">Start drawing</button>
         }
-        <button class="map-btn" @onclick="OnCancel">Cancel</button>
     </div>
 </div>
 
