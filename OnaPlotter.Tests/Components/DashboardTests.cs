@@ -342,6 +342,23 @@ public sealed class DashboardTests
         Section(page, section).QuerySelectorAll("h6").Any(h => h.TextContent.Trim() == label);
 
     [Test]
+    public async Task TheWindAngles_ReadOffTheBowWithTheirSide_AsInTheHud()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        await Assert.That(Card(page, "Wind", "AWA")).IsEqualTo("AWA --°");
+
+        await rig.Show(page, () =>
+        {
+            rig.Receive("environment.wind.angleApparent", -30 * GeoMath.DegToRad);
+            rig.Receive("environment.wind.angleTrueWater", 135 * GeoMath.DegToRad);
+        });
+
+        await Assert.That(Card(page, "Wind", "AWA")).IsEqualTo("AWA 30° PORT");
+        await Assert.That(Card(page, "Wind", "TWA")).IsEqualTo("TWA 135° STBD");
+    }
+
+    [Test]
     public async Task TheTide_TellsTheHeight_TheNextHighAndLow_AndTheStation()
     {
         await using var rig = new Rig();

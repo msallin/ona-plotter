@@ -444,7 +444,7 @@
     {
         _apparent = new WindSource("Apparent wind", "AWS", "AWA", Avg.Aws, Avg.Awa,
             InstrumentChannel.WindSpeedApparent, InstrumentChannel.WindAngleApparent,
-            d => d.WindSpeedApparent, d => d.WindAngleApparent, rad => Format.Degrees(rad) + "°", IsCompass: false);
+            d => d.WindSpeedApparent, d => d.WindAngleApparent, rad => Format.OffBow(rad).ToString(), IsCompass: false);
         _true = new WindSource("True wind", "TWS", "TWD", Avg.Tws, Avg.Twd,
             InstrumentChannel.WindSpeedTrue, InstrumentChannel.WindDirectionTrue,
             d => d.WindSpeedTrue, d => d.WindDirectionTrue, rad => Directions.Text(Directions.AsTrue(rad)), IsCompass: true);

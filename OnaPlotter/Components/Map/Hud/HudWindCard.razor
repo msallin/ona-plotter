@@ -54,7 +54,7 @@
         {
             <div class="hud-extra-row">
                 <span class="hud-extra-k" title="Apparent Wind Angle: angle off the bow (P/S) of the wind you feel underway.">AWA</span>
-                <span class="hud-extra-v">@Signed(awa)</span>
+                <span class="hud-extra-v">@Format.OffBow(awa)</span>
             </div>
         }
         @if (Data.WindSpeedApparent is not null || Data.IsStale(InstrumentChannel.WindSpeedApparent))
@@ -68,7 +68,7 @@
         {
             <div class="hud-extra-row">
                 <span class="hud-extra-k" title="True Wind Angle: angle off the bow (P/S) of the wind a stationary observer would measure.">TWA</span>
-                <span class="hud-extra-v">@Signed(twa)</span>
+                <span class="hud-extra-v">@Format.OffBow(twa)</span>
             </div>
         }
         @if (Data.WindSpeedTrue is not null || Data.IsStale(InstrumentChannel.WindSpeedTrue))
@@ -104,12 +104,4 @@
     [Parameter] public bool Expanded { get; set; }
 
     private static string Rotation(double rad) => $"{rad * GeoMath.RadToDeg:F0}deg";
-
-    /// <summary>An angle off the bow with its side: "35\u00B0 STBD".</summary>
-    private static string Signed(double? rad)
-    {
-        if (rad is not double angle) return "--";
-        double deg = angle * GeoMath.RadToDeg;
-        return $"{(int)Math.Round(Math.Abs(deg))}\u00B0 {(deg >= 0 ? "STBD" : "PORT")}";
-    }
 }

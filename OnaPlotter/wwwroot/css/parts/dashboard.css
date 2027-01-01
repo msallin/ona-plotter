@@ -65,6 +65,19 @@
     font-variant-numeric: normal;
 }
 
+/* The side of a wind angle, after the space in the degree sign's span: in the
+   ink of the number, as it says as much. On a line of its own only as a whole word. */
+.dash-side {
+    color: inherit;
+    font-size: max(0.5em, 0.7rem);
+    margin-left: 0;
+    white-space: nowrap;
+}
+/* Four cards across beside an open sidebar leave the least room. */
+@media (min-width: 768px) and (max-width: 899.98px) {
+    .dash-side { font-size: max(0.36em, 0.7rem); }
+}
+
 .dash-card-primary {
     border: 1px solid var(--sk-border);
 }
