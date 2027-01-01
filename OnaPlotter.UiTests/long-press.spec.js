@@ -1,4 +1,5 @@
-// A finger held on the chart opens its menu; one held on an alarm does not.
+// A finger held on the chart opens its menu; one held on an alarm does not. Nor does a tap
+// count on an alarm that has just come up.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test long-press.spec.js
 
@@ -66,4 +67,79 @@ test('a long press opens the chart menu, but not under an alarm that came up bel
     await touch('touchEnd', []);
     await expect(menu).toBeVisible();
     expect(await page.evaluate(() => window.__buzzes)).toEqual([30]);
+});
+
+/** The bilge alarm as the server states it. */
+const bilge = (state, method) => [{
+    path: 'notifications.electrical.bilge',
+    value: { state, method, message: state === 'normal' ? '' : 'High water in the bilge' },
+}];
+
+/** Makes the moment in which a banner takes no taps last until the returned call. */
+async function holdTheMoment(page) {
+    const style = await page.addStyleTag({ content: '.alarm-banner::before { animation-play-state: paused !important; }' });
+    return () => style.evaluate(el => el.remove());
+}
+
+/** Taps the middle of `button` and expects the banner itself to take the tap. */
+async function expectTapTakenByBanner(page, button) {
+    await page.evaluate(() => {
+        window.__tapped = undefined;
+        addEventListener('touchend', e => { window.__tapped = e.target.className; }, { capture: true, once: true });
+    });
+    const box = await button.boundingBox();
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForFunction(() => window.__tapped !== undefined);
+    expect(await page.evaluate(() => window.__tapped), 'the banner took the tap').toMatch(/^alarm-banner /);
+}
+
+test('a tap in the moment an alarm comes up does nothing to it', async ({ page }) => {
+    await blockBaseTiles(page);
+    const send = await controllableStream(page, bilge('normal', []));
+    await page.goto('map');
+    await waitForMapReady(page);
+    const endTheMoment = await holdTheMoment(page);
+
+    send(bilge('alarm', ['visual', 'sound']));
+    const mute = page.locator('.alarm-banner .alarm-mute');
+    await expect(mute).toBeVisible({ timeout: 30_000 });
+    await expectTapTakenByBanner(page, mute);
+    await expect(mute).toBeVisible();
+
+    await endTheMoment();
+    await mute.tap();   // waits until the button can be hit
+    await expect(page.locator('.alarm-banner .alarm-muted')).toBeVisible();
+});
+
+test('a tap does nothing to a banner that has just moved', async ({ page }) => {
+    await blockBaseTiles(page);
+    const send = await controllableStream(page, bilge('warn', ['visual']));
+    await page.goto('map');
+    await waitForMapReady(page);
+    const warning = page.locator('.alarm-banner', { hasText: 'High water' });
+    const dismiss = warning.locator('.alarm-dismiss');
+    await dismiss.click({ trial: true });
+
+    const alarm = (name, state) => [{
+        path: `notifications.${name}`,
+        value: { state, method: ['visual'], message: state === 'normal' ? '' : `${name} overheated` },
+    }];
+    const banners = page.locator('.alarm-banner');
+    // The warning stays the last: it goes down to the third place and up again.
+    for (const [name, state, count] of [
+        ['propulsion.port', 'alarm', 2],
+        ['propulsion.starboard', 'alarm', 3],
+        ['propulsion.port', 'normal', 2],
+        ['propulsion.starboard', 'normal', 1],
+    ]) {
+        const endTheMoment = await holdTheMoment(page);
+        send(alarm(name, state));
+        await expect(banners).toHaveCount(count);
+        await expect(banners.last()).toContainText('High water');
+        await expectTapTakenByBanner(page, dismiss);
+        await endTheMoment();
+        await dismiss.click({ trial: true });
+    }
+    await dismiss.tap();
+    await expect(warning).toHaveCount(0);
 });
