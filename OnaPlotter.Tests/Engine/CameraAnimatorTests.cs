@@ -737,6 +737,26 @@ public class CameraAnimatorTests
         await Assert.That(r.A.IsMoving).IsFalse();
     }
 
+    // The helm zooms, and the fix that starts the follow comes meanwhile.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Zoom_Goes_On_About_The_Boat_When_Follow_Engages(bool hasBegun)
+    {
+        var r = new Rig();
+        r.Cam.ArmFollow();
+        var boat = r.Cam.ScreenToWorld(new ScreenPoint(900, 200));
+        r.A.ZoomAbout(13, r.Cam.ViewportCenter);
+        if (hasBegun) r.Frame();
+
+        r.Cam.Follow(boat);
+        r.RunToRest();
+
+        await Assert.That(r.Cam.Zoom).IsEqualTo(13.0);
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
+        await Assert.That(Px(r.Cam.WorldToScreen(boat), r.Cam.FollowAnchor)).IsLessThan(1e-6);
+    }
+
     [Test]
     public async Task The_Follow_Anchor_Shifts_With_The_Boat_And_Settles_Once()
     {

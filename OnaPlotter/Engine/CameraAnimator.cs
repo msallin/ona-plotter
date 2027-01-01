@@ -20,7 +20,8 @@ namespace OnaPlotter.Engine;
 /// replaces the move only. A press or any camera gesture
 /// (<see cref="GestureKind.Press"/>,
 /// <see cref="GestureKind.InteractionStart"/>) stops the move where it is,
-/// and so does follow engaging (<see cref="MapCamera.FollowEngaged"/>); the
+/// and so does follow engaging (<see cref="MapCamera.FollowEngaged"/>), but
+/// for a zoom about a point, which goes on about the follow anchor; the
 /// turn goes on. A press stops the shift too, so nothing slides under a
 /// finger. When a move ends or stops, the camera settles
 /// (<see cref="MapCamera.Settle"/>, the bounds report) once the gestures are
@@ -148,7 +149,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _requestFrame = requestFrame;
         _reducedMotion = reducedMotion;
         _gestures.Recognized += OnGesture;
-        _camera.FollowEngaged += CancelMove;
+        _camera.FollowEngaged += OnFollowEngaged;
         _camera.WorldRebased += OnWorldRebased;
     }
 
@@ -394,7 +395,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     public void Dispose()
     {
         _gestures.Recognized -= OnGesture;
-        _camera.FollowEngaged -= CancelMove;
+        _camera.FollowEngaged -= OnFollowEngaged;
         _camera.WorldRebased -= OnWorldRebased;
     }
 
@@ -402,6 +403,13 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     {
         _fromCenter = new WorldPoint(_fromCenter.X - worlds, _fromCenter.Y);
         _toCenter = new WorldPoint(_toCenter.X - worlds, _toCenter.Y);
+    }
+
+    // A zoom leaves the centre to the follow anchor; the other moves would
+    // take it off again.
+    private void OnFollowEngaged()
+    {
+        if (_move != Move.ZoomAbout) CancelMove();
     }
 
     private void OnGesture(GestureEvent e)
