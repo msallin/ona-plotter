@@ -84,7 +84,8 @@ public sealed class CrowsNestPresence : IDisposable
             foreach (var wait in s_retries)
             {
                 await Task.Delay(wait, _time, ct);
-                if (IsPresent && !_isDoubted) return;
+                // A first read that is still out has settled nothing.
+                if (IsPresent && !_spareAbsent && !_isDoubted) return;
                 Refresh();
             }
         }
