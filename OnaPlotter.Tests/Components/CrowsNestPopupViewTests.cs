@@ -78,6 +78,36 @@ public class CrowsNestPopupViewTests
     }
 
     [Test]
+    public async Task A_Late_Answer_Does_Not_Replace_Another_Points()
+    {
+        var gates = new Dictionary<string, TaskCompletionSource<ApiResult<CrowsNestDetail>>>
+        {
+            ["a"] = new(),
+            ["b"] = new(),
+        };
+        var api = new FakeCrowsNestApi { Detail = (id, _) => gates[id].Task };
+        var (ctx, cut) = Render(api, Popup("a"));
+        using var _ = ctx;
+        cut.Render(p => p.Add(x => x.Popup, Popup("b")));
+
+        gates["b"].SetResult(Detail("clearance of b"));
+        cut.WaitForState(() => cut.Markup.Contains("clearance of b"));
+        await cut.InvokeAsync(() => gates["a"].SetResult(Detail("clearance of a")));
+
+        await Assert.That(cut.Markup).Contains("clearance of b").And.DoesNotContain("clearance of a");
+    }
+
+    [Test]
+    public async Task Without_A_Credit_The_Sources_Are_Named()
+    {
+        var point = FakeCrowsNestApi.Point("a", sources: "activecaptain,noaa");
+        var (ctx, cut) = Render(new FakeCrowsNestApi(), Popup(point: point));
+        using var _ = ctx;
+
+        await Assert.That(cut.Find(".marine-poi-popup-source").TextContent.Trim()).IsEqualTo("Source: activecaptain, noaa");
+    }
+
+    [Test]
     public async Task Closing_Cancels_The_Load()
     {
         CancellationToken token = default;
@@ -119,7 +149,7 @@ public class CrowsNestPopupViewTests
         var (ctx, cut) = Render(new FakeCrowsNestApi(), Popup(point: point, twin: twin));
         using var _ = ctx;
 
-        await Assert.That(cut.Find(".marine-poi-popup-source:not(:has(a))").TextContent)
+        await Assert.That(cut.Find(".marine-poi-popup-source:not(:has(a))").TextContent.Trim())
             .IsEqualTo("OpenStreetMap contributors");
         await Assert.That(cut.Markup).Contains("Old Pier").And.Contains("72").And.DoesNotContain("View at source");
         await Assert.That(cut.Find("a").GetAttribute("href")).IsEqualTo("https://www.openstreetmap.org/node/5");

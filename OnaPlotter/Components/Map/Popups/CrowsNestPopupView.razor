@@ -9,7 +9,7 @@
 
 @{
     var point = Popup.Mark.Point;
-    string title = CrowsNestText.Title(point);
+    string title = CrowsNestText.Title(Popup.Mark);
 }
 <div class="crows-nest-details">
     <strong>@title</strong>
@@ -70,11 +70,10 @@
         }
         <PoiTagRows Poi="twin" />
     }
-    @if (!string.IsNullOrEmpty(point.Attribution))
-    {
-        <div class="marine-poi-popup-row marine-poi-popup-source">@point.Attribution</div>
-    }
-    @if (PopupText.HttpUrl(point.Url) is { } source)
+    <div class="marine-poi-popup-row marine-poi-popup-source">
+        @(string.IsNullOrEmpty(point.Attribution) ? "Source: " + point.Sources.Replace(",", ", ") : point.Attribution)
+    </div>
+    @if (HttpAddress.OrNull(point.Url) is { } source)
     {
         <div class="marine-poi-popup-row"><a href="@source" target="_blank" rel="noopener noreferrer">View at source</a></div>
     }

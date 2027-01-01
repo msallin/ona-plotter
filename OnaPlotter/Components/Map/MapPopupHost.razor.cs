@@ -193,7 +193,7 @@ public partial class MapPopupHost
         RegionPopup p => new("region", "resource-popup region-popup", 280, true, string.IsNullOrWhiteSpace(p.Title) ? "Region" : p.Title),
         AtonPopup p => new("aton", "", 300, true, p.Aton.Title),
         ChartMarkPopup p => new("chart-mark", "", 300, true, ChartMarkText.TitleOf(p.Marks)),
-        CrowsNestPopup p => new("crows-nest", "crows-nest-popup", 320, true, CrowsNestText.Title(p.Mark.Point)),
+        CrowsNestPopup p => new("crows-nest", "crows-nest-popup", 320, true, CrowsNestText.Title(p.Mark)),
         // The last kind there is.
         _ => PoiChrome(((MarinePoiPopup)popup).Poi),
     };
