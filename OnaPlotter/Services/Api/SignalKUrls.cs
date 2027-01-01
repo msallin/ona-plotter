@@ -210,6 +210,27 @@ public static class SignalKUrls
         string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{CurrentsGridPath}?bbox={area.West:F6},{area.South:F6},{area.East:F6},{area.North:F6}&time={timeUtc:yyyy-MM-ddTHH:mm:ss}Z&maxPoints={maxPoints}");
 
+    /// <summary>The plugin id of signalk-crows-nest, which provides points of
+    /// interest as notes.</summary>
+    public const string CrowsNestPluginId = "signalk-crows-nest";
+
+    /// <summary>The ids of the note providers (server 2.12+):
+    /// <c>["resources-provider", "signalk-crows-nest"]</c>.</summary>
+    public const string NotesProvidersPath = NotesPath + "/_providers";
+
+    /// <summary>The plugin's points of a box, which alone it is asked for, so
+    /// that the helm's own notes stay out.
+    /// <code>
+    /// (south 50.7, west 170, north 50.9, east 190) ->
+    /// .../notes?provider=signalk-crows-nest&amp;bbox=%5B170%2C50.7%2C-170%2C50.9%5D
+    /// </code></summary>
+    public static string CrowsNestPoints(Engine.GeoBounds box) =>
+        $"{NotesPath}?provider={CrowsNestPluginId}&bbox=" + Uri.EscapeDataString(string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"[{Utilities.ChartPosition.WithinHalfTurn(box.West):0.######},{box.South:0.######},{Utilities.ChartPosition.WithinHalfTurn(box.East):0.######},{box.North:0.######}]"));
+
+    public static string CrowsNestPoint(string id) => $"{Note(id)}?provider={CrowsNestPluginId}";
+
     /// <summary>SignalK Weather API (server 2.10+) provider registry:
     /// <c>{"&lt;pluginId&gt;": {"name": "OpenMeteo", "isDefault": true}}</c>,
     /// <c>{}</c> when no provider plugin is installed, 404 on a server

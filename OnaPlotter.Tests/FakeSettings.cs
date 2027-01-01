@@ -259,6 +259,16 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetOwnCogVectorSourceAsync(string v) { OwnCogVectorSource = v; return Task.CompletedTask; }
     public Task SetAutoAdvanceWaypointsAsync(bool v) { AutoAdvanceWaypoints = v; return Task.CompletedTask; }
     public Task SetArrivalCircleMetersAsync(double v) { ArrivalCircleMeters = v; return Task.CompletedTask; }
+    public IReadOnlySet<CrowsNestType> EnabledCrowsNest { get; private set; } = ImmutableHashSet<CrowsNestType>.Empty;
+
+    public Task SetCrowsNestAsync(CrowsNestType type, bool enabled)
+    {
+        var set = (ImmutableHashSet<CrowsNestType>)EnabledCrowsNest;
+        EnabledCrowsNest = enabled ? set.Add(type) : set.Remove(type);
+        InvokeOnSettingsChanged();
+        return Task.CompletedTask;
+    }
+
     public Task SetMarinePoiAsync(MarinePoiCategory category, bool enabled)
     {
         var set = (ImmutableHashSet<MarinePoiCategory>)EnabledMarinePois;
