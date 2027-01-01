@@ -97,14 +97,15 @@ async function pass(page, freshReadings, seconds) {
 /** Lets time pass until the HUD has been still for longer than the 10 s after
  * which the boat takes up the room a card gave back (FollowAnchor.HudSettles),
  * and has slid there. The cards get their size as the first readings, the fonts
- * and the list of charts come in, on a slow machine one after the other. */
+ * and the list of charts come in, on a slow machine one after the other. The
+ * page's 10 s start a few steps late, as the cards are measured in real time. */
 async function hudSettled(page, freshReadings) {
     const boxes = () => page.evaluate(async () => {
         const { measureOverlays } = await import('./js/hudLayout.js');
         return measureOverlays('mapDiv').map(Math.round).join();
     });
     let last = await boxes();
-    for (let still = 0; still < 14; still += 2) {
+    for (let still = 0; still < 20; still += 2) {
         await pass(page, freshReadings, 2);
         const now = await boxes();
         if (now !== last) still = -2;
@@ -180,20 +181,26 @@ test('the boat comes out from under the Layers panel and goes back after it', as
     const freshReadings = await followBoat(page, { orientation: 'course', clock: true });
     await hudSettled(page, freshReadings);
     const y = async () => (await boatOnChart(page)).y;
+    // The page measures the cards in real time and slides the boat in its own:
+    // each look lets some of that pass.
+    const yInTime = async () => {
+        await pass(page, freshReadings, 2);
+        return y();
+    };
+    const soon = { intervals: [100] };
     const before = await y();
 
     await button(page, 'Layers').click();
     const panel = page.locator('.chart-panel');
-    await pass(page, freshReadings, 4);
+    await expect(panel).toBeVisible();
     const top = (await panel.boundingBox()).y;
     expect(before).toBeGreaterThan(top);
     // The place in the free part above the panel keeps 48 px from its edge.
-    expect(await y()).toBeLessThan(top - 46);
+    await expect.poll(yInTime, soon).toBeLessThan(top - 46);
 
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
-    await hudSettled(page, freshReadings);
-    expect(Math.abs(await y() - before)).toBeLessThan(2);
+    await expect.poll(async () => Math.abs(await yInTime() - before), soon).toBeLessThan(2);
 });
 
 test('unless the helm asked for it, a panned chart stays', async ({ page }) => {
