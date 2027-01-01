@@ -181,6 +181,7 @@ public class PlaceSearchCacheTests
     [Arguments("""[{"Query":"hanko","Results":[]}]""", false)]
     [Arguments("""[{"Query":"hanko","Results":[null,HANKO]}]""", true)]
     [Arguments("""[{"Query":"hanko","Results":[{"Name":" ","DisplayLabel":"x","Lat":1,"Lon":1,"Source":"Photon"},HANKO]}]""", true)]
+    [Arguments("""[{"Query":"hanko","Results":[{"Name":"x","DisplayLabel":"x","Lat":1,"Lon":1,"Source":99},HANKO]}]""", true)]
     public async Task WhatIsBrokenInTheStoredList_IsLeftOut(string stored, bool hasHanko)
     {
         var kv = new InMemoryKv();
