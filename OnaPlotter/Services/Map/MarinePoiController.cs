@@ -233,7 +233,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         {
             // Nothing to show - push an empty list so any leftover
             // markers from a previous category-set drop off.
-            _chart.SetOsm([]);
+            _chart.SetOsm([], new GeoBounds(_south, _west, _north, _east));
             return;
         }
         var view = (_south, _west, _north, _east);
@@ -241,7 +241,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         // A later call draws what is asked for now; drawn late, this would also
         // hide the Crow's Nest points of POIs that are off.
         if (_isDisposed || !ReferenceEquals(enabled, _settings.EnabledMarinePois) || view != (_south, _west, _north, _east)) return;
-        _chart.SetOsm(ToPayloads(pois, enabled));
+        _chart.SetOsm(ToPayloads(pois, enabled), new GeoBounds(view._south, view._west, view._north, view._east));
     }
 
     /// <summary>
