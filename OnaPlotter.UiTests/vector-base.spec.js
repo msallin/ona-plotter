@@ -183,7 +183,7 @@ test.describe('The vector base map', () => {
     for (const offline of [false, true]) {
         test(`comes back after a lost GPU context without a request, ${offline ? 'offline' : 'online'}`, async ({ page, context, pageErrors }) => {
             if (offline) pageErrors.allow(/internetdisconnected|ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|Load failed/i);
-            const tiles = watchVectorTiles(page);
+            const tiles = await watchVectorTiles(page);
             const served = await openVectorMap(page);
             await expectColors(page, BY_DAY);
             const askedSince = await tiles.allCame(VIEW_TILES);
