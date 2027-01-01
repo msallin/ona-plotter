@@ -50,7 +50,7 @@ public abstract class ResourceTab<T> : ComponentBase
     /// off.</summary>
     protected async Task DeleteAsync(string id, string name, Func<string, Task<ApiResult>> delete)
     {
-        if (await Confirmations.ConfirmAsync($"Delete {Word} '{name}'?"))
+        if (await Confirmations.ConfirmAsync($"Delete {Word} '{name}'?", "Delete"))
             await Toasts.DeleteAsync(Word, name, () => delete(id));
     }
 
@@ -61,7 +61,7 @@ public abstract class ResourceTab<T> : ComponentBase
         Func<string, Task<ResourceWriteResult<TWritten>>> write) where TWritten : class
     {
         // Answered trimmed and never empty; null for Cancel.
-        var updated = await Confirmations.PromptAsync($"New {Word} {field}:", current ?? "", confirmLabel: "Rename");
+        var updated = await Confirmations.PromptAsync($"New {Word} {field}:", "Rename", current ?? "");
         if (updated is null || updated == current) return;
         await Toasts.CommandAsync("Rename", () => write(updated), success: $"Renamed to '{updated}'");
     }

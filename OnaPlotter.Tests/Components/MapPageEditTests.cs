@@ -412,6 +412,7 @@ public class MapPageEditTests
         page.GoTo("resources");
         await page.Until(() => page.Confirmations.LastMessage is not null);
         await Assert.That(page.Confirmations.LastMessage).IsEqualTo("You have an unsaved edit. Leave and discard it?");
+        await Assert.That(page.Confirmations.ConfirmLabel).IsEqualTo("Leave");
         await Assert.That(page.Address).EndsWith("/map");
 
         await NameAsync(page, name);

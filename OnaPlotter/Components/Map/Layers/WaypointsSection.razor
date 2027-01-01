@@ -64,7 +64,7 @@
     private async Task ConfirmDelete(SignalkWaypoint wp)
     {
         bool ok = await Confirmations.ConfirmAsync(
-            $"Delete waypoint '{wp.DisplayName}'?");
+            $"Delete waypoint '{wp.DisplayName}'?", "Delete");
         if (ok) await OnDelete.InvokeAsync(wp);
     }
 }

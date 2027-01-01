@@ -74,7 +74,7 @@
 
     private async Task ConfirmDelete(SignalkRegion region)
     {
-        bool ok = await Confirmations.ConfirmAsync($"Delete region '{region.DisplayName}'?");
+        bool ok = await Confirmations.ConfirmAsync($"Delete region '{region.DisplayName}'?", "Delete");
         if (ok) await OnDelete.InvokeAsync(region);
     }
 }

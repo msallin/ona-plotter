@@ -58,7 +58,7 @@
     private async Task ConfirmDelete(SignalkNote n)
     {
         bool ok = await Confirmations.ConfirmAsync(
-            $"Delete note '{ShortId.NameOr(n.Title, n.Id)}'?");
+            $"Delete note '{ShortId.NameOr(n.Title, n.Id)}'?", "Delete");
         if (ok) await OnDelete.InvokeAsync(n);
     }
 }

@@ -78,7 +78,7 @@
             ? $"This MOB is still marked active. Delete '{label}' and its position?"
             : $"Delete waypoint '{label}'?";
         // The alarm may come while the question is open.
-        if (!await Confirmations.ConfirmAsync(question) || RefusesMobDelete(id)) return;
+        if (!await Confirmations.ConfirmAsync(question, "Delete") || RefusesMobDelete(id)) return;
         await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
     }
 

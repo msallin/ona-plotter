@@ -16,7 +16,7 @@ public class ConfirmationServiceTests
     public async Task ConfirmAsync_Resolve_True()
     {
         var svc = new ConfirmationService();
-        var task = svc.ConfirmAsync("Delete file?");
+        var task = svc.ConfirmAsync("Delete file?", "Delete");
         await Assert.That(svc.IsPending).IsTrue();
         await Assert.That(svc.Pending).IsTypeOf<YesNoQuestion>();
         await Assert.That(svc.Pending!.Message).IsEqualTo("Delete file?");
@@ -31,7 +31,7 @@ public class ConfirmationServiceTests
     public async Task PromptAsync_OK_ReturnsTrimmedText()
     {
         var svc = new ConfirmationService();
-        var task = svc.PromptAsync("Rename to?", initialValue: "old");
+        var task = svc.PromptAsync("Rename to?", "Rename", initialValue: "old");
         var question = (TextQuestion)svc.Pending!;
         await Assert.That(question.Text).IsEqualTo("old");
 
@@ -47,13 +47,13 @@ public class ConfirmationServiceTests
     {
         var svc = new ConfirmationService();
 
-        var yesNo = svc.ConfirmAsync("Discard?");
+        var yesNo = svc.ConfirmAsync("Discard?", "Discard");
         svc.Resolve(false);
-        var text = svc.PromptAsync("Rename to?", "old");
+        var text = svc.PromptAsync("Rename to?", "Rename", "old");
         svc.Resolve(false);
         var choice = svc.ChooseAsync("Export as:", ["GPX", "GeoJSON"]);
         svc.Resolve(false);
-        var set = svc.MultiChooseAsync("Pick", ["A", "B"], defaults: ["A"]);
+        var set = svc.MultiChooseAsync("Pick", ["A", "B"], ["A"], "Export");
         svc.Resolve(false);
 
         await Assert.That(await yesNo).IsFalse();
@@ -73,7 +73,7 @@ public class ConfirmationServiceTests
         // for the rename dialog where blank trimmed input must not
         // clobber the existing name.
         var svc = new ConfirmationService();
-        var task = svc.PromptAsync("Rename to?", "old");
+        var task = svc.PromptAsync("Rename to?", "Rename", "old");
         ((TextQuestion)svc.Pending!).Text = text;
         svc.Resolve(true);
         await Assert.That(await task).IsNull();
@@ -85,20 +85,20 @@ public class ConfirmationServiceTests
     {
         var svc = new ConfirmationService();
 
-        var yesNo = svc.ConfirmAsync("a?");
-        var text = svc.PromptAsync("b?", "x");
+        var yesNo = svc.ConfirmAsync("a?", "Delete");
+        var text = svc.PromptAsync("b?", "Rename", "x");
         await Assert.That((yesNo.IsCompleted, await yesNo)).IsEqualTo((true, false));
 
         var choice = svc.ChooseAsync("c?", ["A"]);
         await Assert.That(await text).IsNull();
 
-        var set = svc.MultiChooseAsync("d?", ["A"], ["A"]);
+        var set = svc.MultiChooseAsync("d?", ["A"], ["A"], "Export");
         await Assert.That(await choice).IsNull();
 
-        var last = svc.ConfirmAsync("e?");
+        var last = svc.ConfirmAsync("e?", "Delete");
         await Assert.That(await set).IsNull();
 
-        var again = svc.ConfirmAsync("e?");
+        var again = svc.ConfirmAsync("e?", "Delete");
         await Assert.That(await last).IsFalse();
         svc.Resolve(true);
         await Assert.That(await again).IsTrue();
@@ -111,11 +111,11 @@ public class ConfirmationServiceTests
     public async Task A_Question_Without_Options_Ends_The_Pending_One(bool multi)
     {
         var svc = new ConfirmationService();
-        var first = svc.ConfirmAsync("first?");
+        var first = svc.ConfirmAsync("first?", "Delete");
         int changes = 0;
         svc.OnChanged += () => changes++;
 
-        if (multi) await Assert.That((await svc.MultiChooseAsync("none", [], []))!).IsEmpty();
+        if (multi) await Assert.That((await svc.MultiChooseAsync("none", [], [], "Export"))!).IsEmpty();
         else await Assert.That(await svc.ChooseAsync("none", [])).IsNull();
 
         await Assert.That(await first).IsFalse();
@@ -129,7 +129,7 @@ public class ConfirmationServiceTests
         int calls = 0;
         svc.OnChanged += () => calls++;
 
-        var task = svc.ConfirmAsync("?");
+        var task = svc.ConfirmAsync("?", "Delete");
         svc.Resolve(true);
         await task;
 
@@ -139,20 +139,19 @@ public class ConfirmationServiceTests
     }
 
     [Test]
-    public async Task ConfirmAsync_Destructive_Default_True()
+    public async Task ConfirmAsync_Is_Destructive_Unless_Said_Otherwise()
     {
-        // Destructive defaulting to true matches the historical
-        // "every confirm is a delete" usage; explicit false is for
-        // non-destructive prompts ("Save changes?" etc.).
+        // Destructive is the default, as most questions delete; explicit
+        // false is for the others ("Save changes?").
         var svc = new ConfirmationService();
-        _ = svc.ConfirmAsync("delete?");
+        _ = svc.ConfirmAsync("delete?", "Delete");
         var delete = (YesNoQuestion)svc.Pending!;
-        _ = svc.ConfirmAsync("save?", destructive: false);
+        _ = svc.ConfirmAsync("save?", "Save", destructive: false);
         var save = (YesNoQuestion)svc.Pending!;
 
         await Assert.That((delete.Destructive, delete.ConfirmLabel, delete.CancelLabel))
-            .IsEqualTo((true, "Confirm", "Cancel"));
-        await Assert.That((save.Destructive, save.ConfirmLabel)).IsEqualTo((false, "OK"));
+            .IsEqualTo((true, "Delete", "Cancel"));
+        await Assert.That((save.Destructive, save.ConfirmLabel)).IsEqualTo((false, "Save"));
     }
 
     [Test]
@@ -160,9 +159,9 @@ public class ConfirmationServiceTests
     {
         // A rename never takes the danger palette.
         var svc = new ConfirmationService();
-        _ = svc.PromptAsync("rename?", "x");
+        _ = svc.PromptAsync("rename?", "Rename", "x");
         var question = (TextQuestion)svc.Pending!;
-        await Assert.That((question.Destructive, question.ConfirmLabel, question.CancelLabel)).IsEqualTo((false, "OK", "Cancel"));
+        await Assert.That((question.Destructive, question.ConfirmLabel, question.CancelLabel)).IsEqualTo((false, "Rename", "Cancel"));
     }
 
     [Test]
@@ -216,7 +215,7 @@ public class ConfirmationServiceTests
         var svc = new ConfirmationService();
         var task = svc.MultiChooseAsync(
             "Pick fields", ["Speed", "Course", "Depth"],
-            defaults: ["Speed", "Course", "Depth"]);
+            defaults: ["Speed", "Course", "Depth"], "Export");
 
         var question = (MultiChoiceQuestion)svc.Pending!;
         await Assert.That(question.Selected.Count).IsEqualTo(3);
@@ -238,7 +237,7 @@ public class ConfirmationServiceTests
         var svc = new ConfirmationService();
         var task = svc.MultiChooseAsync(
             "Pick", ["Speed", "Course", "Depth"],
-            defaults: ["Speed"]);
+            defaults: ["Speed"], "Export");
 
         // Default seeded one option only.
         var question = (MultiChoiceQuestion)svc.Pending!;
@@ -267,7 +266,7 @@ public class ConfirmationServiceTests
         var svc = new ConfirmationService();
         var task = svc.MultiChooseAsync(
             "Pick", ["Speed", "Course"],
-            defaults: ["Speed", "NotAnOption"]);
+            defaults: ["Speed", "NotAnOption"], "Export");
 
         var question = (MultiChoiceQuestion)svc.Pending!;
         await Assert.That(question.Selected).IsEquivalentTo(["Speed"]);
@@ -286,7 +285,7 @@ public class ConfirmationServiceTests
         // proceed with the bare-bones export shape.
         var svc = new ConfirmationService();
         var task = svc.MultiChooseAsync(
-            "Pick", ["A", "B"], defaults: []);
+            "Pick", ["A", "B"], defaults: [], "Export");
 
         svc.Resolve(true);
         var result = await task;

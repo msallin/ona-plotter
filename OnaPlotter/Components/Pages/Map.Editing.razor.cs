@@ -196,7 +196,7 @@ public partial class Map
             : RouteSaves.InFlight || RegionSaves.InFlight
                 ? $"The {(polygonEditMode ? "region" : "route")} is still being saved. Leave? If the save fails, your changes are lost"
             : "You have an unsaved edit. Leave and discard it?";
-        if (!await Confirmations.ConfirmAsync(question)) context.PreventNavigation();
+        if (!await Confirmations.ConfirmAsync(question, "Leave")) context.PreventNavigation();
     }
 
     /// <summary>For an edit that stays open after its save, for the chart and

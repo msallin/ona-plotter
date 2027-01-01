@@ -373,7 +373,7 @@
         var names = new string?[routes.Count];
         foreach (var (i, route) in routes.Index())
             names[i] = await Confirmations.PromptAsync($"Route name (from file: '{route.Name}')",
-                initialValue: route.Name, confirmLabel: "Import");
+                "Import", initialValue: route.Name);
         return names;
     }
 

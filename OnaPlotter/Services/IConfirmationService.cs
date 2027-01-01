@@ -12,14 +12,12 @@ public interface IConfirmationService
 {
     /// <summary>Shows a prompt and resolves to <c>true</c> when the user
     /// confirms, <c>false</c> when they cancel or the prompt can't
-    /// render. Optional <paramref name="confirmLabel"/> and
-    /// <paramref name="cancelLabel"/> let callers phrase the buttons
-    /// as verbs that match the question ("Discard" / "Keep editing"
-    /// instead of the default "Confirm" / "Cancel"). Generic labels
-    /// invite "user cancels the cancellation" traps; action verbs
-    /// remove the ambiguity.</summary>
-    Task<bool> ConfirmAsync(string message, bool destructive = true,
-        string? confirmLabel = null, string? cancelLabel = null);
+    /// render. <paramref name="confirmLabel"/> names the action ("Delete",
+    /// "Replace", "Discard"): a generic button invites "user cancels the
+    /// cancellation" traps. <paramref name="cancelLabel"/> defaults to
+    /// "Cancel".</summary>
+    Task<bool> ConfirmAsync(string message, string confirmLabel,
+        bool destructive = true, string? cancelLabel = null);
 
     /// <summary>Text-input variant. Shows the modal with an input
     /// field pre-filled with <paramref name="initialValue"/>; resolves
@@ -31,8 +29,8 @@ public interface IConfirmationService
     /// and ignores the app theme, while this one reuses the themed
     /// modal host. Destructive is forced to false so the OK button
     /// uses the primary palette (text-rename is rarely destructive).</summary>
-    Task<string?> PromptAsync(string message, string initialValue = "",
-        string? confirmLabel = null, string? cancelLabel = null);
+    Task<string?> PromptAsync(string message, string confirmLabel,
+        string initialValue = "", string? cancelLabel = null);
 
     /// <summary>N-option chooser. Shows the modal with one button per
     /// entry in <paramref name="options"/> plus a Cancel; resolves to
@@ -59,7 +57,7 @@ public interface IConfirmationService
     Task<IReadOnlySet<string>?> MultiChooseAsync(string message,
         IReadOnlyList<string> options,
         IReadOnlyCollection<string> defaults,
-        string? confirmLabel = null);
+        string confirmLabel);
 
     /// <summary>Whether a question waits for its answer.</summary>
     bool IsPending { get; }
