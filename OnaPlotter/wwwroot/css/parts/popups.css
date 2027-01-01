@@ -420,3 +420,13 @@
     font-weight: 700;
 }
 .crows-nest-retry { margin-top: 6px; }
+@media (any-pointer: coarse) {
+    /* A link takes a finger, and a scroll past it opens nothing by chance. */
+    .crows-nest-details a,
+    .marine-poi-popup a {
+        display: inline-flex;
+        align-items: center;
+        min-height: var(--hud-touch-min);
+        min-width: var(--hud-touch-min);
+    }
+}
