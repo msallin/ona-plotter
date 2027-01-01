@@ -1036,6 +1036,32 @@ public class ChartLayerControllerTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Two_Charts_Tapped_While_Storage_Is_Slow_Are_Both_Kept_Whichever_Save_Ends_First(bool firstEndsFirst)
+    {
+        var (ctrl, layers, settings, _, _) = New();
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
+        var (firstWrite, secondWrite) = (new TaskCompletionSource(), new TaskCompletionSource());
+
+        settings.NextEnabledWriteGate = firstWrite;
+        var first = ctrl.ToggleAsync(Chart("sk-b"), true);
+        settings.NextEnabledWriteGate = secondWrite;
+        var second = ctrl.ToggleAsync(Chart("sk-a"), true);
+        (firstEndsFirst ? firstWrite : secondWrite).SetResult();
+        await (firstEndsFirst ? first : second);
+        (firstEndsFirst ? secondWrite : firstWrite).SetResult();
+        await (firstEndsFirst ? second : first);
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "sk-b"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a", "sk-b"]);
+        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["sk-a", "sk-b"]);
+        // In the server's order, each once.
+        await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo("sk-a,sk-b");
+        await Assert.That(string.Join(",", layers.OrderPushes[^1])).IsEqualTo("sk-a,sk-b");
+    }
+
+    [Test]
     public async Task Untick_During_The_Ticks_Save_Stays_Off()
     {
         // The layer is on and the tick is still being saved when the helm
@@ -1929,6 +1955,18 @@ public class ChartLayerControllerTests
         await ctrl.ToggleAsync(list[0], true);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm"]);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm"]);
+    }
+
+    [Test]
+    public async Task Another_Chart_Switched_On_Leaves_The_Vector_Base_Map_On()
+    {
+        var (ctrl, _, settings, _, _) = New(new ChartFakeSettings(enabled: ["osm-vector"]));
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(), Chart("sk-a")]);
+
+        await ctrl.ToggleAsync(Chart("sk-a"), true);
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector", "sk-a"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm-vector", "sk-a"]);
     }
 
     [Test]
