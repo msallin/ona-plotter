@@ -265,7 +265,7 @@ drawn enlarged and says so.
 | Key | Action |
 |---|---|
 | `F` | Toggle follow-boat |
-| `O` | Cycle orientation (N↑ / C↑ / H↑) |
+| `O` | Cycle orientation (N↑ / C↑ / H↑ / W↑) |
 | `N` | Toggle night mode |
 | `A` | Toggle anchor watch |
 | `M` | Drop MOB marker |
@@ -275,6 +275,10 @@ drawn enlarged and says so.
 | `R` | Start/stop race timer |
 | `?` | Show the shortcut card |
 | `Esc` | Dismiss overlays / exit measure / cancel |
+
+W↑ turns the next waypoint straight up; within 0.1 nm of it the chart keeps the
+bearing you came in with. Past a waypoint that is still the next one, the chart
+turns to point back at it. Without a waypoint it shows north up.
 
 ## Source and issues
 

@@ -5,8 +5,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// bUnit tests for the chip that says a course-up / head-up chart is
-/// showing north up: nothing while the chart turns as asked, otherwise a
+/// bUnit tests for the chip that says a course-up / head-up / waypoint-up
+/// chart is showing north up: nothing while the chart turns as asked, otherwise a
 /// status line naming what is missing (the orientation switch itself is
 /// out of sight in the More menu).
 /// </summary>
@@ -25,6 +25,9 @@ public class RotationFallbackChipTests
     [Arguments(ChartRotationFallback.NoTrueCourse, "no true COG", "Course-up needs a true COG")]
     [Arguments(ChartRotationFallback.HeadingStale, "heading stale", "Head-up needs a live heading")]
     [Arguments(ChartRotationFallback.PositionStale, "position stale", "Course-up needs a live position fix")]
+    [Arguments(ChartRotationFallback.NoWaypoint, "no waypoint", "Waypoint-up needs a next waypoint")]
+    [Arguments(ChartRotationFallback.WaypointNoPosition, "no position", "Waypoint-up needs a position fix")]
+    [Arguments(ChartRotationFallback.WaypointPositionStale, "position stale", "Waypoint-up needs a live position fix")]
     public async Task Fallback_SaysNorthUpAndWhy(ChartRotationFallback fallback, string detail, string tooltipStart)
     {
         using var ctx = new BunitContext();

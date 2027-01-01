@@ -73,6 +73,92 @@ public class LookAheadTests
         await At(look.Place(W, H, default), 0, 150);
     }
 
+    // Waypoint up with the waypoint on this bearing, at 5 kn: whether the boat
+    // is below the middle (toward it) or in the middle (away).
+    private const double WaypointDeg = 300;
+
+    private static async Task ExpectAhead(LookAhead look, double? offDeg, double? settledOffDeg, bool ahead, double knots = 5)
+    {
+        double? course = offDeg is { } c ? Rad(WaypointDeg + c) : null;
+        double? settled = settledOffDeg is { } s ? Rad(WaypointDeg + s) : null;
+        look.Update(course, settled, knots * Knot, aheadIsUp: true, Rad(WaypointDeg));
+        await At(look.Place(W, H, default), 0, ahead ? 150 : 0);
+    }
+
+    [Test]
+    [Arguments(0, true)]
+    [Arguments(100, true)]
+    [Arguments(-109.5, true)]
+    [Arguments(110.5, false)]
+    [Arguments(-110.5, false)]
+    [Arguments(180, false)]
+    public async Task Waypoint_Up_The_Boat_Looks_Ahead_Only_On_Its_Way_There(double offDeg, bool ahead)
+        => await ExpectAhead(new LookAhead { Fraction = 0.25 }, offDeg, offDeg, ahead);
+
+    [Test]
+    public async Task Between_Toward_And_Away_The_Boat_Stays_Where_It_Was()
+    {
+        var look = new LookAhead { Fraction = 0.25 };
+        foreach (var (off, ahead) in new[]
+            { (0.0, true), (109.5, true), (110.5, false), (100, false), (-90.5, false), (89.5, true), (-109.5, true), (-111, false) })
+            await ExpectAhead(look, off, off, ahead);
+    }
+
+    [Test]
+    public async Task In_A_Turn_Toward_Or_Away_Stays_As_It_Was()
+    {
+        var look = new LookAhead { Fraction = 0.25 };
+        await ExpectAhead(look, 0, 0, ahead: true);
+        await ExpectAhead(look, 180, null, ahead: true);
+        await ExpectAhead(look, 180, double.NaN, ahead: true);
+        await ExpectAhead(look, 180, 180, ahead: false);
+        await ExpectAhead(look, 0, null, ahead: false);
+    }
+
+    [Test]
+    [Arguments(180, false)]
+    [Arguments(20, true)]
+    public async Task Before_A_Course_Has_Settled_The_Course_Itself_Tells(double offDeg, bool ahead)
+        => await ExpectAhead(new LookAhead { Fraction = 0.25 }, offDeg, null, ahead);
+
+    [Test]
+    public async Task Too_Slow_Or_Without_A_Course_The_Verdict_Starts_Anew()
+    {
+        var look = new LookAhead { Fraction = 0.25 };
+        await ExpectAhead(look, 180, 180, ahead: false);
+        await ExpectAhead(look, 100, 100, ahead: false, knots: 0.4);
+        // 100° off is toward for a boat that was not away.
+        await ExpectAhead(look, 100, 100, ahead: true);
+
+        await ExpectAhead(look, 180, 180, ahead: false);
+        await ExpectAhead(look, null, null, ahead: false);
+        await ExpectAhead(look, double.NaN, null, ahead: false);
+        await ExpectAhead(look, 100, 100, ahead: true);
+    }
+
+    [Test]
+    public async Task A_Chart_No_Longer_Turned_To_The_Waypoint_Looks_Ahead_Again()
+    {
+        var look = new LookAhead { Fraction = 0.25 };
+        await ExpectAhead(look, 180, 180, ahead: false);
+        look.Update(Rad(120), Rad(120), 5 * Knot, aheadIsUp: true);
+        await At(look.Place(W, H, default), 0, 150);
+        // Nor does a bearing that is none say anything.
+        look.Update(Rad(120), Rad(120), 5 * Knot, aheadIsUp: true, double.NaN);
+        await At(look.Place(W, H, default), 0, 150);
+    }
+
+    [Test]
+    public async Task A_Chart_That_Goes_North_Up_In_A_Turn_Places_The_Boat_For_Its_Course()
+    {
+        var look = New(180, aheadIsUp: true);
+        look.Update(Rad(180), null, 5 * Knot, aheadIsUp: false);
+        await At(look.Place(W, H, default), 0, -150);
+        // As a first guess: the course it then settles on corrects it.
+        look.Update(Rad(200), Rad(200), 5 * Knot, aheadIsUp: false);
+        await At(look.Place(W, H, default), 250 * Math.Sin(Rad(20)), -150 * Math.Cos(Rad(20)));
+    }
+
     [Test]
     public async Task A_Course_Exactly_The_Limit_Off_Leaves_The_Boat()
     {

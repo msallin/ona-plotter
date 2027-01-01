@@ -59,7 +59,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
 
     /// <summary>A turn of less than this from the last target snaps rather
     /// than eases:
-    /// course-up and head-up follow the heading in small steps; mode
+    /// the turning modes follow their angle in small steps; mode
     /// switches and tacks still ease.</summary>
     public const double SmoothTurnMinDeg = 10;
 

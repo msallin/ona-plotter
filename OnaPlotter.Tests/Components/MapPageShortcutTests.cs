@@ -32,14 +32,15 @@ public class MapPageShortcutTests
     }
 
     [Test]
-    public async Task O_Turns_The_Chart_From_North_To_Course_To_Head_Up_And_Back()
+    public async Task O_Turns_The_Chart_From_North_To_Course_Head_And_Waypoint_Up_And_Back()
     {
         await using var page = await new MapPageFixture().RenderAsync();
         string Label() => page.Cut.FindComponent<MapControls>().Instance.OrientationLabel;
         await Assert.That(Label()).IsEqualTo("N\u2191");
 
         foreach (var (turned, label) in new[]
-            { (OrientationMode.Course, "C\u2191"), (OrientationMode.Head, "H\u2191"), (OrientationMode.North, "N\u2191") })
+            { (OrientationMode.Course, "C\u2191"), (OrientationMode.Head, "H\u2191"),
+              (OrientationMode.Waypoint, "W\u2191"), (OrientationMode.North, "N\u2191") })
         {
             await PressAsync(page, "o");
             await Assert.That((OrientationMode)page.LastCall("SetMapOrientation")![0]!).IsEqualTo(turned);

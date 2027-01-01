@@ -1,5 +1,5 @@
-@* Map chip saying a course-up / head-up chart is showing north up
-   because there is no true angle to turn it by (ChartRotation). The
+@* Map chip saying a course-up / head-up / waypoint-up chart is showing north
+   up because there is no true angle to turn it by (ChartRotation). The
    orientation switch lives in the More menu, out of sight: without the
    chip a helm in head-up reads a north-up chart as bow-up. *@
 
@@ -37,6 +37,15 @@
             + "The chart shows north up until it updates again."),
         ChartRotationFallback.PositionStale => ("position stale",
             "Course-up needs a live position fix for its COG: the fix is stale. "
+            + "The chart shows north up until it is fresh again."),
+        ChartRotationFallback.NoWaypoint => ("no waypoint",
+            "Waypoint-up needs a next waypoint: navigate to one or follow a route. "
+            + "The chart shows north up until then."),
+        ChartRotationFallback.WaypointNoPosition => ("no position",
+            "Waypoint-up needs a position fix for the bearing to the waypoint. "
+            + "The chart shows north up until one arrives."),
+        ChartRotationFallback.WaypointPositionStale => ("position stale",
+            "Waypoint-up needs a live position fix for the bearing to the waypoint: the fix is stale. "
             + "The chart shows north up until it is fresh again."),
         ChartRotationFallback.None => null,
     };

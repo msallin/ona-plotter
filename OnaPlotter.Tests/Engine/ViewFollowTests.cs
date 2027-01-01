@@ -83,7 +83,7 @@ public class ViewFollowTests
         r.View.SetFollowLookAhead(0.25);
         r.View.SetMapOrientation(mode);
         r.View.SetFollow(true);
-        r.Fix(headDeg: 20, courseDeg: courseDeg, speedMps: 3);
+        r.Fix(headDeg: 20, courseDeg: courseDeg, speedMps: 3, waypointDeg: 40);
         r.Bridge.Settle(200);
         return r;
     }
@@ -99,8 +99,17 @@ public class ViewFollowTests
     [Arguments(OrientationMode.North, -256, 0)]
     [Arguments(OrientationMode.Course, 0, 192)]
     [Arguments(OrientationMode.Head, 0, 192)]
+    [Arguments(OrientationMode.Waypoint, 0, 192)]
     public async Task A_Followed_Boat_Under_Way_Sees_Further_Ahead(OrientationMode mode, double x, double y)
         => await Assert.That(BoatAt(UnderWay(90, mode))).IsEqualTo((x, y));
+
+    // The waypoint is up at 40°.
+    [Test]
+    [Arguments(OrientationMode.Waypoint, 0)]
+    [Arguments(OrientationMode.Course, 192)]
+    [Arguments(OrientationMode.Head, 192)]
+    public async Task Sailing_Away_From_The_Waypoint_Takes_The_View_Ahead_From_Waypoint_Up_Only(OrientationMode mode, double y)
+        => await Assert.That(BoatAt(UnderWay(220, mode))).IsEqualTo((0.0, y));
 
     [Test]
     public async Task ZoomToBoat_Under_Way_Keeps_Follow_And_The_View_Ahead()

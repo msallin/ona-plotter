@@ -58,8 +58,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <see cref="LabelPriority.Poi"/> label centred on its north edge.</para>
 ///
 /// <para><b>Rotation.</b> Lines are in world units and the chevron turns with
-/// the chart (<see cref="QuadRecord.NorthUp"/>), so north-, course- and
-/// head-up draw alike; labels stay upright.</para>
+/// the chart (<see cref="QuadRecord.NorthUp"/>), so it draws alike however the
+/// chart is turned; labels stay upright.</para>
 ///
 /// <para><b>Resets.</b> Everything drawn is the layer's own state: a context
 /// restore re-uploads it and the atlases rebuild. The colours follow the theme

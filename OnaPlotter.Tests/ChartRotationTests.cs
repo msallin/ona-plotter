@@ -4,8 +4,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins when a course-up / head-up chart shows north up for want of a
-/// true angle (<see cref="ChartRotation.FallbackFor"/>); the page shows a
+/// Pins when a course-up / head-up / waypoint-up chart shows north up for
+/// want of a true angle (<see cref="ChartRotation.FallbackFor"/>); the page shows a
 /// chip for every verdict but <see cref="ChartRotationFallback.None"/>.
 /// </summary>
 public class ChartRotationTests
@@ -27,8 +27,24 @@ public class ChartRotationTests
     }
 
     [Test]
+    [Arguments(1.0, true, false, ChartRotationFallback.None)]
+    [Arguments(0.0, true, false, ChartRotationFallback.None)]
+    [Arguments(null, false, false, ChartRotationFallback.NoWaypoint)]
+    [Arguments(null, false, true, ChartRotationFallback.NoWaypoint)]                // no waypoint wins over a stale fix
+    [Arguments(null, true, false, ChartRotationFallback.WaypointNoPosition)]
+    [Arguments(null, true, true, ChartRotationFallback.WaypointPositionStale)]
+    public async Task FallbackFor_WaypointUp_NeedsAPointAndALiveFix(
+        double? waypointUp, bool hasWaypoint, bool positionStale, ChartRotationFallback expected)
+    {
+        var rotation = new FrameRotation(null, null, PositionStale: positionStale,
+            WaypointUpRad: waypointUp, HasWaypoint: hasWaypoint);
+        await Assert.That(ChartRotation.FallbackFor(OrientationMode.Waypoint, rotation)).IsEqualTo(expected);
+    }
+
+    [Test]
     [Arguments(OrientationMode.Head)]
     [Arguments(OrientationMode.Course)]
+    [Arguments(OrientationMode.Waypoint)]
     [Arguments(OrientationMode.North)]
     public async Task FallbackFor_NoFrameYet_IsNone(OrientationMode mode)
     {

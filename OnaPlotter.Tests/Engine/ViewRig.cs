@@ -66,8 +66,9 @@ internal sealed class ViewRig
     /// <summary>A fix at the given place, with these up-angles and this
     /// speed.</summary>
     public void Fix(double lat = Lat, double lon = Lon, double? headDeg = null, double? courseDeg = null,
-        double? speedMps = null) =>
-        View.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(Rad(headDeg), Rad(courseDeg)), speedMps, Rad(courseDeg)));
+        double? speedMps = null, double? waypointDeg = null) =>
+        View.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(Rad(headDeg), Rad(courseDeg), Rad(waypointDeg)), speedMps,
+            Rad(courseDeg)));
 
     public void Drag(double x0, double y0, double x1, double y1, int id = 1)
     {

@@ -41,6 +41,8 @@ public sealed class MapFrameBuilder(TimeProvider time)
     // UTC ticks of the last emitted track segment; 0 before the first.
     private long _lastTrackEmitTicks;
 
+    private readonly WaypointUpBearing _waypointUp = new();
+
     /// <summary>Where the last emitted track segment ended; null before the
     /// first fix and after an outage.</summary>
     public (double Lat, double Lon)? Prev { get; private set; }
@@ -67,9 +69,9 @@ public sealed class MapFrameBuilder(TimeProvider time)
     ///
     /// <para>The chart is true north (Web Mercator), and so is AIS. Every
     /// angle that draws or turns something (own-boat icon, COG vector,
-    /// head-up, course-up, radar) is resolved to true here, whatever the
-    /// helm prefers to read; a magnetic value is corrected with the
-    /// published variation and left out without one. The readout the
+    /// head-up, course-up, waypoint-up, radar) is resolved to true here,
+    /// whatever the helm prefers to read; a magnetic value is corrected with
+    /// the published variation and left out without one. The readout the
     /// own-boat popup prints stays in the helm's preferred reference,
     /// carried apart in <see cref="FramePos.Readout"/>.</para>
     /// </summary>
@@ -188,15 +190,24 @@ public sealed class MapFrameBuilder(TimeProvider time)
                 data.CourseNextPointLatitude, data.CourseNextPointLongitude);
         }
 
+        // Worked out on every tick, whatever the orientation: near the next
+        // point it holds the bearing the boat came in with.
+        double? waypointUp = _waypointUp.Update(fix,
+            (data.CourseNextPointLatitude, data.CourseNextPointLongitude) is ({ } nextLat, { } nextLon)
+                ? (nextLat, nextLon) : null);
+
         // Built with or without a fix: head-up needs only a heading. A
-        // stale fix gives course-up no angle (its COG is the GPS's too).
+        // stale fix gives course-up no angle (its COG is the GPS's too),
+        // nor waypoint-up one.
         var rotation = new FrameRotation(
             HeadUpRad: headingTrue,
             CourseUpRad: vectorTrue,
             HeadingStale: data.IsHeadingStale,
             PositionStale: positionStale,
             SettledCourseRad: positionStale ? null : sources.CogTrueSettled
-                ?? (sources.CogMagneticSettled is { } magnetic ? data.MagneticToTrue(magnetic) : null));
+                ?? (sources.CogMagneticSettled is { } magnetic ? data.MagneticToTrue(magnetic) : null),
+            WaypointUpRad: waypointUp,
+            HasWaypoint: data.HasActiveCourse);
 
         return new FramePayload(pos, track, course, current, laylines, data.ShownReference, rotation);
     }
@@ -208,8 +219,8 @@ public sealed class MapFrameBuilder(TimeProvider time)
 /// A null course, current or laylines is not on the chart.
 /// Record-struct so tests get structural equality for free.
 /// </summary>
-/// <param name="Rotation">What course-up / head-up turn by, sent with
-/// or without a fix (<see cref="FrameRotation"/>).</param>
+/// <param name="Rotation">What course-up / head-up / waypoint-up turn by,
+/// sent with or without a fix (<see cref="FrameRotation"/>).</param>
 /// <param name="BearingRef">The reference bearings measured on the chart
 /// (measure tool, MOB line) are labelled in
 /// (<see cref="NavigationData.ShownReference"/>).</param>

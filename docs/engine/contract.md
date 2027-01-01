@@ -208,13 +208,16 @@ named below hold the thresholds.
   it draws it (`IOwnFrameListener`): the fix, the true up-angles
   (`UpAngles`), course and speed. `ViewFrame.From` is the one place that maps
   it. The engine never derives an angle.
-- **Orientation** is `ChartOrientation`'s: north up without a true angle,
-  never a held or magnetic one.
+- **Orientation** is `ChartOrientation`'s: north, course, head or waypoint
+  up; north up without a true angle, never a held or magnetic one. The one
+  held angle, waypoint-up's bearing close to the next point, is decided in the
+  page's frame (`WaypointUpBearing`).
 - **Follow** (`MapCamera.Follow`, `ArmFollow`). A pan breaks it (§3.2) and
   the page hears it (`SetFollowFromMap`); a zoom about the anchor keeps it.
 - **The follow anchor** (`FollowAnchor`, `LookAhead`, `HudBoxes`). More chart
   lies ahead of the boat than astern, inside the part of the chart the HUD
-  leaves free. The page reports the HUD's boxes (`hudLayout.js`
+  leaves free; a boat sailing away from the waypoint of a waypoint-up chart
+  sits in the middle. The page reports the HUD's boxes (`hudLayout.js`
   `observeOverlays`, `HudLayout.Boxes`, `SetHudBoxes`). The anchor is worked
   out with the page's frames, on a mode switch and on a settle, never per
   drawn frame; a new place is a shift (§3.3b).
@@ -239,7 +242,8 @@ named below hold the thresholds.
   or a move only asked for, stays.
 - **Bounds.** Reported when the view is made, on a settle after a
   `TimeProvider` debounce, and at once when follow has moved the chart far
-  enough; in course-up and head-up they are `MapCamera.CircumscribedBounds`.
+  enough; in course-, head- and waypoint-up they are
+  `MapCamera.CircumscribedBounds`.
   `BoundsChanged` stays a gesture-end event.
 - **Context menu** (`ContextMenuLayer`). A long-press or `ContextClick` opens
   it wherever it lands; only a press something claimed opens nothing (a

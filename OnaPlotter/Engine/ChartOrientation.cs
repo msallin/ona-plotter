@@ -2,32 +2,38 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine;
 
-/// <summary>Which way the chart is turned: north up, course up or head up
-/// (the persisted <c>"north"</c>, <c>"course"</c>, <c>"head"</c>).</summary>
+/// <summary>Which way the chart is turned: north up, course up, head up or
+/// waypoint up (the persisted <c>"north"</c>, <c>"course"</c>, <c>"head"</c>,
+/// <c>"waypoint"</c>).</summary>
 public enum OrientationMode
 {
     North,
     Course,
     Head,
+    Waypoint,
 }
 
 /// <summary>
-/// The angles a course-up or head-up chart turns by, in radians from TRUE
-/// north, as the frame data gives them; null when the frame has no true
+/// The angles a course-up, head-up or waypoint-up chart turns by, in radians
+/// from TRUE north, as the frame data gives them; null when the frame has no true
 /// value for that mode. The engine never derives them itself: the page's
 /// frame is their one source.
 /// </summary>
 /// <param name="HeadUpRad">The true heading (head-up).</param>
 /// <param name="CourseUpRad">The true course over ground (course-up).</param>
-public readonly record struct UpAngles(double? HeadUpRad, double? CourseUpRad);
+/// <param name="WaypointUpRad">The true bearing to the next point
+/// (waypoint-up).</param>
+public readonly record struct UpAngles(double? HeadUpRad, double? CourseUpRad, double? WaypointUpRad = null);
 
 /// <summary>
 /// The rule that turns the chart:
 /// <list type="bullet">
-///   <item>north up is bearing 0; course-up and head-up put their true
-///   angle up;</item>
+///   <item>north up is bearing 0; course-up, head-up and waypoint-up put
+///   their true angle up;</item>
 ///   <item>a mode without its true angle shows north up (the page shows
-///   why), never a held or magnetic angle;</item>
+///   why), never a held or magnetic angle. The one held angle, waypoint-up's
+///   close to the next point, is decided in the frame
+///   (<see cref="WaypointUpBearing"/>), not here;</item>
 ///   <item>a new angle from the frame turns the chart only when it moved 1°
 ///   or more from the angle applied last (<see cref="MinStepDeg"/>), so
 ///   sub-degree COG jitter does not move the picture on every fix; a mode
@@ -51,6 +57,7 @@ public sealed class ChartOrientation
     {
         "course" => OrientationMode.Course,
         "head" => OrientationMode.Head,
+        "waypoint" => OrientationMode.Waypoint,
         _ => OrientationMode.North,
     };
 
@@ -60,6 +67,7 @@ public sealed class ChartOrientation
     {
         OrientationMode.Course => "course",
         OrientationMode.Head => "head",
+        OrientationMode.Waypoint => "waypoint",
         OrientationMode.North => "north",
     };
 
@@ -70,7 +78,7 @@ public sealed class ChartOrientation
         UpRad(mode, angles) is { } r ? Angle.Wrap360(r * GeoMath.RadToDeg) : 0;
 
     /// <summary>Whether <paramref name="mode"/> turns the chart for
-    /// <paramref name="angles"/>: course up or head up with its true
+    /// <paramref name="angles"/>: course, head or waypoint up with its true
     /// angle.</summary>
     public static bool Turns(OrientationMode mode, in UpAngles angles) => UpRad(mode, angles) is not null;
 
@@ -81,6 +89,7 @@ public sealed class ChartOrientation
         {
             OrientationMode.Course => angles.CourseUpRad,
             OrientationMode.Head => angles.HeadUpRad,
+            OrientationMode.Waypoint => angles.WaypointUpRad,
             OrientationMode.North => null,
         };
         return rad is { } r && double.IsFinite(r) ? rad : null;

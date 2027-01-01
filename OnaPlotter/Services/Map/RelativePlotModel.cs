@@ -19,7 +19,8 @@ public readonly record struct RelativePlotRange(double RangeNm, double RingNm)
 /// </summary>
 /// <param name="Rotation">The page's last frame's
 /// <see cref="FramePayload.Rotation"/>: head-up's true heading, course-up's
-/// true COG (the helm's own-vector source, null while the fix is stale),
+/// true COG (the helm's own-vector source), waypoint-up's bearing to the next
+/// point (these two null while the fix is stale),
 /// and the stale flags that word the north-up fallback.</param>
 /// <param name="Shown">The reference bearings print in
 /// (<see cref="NavigationData.ShownReference"/>, as the chart's).</param>
@@ -213,7 +214,7 @@ public sealed class RelativePlotModel
     /// <summary>The reference the text prints bearings in.</summary>
     public ShownReference Shown { get; private set; }
 
-    /// <summary>Why a course-up / head-up plot shows north up
+    /// <summary>Why a course-up / head-up / waypoint-up plot shows north up
     /// (<see cref="ChartRotation.FallbackFor"/>, the chart's chip):
     /// <see cref="ChartRotationFallback.None"/> while it turns as
     /// asked.</summary>
@@ -284,12 +285,14 @@ public sealed class RelativePlotModel
         {
             HeadUpRad = given.HeadUpRad is double h && double.IsFinite(h) ? h : null,
             CourseUpRad = given.CourseUpRad is double c && double.IsFinite(c) ? c : null,
+            WaypointUpRad = given.WaypointUpRad is double w && double.IsFinite(w) ? w : null,
         };
         double? upFrom = Orientation switch
         {
             OrientationMode.North => 0.0,
             OrientationMode.Course => rotation.CourseUpRad,
             OrientationMode.Head => rotation.HeadUpRad,
+            OrientationMode.Waypoint => rotation.WaypointUpRad,
         };
         UpRad = upFrom ?? 0;
         // Without a position nothing is placed, and the panel says that.
