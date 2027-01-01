@@ -123,6 +123,8 @@
        untick every category to hide the overlay. *@
     <MarineServicesSection />
 
+    <CrowsNestSection Status="CrowsNestStatus" />
+
     <WeatherSection RainRadarVisible="RainRadarVisible"
                     RainRadarStatus="@RainRadarStatus"
                     RainRadarOpacityPercent="RainRadarOpacityPercent"
@@ -160,6 +162,7 @@
     /// <summary>The vessel list, for the sections that are open.</summary>
     [Parameter] public Func<IReadOnlyList<VesselListEntry>> Vessels { get; set; } = static () => [];
     [Parameter] public int VesselCount { get; set; }
+    [Parameter] public OnaPlotter.Services.Map.CrowsNestStatus CrowsNestStatus { get; set; }
     [Parameter] public IReadOnlyList<SignalkBuddy> Buddies { get; set; } = [];
     [Parameter, EditorRequired] public HashSet<string> EnabledCharts { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlySet<string> EnabledRoutes { get; set; } = new HashSet<string>();

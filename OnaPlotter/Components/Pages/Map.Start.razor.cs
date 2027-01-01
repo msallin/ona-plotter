@@ -124,6 +124,13 @@ public partial class Map
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
+        var pois = new PoiChart(map);
+        var crowsNest = new CrowsNestController(CrowsNestApi, CrowsNestPresence, pois, Settings, Time, CrowsNestLogger);
+        // The panel shows it.
+        crowsNest.StatusChanged += () =>
+        {
+            if (chartPanelOpen) _ = InvokeAsync(StateHasChanged);
+        };
         return new LiveChart(map)
         {
             EngineRestart = new MapEngineRestart(
@@ -153,7 +160,8 @@ public partial class Map
                 map, AisStore, MooredVessels, Threats, Settings, UnitPreferences, Time, AisLayerLogger),
             Atons = new AtonLayerController(map, Atons),
             MarinePoi = new MarinePoiController(
-                MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time),
+                MarinePois, MarinePoiCache, pois, map, Settings, MarinePoiLogger, Time),
+            CrowsNest = crowsNest,
             RainRadar = new RainRadarController(map, Settings, RainRadar, Toasts, Time, Logger),
             Forecasts = new ForecastOverlays(
                 map, PointForecasts, WeatherStore, TidalCurrents, PageVisibility, Time, ForecastLogger),

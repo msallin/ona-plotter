@@ -3,10 +3,14 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bunit;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Auth;
+using OnaPlotter.Services.Pois;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -45,6 +49,37 @@ public class MapPageLayersPanelTests
         // Shown while the track is.
         ("Within current view", nameof(FakeSettings.ServerTrackWithinBounds)));
 
+    [Test]
+    public async Task Crows_Nest_Is_There_Only_With_The_Plugin_And_All_Off()
+    {
+        string providers = """["resources-provider"]""";
+        int reads = 0;
+        await using var page = new MapPageFixture();
+        page.Answer = request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/notes/_providers", StringComparison.Ordinal)) return null;
+            reads++;
+            return Task.FromResult(new HttpResponseMessage { Content = new StringContent(providers) });
+        };
+        await page.RenderAsync();
+
+        await page.ClickAsync("Layers panel");
+        await page.Until(() => reads > 0);
+        await Assert.That(page.Cut.FindAll(".section-toggle").Any(h => h.TextContent.Contains("Crow"))).IsFalse();
+
+        providers = """["signalk-crows-nest"]""";
+        await page.ClickAsync("Layers panel");
+        await page.ClickAsync("Layers panel");
+        await page.ToggleLayerAsync("Crow's Nest", "Marina", false);
+        await Assert.That(page.Cut.FindAll(".chart-item").Where(r => r.TextContent.Contains("Boat ramp"))
+            .Single().QuerySelector("input")!.HasAttribute("checked")).IsFalse();
+        await Assert.That(page.Settings.EnabledCrowsNest).IsEmpty();
+
+        await page.ToggleLayerAsync("Crow's Nest", "Boat ramp", true);
+
+        await Assert.That(page.Settings.EnabledCrowsNest).IsEquivalentTo([CrowsNestType.BoatRamp]);
+    }
+
     // On a boat that sends nothing new, too.
     [Test]
     public async Task Laylines_Are_Drawn_And_Taken_Off_With_Their_Row()
@@ -77,6 +112,11 @@ public class MapPageLayersPanelTests
         using var ctx = new BunitContext();
         ctx.Services.AddSingleton<IConfirmationService>(new FakeConfirmationService());
         ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
+        var time = new FakeTimeProvider();
+        using var login = new LoginStatusPoller(new Startup.LoginStatusPollerTests.FakeAuthApi(), new FakeBaseUrl(), time,
+            NullLogger<LoginStatusPoller>.Instance);
+        ctx.Services.AddSingleton(new CrowsNestPresence(new FakeCrowsNestApi(), new FakeSignalkClient(), login, time,
+            NullLogger<CrowsNestPresence>.Instance));
         string? typed = null;
         var cut = ctx.Render<LayersPanel>(p => p
             .Add(x => x.AvailableCharts, [new SignalkChart(), new SignalkChart(), new SignalkChart()])
