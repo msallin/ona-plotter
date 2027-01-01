@@ -46,6 +46,8 @@
 
     protected override string? NameOf(SignalkNote note) => note.Title;
 
+    protected override SignalkNote? Find(string id) => ResourceStore.GetNote(id);
+
     // The title alone, as in the Layers panel.
     private Task Rename(SignalkNote n) =>
         RenameAsync("title", n.Title, title => ResourceStore.UpdateNoteAsync(n.Id, title, null));
@@ -56,5 +58,5 @@
     private Task Share(SignalkNote n) => ShareAsync(ShortId.NameOr(n.Title, n.Id), n.Position?.Latitude, n.Position?.Longitude,
         (lat, lon) => SharedPin.Text(n, lat, lon, Stamp()));
 
-    private Task Delete(SignalkNote n) => DeleteAsync(n.Id, ShortId.NameOr(n.Title, n.Id), ResourceStore.DeleteNoteAsync);
+    private Task Delete(SignalkNote n) => DeleteAsync(n.Id, now => ShortId.NameOr(now.Title, now.Id), ResourceStore.DeleteNoteAsync);
 }

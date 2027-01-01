@@ -1023,9 +1023,8 @@
     {
         if (_disposing) return;
         string list = kind.Names().ListName;
-        Toasts.Warning(ResourceStore.FailedLoads.Contains(list)
-            ? $"The {list} could not be read from the server"
-            : $"{kind} not found");
+        if (ResourceStore.FailedLoads.Contains(list)) Toasts.Warning($"The {list} could not be read from the server");
+        else Toasts.NotFound(kind);
     }
 
     // Fire-and-forget on the settings-changed event, which fires for

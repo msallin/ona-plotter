@@ -1,3 +1,4 @@
+using OnaPlotter.Utilities;
 using OnaPlotter.Tests.Services.Routes;
 using OnaPlotter.Services.Routes;
 using System.Net;
@@ -360,6 +361,46 @@ public class ResourcesPageTests
         await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("This MOB is still active. Clear it on the chart first.");
     }
 
+    // The plain question was no yes to losing the position of a casualty.
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AWaypointThatBecomesAnActiveMob_WhileTheHelmIsAsked_IsAskedAboutAgain(bool agrees)
+    {
+        var server = new FakeResourceServer("waypoints") { Server = { ["m1"] = JsonNode.Parse(ClearedMob.Replace("\"isMob\": true", "\"isMob\": false"))! } };
+        using var f = new Fixture(WaypointsOf(server), new FakeNoteApi(), "");
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Waypoints");
+        f.Confirmations.WhileAsked = () =>
+        {
+            if (f.Confirmations.CallCount == 1)
+                f.Store.HandleResourceDelta("waypoints", "m1", JsonElement.Parse(ActiveMob));
+            else f.Confirmations.AutoConfirm = agrees;
+        };
+
+        Click(cut, "Delete");
+
+        await Assert.That(f.Confirmations.CallCount).IsEqualTo(2);
+        await Assert.That(f.Confirmations.LastMessage).IsEqualTo("This MOB is still marked active. Delete 'MOB: 14:02' and its position?");
+        await Assert.That(server.Server.Count).IsEqualTo(agrees ? 0 : 1);
+    }
+
+    [Test]
+    public async Task ANoteWithoutATitle_IsAskedAboutByItsShortId()
+    {
+        using var f = OneOfEach();
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Notes");
+        string id = f.Store.Notes[0].Id;
+        await cut.InvokeAsync(() => f.Store.HandleResourceDelta("notes", id,
+            JsonElement.Parse("""{"position":{"latitude":47,"longitude":8}}""")));
+        f.Confirmations.AutoConfirm = false;
+
+        Click(cut, "Delete");
+
+        await Assert.That(f.Confirmations.LastMessage).IsEqualTo($"Delete note '{ShortId.Of(id)}'?");
+    }
+
     [Test]
     public async Task AnActiveMob_WithoutAnAlarm_IsDeletedAfterAStrongerQuestion()
     {
@@ -508,6 +549,19 @@ public class ResourcesPageTests
         log.Broken = false;
         refresh().Click();
         await Assert.That(f.Toasts.Active.Select(t => t.Message)).Contains("Resources refreshed.");
+    }
+
+    [Test]
+    public async Task What_Is_Deleted_While_The_Helm_Is_Asked_Is_Not_Found()
+    {
+        using var f = OneOfEach();
+        var cut = await f.RenderAsync();
+        OpenTab(cut, "Notes");
+        f.Confirmations.WhileAsked = () => f.Store.HandleResourceDelta("notes", f.Store.Notes[0].Id, JsonElement.Parse("null"));
+
+        Click(cut, "Delete");
+
+        await Assert.That(f.Toasts.Active.Select(t => t.Message)).IsEquivalentTo(["Note not found"]);
     }
 
     [Test]

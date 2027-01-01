@@ -28,22 +28,26 @@ public partial class Map
     private Task WithAsync<T>(ResourceKind kind, T? item, Func<T, Task> act) where T : class
     {
         if (item is not null) return act(item);
-        Toasts.Warning($"{kind} not found");
+        Toasts.NotFound(kind);
         return Task.CompletedTask;
     }
 
     // ---- Waypoint (delete, go, edit, share) --------------------------
-    public Task DeleteWaypoint(string id) => WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), wp =>
+    // Layers and the popups both delete through these, so each delete is asked
+    // about once.
+    public Task DeleteWaypoint(string id) => Toasts.ConfirmDeleteAsync(Confirmations, ResourceKind.Waypoint,
+        () => ResourceStore.GetWaypoint(id), wp => ShortId.NameOr(wp.Name, id),
+        () => ResourceStore.DeleteWaypointAsync(id), refuses: RefusesMobDelete);
+
+    // A MOB's waypoint is persistent history: the helm can revisit where the
+    // casualty was. The popup hides its Delete button for one, but it may show
+    // the waypoint from before it was a MOB's.
+    private bool RefusesMobDelete(SignalkWaypoint wp, string label)
     {
-        string label = ShortId.NameOr(wp.Name, id);
-        // A MOB's waypoint is persistent history: the helm can revisit where
-        // the casualty was. The popup hides its Delete button for one, but it
-        // may show the waypoint from before it was a MOB's.
-        if (!wp.IsMob)
-            return Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
+        if (!wp.IsMob) return false;
         Toasts.Warning($"MOB waypoint '{label}' cannot be deleted (persistent history)");
-        return Task.CompletedTask;
-    });
+        return true;
+    }
 
     public Task WaypointGoTo(string id) =>
         WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), NavigateToWaypoint);
@@ -65,8 +69,8 @@ public partial class Map
     });
 
     // ---- Note (delete, go, edit, share, focus) -----------------------
-    public Task DeleteNote(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), note =>
-        Toasts.DeleteAsync("note", ShortId.NameOr(note.Title, id), () => ResourceStore.DeleteNoteAsync(id)));
+    public Task DeleteNote(string id) => Toasts.ConfirmDeleteAsync(Confirmations, ResourceKind.Note,
+        () => ResourceStore.GetNote(id), note => ShortId.NameOr(note.Title, id), () => ResourceStore.DeleteNoteAsync(id));
 
     public Task NoteGoTo(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), NavigateToNote);
 
@@ -188,8 +192,8 @@ public partial class Map
     /// hidden: it is not on the chart, its hazard alarm is on.</summary>
     private string RegionsHiddenNote => RegionsVisible ? "" : "; regions are hidden on the chart";
 
-    public Task DeleteRegion(string id) => WithAsync(ResourceKind.Region, ResourceStore.GetRegion(id), region =>
-        Toasts.DeleteAsync("region", ShortId.NameOr(region.Name, id), () => ResourceStore.DeleteRegionAsync(id)));
+    public Task DeleteRegion(string id) => Toasts.ConfirmDeleteAsync(Confirmations, ResourceKind.Region,
+        () => ResourceStore.GetRegion(id), region => ShortId.NameOr(region.Name, id), () => ResourceStore.DeleteRegionAsync(id));
 
     public Task EditRegion(string id) => WithAsync(ResourceKind.Region, ResourceStore.GetRegion(id), async region =>
     {
@@ -292,15 +296,17 @@ public partial class Map
         Toasts.CommandAsync("Undo", () => RouteRequests.MakeNextAsync(seen, undoIndex, onlyFrom: madeNext),
             success: NextWaypointToast(madeNext, undoIndex));
 
-    public Task DeleteRouteById(string id, bool isTemporary) => WithAsync(ResourceKind.Route, ResourceStore.GetRoute(id), async route =>
+    public async Task DeleteRouteById(string id, bool isTemporary)
     {
-        // Off the server it leaves the chart by itself, but it is not known
-        // there whether for good, so only here the switch is forgotten.
-        bool isGone = await Toasts.DeleteAsync("route", ShortId.NameOr(route.Name, id),
+        // The request refuses a route that is followed by the time it is sent.
+        // Off the server a route leaves the chart by itself, but it is not
+        // known there whether for good, so only here the switch is forgotten.
+        bool isGone = await Toasts.ConfirmDeleteAsync(Confirmations, ResourceKind.Route,
+            () => ResourceStore.GetRoute(id), route => ShortId.NameOr(route.Name, id),
             () => isTemporary ? RouteRequests.DeleteTemporaryAsync(id) : RouteRequests.DeleteAsync(id));
         if (!isGone || !EnabledRoutes.Contains(id)) return;
         await (_live is { } live ? live.SavedRoutes.ForgetAsync(id) : KeepRouteChoiceAsync(id, enabled: false));
-    });
+    }
 
     /// <summary>
     /// Stops the currently-active SignalK course. Called from the

@@ -35,7 +35,7 @@
                             @onclick="() => Share(w)"
                             title="Share via system share or copy GeoJSON to clipboard">Share</button>
                     <button class="btn btn-sm btn-outline-danger"
-                            @onclick="() => Delete(w.Id, w.Name)">Delete</button>
+                            @onclick="() => Delete(w)">Delete</button>
                 </div>
             </td>
         </tr>
@@ -48,6 +48,8 @@
     protected override ResourceKind Kind => ResourceKind.Waypoint;
 
     protected override string? NameOf(SignalkWaypoint waypoint) => waypoint.Name;
+
+    protected override SignalkWaypoint? Find(string id) => ResourceStore.GetWaypoint(id);
 
     private Task Rename(SignalkWaypoint w)
     {
@@ -70,24 +72,15 @@
     // and the only place to get rid of an active one whose alarm is gone. Which
     // pin an alarm belongs to is not matched: the link can be missing while the
     // raise is being sent.
-    private async Task Delete(string id, string? name)
-    {
-        if (RefusesMobDelete(id)) return;
-        string label = ShortId.NameOr(name, id);
-        string question = IsActiveMobPin(id)
-            ? $"This MOB is still marked active. Delete '{label}' and its position?"
-            : $"Delete waypoint '{label}'?";
-        // The alarm may come while the question is open.
-        if (!await Confirmations.ConfirmAsync(question, "Delete") || RefusesMobDelete(id)) return;
-        await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
-    }
+    private Task Delete(SignalkWaypoint w) => DeleteAsync(w.Id, now => ShortId.NameOr(now.Name, now.Id), ResourceStore.DeleteWaypointAsync,
+        refuses: (now, _) => RefusesMobDelete(now),
+        questionOf: (now, label) => IsActiveMobPin(now) ? $"This MOB is still marked active. Delete '{label}' and its position?" : null);
 
-    // Of the store, not the row, which can be behind.
-    private bool IsActiveMobPin(string id) => ResourceStore.GetWaypoint(id) is { IsMob: true, IsMobActive: true };
+    private static bool IsActiveMobPin(SignalkWaypoint waypoint) => waypoint is { IsMob: true, IsMobActive: true };
 
-    private bool RefusesMobDelete(string id)
+    private bool RefusesMobDelete(SignalkWaypoint waypoint)
     {
-        if (!IsActiveMobPin(id) || !Notifications.IsMobShowing) return false;
+        if (!IsActiveMobPin(waypoint) || !Notifications.IsMobShowing) return false;
         Toasts.Warning("This MOB is still active. Clear it on the chart first.");
         return true;
     }

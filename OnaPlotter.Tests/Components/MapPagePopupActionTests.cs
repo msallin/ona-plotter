@@ -88,6 +88,54 @@ public class MapPagePopupActionTests
         await Assert.That(page.Cut.FindAll(".waypoint-dialog, .route-edit-bar")).IsEmpty();
     }
 
+    // Popups, Layers and links all come through here, so each asks once.
+    [Test]
+    [Arguments("delete waypoint", "waypoints", "Delete waypoint 'Buoy'?")]
+    [Arguments("delete note", "notes", "Delete note 'Shop'?")]
+    [Arguments("delete region", "regions", "Delete region 'Reef'?")]
+    [Arguments("delete route", "routes", "Delete route 'Coast'?")]
+    public async Task A_Delete_Is_Asked_By_Name_And_A_Cancel_Keeps_It(string action, string type, string question)
+    {
+        await using var page = await PageAsync();
+        page.Confirmations.AutoConfirm = false;
+
+        await AskAsync(page, action);
+
+        await Assert.That((page.Confirmations.CallCount, page.Confirmations.LastMessage, page.Confirmations.ConfirmLabel))
+            .IsEqualTo((1, question, "Delete"));
+        await Assert.That(page.Kept(type).Writes).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("delete waypoint", "waypoints", "Waypoint not found")]
+    [Arguments("delete note", "notes", "Note not found")]
+    [Arguments("delete region", "regions", "Region not found")]
+    [Arguments("delete route", "routes", "Route not found")]
+    public async Task What_Is_Deleted_While_The_Helm_Is_Asked_Is_Not_Found(string action, string type, string told)
+    {
+        await using var page = await PageAsync();
+        page.Confirmations.WhileAsked = () =>
+            page.Resources.HandleResourceDelta(type, "x1", JsonDocument.Parse("null").RootElement);
+
+        await AskAsync(page, action);
+
+        await Assert.That(page.Toasts.Active.Select(t => (t.Message, t.Level))).IsEquivalentTo([(told, ToastLevel.Warning)]);
+        await Assert.That(page.Kept(type).Writes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Waypoint_That_Is_A_Mob_One_By_The_Answer_Is_Kept()
+    {
+        await using var page = await PageAsync();
+        page.Confirmations.WhileAsked = () => page.Resources.HandleResourceDelta("waypoints", "x1", JsonElement.Parse(
+            """{"name":"Buoy","feature":{"type":"Feature","properties":{"isMob":true},"geometry":{"type":"Point","coordinates":[8,47]}}}"""));
+
+        await AskAsync(page, "delete waypoint");
+
+        await Assert.That(page.Told).Contains("MOB waypoint 'Buoy' cannot be deleted (persistent history)");
+        await Assert.That(page.Kept("waypoints").Writes).IsEqualTo(0);
+    }
+
     [Test]
     [Arguments("delete waypoint", "waypoints", "Delete waypoint 'Buoy' failed")]
     [Arguments("delete note", "notes", "Delete note 'Shop' failed")]

@@ -43,6 +43,8 @@
 
     protected override string? NameOf(SignalkRegion region) => region.Name;
 
+    protected override SignalkRegion? Find(string id) => ResourceStore.GetRegion(id);
+
     private Task Export(SignalkRegion r)
     {
         if (r.IsPartial) Toasts.Warning($"Part of '{r.DisplayName}' is not in the export: its data is not valid");
@@ -50,7 +52,7 @@
         return ExportAsync(r.DisplayName, gpx: null, () => ResourceExporter.RegionGeoJson(r));
     }
 
-    private Task Delete(SignalkRegion r) => DeleteAsync(r.Id, r.DisplayName, ResourceStore.DeleteRegionAsync);
+    private Task Delete(SignalkRegion r) => DeleteAsync(r.Id, now => now.DisplayName, ResourceStore.DeleteRegionAsync);
 
     private static int CountVertices(SignalkRegion r) => r.OuterRings.Sum(PolygonGeometry.OpenLength);
 }

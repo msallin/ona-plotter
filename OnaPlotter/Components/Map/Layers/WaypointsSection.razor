@@ -1,9 +1,7 @@
 @using OnaPlotter.Models
-@inject IConfirmationService Confirmations
 
 @* Server-stored waypoints. Each row has Go (set as active destination),
-   Edit (opens the same dialog as Create), and Delete
-   (with confirm). *@
+   Edit (opens the same dialog as Create), and Delete. *@
 
 <CrudSection TItem="SignalkWaypoint"
              Title="Waypoints"
@@ -31,7 +29,7 @@
                     @onclick="() => OnEdit.InvokeAsync(wp)"
                     title="Edit name, position and description">Edit</button>
             <button class="map-btn route-action-btn route-action-danger"
-                    @onclick="() => ConfirmDelete(wp)"
+                    @onclick="() => OnDelete.InvokeAsync(wp)"
                     title="Delete waypoint">Delete</button>
         }
     </RowTemplate>
@@ -57,14 +55,6 @@
     /// description in the same surface.</summary>
     [Parameter] public EventCallback<SignalkWaypoint> OnEdit { get; set; }
 
-    /// <summary>Fires after the user confirms deletion. Parent
-    /// handles the REST DELETE + map-marker removal.</summary>
+    /// <summary>Fired by Delete; the parent asks first.</summary>
     [Parameter] public EventCallback<SignalkWaypoint> OnDelete { get; set; }
-
-    private async Task ConfirmDelete(SignalkWaypoint wp)
-    {
-        bool ok = await Confirmations.ConfirmAsync(
-            $"Delete waypoint '{wp.DisplayName}'?", "Delete");
-        if (ok) await OnDelete.InvokeAsync(wp);
-    }
 }

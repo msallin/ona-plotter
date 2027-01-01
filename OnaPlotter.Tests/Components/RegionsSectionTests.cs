@@ -1,9 +1,7 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -12,12 +10,7 @@ namespace OnaPlotter.Tests.Components;
 /// NotesSectionTests since the two components share a shape. Pins
 /// specifically on the behaviour users will notice if it breaks:
 /// Focus button reaches C#, Show toggle reaches C#, Delete goes
-/// through the confirmation service.
-///
-/// RegionsSection injects <see cref="IConfirmationService"/> to gate
-/// the Delete action; every test builds a context with a
-/// <see cref="FakeConfirmationService"/> so the component can resolve
-/// that dependency even in the tests that never click Delete.
+/// through the page, which asks first.
 /// </summary>
 public class RegionsSectionTests
 {
@@ -30,17 +23,6 @@ public class RegionsSectionTests
         return r;
     }
 
-    /// <summary>Builds a bUnit TestContext with a FakeConfirmationService
-    /// registered so RegionsSection can inject it; returns both so tests
-    /// that exercise Delete can flip AutoConfirm.</summary>
-    private static (Bunit.BunitContext ctx, FakeConfirmationService confirm) Context()
-    {
-        var ctx = new Bunit.BunitContext();
-        var confirm = new FakeConfirmationService();
-        ctx.Services.AddSingleton<IConfirmationService>(confirm);
-        return (ctx, confirm);
-    }
-
     // Sections start collapsed; expand before asserting on inner content.
     private static void Expand(IRenderedComponent<RegionsSection> cut) =>
         cut.Find(".section-toggle").Click();
@@ -48,7 +30,7 @@ public class RegionsSectionTests
     [Test]
     public async Task EmptyList_SectionHidden()
     {
-        var (ctx, _) = Context();
+        var ctx = new Bunit.BunitContext();
         using (ctx)
         {
             var cut = ctx.Render<RegionsSection>(p => p
@@ -63,8 +45,7 @@ public class RegionsSectionTests
     [Arguments("zzz", "")]
     public async Task TheFilter_KeepsTheRegionsThatHaveTheText(string filter, string listed)
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<RegionsSection>(p => p
             // A server's region may have neither name nor description.
             .Add(x => x.Regions, new[] { Region("r1", "Anchorage", "Sand"), Region("r2", "Reef"), new SignalkRegion { Id = "r3" } })
@@ -79,7 +60,7 @@ public class RegionsSectionTests
     [Test]
     public async Task MultipleRegions_RenderedWithCount()
     {
-        var (ctx, _) = Context();
+        var ctx = new Bunit.BunitContext();
         using (ctx)
         {
             var cut = ctx.Render<RegionsSection>(p => p
@@ -100,7 +81,7 @@ public class RegionsSectionTests
     public async Task FocusButton_InvokesCallback()
     {
         SignalkRegion? focused = null;
-        var (ctx, _) = Context();
+        var ctx = new Bunit.BunitContext();
         using (ctx)
         {
             var cut = ctx.Render<RegionsSection>(p => p
@@ -118,28 +99,26 @@ public class RegionsSectionTests
         }
     }
 
+    // The page asks, for its popups as well.
     [Test]
-    [Arguments("r1", "Anchorage", "Anchorage")]
-    [Arguments("abcdef123456", "", "abcdef12")] // the start of the id the server's admin page shows
-    public async Task DeleteButton_Prompt_NamesTheRegion(string id, string name, string shown)
+    public async Task TheDeleteButton_HandsTheRowToThePage_Unasked()
     {
-        var (ctx, confirm) = Context();
-        confirm.AutoConfirm = false;
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
+        var handed = new List<string>();
         var cut = ctx.Render<RegionsSection>(p => p
-            .Add(x => x.Regions, new[] { Region(id, name) }));
-        Expand(cut);
+            .Add(x => x.Regions, new[] { Region("r1", "Anchorage") })
+            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkRegion>(this, i => handed.Add(i.Id))));
+        cut.Find(".section-toggle").Click();
 
-        // Focus, Edit, Delete.
-        cut.FindAll("button.route-action-btn")[2].Click();
+        await cut.Find("button[title='Delete region']").ClickAsync(new());
 
-        await Assert.That(confirm.LastMessage).IsEqualTo($"Delete region '{shown}'?");
+        await Assert.That(string.Join(",", handed)).IsEqualTo("r1");
     }
 
     [Test]
     public async Task RegionWhoseDataIsNotValid_IsMarked()
     {
-        var (ctx, _) = Context();
+        var ctx = new Bunit.BunitContext();
         using (ctx)
         {
             var partial = Region("r2", "Reef");
@@ -158,8 +137,7 @@ public class RegionsSectionTests
     [Test]
     public async Task Header_IsAButton_WithShowBesideIt()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<RegionsSection>(p => p.Add(x => x.Regions, new[] { Region("r1", "Anchorage") }));
         var button = () => cut.Find("button.section-toggle[type=button]");
         await Assert.That(button().GetAttribute("aria-expanded")).IsEqualTo("false");
@@ -176,7 +154,7 @@ public class RegionsSectionTests
     public async Task VisibleToggle_InvokesCallback()
     {
         bool? received = null;
-        var (ctx, _) = Context();
+        var ctx = new Bunit.BunitContext();
         using (ctx)
         {
             var cut = ctx.Render<RegionsSection>(p => p

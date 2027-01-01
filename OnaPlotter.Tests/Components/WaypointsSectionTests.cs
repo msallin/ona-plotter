@@ -1,37 +1,25 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web.Virtualization;
-using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// bUnit tests for WaypointsSection. Like RoutesSection, the row
-/// has Go / Edit / Delete actions; tests pin the wiring plus the
-/// JS prompt()-driven rename flow. Delete routes through
-/// IConfirmationService (FakeConfirmationService for the test).
+/// has Go / Edit / Delete actions; tests pin the wiring. The page asks
+/// before it edits or deletes.
 /// </summary>
 public class WaypointsSectionTests
 {
     private static SignalkWaypoint Wp(string id, string? name = null) =>
         new() { Id = id, Name = name };
 
-    private static (Bunit.BunitContext ctx, FakeConfirmationService confirm) Context()
-    {
-        var ctx = new Bunit.BunitContext();
-        var confirm = new FakeConfirmationService();
-        ctx.Services.AddSingleton<IConfirmationService>(confirm);
-        return (ctx, confirm);
-    }
-
     [Test]
     public async Task Hidden_When_No_Waypoints()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<WaypointsSection>();
         await Assert.That(cut.Markup.Trim()).IsEqualTo("");
     }
@@ -41,8 +29,7 @@ public class WaypointsSectionTests
     [Test]
     public async Task TheRows_AreRenderedAsTheyComeIntoView()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<WaypointsSection>(p => p.Add(x => x.Waypoints, new[] { Wp("w1", "Alpha"), Wp("w2", "Bravo") }));
         cut.Find(".section-toggle").Click();
 
@@ -56,8 +43,7 @@ public class WaypointsSectionTests
     [Test]
     public async Task AListThatIsNoCollection_IsListedToo()
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<WaypointsSection>(p => p.Add(x => x.Waypoints, new ReadOnlyList<SignalkWaypoint>([Wp("w1", "Alpha")])));
         cut.Find(".section-toggle").Click();
 
@@ -78,15 +64,11 @@ public class WaypointsSectionTests
     [Arguments("  ")]
     public async Task AWaypointWithoutAName_IsCalledByItsShortId(string? name)
     {
-        var (ctx, confirm) = Context();
-        confirm.AutoConfirm = false;
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<WaypointsSection>(p => p.Add(x => x.Waypoints, new[] { Wp("abcdef123456", name) }));
         cut.Find(".section-toggle").Click();
 
         await Assert.That(cut.Find(".chart-name").TextContent).IsEqualTo("abcdef12");
-        cut.Find(".route-action-danger").Click();
-        await Assert.That(confirm.LastMessage).IsEqualTo("Delete waypoint 'abcdef12'?");
     }
 
     [Test]
@@ -95,8 +77,7 @@ public class WaypointsSectionTests
     [Arguments("Center the map on this waypoint", "focus w1 Harbor")]
     public async Task ActionButtons_FireWithTheSameWaypoint(string title, string expected)
     {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
+        using var ctx = new Bunit.BunitContext();
         var fired = new List<string>();
         var cut = ctx.Render<WaypointsSection>(p => p
             .Add(x => x.Waypoints, new[] { Wp("w1", "Harbor") })
@@ -110,38 +91,19 @@ public class WaypointsSectionTests
         await Assert.That(fired).IsEquivalentTo(new[] { expected });
     }
 
+    // The page asks, for its popups as well.
     [Test]
-    public async Task DeleteButton_ConfirmAccepted_Fires_OnDelete()
+    public async Task TheDeleteButton_HandsTheRowToThePage_Unasked()
     {
-        var (ctx, confirm) = Context();
-        using var _ctx = ctx;
-        confirm.AutoConfirm = true;
-        SignalkWaypoint? captured = null;
+        using var ctx = new Bunit.BunitContext();
+        var handed = new List<string>();
         var cut = ctx.Render<WaypointsSection>(p => p
             .Add(x => x.Waypoints, new[] { Wp("w1", "Harbor") })
-            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkWaypoint>(
-                this, w => captured = w)));
+            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkWaypoint>(this, i => handed.Add(i.Id))));
         cut.Find(".section-toggle").Click();
 
-        cut.Find("button[title='Delete waypoint']").Click();
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("w1");
-    }
+        await cut.Find("button[title='Delete waypoint']").ClickAsync(new());
 
-    [Test]
-    public async Task DeleteButton_ConfirmDeclined_DoesNotFire()
-    {
-        var (ctx, confirm) = Context();
-        using var _ctx = ctx;
-        confirm.AutoConfirm = false;
-        bool fired = false;
-        var cut = ctx.Render<WaypointsSection>(p => p
-            .Add(x => x.Waypoints, new[] { Wp("w1", "Harbor") })
-            .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkWaypoint>(
-                this, _ => fired = true)));
-        cut.Find(".section-toggle").Click();
-
-        cut.Find("button[title='Delete waypoint']").Click();
-        await Assert.That(fired).IsFalse();
+        await Assert.That(string.Join(",", handed)).IsEqualTo("w1");
     }
 }

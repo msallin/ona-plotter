@@ -425,6 +425,8 @@ public class MapPageLayersPanelTests
         await page.ClickInLayersAsync(section, name, button);
 
         await page.Until(() => page.Kept(type).Server.Count == 0);
+        // Once a press.
+        await Assert.That(page.Confirmations.CallCount).IsEqualTo(2);
     }
 
     // The list can be older than the store.

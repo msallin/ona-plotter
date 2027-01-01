@@ -11,7 +11,7 @@ namespace OnaPlotter.Components.Resources;
 /// the filter, and what a row's buttons do alike for every kind. A tab says
 /// which <see cref="Kind"/> it is, what a row is called and how it reads.
 /// </summary>
-public abstract class ResourceTab<T> : ComponentBase
+public abstract class ResourceTab<T> : ComponentBase where T : class
 {
     private const string FormatGpx = "GPX";
     private const string FormatGeoJson = "GeoJSON";
@@ -39,6 +39,9 @@ public abstract class ResourceTab<T> : ComponentBase
     /// <summary>What the filter matches: the name the helm knows, not the id.</summary>
     protected abstract string? NameOf(T row);
 
+    /// <summary>The resource as the store has it; null when it is gone.</summary>
+    protected abstract T? Find(string id);
+
     protected List<T> Matching() =>
         [.. All.Where(row => Filter.Length == 0 || NameOf(row)?.Contains(Filter, StringComparison.OrdinalIgnoreCase) == true)];
 
@@ -47,12 +50,11 @@ public abstract class ResourceTab<T> : ComponentBase
     protected void OpenOnMap(string id, bool edit) => Nav.NavigateTo(MapDeepLink.Href(Kind, id, edit));
 
     /// <summary>Confirm, delete, toast. The row goes when the store has it
-    /// off.</summary>
-    protected async Task DeleteAsync(string id, string name, Func<string, Task<ApiResult>> delete)
-    {
-        if (await Confirmations.ConfirmAsync($"Delete {Word} '{name}'?", "Delete"))
-            await Toasts.DeleteAsync(Word, name, () => delete(id));
-    }
+    /// off. The parameters are those of
+    /// <see cref="ResourceDeletion.ConfirmDeleteAsync"/>.</summary>
+    protected Task DeleteAsync(string id, Func<T, string> labelOf, Func<string, Task<ApiResult>> delete,
+        Func<T, string, bool>? refuses = null, Func<T, string, string?>? questionOf = null) =>
+        Toasts.ConfirmDeleteAsync(Confirmations, Kind, () => Find(id), labelOf, () => delete(id), refuses, questionOf);
 
     /// <summary>Asks for a new name and writes it; the row shows it once the
     /// store has it.</summary>
