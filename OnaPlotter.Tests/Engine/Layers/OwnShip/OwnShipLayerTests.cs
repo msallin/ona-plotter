@@ -904,6 +904,25 @@ public class OwnShipLayerTests
     }
 
     [Test]
+    public async Task A_Boat_Passing_The_Far_Side_Of_The_World_Takes_The_Destination_Marker_Along()
+    {
+        // On a chart of the whole world, half of it from the centre: the boat
+        // goes from the chart's right edge to its left one.
+        var rig = new Rig(lat: 0, lon: -10, zoom: 1);
+        var course = new FrameCourseLine(0, 165, 50, false);
+        rig.Apply(Frame(lat: 0, lon: 169, course: course));
+        rig.Run();
+
+        rig.Apply(Frame(lat: 0, lon: 171, course: course));
+        rig.Run();
+
+        double boat = rig.QuadAt(rig.Layer.Markers.Boat, 0).X;
+        await Assert.That(boat).IsLessThan(rig.Camera.ViewportCenter.X);
+        // Six degrees of 512 px around the world.
+        await Assert.That(boat - rig.QuadAt(rig.Layer.Destination.Batch, 0).X).IsEqualTo(6 * 512 / 360.0).Within(0.5);
+    }
+
+    [Test]
     public async Task Panned_Far_The_Boat_Is_Drawn_Near_The_Camera_In_The_Copy_On_Screen()
     {
         // At zoom 1 the world is 512 px: the boat on the date line is in view
