@@ -30,7 +30,7 @@ namespace OnaPlotter.Tests.Engine;
 /// mouse over a waypoint shows its tooltip; an edit holds the popups back;
 /// the box is placed from its measured size and follows the camera; a feature, a source or a page that fails
 /// takes down its own box alone; the page closes it and moves the chart for
-/// a MOB's GO; teardown lets the host go.
+/// a MOB's Show; teardown lets the host go.
 /// </summary>
 public class MapPopupLayerTests
 {

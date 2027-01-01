@@ -36,7 +36,7 @@ namespace OnaPlotter.Engine.Layers;
 /// delay, a pan of the helm's own is followed by follow again, that long after
 /// the last touch: the boat goes from where it is on the chart to its anchor. A
 /// boat more than a chart away is shown at once. A move that shows something
-/// else (a fit, a search, a focus, a MOB's GO) ends the wait, and the helm's
+/// else (a fit, a search, a focus, a MOB's Show) ends the wait, and the helm's
 /// next pan starts one. After the helm switched follow off nothing
 /// does. While the page is hidden (a screen gone dark) the wait stands
 /// still.</para>

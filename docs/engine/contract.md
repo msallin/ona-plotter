@@ -222,7 +222,7 @@ named below hold the thresholds.
   out with the page's frames, on a mode switch and on a settle, never per
   drawn frame; a new place is a shift (§3.3b).
 - **Resume** (`FollowResume`, `SetFollowResume`). Only a pan of the helm's own
-  arms it; a move that shows something else (a fit, a search, a MOB's GO, a
+  arms it; a move that shows something else (a fit, a search, a MOB's Show, a
   focus after `LetGoOfBoat`) and the helm's own `SetFollow(false)` end it. It
   is a `TimeProvider` timer and stands still while the page is hidden.
   `SetFollowWaiting` tells the page while it is armed.

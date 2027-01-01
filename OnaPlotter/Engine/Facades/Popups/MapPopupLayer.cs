@@ -47,7 +47,7 @@ namespace OnaPlotter.Engine.Facades;
 /// route): a live popup's new size must not undo a pan of the helm's
 /// own.</item>
 /// <item><b>The page</b> closes a popup (<see cref="IMapPopupControl.Closed"/>)
-/// and moves the chart for a MOB's GO
+/// and moves the chart for a MOB's Show
 /// (<see cref="IMapPopupControl.ShowPosition"/>).</item>
 /// <item><b>The view</b> hears whether a popup shows
 /// (<see cref="ViewLayer.SetPopupOpen"/>), and moves nothing by itself
@@ -80,7 +80,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     /// <param name="frame">The boxes on the page.</param>
     /// <param name="logger">Where a failing page call is reported.</param>
     /// <param name="view">The chart's view: its camera animations (a MOB's
-    /// GO, an auto-pan) and whether it follows the boat.</param>
+    /// Show, an auto-pan) and whether it follows the boat.</param>
     /// <param name="edits">The edit that owns the presses.</param>
     /// <param name="sources">The layers' popups, asked in order.</param>
     public MapPopupLayer(GlEngineHost host, IMapPopupHost page, IPopupFrame frame, ILogger logger,
