@@ -278,7 +278,7 @@ public partial class Map
     private static string RouteLabel(SignalkRoute route) => ShortId.NameOr(route.Name, route.Id);
 
     private string RouteStats(double[][] coords) =>
-        $"{coords.Length} WP / {Units.Distance.Text(RouteProgress.TotalDistanceMeters(coords), 1)} {Units.Distance.Symbol}";
+        $"{coords.Length} WP / {Units.Distance.Text(RouteProgress.TotalDistanceMeters(coords))} {Units.Distance.Symbol}";
 
     /// <summary>Reads the drawing into the panel. It keeps no draft: that
     /// would be a write for every move of a waypoint, and an edit the helm

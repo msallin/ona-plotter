@@ -462,10 +462,10 @@ public class MapPopupHostTests
         rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, true));
 
-        await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active");
+        await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.08 nm · active");
         rig.Page.TemporaryRoutes.Add("r1");
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, true));
-        await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active · temporary");
+        await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.08 nm · active · temporary");
         await Assert.That(rig.Cut.FindAll(".route-activate-btn")).IsEmpty();
         await Assert.That(rig.Cut.FindAll(".route-delete-btn")).IsEmpty();
         await Assert.That(rig.Cut.FindAll(".route-popup-actions button").Select(b => b.TextContent.Trim()))

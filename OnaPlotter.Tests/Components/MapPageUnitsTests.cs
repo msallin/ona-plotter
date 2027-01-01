@@ -22,7 +22,7 @@ public class MapPageUnitsTests
     }
 
     [Test]
-    [Arguments("route", "2 WP / 6.0 nm", "2 WP / 6.9 mi")]
+    [Arguments("route", "2 WP / 6.00 nm", "2 WP / 6.91 mi")]
     [Arguments("region", "3 vertices / 42.16 km²", "3 vertices / 16.28 mi²")]
     public async Task An_Open_Edit_Tells_Its_Size_In_The_New_Units(string edit, string before, string after)
     {

@@ -17,7 +17,7 @@
             {
                 <tr @key="route.Id">
                     <td>@ShortId.NameOr(route.Name, route.Id)</td>
-                    <td>@Format.WithUnit(route.Distance, Units.Distance, 2)</td>
+                    <td>@Format.WithUnit(route.Distance, Units.Distance)</td>
                     <td class="text-end">
                         <div class="resource-actions" role="group" aria-label="Temporary route actions">
                             <button class="btn btn-sm btn-outline-secondary" @onclick="() => OnKeep.InvokeAsync(route)">Keep</button>

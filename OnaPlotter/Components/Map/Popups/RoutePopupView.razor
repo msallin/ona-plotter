@@ -7,7 +7,7 @@
 
 <div class="route-popup-body">
     <div class="route-popup-title">@PopupText.RouteTitle(Popup)</div>
-    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @Units.Distance.Text(Popup.TotalMeters, 1) @Units.Distance.Symbol@(Popup.Active ? " · active" : "")@(_isTemporary ? " · temporary" : "")</div>
+    <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @Units.Distance.Text(Popup.TotalMeters) @Units.Distance.Symbol@(Popup.Active ? " · active" : "")@(_isTemporary ? " · temporary" : "")</div>
     <div class="route-popup-actions">
         @if (Popup.Active)
         {
