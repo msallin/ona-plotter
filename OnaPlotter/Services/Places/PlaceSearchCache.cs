@@ -148,6 +148,9 @@ public sealed class PlaceSearchCache
             if (r is null) continue;
             if (string.IsNullOrWhiteSpace(r.Name)) continue;
             if (!ChartPosition.IsOnGlobe(r.Lat, r.Lon)) continue;
+            // JSON may give an enum as any number, and the search list has
+            // words for the named ones only.
+            if (!Enum.IsDefined(r.Source)) continue;
             ok.Add(r);
         }
         if (ok.Count == 0) return null;
