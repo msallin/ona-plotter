@@ -247,6 +247,29 @@ public class HistoryMapTests
     }
 
     [Test]
+    public async Task The_Stand_In_Goes_Once_A_Map_That_Moved_While_Its_Tiles_Came_Is_At_Rest()
+    {
+        var (map, bridge, _) = WithoutAddress();
+        using var held = map;
+        var standIn = HistoryBaseLayer.For(null)[0];
+        bridge.Settle();
+        map.SetVectorTileUrl(VectorUrl);
+
+        // A pixel a frame, so the same tiles cover the view all the while.
+        for (int i = 0; i < 20; i++)
+        {
+            map.Host!.MoveCamera(static (cam, px) => cam.JumpTo(new(cam.Center.X + px / cam.Scale, cam.Center.Y), cam.Zoom, 0), 1.0);
+            bridge.Frame(100);
+            bridge.LoadAll();
+            if (bridge.WakeDueAt <= bridge.Clock) bridge.FireWake();
+        }
+        bridge.Settle();
+
+        await Assert.That(bridge.Sources.Values).DoesNotContain(standIn.Url);
+        await Assert.That(bridge.Attribution).DoesNotContain(standIn.Attribution);
+    }
+
+    [Test]
     public async Task A_Newer_Address_Replaces_The_Staged_One_So_What_Is_Drawn_Stays_Known()
     {
         var rig = new Rig();
