@@ -212,6 +212,12 @@ public static class MarkPopups
         return new Source<MarinePoiPayload>(pois.TryResolveHit, pois.TryGetShown, p => new MarinePoiPopup(p));
     }
 
+    /// <summary>The Crow's Nest points' popups.</summary>
+    public static IPopupSource CrowsNest(CrowsNestLayer points)
+    {
+        return new Source<CrowsNestMark>(points.TryResolveHit, points.TryGetShown, m => new CrowsNestPopup(m));
+    }
+
     private delegate bool Resolve<T>(in HitResult hit, out T mark);
 
     private delegate bool Shown<T>(long key, out T mark, out WorldPoint world);

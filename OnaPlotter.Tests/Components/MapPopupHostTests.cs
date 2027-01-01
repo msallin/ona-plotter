@@ -847,6 +847,8 @@ public class MapPopupHostTests
             (new AtonPopup(new AtonPayload("a", 0, 0, AtonSymbol.Unknown, AtonSide.None, false, "A", null, null)), new("aton", "", 300, "A")),
             (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, null, new Dictionary<string, string>())),
                 new("marine-poi", "", 300, "Fuel")),
+            (new CrowsNestPopup(new CrowsNestMark(FakeCrowsNestApi.Point("c", CrowsNestType.Hazard), null)),
+                new("crows-nest", "crows-nest-popup", 320, "Hazard")),
             (new ChartMarkPopup([new(S57Shape.BuoyCan, S57Class.BoyLat) { Name = "R2" }]), new("chart-mark", "", 300, "R2")),
             (new NotePopup("n", "Anchorage", null, 0, 0, null), new("note", "resource-popup", 320, "Anchorage")),
             (new RegionPopup("g", "Shoal", null, false, null, null, null, null, null, null, 0, null),

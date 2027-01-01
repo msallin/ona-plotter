@@ -136,6 +136,7 @@ Popup kinds:
 | `region` | a region |
 | `aton` | an AtoN |
 | `marine-poi` | a marine POI |
+| `crows-nest` | a Crow's Nest point |
 | `chart-mark` | a mark of an electronic chart |
 
 Adding a kind: add it to `domHookKinds.js` and to the table here (a node test

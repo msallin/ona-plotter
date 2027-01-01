@@ -40,6 +40,9 @@
                         case RegionPopup region:
                             <RegionPopupView Popup="region" Host="this" />
                             break;
+                        case CrowsNestPopup crowsNest:
+                            <CrowsNestPopupView Popup="crowsNest" />
+                            break;
                         case AtonPopup or MarinePoiPopup or ChartMarkPopup:
                             <MarkPopupView Popup="popup.Content" />
                             break;
