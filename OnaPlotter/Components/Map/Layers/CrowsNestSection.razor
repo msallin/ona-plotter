@@ -1,0 +1,82 @@
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Map
+@using OnaPlotter.Services.Pois
+@inherits SettingsSection
+@inject CrowsNestPresence Presence
+
+@* The Crow's Nest points of interest, a checkbox for each CrowsNestType;
+   only while the server has the plugin. *@
+
+@if (Presence.IsPresent)
+{
+    <SectionHeader Title="Crow's Nest"
+                   Expanded="@expanded"
+                   OnToggle="() => expanded = !expanded" />
+    @if (expanded)
+    {
+        <div class="chart-section-hint">
+            From the Crow's Nest plugin on your server. Advisory only: these
+            points raise no alarm and are not part of the chart. Buoys, beacons
+            and lights are not shown.
+        </div>
+        @if (StatusLine is { } line)
+        {
+            <div class="chart-section-hint" role="status">@line</div>
+        }
+
+        @foreach (var (type, name, description) in Rows)
+        {
+            <LayerToggle @key="type" Name="@name" Description="@description"
+                         Value="Settings.EnabledCrowsNest.Contains(type)"
+                         ValueChanged="on => Settings.SetCrowsNestAsync(type, on)" />
+        }
+    }
+}
+
+@code {
+    [Parameter] public CrowsNestStatus Status { get; set; }
+
+    private static readonly (CrowsNestType Type, string Name, string Description)[] Rows =
+    [
+        (CrowsNestType.Marina, "Marina", ""),
+        (CrowsNestType.BoatRamp, "Boat ramp", ""),
+        (CrowsNestType.Anchorage, "Anchorage", "Anchorages, berths and moorings."),
+        (CrowsNestType.Hazard, "Hazard", "Reported rocks, wrecks and obstructions. Not a replacement for the chart."),
+        (CrowsNestType.Business, "Business", ""),
+        (CrowsNestType.Bridge, "Bridge", ""),
+        (CrowsNestType.Lock, "Lock", ""),
+        (CrowsNestType.Dam, "Dam", ""),
+        (CrowsNestType.Ferry, "Ferry", ""),
+        (CrowsNestType.Inlet, "Inlet", ""),
+        (CrowsNestType.LocalKnowledge, "Local knowledge", ""),
+        (CrowsNestType.Airport, "Airport", ""),
+        (CrowsNestType.Other, "Other", "Types this version of Ona does not know."),
+    ];
+
+    private bool expanded = false;
+
+    private string? StatusLine => Status switch
+    {
+        CrowsNestStatus.ZoomIn => "Zoom in to load points.",
+        CrowsNestStatus.Loading => "Loading...",
+        CrowsNestStatus.Failed => "The server did not answer. Trying again.",
+        CrowsNestStatus.Cut => "Too many points here. Zoom in to see all.",
+        _ => null,
+    };
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Presence.Changed += PresenceChanged;
+        // The plugin may have been switched on or off on a link that stayed up.
+        Presence.Refresh();
+    }
+
+    public override void Dispose()
+    {
+        Presence.Changed -= PresenceChanged;
+        base.Dispose();
+    }
+
+    private void PresenceChanged() => _ = InvokeAsync(StateHasChanged);
+}

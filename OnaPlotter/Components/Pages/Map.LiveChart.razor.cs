@@ -71,6 +71,9 @@ public partial class Map
         /// debounced Overpass fetch when the view changes.</summary>
         public required MarinePoiController MarinePoi { get; init; }
 
+        /// <summary>The Crow's Nest points of the view.</summary>
+        public required CrowsNestController CrowsNest { get; init; }
+
         public required RainRadarController RainRadar { get; init; }
         public required ForecastOverlays Forecasts { get; init; }
 
@@ -102,6 +105,7 @@ public partial class Map
         public async ValueTask DisposeAsync()
         {
             await MarinePoi.DisposeAsync();
+            await CrowsNest.DisposeAsync();
             Forecasts.Dispose();
             RainRadar.Dispose();
             Map.Dispose();
