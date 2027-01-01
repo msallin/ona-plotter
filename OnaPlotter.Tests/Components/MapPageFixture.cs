@@ -131,6 +131,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<INavPreferences>(Settings);
         s.AddSingleton<IChartSettings>(Settings);
         s.AddSingleton<IMarinePoiSettings>(Settings);
+        s.AddSingleton<ICrowsNestSettings>(Settings);
         s.AddSingleton<IServerSettings>(Settings);
 
         s.AddSingleton<NavigationData>();
@@ -204,6 +205,10 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<PointForecastCache>();
         s.AddSingleton<PointForecastSource>();
         s.AddSingleton<ICurrentsApi, CurrentsApi>();
+        s.AddSingleton<ICrowsNestApi, CrowsNestApi>();
+        s.AddSingleton<IAuthApi>(_ => new Startup.LoginStatusPollerTests.FakeAuthApi());
+        s.AddSingleton<LoginStatusPoller>();
+        s.AddSingleton<CrowsNestPresence>();
         s.AddSingleton<TidalCurrentSource>();
         s.AddSingleton<WeatherForecastStore>();
         s.AddSingleton(sp => new RouteForecastService(sp.GetRequiredService<IRouteApi>(), sp.GetRequiredService<PointForecastSource>(),

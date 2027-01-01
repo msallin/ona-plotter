@@ -64,6 +64,9 @@
 @inject AnchorDropFlow AnchorDrop
 @inject HarborModeFlow HarborMode
 @inject ILogger<MarinePoiController> MarinePoiLogger
+@inject OnaPlotter.Services.Api.ICrowsNestApi CrowsNestApi
+@inject OnaPlotter.Services.Pois.CrowsNestPresence CrowsNestPresence
+@inject ILogger<CrowsNestController> CrowsNestLogger
 @inject ILogger<ChartCatalog> ChartCatalogLogger
 @inject ILogger<ChartLayerController> ChartLayerLogger
 @inject ILogger<ActiveRouteController> ActiveRouteLogger
@@ -457,6 +460,7 @@
            its own stopPropagation, so taps inside keep the panel open. *@
         <Backdrop Class="panel-backdrop" OnTap="() => chartPanelOpen = false" />
         <LayersPanel AvailableCharts="availableCharts"
+                     CrowsNestStatus="@(_live?.CrowsNest.Status ?? default)"
                      DepthShades="DepthShades"
                      ChartFilterLimits="BaseFilterLimits"
                      ChartTheme="Settings.ChartTheme"
@@ -1055,6 +1059,7 @@
         // cheap because the controller skips the re-render+fetch when
         // no category changed.
         _ = _live.MarinePoi.OnSettingsChangedAsync();
+        Attempt("Show the Crow's Nest points", _live.CrowsNest.OnSettingsChanged);
     }
 
     private void ToggleRainRadar(bool enabled)
@@ -1219,6 +1224,7 @@
         // / when no category is enabled). Fire-and-forget per the
         // controller's contract.
         _ = _live!.MarinePoi.OnBoundsChangedAsync(west, south, east, north, zoom);
+        Attempt("Show the Crow's Nest points", () => _live!.CrowsNest.OnBoundsChanged(west, south, east, north, zoom));
         MoveForecasts(view, zoom);
     }
 

@@ -535,8 +535,9 @@ public class MarinePoiControllerTests
         var service = new RecordingService();
         var layer = new RecordingPoiLayer();
         var settings = new FakeSettings();
+        var map = new FakeMapLayers(MapLayers.Silent with { MarinePoi = layer });
         var controller = new MarinePoiController(
-            service, cache, new FakeMapLayers(MapLayers.Silent with { MarinePoi = layer }), settings,
+            service, cache, new PoiChart(map), map, settings,
             NullLogger<MarinePoiController>.Instance, clock);
         return new TestContext(controller, cache, service, layer, settings, clock);
     }

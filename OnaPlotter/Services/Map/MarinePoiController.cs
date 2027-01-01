@@ -85,6 +85,7 @@ public sealed class MarinePoiController : IAsyncDisposable
 
     private readonly IMarinePoiService _service;
     private readonly MarinePoiCache _cache;
+    private readonly PoiChart _chart;
     private readonly IMapLayerSource _map;
     private readonly IMarinePoiSettings _settings;
     private readonly ILogger<MarinePoiController> _logger;
@@ -120,6 +121,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     public MarinePoiController(
         IMarinePoiService service,
         MarinePoiCache cache,
+        PoiChart chart,
         IMapLayerSource map,
         IMarinePoiSettings settings,
         ILogger<MarinePoiController> logger,
@@ -127,6 +129,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     {
         _service = service;
         _cache = cache;
+        _chart = chart;
         _map = map;
         _settings = settings;
         _logger = logger;
@@ -230,11 +233,11 @@ public sealed class MarinePoiController : IAsyncDisposable
         {
             // Nothing to show - push an empty list so any leftover
             // markers from a previous category-set drop off.
-            _map.Layers.MarinePoi.SetMarinePois([]);
+            _chart.SetOsm([]);
             return;
         }
         var pois = await _cache.QueryAsync(_south, _west, _north, _east, enabled);
-        _map.Layers.MarinePoi.SetMarinePois(ToPayloads(pois, enabled));
+        _chart.SetOsm(ToPayloads(pois, enabled));
     }
 
     /// <summary>
