@@ -101,6 +101,18 @@ public class SailSteerTests
     }
 
     [Test]
+    public async Task AWindAngleThatIsNoNumber_ReadsAsMissing()
+    {
+        using var ctx = new BunitContext();
+        var data = new NavigationData(TestClock.New());
+        data.Apply("environment.wind.angleTrueWater", double.NaN);
+
+        var cut = Render(ctx, data);
+
+        await Assert.That(Texts(cut).Any(t => t.Contains("NaN", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
     public async Task WithoutAPolar_TheNoGoBandReaches35DegreesEitherSideOfTheWind()
     {
         using var ctx = new BunitContext();

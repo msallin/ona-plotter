@@ -167,7 +167,7 @@ public sealed class WindRoseTests
         rig.BothWinds();
         rig.Clock.Advance(NavigationAverages.WindSamplePeriod);
         rig.BothWinds();
-        await Assert.That(Hero(page)).IsEqualTo("Apparent wind 13.6 34°");
+        await Assert.That(Hero(page)).IsEqualTo("Apparent wind 13.6 34° STBD");
         await Assert.That(page.Find(".card-spd .wind-hero-eyebrow").TextContent).IsEqualTo("AWS");
         await Assert.That(MeanChip(page)).IsEqualTo("Mean 13.6 kn");
 
@@ -180,7 +180,7 @@ public sealed class WindRoseTests
         await Assert.That(rig.Settings.WindHeroMode).IsEqualTo(WindReference.True);
 
         Choose(page, "Apparent");
-        await Assert.That(Hero(page)).IsEqualTo("Apparent wind 13.6 34°");
+        await Assert.That(Hero(page)).IsEqualTo("Apparent wind 13.6 34° STBD");
         await Assert.That(rig.Settings.WindHeroMode).IsEqualTo(WindReference.Apparent);
     }
 

@@ -5,39 +5,16 @@ namespace OnaPlotter.Tests;
 public class FormatTests
 {
     [Test]
-    [Arguments(359.6, "0")]
-    [Arguments(359.4, "359")]
-    [Arguments(0.4, "0")]
-    [Arguments(360.0, "0")]
-    [Arguments(450.0, "90")]
-    [Arguments(-0.0573, "0")]
-    [Arguments(-359.6, "0")]
-    [Arguments(-0.6, "359")]
-    [Arguments(-90.0, "270")]
-    [Arguments(180.0, "180")]
-    public async Task Degrees_RoundsBeforeWrapping_NeverShows360(double degrees, string expected)
-    {
-        // A COG just under north must read 0, not 360, matching the AIS path.
-        await Assert.That(Format.Degrees(degrees / GeoMath.RadToDeg)).IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments(double.NaN)]
-    [Arguments(double.PositiveInfinity)]
-    [Arguments(double.NegativeInfinity)]
-    [Arguments(null)]
-    public async Task Degrees_MissingOrNonFinite_ReturnsDashes(double? rad)
-    {
-        await Assert.That(Format.Degrees(rad)).IsEqualTo("--");
-    }
-
-    [Test]
     [Arguments(0.0, "000")]
     [Arguments(5.0, "005")]
     [Arguments(63.0, "063")]
     [Arguments(359.4, "359")]
     [Arguments(359.6, "000")]
     [Arguments(360.0, "000")]
+    [Arguments(450.0, "090")]
+    [Arguments(-0.0573, "000")]
+    [Arguments(-359.6, "000")]
+    [Arguments(-0.6, "359")]
     [Arguments(-90.0, "270")]
     public async Task Bearing_HasThreeDigits_NorthIs000(double degrees, string expected)
     {
@@ -47,10 +24,31 @@ public class FormatTests
     [Test]
     [Arguments(double.NaN)]
     [Arguments(double.PositiveInfinity)]
+    [Arguments(double.NegativeInfinity)]
     [Arguments(null)]
     public async Task Bearing_MissingOrNonFinite_ReturnsDashes(double? rad)
     {
         await Assert.That(Format.Bearing(rad)).IsEqualTo("--");
+    }
+
+    [Test]
+    [Arguments(35.0, "35° STBD")]
+    [Arguments(-35.0, "35° PORT")]
+    [Arguments(0.0, "0° STBD")]
+    [Arguments(180.0, "180° STBD")]
+    [Arguments(-179.6, "180° PORT")]
+    [Arguments(330.0, "30° PORT")]    // a source that counts 0..360
+    public async Task OffBow_NamesTheSide(double degrees, string expected)
+    {
+        await Assert.That(Format.OffBow(degrees * GeoMath.DegToRad).ToString()).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(double.NaN)]
+    [Arguments(null)]
+    public async Task OffBow_Missing_IsDashes(double? rad)
+    {
+        await Assert.That(Format.OffBow(rad).ToString()).IsEqualTo("--");
     }
 
     [Test]
@@ -59,7 +57,7 @@ public class FormatTests
     [Arguments(359.6, 0)]
     [Arguments(-90.0, 270)]
     [Arguments(450.0, 90)]
-    public async Task WholeDegrees_RoundsAndWrapsLikeDegrees(double degrees, int expected)
+    public async Task WholeDegrees_RoundsAndWrapsLikeBearing(double degrees, int expected)
     {
         await Assert.That(Format.WholeDegrees(degrees / GeoMath.RadToDeg)).IsEqualTo(expected);
     }

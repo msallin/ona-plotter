@@ -426,14 +426,12 @@
             $"<path d=\"{d}\" style=\"fill: {fill}; opacity: {opacity.ToString("F2", System.Globalization.CultureInfo.InvariantCulture)};\" />");
     }
 
-    /// <summary>A wind angle with its side, "S" or "P", for the sign of
-    /// Signal K, which is positive to starboard.</summary>
+    /// <summary>A wind angle with its side, "S" or "P" for starboard or
+    /// port (<see cref="Format.OffBow"/>).</summary>
     private static string FormatWindAngle(double? rad)
     {
-        if (rad is not double r) return "--";
-        double deg = Angle.Wrap180(r * GeoMath.RadToDeg);
-        string side = deg >= 0 ? "S" : "P";
-        return $"{Math.Abs(deg):F0}° {side}";
+        var angle = Format.OffBow(rad);
+        return angle.Side.Length == 0 ? angle.Degrees : $"{angle.Degrees}° {angle.Side[0]}";
     }
 
     // Without any of these the empty state lies over the dial.

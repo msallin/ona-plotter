@@ -98,13 +98,15 @@
                   Open="IsOpen(DashboardSectionId.Wind)" OnToggle="Toggle">
     <div class="row g-3 mb-4 mt-2">
         <MetricCard Label="AWA" Badge="StaleBadges.For(Data, InstrumentChannel.WindAngleApparent)">
-            @Format.Degrees(Data.WindAngleApparent)<span class="dash-unit">&deg;</span>
+            @{ var awa = Format.OffBow(Data.WindAngleApparent); }
+            @awa.Degrees<span class="dash-unit">&deg; </span>@if (awa.Side.Length > 0) {<span class="dash-unit dash-side">@awa.Side</span>}
         </MetricCard>
         <MetricCard Label="AWS" Badge="StaleBadges.For(Data, InstrumentChannel.WindSpeedApparent)">
             @Units.Speed.Text(Data.WindSpeedApparent)<span class="dash-unit">@Units.Speed.Symbol</span>
         </MetricCard>
         <MetricCard Label="TWA" Badge="StaleBadges.For(Data, InstrumentChannel.WindAngleTrue)">
-            @Format.Degrees(Data.WindAngleTrue)<span class="dash-unit">&deg;</span>
+            @{ var twa = Format.OffBow(Data.WindAngleTrue); }
+            @twa.Degrees<span class="dash-unit">&deg; </span>@if (twa.Side.Length > 0) {<span class="dash-unit dash-side">@twa.Side</span>}
         </MetricCard>
         <MetricCard Label="TWS" Badge="StaleBadges.For(Data, InstrumentChannel.WindSpeedTrue)">
             @Units.Speed.Text(Data.WindSpeedTrue)<span class="dash-unit">@Units.Speed.Symbol</span>

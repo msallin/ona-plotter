@@ -17,23 +17,11 @@ public static class Format
     /// A compass direction in radians as three digits, "000".."359", as every
     /// heading, course, bearing, set and wind direction reads; "--" for null
     /// or a non-finite value. No allocation. An angle off the bow is not a
-    /// compass direction: <see cref="Degrees"/>.
+    /// compass direction: <see cref="OffBow"/>.
     /// <code>0 -> "000"    63 deg -> "063"    359.6 deg -> "000"</code>
     /// </summary>
     public static string Bearing(double? rad) =>
         WholeDegrees(rad) is int deg ? s_bearings[deg] : Unit.Missing;
-
-    /// <summary>
-    /// Formats an angle off the bow in radians as whole degrees 0..359. Rounds
-    /// before wrapping so an angle just under zero reads "0", never "360".
-    /// Returns "--" for null or a non-finite value.
-    /// <code>
-    /// 359.6 deg -> "0"      -0.001 rad (359.94 deg) -> "0"
-    /// 359.4 deg -> "359"    -pi/2 -> "270"    5*pi/2 -> "90"
-    /// </code>
-    /// </summary>
-    public static string Degrees(double? rad) =>
-        WholeDegrees(rad) is int deg ? deg.ToString(CultureInfo.InvariantCulture) : "--";
 
     /// <summary>
     /// An angle in radians as whole degrees 0..359, rounded the way
@@ -50,6 +38,20 @@ public static class Format
         // Integer arithmetic after rounding: no "-0" for a tiny negative.
         int deg = (int)(Math.Round(r * GeoMath.RadToDeg, MidpointRounding.AwayFromZero) % 360);
         return deg < 0 ? deg + 360 : deg;
+    }
+
+    /// <summary>
+    /// An angle off the bow in radians with its side, as the HUD and the
+    /// Dashboard show AWA and TWA; negative is to port, the Signal K
+    /// convention. "--" for null or a non-finite value.
+    /// <code>0.61 rad -> "35° STBD"    -0.52 rad -> "30° PORT"    5.76 rad (330°) -> "30° PORT"</code>
+    /// </summary>
+    public static OffBowText OffBow(double? rad)
+    {
+        if (rad is not double r || !double.IsFinite(r)) return OffBowText.Missing;
+        double deg = Angle.Wrap180(r * GeoMath.RadToDeg);
+        int magnitude = (int)Math.Round(Math.Abs(deg), MidpointRounding.AwayFromZero);
+        return new(magnitude.ToString(CultureInfo.InvariantCulture), deg >= 0 ? "STBD" : "PORT");
     }
 
     /// <summary>Formats remaining time in seconds as "1h23m" or "5m30s".</summary>
@@ -170,4 +172,15 @@ public static class Format
     /// from producing <c>05.06.2024</c>.</summary>
     public static string DateTimeLocalInput(DateTime t) =>
         t.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+}
+
+/// <summary>A formatted angle off the bow: its degrees and its side ("STBD" /
+/// "PORT"), apart so that markup can dim the units. <see cref="ToString"/>
+/// gives the plain-text form ("35° STBD", "--").</summary>
+public readonly record struct OffBowText(string Degrees, string Side)
+{
+    /// <summary>No angle: "--", no side.</summary>
+    public static readonly OffBowText Missing = new(Unit.Missing, "");
+
+    public override string ToString() => Side.Length == 0 ? Degrees : Degrees + "° " + Side;
 }
