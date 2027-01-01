@@ -19,11 +19,14 @@ public class CrowsNestTextTests
 
     [Test]
     // 1.96 m must not read as 2.0 m.
-    [Arguments(6.43045, "Foot", "1.9 m")]
+    [Arguments(6.43045, "Foot", "1.9 m (6.43 ft)")]
     [Arguments(4.0, "metres", "4 m")]
+    // 35 ft as the plugin converts it.
+    [Arguments(10.668000000000001, "m", "10.668 m")]
     // Already the helm's unit: as published.
     [Arguments(1.96, "M", "1.96 m")]
     [Arguments(45.75, "m", "45.75 m")]
+    [Arguments(150, "Foot", "45 m (150 ft)")]
     [Arguments(12, null, "12 (unit not given)")]
     [Arguments(12, " ", "12 (unit not given)")]
     [Arguments(30, "fathom cubits", "30 fathom cubits")]
@@ -37,11 +40,11 @@ public class CrowsNestTextTests
     public async Task A_Depth_Takes_The_Depth_Unit_And_A_Distance_The_Distance_Unit()
     {
         var units = UnitSystem.NauticalMetric with { Depth = Unit.Feet };
-        await Assert.That(Number(CrowsNestItemKind.Measure, 2, "m", "Approach depth", units).Text).IsEqualTo("6.5 ft");
+        await Assert.That(Number(CrowsNestItemKind.Measure, 2, "m", "Approach depth", units).Text).IsEqualTo("6.5 ft (2 m)");
         await Assert.That(Number(CrowsNestItemKind.Measure, 2, "m", "Max beam", units).Text).IsEqualTo("2 m");
         await Assert.That(Number(CrowsNestItemKind.Measure, 6, "ft", "Max LOA", Feet).Text).IsEqualTo("6 ft");
         await Assert.That(Number(CrowsNestItemKind.Measure, 2, "NM", "Distance").Text).IsEqualTo("2 nm");
-        await Assert.That(Number(CrowsNestItemKind.Measure, 2, "mi", "Distance").Text).IsEqualTo("1.74 nm");
+        await Assert.That(Number(CrowsNestItemKind.Measure, 2, "mi", "Distance").Text).IsEqualTo("1.74 nm (2 mi)");
     }
 
     [Test]
@@ -56,6 +59,14 @@ public class CrowsNestTextTests
         await Assert.That(Flag("services", "Fuel", false)).IsEqualTo("No");
         await Assert.That(Flag("dockage", "Docks", true)).IsEqualTo("Free");
         await Assert.That(Flag("mooring", "Moorings", false)).IsEqualTo("Paid");
+    }
+
+    [Test]
+    public async Task A_Unit_Is_Never_Dropped()
+    {
+        await Assert.That(Number(CrowsNestItemKind.Text, 12, "Foot").Text).IsEqualTo("3.6 m (12 ft)");
+        await Assert.That(CrowsNestText.Of("s", new("Clearance", CrowsNestItemKind.Measure, "12", null, null, "Foot"),
+            UnitSystem.NauticalMetric).Text).IsEqualTo("12 Foot");
     }
 
     [Test]
