@@ -12,9 +12,7 @@
     min-width: 56px;
 }
 @media (any-pointer: coarse) {
-    .resource-actions .btn {
-        min-height: 44px;
-    }
+    .resource-actions .btn { min-height: 44px; }
 }
 
 .resource-text-cell {
@@ -125,22 +123,12 @@
     color: var(--sk-text);
 }
 
-/* Shares .layer-search's styling. */
 .resources-filter {
     margin: 0.75rem 0 0.5rem;
     width: 100%;
     max-width: 320px;
     padding: 0.45rem 0.7rem;
     font-size: 0.9rem;
-    background: var(--sk-surface);
-    border: 1px solid var(--sk-border);
-    border-radius: 6px;
-    color: var(--sk-text);
-}
-.resources-filter:focus {
-    outline: none;
-    border-color: var(--sk-accent);
-    box-shadow: 0 0 0 2px rgba(var(--sk-accent-rgb), 0.2);
 }
 
 .resources-body {
@@ -171,10 +159,6 @@
     color: var(--sk-text);
     background: var(--sk-surface);
     border-color: var(--sk-border) var(--sk-border) var(--sk-surface);
-}
-.night-mode-global .resources-filter {
-    background: var(--sk-surface);
-    border-color: var(--sk-border);
 }
 .night-mode-global .resources-body table {
     color: var(--sk-text);

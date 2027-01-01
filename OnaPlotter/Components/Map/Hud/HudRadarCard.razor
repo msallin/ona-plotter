@@ -28,7 +28,7 @@
     @if (Radars.Count > 1)
     {
         @* A single radar needs no picker: its name takes the row. *@
-        <select class="map-btn radar-hud-picker"
+        <select class="radar-hud-picker"
                 value="@radar.Id"
                 @onchange="OnRadarPicked"
                 aria-label="Active radar">

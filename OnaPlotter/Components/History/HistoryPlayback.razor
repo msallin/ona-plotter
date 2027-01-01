@@ -9,7 +9,7 @@
 @inject TimeProvider Time
 @inject ILogger<HistoryPlayback> Logger
 
-<div class="mt-2">
+<div class="mt-2 history-playback-track">
     <input type="range" class="range-slider history-scrub" aria-label="Playback position"
            min="0" max="@Last" @bind:get="_index" @bind:set="Show" @bind:event="oninput" />
     <div class="d-flex justify-content-between history-muted-xs">
@@ -18,7 +18,7 @@
         <span>@TimeOf(Last, EndFormat)</span>
     </div>
 </div>
-<div class="d-flex gap-2 mt-1 flex-wrap align-items-center">
+<div class="d-flex gap-2 mt-1 flex-wrap align-items-center history-playback-steps">
     <button class="map-btn" @onclick="PlayPause">@(IsPlaying ? "Pause" : "Play")</button>
     <button class="map-btn" @onclick="() => Show(_index - 10)" aria-label="Back 10 points"
             disabled="@(_index == 0)">&lt;&lt;</button>

@@ -13,8 +13,13 @@
     height: auto;
 }
 /* The smaller of width and height, so it never scrolls. */
-.sailsteer-container svg.sailsteer-dial {
+.sailsteer-frame {
+    position: relative;
     width: min(100%, calc(var(--content-height) - 2rem));
+}
+.sailsteer-container svg.sailsteer-dial {
+    display: block;
+    width: 100%;
 }
 
 /* An SVG foreignObject (size SailSteer.VmgBox), so it can use .perf-meter. */
@@ -96,9 +101,24 @@
     opacity: 0.85;
 }
 
-/* Top right, clear of the dial. */
+/* Top right, clear of the dial. Centred on the "?" the dial draws at 478, 22
+   of 500. */
 .sailsteer-help-toggle {
+    position: absolute;
+    left: 95.6%;
+    top: 4.4%;
+    transform: translate(-50%, -50%);
+    /* Never smaller than the drawing, whose circle is 28 of 500. */
+    width: max(var(--hud-touch-min), 5.6%);
+    height: max(var(--hud-touch-min), 5.6%);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
     cursor: pointer;
+}
+.sailsteer-help-toggle:focus-visible {
+    outline: 2px solid var(--sk-accent);
 }
 .sailsteer-help-btn {
     fill: var(--sk-surface);

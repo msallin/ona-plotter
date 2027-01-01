@@ -27,17 +27,12 @@
     min-width: 140px;
 }
 .rawstream-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     font-size: 0.8rem;
     color: var(--sk-text-muted);
     padding: 4px 10px;
     border: 1px solid var(--sk-border);
     border-radius: 4px;
-    cursor: pointer;
 }
-.rawstream-toggle input { margin: 0; }
 .rawstream-filter {
     background: var(--sk-surface);
     border: 1px solid var(--sk-border);
@@ -161,6 +156,12 @@
     padding: 0 2px;
 }
 .rawstream-paused { color: var(--sev-warn); font-weight: 600; }
+
+/* A row opens on a tap. */
+@media (any-pointer: coarse) {
+    .rawstream-entry { contain-intrinsic-size: auto 44px; }
+    .rawstream-row { min-height: 44px; align-content: center; }
+}
 
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .rawstream-row {

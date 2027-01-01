@@ -50,7 +50,7 @@
        menu would be too easy to forget. The label trails the checkbox
        so the panel reads "[name] [Hazard] N vertices Save Cancel" left
        to right. *@
-    <label class="route-edit-hazard" title="Raise an alarm whenever own-ship is inside this region">
+    <label class="check-label route-edit-hazard" title="Raise an alarm whenever own-ship is inside this region">
         <input type="checkbox" @bind:get="IsHazard" @bind:set="IsHazardChanged.InvokeAsync" />
         <span>Hazard</span>
     </label>

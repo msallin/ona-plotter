@@ -195,13 +195,6 @@ html:fullscreen .chart-panel {
 
 .chart-item:last-child { border-bottom: none; }
 
-.chart-item input[type="checkbox"] {
-    accent-color: var(--sk-accent);
-    width: 14px;
-    height: 14px;
-    flex-shrink: 0;
-}
-
 /* All rows one height, the section's RowHeight, room for a 44px button. */
 .chart-item.chart-item-virtual { height: 56px; padding-block: 0; }
 
@@ -311,10 +304,6 @@ html:fullscreen .chart-panel {
     font-size: 0.7rem;
     padding: 2px 6px;
     min-height: 26px;
-    background: var(--panel-bg);
-    color: var(--panel-text);
-    border: 1px solid var(--panel-border);
-    border-radius: 4px;
 }
 @media (any-pointer: coarse) {
     .radar-power-btn,
@@ -323,22 +312,14 @@ html:fullscreen .chart-panel {
 
 /* ===== Sections and settings ===== */
 
-/* An input surface for either theme. */
 .layer-search {
     width: 100%;
-    background: var(--sk-surface);
-    border: 1px solid var(--sk-border);
-    border-radius: 6px;
     padding: 5px 10px;
     font-size: 0.8rem;
-    color: var(--sk-text);
     margin-bottom: 8px;
-    outline: none;
 }
-.layer-search::placeholder { color: var(--sk-text-muted); }
-.layer-search:focus { border-color: var(--sk-accent); }
 @media (any-pointer: coarse) {
-    .layer-search { min-height: 44px; padding: 10px 12px; font-size: 0.9rem; }
+    .layer-search { padding: 10px 12px; }
 }
 
 /* The fold button takes the row and looks like the header. */
@@ -402,7 +383,6 @@ html:fullscreen .chart-panel {
     opacity: 0.85;
 }
 .section-header-toggle:hover { opacity: 1; color: var(--sk-text); }
-.section-header-toggle input[type="checkbox"] { margin: 0; cursor: pointer; accent-color: var(--sk-accent); }
 @media (any-pointer: coarse) {
     .section-header-toggle { font-size: 0.75rem; gap: 14px; min-height: 44px; }
     .section-header-toggle input[type="checkbox"] { width: 28px; height: 28px; }
@@ -535,4 +515,26 @@ html:fullscreen .chart-panel {
     min-height: 40px;
     min-width: 40px;
     font-size: 1.1rem;
+}
+
+/* A swipe that starts on a slider's track scrolls the panel: on touch only the
+   thumb takes the finger, drawn as before inside a target of its own. One rule
+   per engine, as in controls.css. */
+@media (any-pointer: coarse) {
+    .chart-panel .range-slider { pointer-events: none; }
+    .chart-panel .range-slider::-webkit-slider-thumb {
+        pointer-events: auto;
+        width: var(--hud-touch-min);
+        height: var(--hud-touch-min);
+        margin-top: -19px;
+        border: 10px solid transparent;
+        background-clip: padding-box;
+    }
+    .chart-panel .range-slider::-moz-range-thumb {
+        pointer-events: auto;
+        width: var(--hud-touch-min);
+        height: var(--hud-touch-min);
+        border: 10px solid transparent;
+        background-clip: padding-box;
+    }
 }

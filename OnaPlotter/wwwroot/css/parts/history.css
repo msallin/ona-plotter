@@ -54,7 +54,8 @@
 
 .history-controls {
     position: absolute;
-    bottom: 12px;
+    /* Above the map's credit. */
+    bottom: 18px;
     left: 50%;
     transform: translateX(-50%);
     z-index: var(--z-history-controls);
@@ -65,7 +66,32 @@
     border: 1px solid var(--panel-border);
     min-width: min(320px, calc(100% - 24px));
     max-width: calc(100% - 24px);
+    /* Never under the top bars, where nothing can be tapped. */
+    max-height: calc(100% - 30px);
+    overflow-y: auto;
     box-shadow: var(--panel-shadow);
+}
+/* A phone held sideways: the slider beside the chart buttons, as there is no
+   height for a row of its own. */
+@media (max-height: 500px) {
+    .history-controls:not([hidden]) {
+        display: grid;
+        grid-template-columns: auto minmax(200px, 1fr);
+        align-content: start;
+        column-gap: 12px;
+        bottom: 15px;
+        width: max-content;
+        max-height: calc(100% - 19px);
+        padding-block: 4px;
+    }
+    .history-chart-row { grid-area: 1 / 1; }
+    .history-controls .history-playback-track { grid-area: 1 / 2; margin-top: 0 !important; }
+    .history-charts-panel { grid-column: 1 / -1; grid-row: 2; }
+    .history-controls .history-playback-steps { grid-column: 1 / -1; grid-row: 3; margin-top: 0 !important; }
+}
+@media (max-height: 500px) and (any-pointer: coarse) {
+    /* The slider's target reaches over the padding above it and the times. */
+    .history-controls .history-scrub { margin-block: -6px -10px; }
 }
 
 /* Tight, so four buttons fit a row on tablets. */
@@ -133,29 +159,11 @@
     /* Opaque, or rows bleed under the sticky header. */
 }
 
-/* Fields and buttons are 31px at most, too small for a thumb. */
 @media (any-pointer: coarse) {
-    .history-filters .form-select,
-    .history-filters .form-control,
-    .history-filters .btn,
-    .history-controls .form-select {
-        min-height: 44px;
-    }
-    .history-charts-panel input[type="checkbox"],
-    .history-table-view input[type="checkbox"] {
-        width: 24px;
-        height: 24px;
-    }
     .history-trip-table tbody td {
         padding-top: 12px;
         padding-bottom: 12px;
     }
-}
-
-/* Our accent, not the browser's blue. */
-.history-charts-panel input[type="checkbox"],
-.history-table-view input[type="checkbox"] {
-    accent-color: var(--sk-accent);
 }
 
 #historyMapDiv {

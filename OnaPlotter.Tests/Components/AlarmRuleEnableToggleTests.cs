@@ -56,6 +56,6 @@ public class AlarmRuleEnableToggleTests
         cut.Find("input").Change(false);
 
         await Assert.That(settings.DisabledAlarmRules).IsEquivalentTo(new HashSet<string> { "SHALLOW" });
-        await Assert.That(cut.Find("label").TextContent).IsEqualTo("SHALLOW");
+        await Assert.That(cut.Find("label").TextContent.Trim()).IsEqualTo("SHALLOW");
     }
 }

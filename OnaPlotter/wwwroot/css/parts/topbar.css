@@ -174,12 +174,8 @@
     flex: 1 1 auto;
     min-width: 0;
     /* The height of .topbar-icon-btn. */
-    height: 31px;
+    height: var(--field-min-h);
     padding: 4px 28px 4px 10px;  /* room for spinner or clear button */
-    background: var(--panel-bg);
-    color: var(--panel-text);
-    border: 1px solid var(--panel-border);
-    border-radius: 4px;
     font-size: 0.85rem;
     /* We render our own clear button. */
     appearance: none;
@@ -188,14 +184,6 @@
 .topbar-search-input::-webkit-search-cancel-button {
     -webkit-appearance: none;
     display: none;
-}
-.topbar-search-input:focus {
-    outline: none;
-    border-color: var(--sk-accent);
-    box-shadow: 0 0 0 2px rgba(var(--sk-accent-rgb), 0.2);
-}
-.topbar-search-input::placeholder {
-    color: var(--sk-text-muted);
 }
 
 /* Absolute, so the input keeps its width while loading. */
@@ -320,10 +308,6 @@
 
 /* The icon buttons' 44px. */
 @media (any-pointer: coarse) {
-    .topbar-search-input {
-        height: 44px;
-        font-size: 1rem;
-    }
     .topbar-search-row {
         padding: 10px 12px;
     }
@@ -381,7 +365,7 @@
         font-size: 0.85rem;
     }
 
-    /* Magnifier until tapped; 16px stops iOS zooming on focus. */
+    /* Magnifier until tapped. */
     .topbar-search {
         position: static;   /* the results hang off the row */
         flex: 0 0 auto;
@@ -413,7 +397,6 @@
     .topbar-search-input {
         height: 44px;
         padding-right: 44px;
-        font-size: 16px;
         text-overflow: ellipsis;
     }
     /* While typing, non-safety chips step aside too; dot, Retry and Notifications stay. */

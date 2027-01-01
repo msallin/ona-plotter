@@ -11,7 +11,7 @@
 @{
     var offered = Offered();
 }
-<div class="d-flex align-items-center gap-2 flex-wrap">
+<div class="d-flex align-items-center gap-2 flex-wrap history-chart-row">
     @ChildContent
     @if (offered.Count > 0 || _open)
     {
@@ -32,7 +32,7 @@
             string? badge = ChartRenderKindText.Badge(chart, chart.RenderKind);
             string? refusal = ChartRenderKindText.Refusal(chart);
             <label @key="chart.Identifier"
-                   class="d-flex align-items-center gap-2 history-charts-item @(renderable ? "" : "chart-item-unsupported")"
+                   class="check-label d-flex history-charts-item @(renderable ? "" : "chart-item-unsupported")"
                    title="@refusal">
                 <input type="checkbox"
                        @bind:get="_enabled.Contains(chart.Identifier)"

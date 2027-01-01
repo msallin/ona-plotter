@@ -93,12 +93,4 @@
     font-size: 0.78rem;
     font-variant-numeric: tabular-nums;
     text-align: right;
-    color: var(--sk-text);
-    background: rgba(148, 163, 184, 0.12);
-    border: 1px solid rgba(148, 163, 184, 0.4);
-    border-radius: 6px;
-}
-.anchor-edit-chain-input:focus-visible {
-    outline: 2px solid var(--sk-accent);
-    outline-offset: 1px;
 }

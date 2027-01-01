@@ -13,6 +13,13 @@
                     @onclick="() => SetShapeAsync(shape)" type="button">@shape</button>
         }
     </div>
+    @* Up by the shape: a dialog that scrolls must not hide that a rock is not
+       marked yet. *@
+    <label class="check-label route-edit-hazard"
+           title="Raise an alarm whenever own-ship is inside this region">
+        <input type="checkbox" @bind="Draft.IsHazard" />
+        <span>Hazard</span>
+    </label>
     <input type="text" class="route-name-input" aria-label="Region title"
            placeholder="Title" @bind="Draft.Title" @bind:event="oninput" />
     <textarea class="route-name-input note-dialog-body" aria-label="Region description"
@@ -29,11 +36,6 @@
             }
         </div>
     }
-    <label class="route-edit-hazard" style="margin-top:10px;"
-           title="Raise an alarm whenever own-ship is inside this region">
-        <input type="checkbox" @bind="Draft.IsHazard" />
-        <span>Hazard</span>
-    </label>
     <div class="dialog-actions">
         <button class="map-btn" @onclick="OnCancel">Cancel</button>
         @if (Draft.Shape == RegionShape.Circle)

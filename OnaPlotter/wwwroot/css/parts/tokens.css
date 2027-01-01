@@ -198,10 +198,16 @@
     --route-edit-divider:     rgba(255, 255, 255, 0.08);
     --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
     --anchor-edit-border:     rgba(148, 163, 184, 0.35);
-    --route-name-bg:          rgba(255, 255, 255, 0.06);
-    --route-name-border:      rgba(255, 255, 255, 0.15);
 
     --hud-touch-min: 44px;
+
+    /* Text fields, dropdowns and switches, on a page, a panel or the chart. The
+       border stands 3:1 off what is around it, which --sk-border does not. */
+    --field-bg:     var(--sk-surface);
+    --field-ink:    var(--sk-text);
+    --field-border: #6b7588;
+    --field-radius: 6px;
+    --field-min-h:  31px;
 }
 
 /* Light theme, for direct sun and polarised sunglasses: opaque panels, muted
@@ -279,6 +285,7 @@
     /* Over 7:1 on white; sky-700 reads too pale. */
     --sk-accent: #075985;
     --sk-accent-dim: #0c4a6e;
+    --field-border: #64748b;
     --sk-accent-rgb: 7, 89, 133;      /* In step for alpha blends. */
 
     --sev-ok:        #15803d;
@@ -327,9 +334,6 @@
     --route-edit-divider:     rgba(15, 23, 42, 0.12);
     --route-edit-row-hover:   rgba(15, 23, 42, 0.05);
     --anchor-edit-border:     rgba(15, 23, 42, 0.25);
-    /* Darker than the panel, so the input reads as a field. */
-    --route-name-bg:          rgba(15, 23, 42, 0.04);
-    --route-name-border:      rgba(15, 23, 42, 0.2);
     /* Lifts the dark sidebar and bar off the bright chart. */
     --sidebar-shadow:      4px 0 16px rgba(15, 23, 42, 0.10);
 }
@@ -345,6 +349,7 @@
     --sk-text-muted: #1f2937;
     --sk-accent: #0b3d91;
     --sk-accent-dim: #082f70;
+    --field-border: var(--sk-border);
     --sk-accent-rgb: 11, 61, 145;
 
     /* A step darker than light: that green is under 7:1 on white. */
@@ -388,8 +393,6 @@
     --route-edit-divider:     #000000;
     --route-edit-row-hover:   rgba(0, 0, 0, 0.06);
     --anchor-edit-border:     #000000;
-    --route-name-bg:          #ffffff;
-    --route-name-border:      #000000;
     --sidebar-shadow:      4px 0 18px rgba(0, 0, 0, 0.18);
     --hud-ink-stale:       rgba(0, 0, 0, 0.55);
 }
@@ -627,6 +630,7 @@
     :root {
         --ctrl-bar-height: 70px;
         --hud-font-label: 0.7rem;
+        --field-min-h: var(--hud-touch-min);
     }
 }
 
@@ -748,8 +752,10 @@
     --route-edit-divider:     var(--sk-border);
     --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
     --anchor-edit-border:     rgba(255, 154, 107, 0.45);
-    --route-name-bg:          rgba(60, 15, 10, 0.6);
-    --route-name-border:      var(--sk-border);
+    --field-border:         #a05050;
+    /* The browser's own parts of a control: a date picker, a spinner, an
+       unchecked box. */
+    color-scheme:           dark;
     --panel-bg:             rgba(30, 5, 5, 0.95);
     --panel-bg-strong:      #1e0505;
     --panel-text:           #ffcccc;
