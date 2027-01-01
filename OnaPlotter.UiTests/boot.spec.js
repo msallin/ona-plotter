@@ -1,7 +1,7 @@
 // The staged npm package starts: the last look at it before it goes to users.
-// ci.yml and publish.yml run it on the folder they pack. It needs nothing but
-// that folder, no server and no network. What the app does on a server is
-// installed.spec.js's.
+// ci.yml runs it on the folder it packs, publish.yml on the tarball it packed.
+// It needs nothing but that folder, no server and no network. What the app does
+// on a server is installed.spec.js's.
 //
 //   WEBAPP=../npm/staging/signalk-onaplotter/public npm run test:boot
 

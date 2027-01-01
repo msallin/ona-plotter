@@ -8,6 +8,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, sep } from 'node:path';
@@ -210,16 +211,19 @@ describe('MSBuild and Docker wiring', () => {
     });
 });
 
-describe('npm publish step', () => {
-    const script = read('.github/workflows/publish.yml')
+describe('npm publish workflow', () => {
+    const workflow = read('.github/workflows/publish.yml');
+    const script = workflow
         .match(/- name: Publish to npm\n[\s\S]*?\n {8}run: \|\n((?: {10}.*\n|\n)+)/)[1]
         .replace(/^ {10}/gm, '');
-    const tarball = 'signalk-onaplotter-1.2.3.tgz';
+    const tarballOf = (version) => `signalk-onaplotter-${version}.tgz`;
 
-    /** Runs the step on a packed tarball, with an `npm` whose `view` answers
-     *  as `view` (shell) says. Returns the step's result, the npm calls and
-     *  what the release would attach. */
-    function run(t, view, version = '1.2.3') {
+    /** Runs the step on the tarball the first job handed over, with an `npm`
+     *  whose `view` answers as `view` (shell) says. `tested` is what the first
+     *  job started. Returns the step's result, the npm calls and what the
+     *  release would attach. */
+    function run(t, view, { version = '1.2.3', tested = 'built here\n' } = {}) {
+        const tarball = tarballOf(version);
         const dir = mkdtempSync(join(tmpdir(), 'ona-npm-'));
         t.after(() => rmSync(dir, { recursive: true, force: true }));
         writeFileSync(join(dir, 'npm'), `#!/bin/sh
@@ -231,12 +235,17 @@ esac
 `, { mode: 0o755 });
         writeFileSync(join(dir, tarball), 'built here\n');
         writeFileSync(join(dir, 'step.sh'), script);
+        writeFileSync(join(dir, 'calls'), '');
+        const checksum = `${createHash('sha256').update(tested).digest('hex')}  ${tarball}`;
         // The flags GitHub runs a step's bash with.
         const step = spawnSync('bash', ['-eo', 'pipefail', 'step.sh'], {
             cwd: dir, encoding: 'utf8',
-            env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, VERSION: version, COMMIT: 'c0ffee' },
+            env: {
+                ...process.env, PATH: `${dir}:${process.env.PATH}`,
+                VERSION: version, COMMIT: 'c0ffee', CHECKSUM: checksum,
+            },
         });
-        const calls = readFileSync(join(dir, 'calls'), 'utf8').trim().split('\n');
+        const calls = readFileSync(join(dir, 'calls'), 'utf8').split('\n').filter(Boolean);
         return { ...step, calls, attached: readFileSync(join(dir, tarball), 'utf8') };
     }
 
@@ -246,12 +255,27 @@ esac
         const { status, calls } = run(t, notFound);
         assert.equal(status, 0);
         assert.deepEqual(calls, ['view signalk-onaplotter@1.2.3 gitHead',
-            `publish ./${tarball} --provenance --access public --tag latest`]);
+            `publish ./${tarballOf('1.2.3')} --provenance --access public --tag latest`]);
     });
 
     it('keeps a pre-release off the latest tag', (t) => {
-        const { calls } = run(t, notFound, '1.2.3-rc.1');
-        assert.match(calls.at(-1), / --tag rc$/);
+        const { calls } = run(t, notFound, { version: '1.2.3-rc.1' });
+        assert.match(calls.at(-1), /^publish .* --tag rc$/);
+    });
+
+    it('publishes nothing but the tarball that was started', (t) => {
+        const { status, calls } = run(t, notFound, { tested: 'another\n' });
+        assert.equal(status, 1);
+        assert.deepEqual(calls, []);
+    });
+
+    it('runs the code of other packages only where nothing can be published', () => {
+        const jobs = workflow.slice(workflow.indexOf('\njobs:\n')).split(/^ {2}(?=\w+:$)/m).slice(1);
+        const [build, publish] = jobs;
+        assert.equal(jobs.length, 2);
+        assert.match(build, /^ {4}permissions:\n {6}contents: read\n {4}\w/m);
+        assert.match(publish, /^ {4}needs: package$/m);
+        assert.doesNotMatch(publish, /uses: (actions\/checkout|\.\/)|npm (ci|install|run)|npx|dotnet/);
     });
 
     it('releases npm\'s tarball of a version it has from this commit', (t) => {
