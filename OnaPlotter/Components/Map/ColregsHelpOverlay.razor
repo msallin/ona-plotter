@@ -4,7 +4,7 @@
    both invoke OnDismiss. "Full reference" opens HelpColregs, which has the
    detail and what OnaPlotter leaves out. *@
 
-<div class="shortcuts-overlay" @onclick="OnDismiss">
+<Backdrop Class="shortcuts-overlay" OnTap="OnDismiss">
     <div class="shortcuts-card legend-card colregs-card" @onclick:stopPropagation>
         <h5>COLREGS — quick reference</h5>
         <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 0.75rem;">
@@ -56,7 +56,7 @@
             <button class="map-btn" @onclick="OnDismiss">Close</button>
         </div>
     </div>
-</div>
+</Backdrop>
 
 @code {
     [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }

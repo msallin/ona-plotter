@@ -68,7 +68,9 @@
                     @foreach (var path in VisiblePaths)
                     {
                         var isSelected = selectedPaths.Contains(path);
+                        @* The empty handler: see Backdrop. *@
                         <span class="path-chip @(isSelected ? "active" : "")"
+                              onmousedown=""
                               @onclick="() => TogglePath(path)">
                             @path
                         </span>
@@ -99,7 +101,7 @@
             {
                 bool expanded = allExpanded || expandedRows.Contains(entry);
                 <div class="rawstream-entry @(expanded ? "expanded" : "")" @key="entry">
-                    <div class="rawstream-row" @onclick="() => ToggleExpanded(entry)">
+                    <div class="rawstream-row" onmousedown="" @onclick="() => ToggleExpanded(entry)">
                         <span class="rawstream-time">@entry.TimeLabel</span>
                         <span class="rawstream-chev">@(expanded ? "\u25BE" : "\u25B8")</span>
                         <span class="rawstream-context" title="@entry.Context">@entry.ContextLabel</span>

@@ -89,9 +89,7 @@
                             aria-hidden="true">Online</li>
                     }
                     var rowKey = $"{r.Source}-{r.Lat}-{r.Lon}-{idx}";
-                    @* The empty onclick: WebKit makes mouse events of a tap
-                       only for an element with a handler of its own, and
-                       Blazor's are not. *@
+                    @* The empty handler: see Backdrop. *@
                     <li @key="rowKey"
                         onclick=""
                         role="option"

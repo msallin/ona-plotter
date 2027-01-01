@@ -10,7 +10,7 @@
    contract as the Legend: a tap on the backdrop or Close dismisses.
    Goes through the shared forecast cache, so a position near the boat
    or a route waypoint costs no request. *@
-<div class="shortcuts-overlay" @onclick="OnDismiss">
+<Backdrop Class="shortcuts-overlay" OnTap="OnDismiss">
     <div class="shortcuts-card wx-here-card" role="dialog" aria-label="Forecast here" @onclick:stopPropagation>
         <h5>Forecast here</h5>
         <WeatherForecastCard View="_view" />
@@ -18,7 +18,7 @@
             <button class="map-btn" @onclick="OnDismiss">Close</button>
         </div>
     </div>
-</div>
+</Backdrop>
 
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;

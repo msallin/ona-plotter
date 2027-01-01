@@ -421,6 +421,11 @@ has no conditional one); never a note's `position`.
 `PositionFormat`, and `CoordinateParser` the one that reads what the helm enters.
 The parser refuses a text with two readings, it never picks one.
 
+**A tap in WebKit.** It clicks only what is a control, takes the focus
+(`tabindex`) or has a handler of its own, which Blazor's `@onclick` is not. So any
+other element with `@onclick` also has an empty `onmousedown=""`, and what closes
+at a tap beside it lies on a `Backdrop`. `finger-taps.spec.js` taps each of them.
+
 **Razor string parameters.** On a `string` parameter `Name="routeEditName"`
 passes the literal; write `Name="@routeEditName"`. Typed parameters don't have
 this trap.

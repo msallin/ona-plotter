@@ -238,7 +238,7 @@ jobs:
           RADAR: ${{ matrix.live && '1' || '' }}
           SPECS: >-
             smoke dom-hooks actions phone-hud module-import-failure
-            first-run search resource-files reconnect
+            first-run finger-taps search resource-files reconnect
             active-route-nav course-arrival osm-attribution
             reload-probe stored-tiles
             anchor-incomplete popups route-popup route-wp-next route-following
