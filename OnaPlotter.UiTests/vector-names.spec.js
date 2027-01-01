@@ -152,7 +152,7 @@ test.describe('The names of the vector base map', () => {
     });
 
     test('come back after a lost GPU context without a request, and take the colours of the night', async ({ page }) => {
-        const tiles = watchVectorTiles(page);
+        const tiles = await watchVectorTiles(page);
         await openNamedMap(page);
         await expectNames(page, ['town', 'bay']);
         const askedSince = await tiles.allCame(VIEW_TILES);

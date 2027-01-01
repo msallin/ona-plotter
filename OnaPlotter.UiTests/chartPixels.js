@@ -377,9 +377,12 @@ export async function loseAndRestoreContext(page) {
 /**
  * Watches what the page asks OpenFreeMap for, for a test that loses the GPU
  * context: what was there must not be asked for again. Call it before the map
- * opens.
+ * opens. The page sees eight cores on every machine: with four or fewer Ona
+ * keeps fewer tiles beside the view, and their number would depend on where
+ * the test runs.
  */
-export function watchVectorTiles(page) {
+export async function watchVectorTiles(page) {
+    await page.addInitScript(() => Object.defineProperty(navigator, 'hardwareConcurrency', { value: 8 }));
     const asked = [];
     let came = 0;
     const from = request => request.url().startsWith('https://tiles.openfreemap.org/');
