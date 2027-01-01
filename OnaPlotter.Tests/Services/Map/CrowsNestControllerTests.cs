@@ -238,7 +238,8 @@ public class CrowsNestControllerTests
         for (int failure = 1; failure <= 7; failure++)
         {
             var wait = TimeSpan.FromSeconds(Math.Min(300, 10 << (failure - 1)));
-            await Eventually.Is(() => rig.Api.Boxes.Count == failure);
+            // The longest wait comes twice.
+            await rig.Time.WaitForTimerAsync(wait, failure == 7 ? 2 : 1);
             if (failure < 7) rig.Time.Advance(wait);
         }
         rig.Api.Points = FakeCrowsNestApi.Answer(Marina);
