@@ -40,6 +40,7 @@ internal sealed class ChartCallRecorder
         Ais = Recording(layers.Ais),
         Aton = Recording(layers.Aton),
         MarinePoi = Recording(layers.MarinePoi),
+        CrowsNest = Recording(layers.CrowsNest),
         Charts = Recording(layers.Charts),
         RainRadar = Recording(layers.RainRadar),
         Wind = Recording(layers.Wind),

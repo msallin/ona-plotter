@@ -10,7 +10,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Layers.Marks;
 
 /// <summary>
-/// A labelling chart with the AtoN and marine POI layers on it, through
+/// A labelling chart with the layers of marks on it, through
 /// <see cref="FakeGlBridge"/>: what <see cref="AtonLayerTests"/> and
 /// <see cref="MarinePoiLayerTests"/> drive.
 /// </summary>
@@ -22,6 +22,7 @@ internal sealed class MarkRig : ChartRig
     public GlyphAtlas Glyphs { get; }
     public AtonLayer Atons { get; }
     public MarinePoiLayer Pois { get; }
+    public CrowsNestLayer CrowsNest { get; }
 
     public MarkRig(double zoom = 16, FakeGlBridge? bridge = null) : base(bridge)
     {
@@ -35,6 +36,7 @@ internal sealed class MarkRig : ChartRig
         Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), zoom, 0);
         Atons = new AtonLayer(Host, Glyphs);
         Pois = new MarinePoiLayer(Host, Glyphs);
+        CrowsNest = new CrowsNestLayer(Host, Glyphs);
         Bridge.Settle();
     }
 

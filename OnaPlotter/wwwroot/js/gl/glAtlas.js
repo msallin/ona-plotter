@@ -16,6 +16,7 @@
 
 import { drawAnnotationSprite, isAnnotationSprite } from './glAnnotationSprites.js';
 import { drawChartSprite, isChartSprite } from './glChartSprites.js';
+import { drawCrowsNestSprite, isCrowsNestSprite } from './glCrowsNestSprites.js';
 import { drawFlowSprite, isFlowSprite } from './glFlowSprites.js';
 import { drawMarkSprite, isMarkSprite } from './glMarkSprites.js';
 
@@ -249,6 +250,8 @@ function drawShape(ctx, specs, o, dpr) {
         drawChevron(ctx, size, fill, specs[o + SPEC_VARIANT] === VARIANT_OWN, specs[o + SPEC_CATEGORY], dpr);
     } else if (isMarkSprite(shape)) {
         drawMarkSprite(ctx, shape, size, specs[o + SPEC_VARIANT], dpr);
+    } else if (isCrowsNestSprite(shape)) {
+        drawCrowsNestSprite(ctx, shape, size, dpr);
     } else if (isChartSprite(shape)) {
         // A transparent colour is none.
         const color = (word) => (word >> 24 === 0 ? null : cssRgba(word));
