@@ -29,7 +29,7 @@ internal sealed class MobBoat : IDisposable
 
     /// <summary><c>Land</c> lets the server act on the request;
     /// <c>Complete</c> answers it, acting first if it has not.</summary>
-    public sealed record Request(string Verb, string Id, DateTimeOffset SentAt, Action Land, Action<Outcome> Complete);
+    public sealed record Request(string Verb, string Id, Action Land, Action<Outcome> Complete);
 
     /// <param name="Tail">The alarm is at notifications.mob.&lt;Tail&gt;, or
     /// at the path without a name (<see cref="Bare"/>).</param>
@@ -55,9 +55,7 @@ internal sealed class MobBoat : IDisposable
     /// <summary>What each source last said at each path of this boat, the
     /// latest last. Unlike the list it keeps a cleared alarm.</summary>
     private readonly List<Alarm> _stated = [];
-    private readonly Dictionary<string, string> _raisedAt = [];
     private readonly HashSet<string> _raisedAfterClear = [];
-    private readonly HashSet<string> _unread = [];
     private readonly Dictionary<string, SignalkWaypoint> _pins = [];
     private readonly Queue<Action> _stream = new();
     private int _nextServerId;
@@ -134,9 +132,9 @@ internal sealed class MobBoat : IDisposable
     /// choice, and names the path after the alarm.</summary>
     public bool MobEndpointOnly { get; init; }
     /// <summary>The stream is up.</summary>
-    public bool LinkUp { get; private set; }
+    private bool LinkUp { get; set; }
     /// <summary>Requests reach the server.</summary>
-    public bool HttpUp { get; private set; }
+    private bool HttpUp { get; set; }
     /// <summary>A request left on another thread than the test's: .NET
     /// runs the extra continuations of a task several callers await on the
     /// thread pool, and the outcome then depends on timing.</summary>
@@ -166,17 +164,9 @@ internal sealed class MobBoat : IDisposable
 
     public IEnumerable<SignalkWaypoint> ServerPins => _pins.Values;
 
-    /// <summary>The MOB last raised at a path, whatever became of
-    /// it.</summary>
-    public string? RaisedAt(string? tail) => tail is null ? null : _raisedAt.GetValueOrDefault(tail);
-
     /// <summary>Whether a repeated raise reached the server after the MOB
     /// was cleared there.</summary>
     public bool WasRaisedAfterClear(string message) => _raisedAfterClear.Contains(message);
-
-    /// <summary>Whether the page once asked for the last word on a MOB
-    /// raised here and got no answer.</summary>
-    public bool WasLeftInTheDark(string message) => _unread.Any(tail => RaisedAt(tail) == message);
 
     /// <summary>Another plotter raises a MOB, at a path of its own unless
     /// told where. Returns the tail of its path.</summary>
@@ -237,7 +227,6 @@ internal sealed class MobBoat : IDisposable
     private string ServerRaise(string message, string id, string tail, string source, DateTimeOffset? raisedAt,
         NotificationPositionDto? data = null, string? location = null)
     {
-        _raisedAt[tail] = message;
         if (LastAt(tail) is { } last && last.ClearedAt is not null && last.Message == message) _raisedAfterClear.Add(message);
         State(new Alarm(id, tail, source, ListedContext, message, raisedAt, data, null, location));
         return tail;
@@ -290,11 +279,9 @@ internal sealed class MobBoat : IDisposable
         foreach (var alarm in _stated) Publish(alarm);
     }
 
-    public int StreamBacklog => _stream.Count;
-
     public void LoseStream() => _stream.Clear();
 
-    public void DeliverNext()
+    private void DeliverNext()
     {
         if (!_stream.TryDequeue(out var delta)) return;
         _signalk.SelfContext = FakeSignalkClient.OwnContext;
@@ -413,13 +400,11 @@ internal sealed class MobBoat : IDisposable
         Sent.Add($"{verb} {id}");
         if (RequestsThrow || ThrowingVerbs.Contains(verb))
         {
-            if (verb == "STATE") _unread.Add(id);
             throw new InvalidOperationException("request");
         }
         var failed = fail(null);
         if (!HttpUp || FailingVerbs.Contains(verb))
         {
-            if (verb == "STATE") _unread.Add(id);
             return Task.FromResult(HttpUp ? fail(FailureStatus) : failed);
         }
         if (!HoldRequests) return Task.FromResult(apply());
@@ -436,11 +421,10 @@ internal sealed class MobBoat : IDisposable
             landed = true;
             result = apply();
         }
-        request = new Request(verb, id, Clock.GetUtcNow(), Land, outcome =>
+        request = new Request(verb, id, Land, outcome =>
         {
             if (!InFlight.Remove(request!)) return;
             if (outcome != Outcome.Fail) Land();
-            if (outcome != Outcome.Ok && verb == "STATE") _unread.Add(id);
             answer.TrySetResult(outcome == Outcome.Ok ? result : failed);
         });
         InFlight.Add(request);
@@ -559,7 +543,6 @@ internal sealed class MobBoat : IDisposable
     internal sealed class Storage : IKeyValueStore
     {
         private readonly Dictionary<string, string> _items = [];
-        private readonly HashSet<string> _outdated = [];
         private readonly List<TaskCompletionSource> _parked = [];
         private readonly List<Action> _heldReads = [];
 
@@ -574,9 +557,6 @@ internal sealed class MobBoat : IDisposable
         public bool Slow { get; set; }
         /// <summary>Writes neither store their value nor complete.</summary>
         public bool Hanging { get; set; }
-        /// <summary>False while a key holds an older value than the page
-        /// last tried to write.</summary>
-        public bool UpToDate => _outdated.Count == 0;
 
         public void ReleaseAll()
         {
@@ -603,25 +583,16 @@ internal sealed class MobBoat : IDisposable
         }
 
         public Task SetAsync(string key, string value, CancellationToken ct = default) =>
-            Write(key, () => _items[key] = value);
+            Write(() => _items[key] = value);
 
         public Task RemoveAsync(string key, CancellationToken ct = default) =>
-            Write(key, () => _items.Remove(key));
+            Write(() => _items.Remove(key));
 
-        private Task Write(string key, Action apply)
+        private Task Write(Action apply)
         {
-            if (Failing)
-            {
-                _outdated.Add(key);
-                throw new InvalidOperationException("storage full");
-            }
-            if (Hanging)
-            {
-                _outdated.Add(key);
-                return new TaskCompletionSource().Task;
-            }
+            if (Failing) throw new InvalidOperationException("storage full");
+            if (Hanging) return new TaskCompletionSource().Task;
             apply();
-            _outdated.Remove(key);
             if (!Slow) return Task.CompletedTask;
             var parked = new TaskCompletionSource();
             _parked.Add(parked);
