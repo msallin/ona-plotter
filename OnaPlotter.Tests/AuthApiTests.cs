@@ -30,7 +30,7 @@ public class AuthApiTests
             }
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        return new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
+        return new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
     }
 
     [Test]
@@ -174,7 +174,7 @@ public class AuthApiTests
         // exception. Simulates the same cancellation that the request's
         // own timeout would produce, without sleeping the test.
         var http = new HttpClient(new CancelRespectingHandler());
-        var sut = new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
+        var sut = new AuthApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
         var s = await sut.GetLoginStatusAsync(cts.Token);
@@ -286,6 +286,6 @@ public class AuthApiTests
     }
 
     private static AuthApi Api(Func<HttpRequestMessage, HttpResponseMessage> answer) => new(
-        ApiTestHelpers.MockClient(answer), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
+        ApiTestHelpers.MockClient(answer), ApiTestHelpers.FixedBaseUrl(), TestClock.New(),
         Microsoft.Extensions.Logging.Abstractions.NullLogger<AuthApi>.Instance);
 }
