@@ -157,7 +157,7 @@ public sealed class WindRoseTests
         page.Find(".wind-badges [title^='Mean']").TextContent.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static void Choose(IRenderedComponent<WindRose> page, string reference) =>
-        page.FindAll("[aria-label='Wind reference'] button").Single(b => b.TextContent.Trim() == reference).Click();
+        page.Find("#" + page.Segment(reference).GetAttribute("for")).Change(true);
 
     [Test]
     public async Task TheChosenWind_IsShown_AndKept()

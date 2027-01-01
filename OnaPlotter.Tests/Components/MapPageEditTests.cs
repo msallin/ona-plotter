@@ -818,7 +818,7 @@ public class MapPageEditTests
 
         await page.OpenContextMenuAsync();
         await page.ClickAsync("Add Region");
-        await page.ClickAsync("Polygon");
+        await page.Cut.ChooseAsync("Polygon");
         await page.ClickAsync("Start drawing");
         await Assert.That(OpenName(page)).IsEqualTo("");
         foreach (var (x, y) in new[] { (200, 200), (400, 200), (400, 400) })
@@ -1178,7 +1178,7 @@ public class MapPageEditTests
         };
         await page.OpenContextMenuAsync();
         await page.ClickAsync("Add Region");
-        await page.ClickAsync("Polygon");
+        await page.Cut.ChooseAsync("Polygon");
         await page.ClickAsync("Start drawing");
         foreach (var (x, y) in new[] { (200, 200), (400, 200), (400, 400) })
             await page.TapChartAsync(x, y);

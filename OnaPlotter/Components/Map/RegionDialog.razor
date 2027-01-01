@@ -5,14 +5,8 @@
 
 <div class="waypoint-dialog note-dialog">
     <div class="hud-label" style="margin-bottom:8px;">Add Region</div>
-    <div class="region-mode-toggle" role="tablist" aria-label="Region shape">
-        @foreach (var shape in s_shapes)
-        {
-            <button class="map-btn @(Draft.Shape == shape ? "active" : "")"
-                    role="tab" aria-selected="@(Draft.Shape == shape ? "true" : "false")"
-                    @onclick="() => SetShapeAsync(shape)" type="button">@shape</button>
-        }
-    </div>
+    <SegmentedControl Label="Region shape" TValue="RegionShape" Name="region-shape" Class="region-mode-toggle w-100" Options="s_shapes"
+                      Value="Draft.Shape" ValueChanged="SetShapeAsync" />
     @* Up by the shape: a dialog that scrolls must not hide that a rock is not
        marked yet. *@
     <label class="check-label route-edit-hazard"
@@ -52,7 +46,8 @@
 </div>
 
 @code {
-    private static readonly RegionShape[] s_shapes = Enum.GetValues<RegionShape>();
+    private static readonly Segment<RegionShape>[] s_shapes =
+        [.. Enum.GetValues<RegionShape>().Select(shape => new Segment<RegionShape>(shape, $"region-shape-{shape}", shape.ToString()))];
 
     /// <summary>What is entered. A dialog is for one draft: give it the draft
     /// as its key.</summary>

@@ -227,7 +227,7 @@ test('a trip, a row and a path of the data stream, and the help of SailSteer ans
     }));
 
     await page.goto('history');
-    await button(page, 'Table').tap();
+    await page.getByText('Table', { exact: true }).tap();
     await page.locator('.history-trip-row').first().tap();
     await expect(page.getByRole('dialog', { name: 'Trip detail' })).toBeVisible(AT_ONCE);
 

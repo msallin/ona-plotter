@@ -42,7 +42,7 @@
 /* Narrowest phones: the words give way, not the number. */
 @media (max-width: 359.98px) {
     .app-page .input-group > * { padding-inline: 0.5rem; }
-    .app-page .btn-group > .btn { padding-inline: 0.25rem; }
+    .app-page .segmented > label { padding-inline: 0.25rem; }
 }
 .setting-details {
     margin-top: 0.5rem;

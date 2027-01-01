@@ -173,7 +173,11 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
   touchscreen with a mouse gets them; `pointer: coarse` stands only in the
   compact-device query and the touch hint. Code reads the `--map-tier` token.
   Touch targets are 44 px; `layout-matrix.spec.js` measures them, overlap and
-  clipping on every device.
+  clipping of the chart on every device, `page-targets.spec.js` the other pages
+  and the dialogs.
+- A field or dropdown takes its look from the one list in `controls.css`
+  (`--field-*`), a checkbox and its text are one `.check-label`, and a choice of
+  2 to 4 is a `SegmentedControl`.
 - Alarm severity and the accent are tokens (`--sev-ok`, `--sev-warn`,
   `--sev-danger`, `--sk-accent`; a tint takes the `-rgb` twin), never a hardcoded
   colour.

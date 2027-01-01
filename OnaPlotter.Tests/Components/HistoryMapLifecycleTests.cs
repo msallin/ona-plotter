@@ -406,8 +406,8 @@ public class HistoryMapLifecycleTests
         await Assert.That(cut.Find(Notice).TextContent).Contains(drewFirst ? "The chart stopped" : "could not be loaded");
         // Nothing useful is under it: the only button reloads.
         await Assert.That(cut.FindAll(Notice + " button").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Reload"]);
-        await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Table"));
-        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").ClickAsync(new()));
+        await Eventually.Is(() => cut.FindAll(".segmented label").Any(l => l.TextContent.Trim() == "Table"));
+        await cut.ChooseAsync("Table");
         await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
         await Assert.That(nav.History.Any(h => h.Options.ForceLoad)).IsFalse();
     }
@@ -452,9 +452,9 @@ public class HistoryMapLifecycleTests
         await Assert.That(await ListedAsync(-19, 176, -17, 179)).IsEqualTo("fiji");
         await cut.InvokeAsync(() => cut.Find(".history-charts-item input").ChangeAsync(new() { Value = true }));
 
-        await TapAsync(cut, "Table");
+        await cut.ChooseAsync("Table");
         await Assert.That(Hidden()).IsTrue();
-        await TapAsync(cut, "Map");
+        await cut.ChooseAsync("Map");
 
         await Assert.That(Hidden()).IsFalse();
         await Assert.That(await ListedAsync(50.2, -1.8, 50.8, -1.2)).IsEqualTo("fiji on,solent");
@@ -475,7 +475,7 @@ public class HistoryMapLifecycleTests
         await AnswerAsync(cut, api, ApiResult<TrackPoint[]>.Ok(track));
         await Eventually.Is(() => gl.Events is not null && Lines(gl) == 2);
         await TapAsync(cut, "Charts (0 / 2)");
-        await TapAsync(cut, "Table");
+        await cut.ChooseAsync("Table");
 
         if (fromItsDetail)
         {
@@ -723,7 +723,7 @@ public class HistoryMapLifecycleTests
         await cut.InvokeAsync(() => { settings.NightMode = true; settings.InvokeOnSettingsChanged(); });
         await TapAsync(cut, "Boat");
         await cut.InvokeAsync(() => cut.Find(".history-scrub").InputAsync(new() { Value = "5" }));
-        await TapAsync(cut, "Table");
+        await cut.ChooseAsync("Table");
         await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Open").ClickAsync(new()));
 
         var gl = new FakeGlBridge();
@@ -1005,11 +1005,11 @@ public class HistoryMapLifecycleTests
         await TapAsync(cut, "Play");
         time.Advance(TimeSpan.FromMilliseconds(200));
 
-        await TapAsync(cut, "Table");
+        await cut.ChooseAsync("Table");
         var left = PlaybackMarker(gl);
         time.Advance(TimeSpan.FromSeconds(5));
         await Assert.That(PlaybackMarker(gl)).IsEqualTo(left);
-        await TapAsync(cut, "Map");
+        await cut.ChooseAsync("Map");
 
         await Assert.That(cut.Find(".history-scrub").GetAttribute("value")).IsEqualTo("10");
         await Assert.That(cut.Find("[aria-label='Playback speed']").GetAttribute("value")).IsEqualTo("10");
@@ -1084,7 +1084,7 @@ public class HistoryMapLifecycleTests
         await using var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi());
         var units = ctx.ShowIn(UnitSystem.NauticalMetric);
         var cut = ctx.Render<History>();
-        await Eventually.Is(() => gl.Events is not null && cut.FindAll("button").Any(b => b.TextContent.Trim() == "Table"));
+        await Eventually.Is(() => gl.Events is not null && cut.FindAll(".segmented label").Any(l => l.TextContent.Trim() == "Table"));
         // The trip runs through the middle of the map that shows all of it.
         gl.Settle();
         await Eventually.Is(() => Tooltip().Contains("7.8"));
@@ -1093,7 +1093,7 @@ public class HistoryMapLifecycleTests
         await Assert.That(ShownUnits.InOnasOwnUnits(Tooltip())).IsEmpty();
         units.Set(UnitSystem.NauticalMetric);
 
-        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").ClickAsync(new()));
+        await cut.ChooseAsync("Table");
         await Eventually.Is(() => cut.FindAll(".history-trip-row").Count > 0);
         string Tooltip()
         {

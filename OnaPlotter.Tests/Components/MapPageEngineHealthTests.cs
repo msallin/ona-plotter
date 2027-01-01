@@ -51,7 +51,7 @@ public class MapPageEngineHealthTests
             case "region":
                 await page.OpenContextMenuAsync();
                 await page.ClickAsync("Add Region");
-                await page.ClickAsync("Polygon");
+                await page.Cut.ChooseAsync("Polygon");
                 await page.ClickAsync("Start drawing");
                 break;
             case "measure":

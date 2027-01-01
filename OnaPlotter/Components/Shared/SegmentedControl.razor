@@ -1,0 +1,31 @@
+@* A choice of one among 2 to 4, all of them in sight: a switch is for on or
+   off, a dropdown for more. Native radios, so that the arrow keys choose among
+   them and the chart's keyboard shortcuts leave them their keys. *@
+
+@typeparam TValue
+
+<div class="segmented @Class" role="radiogroup" aria-label="@Label">
+    @foreach (var option in Options)
+    {
+        <input @key="option.Id" type="radio" name="@Name" id="@option.Id" autocomplete="off"
+               checked="@(EqualityComparer<TValue>.Default.Equals(option.Value, Value))" disabled="@option.Disabled"
+               @onchange="() => ValueChanged.InvokeAsync(option.Value)" />
+        <label @key="option" for="@option.Id" title="@option.Title">@option.Label</label>
+    }
+</div>
+
+@code {
+    /// <summary>What is chosen among, for a screen reader.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>The radios' group: one per control on a page.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>The same array at every render, so that none is made each
+    /// time.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<Segment<TValue>> Options { get; set; } = [];
+
+    [Parameter, EditorRequired] public TValue Value { get; set; } = default!;
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+    [Parameter] public string? Class { get; set; }
+}

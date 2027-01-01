@@ -90,7 +90,7 @@ public class CpaAlarmCardTests
     {
         using var ctx = new BunitContext();
         var (cut, _) = Render(ctx);
-        var labels = cut.FindAll("label.btn").Select(l => l.TextContent.Trim()).ToArray();
+        var labels = cut.FindAll(".segmented label").Select(l => l.TextContent.Trim()).ToArray();
         await Assert.That(string.Join("|", labels)).IsEqualTo("In harbour|Along the coast|Offshore|Custom");
         await Assert.That(cut.Find(".cpa-tier-alarm").TextContent).Contains("Alarm within");
         await Assert.That(cut.Find(".cpa-tier-warn").TextContent).Contains("Warning within");

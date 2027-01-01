@@ -183,7 +183,7 @@ test('a trip opens over the table, and an alarm shows over both', async ({ page 
     await stubTrip(page);
     const send = await controllableStream(page, []);
     await page.goto('history');
-    await page.getByRole('button', { name: 'Table', exact: true }).click();
+    await page.getByText('Table', { exact: true }).click();
     const row = page.locator('.history-trip-row').first();
     const at = await row.boundingBox();
     await row.click();

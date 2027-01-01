@@ -105,7 +105,7 @@ public class MapPageEscapeTests
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
         await page.ClickAsync("Add Region");
-        await page.ClickAsync("Polygon");
+        await page.Cut.ChooseAsync("Polygon");
         await page.ClickAsync("Start drawing");
         await page.TapChartAsync(300, 300);
         await page.TapChartAsync(500, 300);
