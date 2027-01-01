@@ -3,6 +3,7 @@
 @inject NavigationManager Navigation
 @inject IJSRuntime JS
 @inject ILogger<ConfirmationDialog> Logger
+@inject TimeProvider Time
 @implements IAsyncDisposable
 
 @* Global confirmation modal. Hosted once from MainLayout so every
@@ -18,7 +19,8 @@
                           the input commits, Esc cancels.
      - ChooseAsync:       message + one button per option + Cancel.
                           Esc cancels. All options use the same filled
-                          style, so none looks like the default.
+                          style, so none looks like the default; one that
+                          destroys is red.
      - MultiChooseAsync:  message + checkbox per option + Export +
                           Cancel. Picks the set of checked options
                           on Export; null on Cancel/Esc.
@@ -26,6 +28,10 @@
    reaching for the OK button, same muscle memory as window.prompt.
    Everywhere else Enter is the focused button's own, so each question
    starts on Cancel (on the input for a prompt) and keeps Tab inside.
+
+   A red button takes no press for a moment after its question came up
+   (Settle): the second tap of a double tap, or one meant for what the
+   dialog covers, must not delete. It looks the same meanwhile.
 
    A question goes with the page that asked it, as if cancelled: answered on
    another page it would change what the helm no longer sees. *@
@@ -80,12 +86,12 @@
             @if (question is ChoiceQuestion choice)
             {
                 @* All options use the same filled style, so none looks like
-                   the default. *@
+                   the default; but one that destroys is red. *@
                 @foreach (var opt in choice.Options)
                 {
                     <button type="button"
-                            class="btn confirm-btn confirm-btn-primary"
-                            @onclick="() => Questions.Pick(opt)">
+                            class="btn confirm-btn @(opt == choice.Destructive ? "confirm-btn-danger" : "confirm-btn-primary")"
+                            @onclick="() => OnPick(opt)">
                         @opt
                     </button>
                 }
@@ -103,12 +109,15 @@
 }
 
 @code {
+    private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(500);
+
     private ElementReference _panelRef;
     private ElementReference _inputRef;
     private ElementReference _cancelRef;
     private JsModule _viewport = null!;
-    // The question the focus was last moved to.
-    private Question? _focused;
+    // The question last drawn, and when.
+    private Question? _shown;
+    private long _shownAt;
 
     // The page shown, without its query, which a page changes for itself.
     private string _page = "";
@@ -144,8 +153,9 @@
     // question is focused here, also one that replaced another in place.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (Questions.Pending is not { } question || question == _focused) return;
-        _focused = question;
+        if (Questions.Pending is not { } question || question == _shown) return;
+        _shown = question;
+        _shownAt = Time.GetTimestamp();
         try
         {
             await (question is TextQuestion ? _inputRef : _cancelRef).FocusAsync();
@@ -158,7 +168,21 @@
         catch (JSException ex) { Logger.LogWarning(ex, "[dialog] moving the focus into the question failed"); }
     }
 
-    private void OnOk() => Questions.Resolve(true);
+    // Whether a press on a button that destroys comes too soon after its
+    // question.
+    private bool IsTooSoon(bool destroys) =>
+        destroys && (Questions.Pending != _shown || Time.GetElapsedTime(_shownAt) < Settle);
+
+    private void OnOk()
+    {
+        if (!IsTooSoon(Questions.Pending is OkQuestion { Destructive: true })) Questions.Resolve(true);
+    }
+
+    private void OnPick(string option)
+    {
+        if (!IsTooSoon(Questions.Pending is ChoiceQuestion choice && choice.Destructive == option)) Questions.Pick(option);
+    }
+
     private void OnCancel() => Questions.Resolve(false);
 
     private void OnKeyDown(KeyboardEventArgs e)

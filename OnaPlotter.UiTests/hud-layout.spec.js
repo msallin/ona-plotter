@@ -16,6 +16,7 @@
 // Run with: BASE_URL=http://localhost:5282 npx playwright test hud-layout.spec.js
 
 import { test, expect } from './fixtures.js';
+import { answerDialog } from './editScene.js';
 import { expectTouchTargets, atEachViewport, resizeTo, seedMapView, twoFrames } from './helpers.js';
 
 // Canned SignalK delta. Values picked so every HUD card has something to
@@ -202,7 +203,7 @@ async function startEdit(page, kind = 'Route') {
  */
 async function discardEdit(page, kind = 'Route') {
     await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
-    await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
+    await answerDialog(page, 'Discard');
     await expect(page.locator('.route-edit-bar')).toHaveCount(0);
     if (kind === 'Route') {
         const toast = page.locator('.toast-item', { hasText: 'Route edit cancelled' });

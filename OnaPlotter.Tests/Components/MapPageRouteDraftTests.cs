@@ -93,6 +93,9 @@ public class MapPageRouteDraftTests
         await page.RenderAsync();
 
         await Assert.That(page.Confirmations.CallCount).IsEqualTo(2);
+        await Assert.That(page.Confirmations.Destructive).IsEqualTo("Discard");
+        // The way out first and the main action last, as in every dialog.
+        await Assert.That(page.Confirmations.Options!).IsEquivalentTo(["Discard", "Restore"], CollectionOrdering.Matching);
         await Assert.That(page.Told).Contains("Route draft discarded");
         await Assert.That(Kept(storage)).IsEqualTo("[]");
     }

@@ -40,8 +40,9 @@ public interface IConfirmationService
     /// labelling and a free-text Prompt would be slower than two
     /// taps. Caller can <c>switch</c> on the returned string; null
     /// means "no usable answer", same convention as
-    /// <see cref="PromptAsync"/>.</summary>
-    Task<string?> ChooseAsync(string message, IReadOnlyList<string> options);
+    /// <see cref="PromptAsync"/>. <paramref name="destructive"/> names the
+    /// option that destroys something, which is shown and pressed as such.</summary>
+    Task<string?> ChooseAsync(string message, IReadOnlyList<string> options, string? destructive = null);
 
     /// <summary>Multi-select variant of <see cref="ChooseAsync"/>.
     /// Shows the modal with a checkbox per entry in

@@ -48,8 +48,17 @@ export const toast = (page, text) => page.locator('.toast-item', { hasText: text
 
 export const dialog = page => page.locator('.confirm-dialog');
 
-/** Presses the button `label` of the open dialog. */
-export const answerDialog = (page, label) => dialog(page).getByRole('button', { name: label, exact: true }).click();
+/** Presses the button `label` of the open dialog, again while its question
+ * stands: the red button of a question takes no press at first. */
+export async function answerDialog(page, label) {
+    const message = dialog(page).locator('.confirm-msg');
+    const asked = await message.innerText();
+    const button = dialog(page).getByRole('button', { name: label, exact: true });
+    await expect(async () => {
+        if (await button.count() > 0) await button.click({ timeout: 1000 });
+        await expect(message.filter({ hasText: asked })).toHaveCount(0, { timeout: 100 });
+    }).toPass();
+}
 
 /** Opens the Layers panel, or closes it. */
 export const toggleLayers = page => page.locator('.map-controls .ctrl-btn', { hasText: 'Layers' }).click();
