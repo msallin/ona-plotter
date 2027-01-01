@@ -175,7 +175,7 @@
     {
         NorthReference.Magnetic when Data.HeadingTrue is double t => new(t, NorthReference.True),
         NorthReference.True when Data.HeadingMagnetic is double m => new(m, NorthReference.Magnetic),
-        _ => null,
+        NorthReference.True or NorthReference.Magnetic or null => null,
     };
 
     // The compass letters never change, so they are formatted once.

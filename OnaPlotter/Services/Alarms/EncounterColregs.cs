@@ -65,6 +65,7 @@ internal static class EncounterColregs
     {
         NavigationStateClass.Restricted or NavigationStateClass.Fishing => Colregs.TargetStatus.KeepClearOf,
         NavigationStateClass.ConstrainedByDraft => Colregs.TargetStatus.ConstrainedByDraft,
-        _ => Colregs.TargetStatus.Ordinary,
+        NavigationStateClass.Unknown or NavigationStateClass.AtRest or NavigationStateClass.Aground
+            or NavigationStateClass.Sailing or NavigationStateClass.UnderWay => Colregs.TargetStatus.Ordinary,
     };
 }

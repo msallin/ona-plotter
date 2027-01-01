@@ -76,14 +76,13 @@ internal static class S57MarkLooks
         var theme = ThemeOf(kind);
         var shape = symbol.Shape;
         bool isLand = (shape.Family(), shape.State()) is (S57Family.Islet, _) or (S57Family.Rock, S57HazardState.Showing);
-        var fill = shape.State() switch
+        var fill = isLand ? theme.Land : shape.State() switch
         {
-            _ when isLand => theme.Land,
             S57HazardState.None => theme.Colors[symbol.Color(0)],
             S57HazardState.Deep => Rgba.Transparent,
             S57HazardState.Covers => theme.Drying,
             S57HazardState.Showing => theme.Structure,
-            _ => theme.Hazard,
+            S57HazardState.Awash or S57HazardState.Dangerous => theme.Hazard,
         };
         Rgba second = default, third = default;
         if (!symbol.IsHazard)
@@ -173,7 +172,7 @@ internal static class S57MarkLooks
         {
             S57HazardState.Deep => theme.DeepRing,
             S57HazardState.Covers => theme.Drying,
-            _ => theme.Hazard,
+            S57HazardState.None or S57HazardState.Awash or S57HazardState.Showing or S57HazardState.Dangerous => theme.Hazard,
         };
         return new SpriteSpec(sprite, wide ? WideRingPx : RingPx, StrokePx, fill, theme.Edge);
     }

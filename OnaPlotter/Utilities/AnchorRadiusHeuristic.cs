@@ -208,7 +208,7 @@ public static class AnchorRadiusHeuristic
         {
             SwingSource.Peak => "swing",
             SwingSource.Chain => "rode",
-            _ => "current",
+            SwingSource.Current => "current",
         };
         return tide != "0"
             ? $"{swingLabel} {swing} {unit.Symbol} + tide drop {tide} {unit.Symbol} + {margin}"

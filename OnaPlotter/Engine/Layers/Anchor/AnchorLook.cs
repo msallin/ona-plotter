@@ -113,7 +113,7 @@ internal static class AnchorLook
     {
         PinLook.Fresh => FreshPinStrokePx,
         PinLook.Armed => ArmedPinStrokePx,
-        _ => IncompletePinStrokePx,
+        PinLook.Incomplete => IncompletePinStrokePx,
     };
 
     /// <summary>The pin's sprite for its look and the raising dim: the

@@ -32,13 +32,13 @@
     {
         StoragePersistence.Persistent => "kept",
         StoragePersistence.BestEffort => "may be cleared",
-        _ => "browser default",
+        StoragePersistence.Unknown or StoragePersistence.Unsupported => "browser default",
     };
 
     private string Title => Persistence switch
     {
         StoragePersistence.Persistent => "The browser keeps the offline copy of the app and the chart tiles when space runs low.",
         StoragePersistence.BestEffort => "The browser may clear the offline copy of the app and the chart tiles when space runs low; installing the app to the home screen usually lets it keep them.",
-        _ => "This browser does not say whether it keeps the offline copy of the app when space runs low.",
+        StoragePersistence.Unknown or StoragePersistence.Unsupported => "This browser does not say whether it keeps the offline copy of the app when space runs low.",
     };
 }

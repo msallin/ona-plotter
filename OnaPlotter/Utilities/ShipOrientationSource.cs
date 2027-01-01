@@ -63,7 +63,7 @@ public static class ShipOrientationResolver
         ShipOrientationSource.HeadingMagnetic => "headingMagnetic",
         ShipOrientationSource.CogTrue => "cogTrue",
         ShipOrientationSource.CogMagnetic => "cogMagnetic",
-        _ => "headingTrue",
+        ShipOrientationSource.HeadingTrue => "headingTrue",
     };
 
     /// <summary>

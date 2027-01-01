@@ -118,7 +118,7 @@
         CollisionAlertsQuiet.Region => "Collision Alerts plugin quiet inside a silent region — this plotter's CPA alarm is active.",
         CollisionAlertsQuiet.Moored => "Collision Alerts plugin quiet while moored — this plotter's CPA alarm is active.",
         CollisionAlertsQuiet.Anchored => "Collision Alerts plugin quiet at anchor — this plotter's CPA alarm is active.",
-        _ => "Collision Alerts plugin quiet — this plotter's CPA alarm is active.",
+        CollisionAlertsQuiet.None or CollisionAlertsQuiet.Other => "Collision Alerts plugin quiet — this plotter's CPA alarm is active.",
     };
 
     /// <summary>What the CPA switch does to the plugin's alarms, when it

@@ -23,8 +23,8 @@
     {
         DepthShadeKind.Dries => "dries",
         DepthShadeKind.Unsurveyed => "unsurveyed",
-        _ when shade.FromM is 0 => $"{From(shade)}, or depth unknown",
-        _ => From(shade),
+        DepthShadeKind.Depth when shade.FromM is 0 => $"{From(shade)}, or depth unknown",
+        DepthShadeKind.Depth => From(shade),
     };
 
     private string From(DepthShade shade) => $"from {Units.Depth.DepthText(shade.FromM)} {Units.Depth.Symbol}";

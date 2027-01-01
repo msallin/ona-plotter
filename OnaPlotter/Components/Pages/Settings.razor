@@ -385,7 +385,7 @@
                             {
                                 TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
                                 TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
-                                _ => "Next low only (no tides resource on the server)",
+                                TideCoverage.NextLowNoForecast => "Next low only (no tides resource on the server)",
                             })
                         </span>
                     }

@@ -71,7 +71,7 @@ internal sealed class ResourceListReader<T>(
     {
         ListAge.Running => ReadAsync(),
         ListAge.OfThisLink => ReadForLinkAsync(),
-        _ => ReadAnewAsync(),
+        ListAge.Anew => ReadAnewAsync(),
     };
 
     /// <summary>The list as a read brings it that starts now, or runs

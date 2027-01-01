@@ -131,7 +131,7 @@ public static class Colregs
             Category.BeingOvertaken => Role.StandOn,
             Category.HeadOn or Category.CrossingFromStarboard => ByPriority(Role.GiveWay, ownType, tgtType, tgtStatus),
             Category.CrossingFromPort => ByPriority(Role.StandOn, ownType, tgtType, tgtStatus),
-            _ => Role.None,
+            Category.Indeterminate => Role.None,
         };
         return new Result(category, role);
     }
@@ -216,7 +216,7 @@ public static class Colregs
         {
             (VesselType.Power, VesselType.Sail) => Role.GiveWay,
             (VesselType.Sail, VesselType.Power) => Role.StandOn,
-            _ => byGeometry,
+            (VesselType.Power, VesselType.Power) or (VesselType.Sail, VesselType.Sail) => byGeometry,
         };
         return status == TargetStatus.ConstrainedByDraft && role == Role.StandOn ? Role.None : role;
     }
@@ -231,7 +231,7 @@ public static class Colregs
         Category.BeingOvertaken => "Being overtaken",
         Category.CrossingFromPort => "Crossing (P)",
         Category.CrossingFromStarboard => "Crossing (S)",
-        _ => null
+        Category.Indeterminate => null
     };
 
     /// <summary>The label of a role, null for <see cref="Role.None"/>.</summary>
@@ -239,7 +239,7 @@ public static class Colregs
     {
         Role.GiveWay => "Give way",
         Role.StandOn => "Stand on",
-        _ => null
+        Role.None => null
     };
 
     private static bool InAbaftBeamSector(double relDeg) =>

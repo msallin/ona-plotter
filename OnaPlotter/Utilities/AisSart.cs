@@ -85,7 +85,7 @@ public static class AisSart
         BeaconKind.Sart => "SART",
         BeaconKind.Mob => "AIS-MOB",
         BeaconKind.Epirb => "EPIRB",
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a beacon"),
+        BeaconKind.None => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a beacon"),
     };
 
     /// <summary>True for a distress beacon (SART, AIS-MOB, EPIRB): the one

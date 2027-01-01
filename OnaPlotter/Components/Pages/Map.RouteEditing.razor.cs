@@ -529,7 +529,7 @@ public partial class Map
         WriteOutcome.Gone => ". Save again to store this drawing as a new route",
         WriteOutcome.Changed when edit.RouteId is null => ". Save again to store this drawing beside it",
         WriteOutcome.Changed => ". Save copy keeps yours",
-        _ => "",
+        WriteOutcome.Stored or WriteOutcome.Refused => "",
     };
 
     /// <summary>Keeps <paramref name="draft"/> until the server has the save.

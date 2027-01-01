@@ -163,7 +163,7 @@ public static class CoordinateParser
                     // second one is not known to be negative.
                     HalfStart.AfterDash => 2,
                     HalfStart.Yes => 1,
-                    _ => 0,
+                    HalfStart.No or HalfStart.AfterMark => 0,
                 };
                 if (start == HalfStart.AfterMark) _unseparated++;
             }

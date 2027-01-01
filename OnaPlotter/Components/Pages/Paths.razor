@@ -234,7 +234,7 @@
                 WeatherAvailability.Available => store.ProviderName,
                 WeatherAvailability.NoProvider => "none installed",
                 WeatherAvailability.NoWeatherApi => "no Weather API (server 2.10+ needed)",
-                _ => null,
+                WeatherAvailability.Unknown => null,
             };
 
     /// <summary>The point-forecast row: how far the held forecast
