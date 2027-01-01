@@ -1034,7 +1034,7 @@
     {
         // A stray tap offline would leave the helm without a chart.
         if (!await Confirmations.ConfirmAsync(
-            "Clear the stored chart tiles? Without a link to the server its charts stay empty until you are connected again.",
+            "Clear the stored chart tiles? Without a link to the server its charts can stay empty until you are connected again.",
             confirmLabel: "Clear")) return;
 
         if (await AppUpdates.ClearTilesAsync())
