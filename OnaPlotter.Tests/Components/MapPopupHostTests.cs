@@ -109,7 +109,6 @@ public class MapPopupHostTests
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("ais");
         await Assert.That(box.ClassList).Contains("ona-popup");
         await Assert.That(box.ClassList).Contains("ais-popup");
-        await Assert.That(box.QuerySelector(".ona-popup-close-button")).IsNull();
         await Assert.That(rig.Text(".ais-popup-title")).IsEqualTo("Freya");
         await Assert.That(box.QuerySelector(".ais-popup-flag")!.GetAttribute("src"))
             .IsEqualTo("http://sk:3000/signalk/v2/api/resources/flags/mmsi/211000001");
@@ -708,7 +707,7 @@ public class MapPopupHostTests
         using var rig = new Rig();
         var box = rig.Show(new NotePopup("n1", "A", null, 1, 2, null), 3);
         var close = box.QuerySelector(".ona-popup-close-button")!;
-        await Assert.That(close.GetAttribute("aria-label")).IsEqualTo("Close popup");
+        await Assert.That(close.GetAttribute("aria-label")).IsEqualTo("Close");
         await Assert.That(box.GetAttribute("role")).IsEqualTo("dialog");
         close.Click();
 
@@ -808,29 +807,49 @@ public class MapPopupHostTests
     }
 
     [Test]
+    public async Task The_Vessel_Waypoint_And_Own_Boat_Popups_Close_With_A_Cross_Too()
+    {
+        MapPopup[] popups =
+        [
+            new OwnBoatPopup(default, null, null, null),
+            new AisPopup(Vessel(), Identity(), null),
+            new WaypointPopup("w", "W", 0, 0, null, false),
+        ];
+        for (var i = 0; i < popups.Length; i++)
+        {
+            using var rig = new Rig();
+            var close = rig.Show(popups[i], i).QuerySelector(".ona-popup-close-button");
+            await Assert.That(close).IsNotNull();
+            await Assert.That(close!.GetAttribute("aria-label")).IsEqualTo("Close");
+            close.Click();
+            await Assert.That(rig.Control.Closes).IsEquivalentTo([i]);
+        }
+    }
+
+    [Test]
     public async Task Each_Popup_Kind_Has_Its_Chrome()
     {
         // The data-ona-popup kinds (domHookKinds.js POPUP), and each kind's
-        // class, maxWidth and close button.
+        // class and maxWidth.
         (MapPopup Popup, MapPopupHost.Chrome Chrome)[] all =
         [
-            (new OwnBoatPopup(default, null, null, null), new("own-boat", "ais-popup", 260, false, "Own boat")),
-            (new AisPopup(Vessel(), Identity(), null), new("ais", "ais-popup", 420, false, "Freya")),
-            (new RoutePopup("r", null, 0, 0, false), new("route", "route-popup", 320, true, "Route r")),
-            (new WaypointPopup("w", "W", 0, 0, null, false), new("waypoint", "resource-popup", 320, false, "W")),
-            (new MobPopup("m", 0, 0, Now, null), new("mob", "mob-popup", 280, true, "MOB")),
-            (new NotePopup("n", null, null, 0, 0, null), new("note", "resource-popup", 320, true, "Note")),
+            (new OwnBoatPopup(default, null, null, null), new("own-boat", "ais-popup", 260, "Own boat")),
+            (new AisPopup(Vessel(), Identity(), null), new("ais", "ais-popup", 420, "Freya")),
+            (new RoutePopup("r", null, 0, 0, false), new("route", "route-popup", 320, "Route r")),
+            (new WaypointPopup("w", "W", 0, 0, null, false), new("waypoint", "resource-popup", 320, "W")),
+            (new MobPopup("m", 0, 0, Now, null), new("mob", "mob-popup", 280, "MOB")),
+            (new NotePopup("n", null, null, 0, 0, null), new("note", "resource-popup", 320, "Note")),
             (new RegionPopup("g", null, null, false, null, null, null, null, null, null, 0, null),
-                new("region", "resource-popup region-popup", 280, true, "Region")),
-            (new AtonPopup(new AtonPayload("a", 0, 0, AtonSymbol.Unknown, AtonSide.None, false, "A", null, null)), new("aton", "", 300, true, "A")),
+                new("region", "resource-popup region-popup", 280, "Region")),
+            (new AtonPopup(new AtonPayload("a", 0, 0, AtonSymbol.Unknown, AtonSide.None, false, "A", null, null)), new("aton", "", 300, "A")),
             (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, null, new Dictionary<string, string>())),
-                new("marine-poi", "", 300, true, "Fuel")),
-            (new ChartMarkPopup([new(S57Shape.BuoyCan, S57Class.BoyLat) { Name = "R2" }]), new("chart-mark", "", 300, true, "R2")),
-            (new NotePopup("n", "Anchorage", null, 0, 0, null), new("note", "resource-popup", 320, true, "Anchorage")),
+                new("marine-poi", "", 300, "Fuel")),
+            (new ChartMarkPopup([new(S57Shape.BuoyCan, S57Class.BoyLat) { Name = "R2" }]), new("chart-mark", "", 300, "R2")),
+            (new NotePopup("n", "Anchorage", null, 0, 0, null), new("note", "resource-popup", 320, "Anchorage")),
             (new RegionPopup("g", "Shoal", null, false, null, null, null, null, null, null, 0, null),
-                new("region", "resource-popup region-popup", 280, true, "Shoal")),
+                new("region", "resource-popup region-popup", 280, "Shoal")),
             (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, "Pump", new Dictionary<string, string>())),
-                new("marine-poi", "", 300, true, "Pump")),
+                new("marine-poi", "", 300, "Pump")),
         ];
         foreach (var (popup, chrome) in all)
             await Assert.That(MapPopupHost.ChromeOf(popup)).IsEqualTo(chrome);

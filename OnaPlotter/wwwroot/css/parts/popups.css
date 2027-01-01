@@ -27,6 +27,8 @@
     will-change: transform;
 }
 .ona-popup-host [data-ona-anchor]:not([data-ona-placed]) { visibility: hidden; }
+/* The close cross's size, and the column every popup's content leaves it. */
+.ona-popup-host { --popup-cross: 24px; }
 /* Panel tokens, so it follows the theme. No backdrop-filter: opaque is readable,
    and a blur would sample the chart every frame. */
 .ona-popup-content-wrapper {
@@ -42,7 +44,7 @@
     min-width: 50px;
     /* Margins and cross stay on a narrow screen. */
     width: fit-content;
-    margin: 12px 16px;
+    margin: 12px var(--popup-cross) 12px 16px;
     font-size: 12px;
     line-height: 1.5;
 }
@@ -80,23 +82,19 @@
     right: 0;
     border: none;
     text-align: center;
-    width: 24px;
-    height: 24px;
-    font: 16px/24px Tahoma, Verdana, sans-serif;
+    width: var(--popup-cross);
+    height: var(--popup-cross);
+    font: 16px/var(--popup-cross) Tahoma, Verdana, sans-serif;
     color: #757575;
     text-decoration: none;
     background: transparent;
 }
 .ona-popup-host a.ona-popup-close-button:hover,
 .ona-popup-host a.ona-popup-close-button:focus { color: #585858; }
+/* A column, not a row, for the cross: width costs less than height on a phone
+   held sideways. */
 @media (any-pointer: coarse) {
-    .ona-popup-host a.ona-popup-close-button {
-        width: var(--hud-touch-min);
-        height: var(--hud-touch-min);
-        line-height: var(--hud-touch-min);
-    }
-    /* A column for the cross: width costs less than height on a phone held sideways. */
-    .ona-popup:has(> .ona-popup-close-button) .ona-popup-content { margin-right: var(--hud-touch-min); }
+    .ona-popup-host { --popup-cross: var(--hud-touch-min); }
 }
 
 /* .ona-tooltip is the popup host's, .ona-map-tooltip the engine's hover tooltip. */
@@ -330,7 +328,7 @@
     border-radius: 6px;
 }
 .mob-popup .ona-popup-content {
-    margin: 10px 14px;
+    margin: 10px var(--popup-cross) 10px 14px;
     line-height: 1.45;
 }
 .mob-popup-body { min-width: 200px; }

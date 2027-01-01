@@ -10,8 +10,8 @@ namespace OnaPlotter.Components.Map;
 /// The chart page's <see cref="IMapPopupHost"/>: one popup and one tooltip at
 /// a time, each a box the engine places (<c>data-ona-anchor</c>, its id). The
 /// popups' actions go to the page's own callbacks
-/// (<see cref="IMapPageCallbacks"/>); a popup closes from its close button
-/// (where it has one), from Escape inside it, from <see cref="ClosePopup()"/>
+/// (<see cref="IMapPageCallbacks"/>); a popup closes from its close button,
+/// from Escape inside it, from <see cref="ClosePopup()"/>
 /// (the page's Esc, an action that closes it), or when the engine closes it
 /// (a tap elsewhere, its feature gone). Focus is left where it is on open and
 /// close.
@@ -178,27 +178,26 @@ public partial class MapPopupHost
     // --- Chrome --------------------------------------------------------------------------------
 
     /// <summary>A popup's outer box: its <c>data-ona-popup</c> kind, class,
-    /// width limit, whether it has a close button, and the name
-    /// a screen reader gives the dialog.</summary>
-    internal readonly record struct Chrome(string Kind, string ClassName, int MaxWidthPx, bool CloseButton, string Label);
+    /// width limit, and the name a screen reader gives the dialog.</summary>
+    internal readonly record struct Chrome(string Kind, string ClassName, int MaxWidthPx, string Label);
 
     internal static Chrome ChromeOf(MapPopup popup) => popup switch
     {
-        AisPopup p => new("ais", "ais-popup", 420, false, p.Static.Title),
-        OwnBoatPopup => new("own-boat", "ais-popup", 260, false, "Own boat"),
-        WaypointPopup p => new("waypoint", "resource-popup", 320, false, ShortId.NameOr(p.Name, p.Id)),
-        MobPopup => new("mob", "mob-popup", 280, true, "MOB"),
-        RoutePopup p => new("route", "route-popup", 320, true, PopupText.RouteTitle(p)),
-        NotePopup p => new("note", "resource-popup", 320, true, string.IsNullOrWhiteSpace(p.Title) ? "Note" : p.Title),
-        RegionPopup p => new("region", "resource-popup region-popup", 280, true, string.IsNullOrWhiteSpace(p.Title) ? "Region" : p.Title),
-        AtonPopup p => new("aton", "", 300, true, p.Aton.Title),
-        ChartMarkPopup p => new("chart-mark", "", 300, true, ChartMarkText.TitleOf(p.Marks)),
+        AisPopup p => new("ais", "ais-popup", 420, p.Static.Title),
+        OwnBoatPopup => new("own-boat", "ais-popup", 260, "Own boat"),
+        WaypointPopup p => new("waypoint", "resource-popup", 320, ShortId.NameOr(p.Name, p.Id)),
+        MobPopup => new("mob", "mob-popup", 280, "MOB"),
+        RoutePopup p => new("route", "route-popup", 320, PopupText.RouteTitle(p)),
+        NotePopup p => new("note", "resource-popup", 320, string.IsNullOrWhiteSpace(p.Title) ? "Note" : p.Title),
+        RegionPopup p => new("region", "resource-popup region-popup", 280, string.IsNullOrWhiteSpace(p.Title) ? "Region" : p.Title),
+        AtonPopup p => new("aton", "", 300, p.Aton.Title),
+        ChartMarkPopup p => new("chart-mark", "", 300, ChartMarkText.TitleOf(p.Marks)),
         // The last kind there is.
         _ => PoiChrome(((MarinePoiPopup)popup).Poi),
     };
 
     private static Chrome PoiChrome(MarinePoiPayload poi) =>
-        new("marine-poi", "", 300, true, string.IsNullOrEmpty(poi.Name) ? poi.Category.ToString() : poi.Name);
+        new("marine-poi", "", 300, string.IsNullOrEmpty(poi.Name) ? poi.Category.ToString() : poi.Name);
 
     /// <summary>A tooltip's class.</summary>
     internal static string TooltipClassOf(MapTooltip tooltip) => tooltip switch
