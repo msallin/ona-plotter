@@ -95,7 +95,7 @@ test.describe('Saving a route', () => {
     async function leaveChart(page, question) {
         await page.locator('a[href="resources"]').first().click();
         await expect(dialog(page)).toContainText(question);
-        await answerDialog(page, 'Confirm');
+        await answerDialog(page, 'Leave');
         await expect(page).toHaveURL(/resources$/);
     }
 

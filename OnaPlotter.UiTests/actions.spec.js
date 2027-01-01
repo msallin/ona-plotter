@@ -41,7 +41,7 @@ test('? and Esc open and close the shortcuts; Enter on the focused Cancel of a d
     await expect(cancel).toBeFocused();
     // Tab stays inside the question.
     await page.keyboard.press('Tab');
-    await expect(question.getByRole('button', { name: 'Confirm' })).toBeFocused();
+    await expect(question.getByRole('button', { name: 'Delete', exact: true })).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(cancel).toBeFocused();
 

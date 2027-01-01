@@ -256,7 +256,7 @@ public partial class Map
         {
             string routeLabel = Data.ActiveRouteName is { } name ? $"'{name}'" : "the active route";
             bool ok = await Confirmations.ConfirmAsync(
-                $"Skip to waypoint {wpNumber} of {routeLabel}?");
+                $"Skip to waypoint {wpNumber} of {routeLabel}?", "Skip");
             if (!ok) return;
             // The leg may have moved on under the dialog; the waypoint was
             // chosen on that route in that direction.

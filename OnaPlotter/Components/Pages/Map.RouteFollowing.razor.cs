@@ -178,7 +178,7 @@ public partial class Map
             var prompt = Data.ActiveRouteName is { } active
                 ? $"Replace active course '{active}' with '{label}'?"
                 : $"Replace the active course with '{label}'?";
-            bool ok = await Confirmations.ConfirmAsync(prompt);
+            bool ok = await Confirmations.ConfirmAsync(prompt, "Replace");
             if (!ok) return;
         }
         await NavigateRouteAsync(id, label, seen, pointIndex, replaced);

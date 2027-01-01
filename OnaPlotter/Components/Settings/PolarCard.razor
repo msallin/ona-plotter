@@ -120,7 +120,8 @@
     {
         // A polar takes work to prepare: a stray tap must not discard it.
         if (!await Confirmations.ConfirmAsync(
-            "Remove the loaded polar? You'll need to re-upload the CSV to get performance % back on the Dashboard and the race-mode optimal-TWA overlay.")) return;
+            "Remove the loaded polar? You'll need to re-upload the CSV to get performance % back on the Dashboard and the race-mode optimal-TWA overlay.",
+            confirmLabel: "Remove")) return;
 
         try
         {

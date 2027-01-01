@@ -110,6 +110,7 @@ public class MapPageNextWaypointTests
         await page.Cut.InvokeAsync(() => page.Cut.Instance.JumpToRouteWaypoint("r1", 2));
 
         await Assert.That(page.Confirmations.LastMessage).IsEqualTo("Skip to waypoint 3 of 'Passage'?");
+        await Assert.That(page.Confirmations.ConfirmLabel).IsEqualTo("Skip");
         await Assert.That(_made).IsEquivalentTo(confirmed ? [2] : Array.Empty<int>());
     }
 

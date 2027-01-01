@@ -76,7 +76,7 @@ public class ConfirmationDialogTests
     public async Task Enter_On_Cancel_Refuses_The_Question()
     {
         using var rig = new Rig();
-        var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete waypoint 'A'?"));
+        var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete waypoint 'A'?", "Delete"));
 
         // The browser turns Enter on a button into the key press, then the click.
         await rig.PressAsync(".confirm-btn-cancel", "Enter");
@@ -90,7 +90,7 @@ public class ConfirmationDialogTests
     public async Task Enter_On_Cancel_Picks_No_Fields()
     {
         using var rig = new Rig();
-        var asked = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed"], ["Speed"]));
+        var asked = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed"], ["Speed"], "Export"));
 
         await rig.PressAsync(".confirm-btn-cancel", "Enter");
         await Assert.That(asked.IsCompleted).IsFalse();
@@ -103,7 +103,7 @@ public class ConfirmationDialogTests
     public async Task Enter_In_The_Input_Answers_With_The_Text()
     {
         using var rig = new Rig();
-        var asked = await rig.AskAsync(c => c.PromptAsync("Rename to?", "old"));
+        var asked = await rig.AskAsync(c => c.PromptAsync("Rename to?", "Rename", "old"));
         await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-input").InputAsync(new() { Value = "new" }));
 
         await rig.PressAsync(".confirm-input", "Enter");
@@ -121,10 +121,10 @@ public class ConfirmationDialogTests
         using var rig = new Rig();
         Task asked = await rig.AskAsync<Task>(c => kind switch
         {
-            "confirm" => c.ConfirmAsync("?"),
-            "prompt" => c.PromptAsync("?"),
+            "confirm" => c.ConfirmAsync("?", "Delete"),
+            "prompt" => c.PromptAsync("?", "Rename"),
             "choose" => c.ChooseAsync("?", ["A"]),
-            _ => c.MultiChooseAsync("?", ["A"], ["A"]),
+            _ => c.MultiChooseAsync("?", ["A"], ["A"], "Export"),
         });
 
         await rig.PressOnDialogAsync("Escape");
@@ -145,15 +145,15 @@ public class ConfirmationDialogTests
     {
         using var rig = new Rig();
 
-        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
+        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
         await Assert.That(rig.Focused()).IsEqualTo("Cancel");
         await Assert.That(rig.Module.Invocations["attachFocusTrap"].Count).IsEqualTo(1);
 
         // One question in place of another, the dialog staying up.
-        _ = await rig.AskAsync(c => c.PromptAsync("Rename to?"));
+        _ = await rig.AskAsync(c => c.PromptAsync("Rename to?", "Rename"));
         await Assert.That(rig.Focused()).IsEqualTo("input");
 
-        var fields = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed"], []));
+        var fields = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed"], [], "Export"));
         await Assert.That(rig.Focused()).IsEqualTo("Cancel");
 
         // Ticking a box leaves the focus where the helm put it.
@@ -167,8 +167,8 @@ public class ConfirmationDialogTests
     public async Task The_Buttons_And_Fields_Answer_The_Question_Shown()
     {
         using var rig = new Rig();
-        var yes = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
-        await Assert.That(rig.Cut.Find(".confirm-btn-danger").TextContent.Trim()).IsEqualTo("Confirm");
+        var yes = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
+        await Assert.That(rig.Cut.Find(".confirm-btn-danger").TextContent.Trim()).IsEqualTo("Delete");
         await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-danger").ClickAsync(new()));
         await Assert.That(await yes).IsTrue();
 
@@ -176,7 +176,7 @@ public class ConfirmationDialogTests
         await rig.Cut.InvokeAsync(() => rig.Cut.FindAll(".confirm-btn-primary")[1].ClickAsync(new()));
         await Assert.That(await picked).IsEqualTo("GeoJSON");
 
-        var fields = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed", "Depth"], ["Speed"]));
+        var fields = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed", "Depth"], ["Speed"], "Export"));
         var group = rig.Cut.Find("[role=group]");
         await Assert.That(rig.Cut.Find($"#{group.GetAttribute("aria-labelledby")}").TextContent).IsEqualTo("Export with:");
         await rig.Cut.InvokeAsync(() => rig.Cut.FindAll("input[type=checkbox]")[0].ChangeAsync(new() { Value = false }));
@@ -195,7 +195,7 @@ public class ConfirmationDialogTests
         using var rig = new Rig();
         rig.Module.SetupVoid("attachFocusTrap", _ => true).SetException(fault);
 
-        var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
+        var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
         await rig.PressOnDialogAsync("Escape");
 
         await Assert.That(await asked).IsFalse();
@@ -206,7 +206,7 @@ public class ConfirmationDialogTests
     {
         var held = new HeldImport(Viewport);
         using var rig = new Rig(held.Around);
-        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete?"));
+        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
 
         await rig.Cut.InvokeAsync(async () => await rig.Cut.Instance.DisposeAsync());
         await rig.Cut.InvokeAsync(held.Arrive.SetResult);

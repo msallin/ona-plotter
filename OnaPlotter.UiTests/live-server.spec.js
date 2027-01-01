@@ -163,7 +163,7 @@ test.describe('without a session', () => {
         await page.getByRole('tab', { name: /Waypoints/ }).click();
         await page.getByRole('row', { name: 'Signed in' }).getByRole('button', { name: 'Delete' }).click();
         await expect(dialog(page)).toContainText('Delete waypoint \'Signed in\'?');
-        await answerDialog(page, 'Confirm');
+        await answerDialog(page, 'Delete');
         await expect.poll(namesOnServer).not.toContain('Signed in');
 
         await goTo('settings');

@@ -24,19 +24,18 @@ public sealed class ConfirmationService : IConfirmationService, IPendingQuestion
 
     public bool IsPending => Pending is not null;
 
-    public Task<bool> ConfirmAsync(string message, bool destructive = true,
-        string? confirmLabel = null, string? cancelLabel = null)
+    public Task<bool> ConfirmAsync(string message, string confirmLabel,
+        bool destructive = true, string? cancelLabel = null)
     {
-        var question = new YesNoQuestion(message, destructive,
-            confirmLabel ?? (destructive ? "Confirm" : "OK"), cancelLabel ?? "Cancel");
+        var question = new YesNoQuestion(message, destructive, confirmLabel, cancelLabel ?? "Cancel");
         Ask(question);
         return question.Answered;
     }
 
-    public Task<string?> PromptAsync(string message, string initialValue = "",
-        string? confirmLabel = null, string? cancelLabel = null)
+    public Task<string?> PromptAsync(string message, string confirmLabel,
+        string initialValue = "", string? cancelLabel = null)
     {
-        var question = new TextQuestion(message, initialValue, confirmLabel ?? "OK", cancelLabel ?? "Cancel");
+        var question = new TextQuestion(message, initialValue, confirmLabel, cancelLabel ?? "Cancel");
         Ask(question);
         return question.Answered;
     }
@@ -57,14 +56,14 @@ public sealed class ConfirmationService : IConfirmationService, IPendingQuestion
     public Task<IReadOnlySet<string>?> MultiChooseAsync(string message,
         IReadOnlyList<string> options,
         IReadOnlyCollection<string> defaults,
-        string? confirmLabel = null)
+        string confirmLabel)
     {
         if (options.Count == 0)
         {
             Resolve(false);
             return Task.FromResult<IReadOnlySet<string>?>(new HashSet<string>(StringComparer.Ordinal));
         }
-        var question = new MultiChoiceQuestion(message, options, defaults, confirmLabel ?? "Export", "Cancel");
+        var question = new MultiChoiceQuestion(message, options, defaults, confirmLabel, "Cancel");
         Ask(question);
         return question.Answered;
     }

@@ -44,8 +44,8 @@ public sealed class TripActions(
         var chosen = await confirmations.PromptAsync(
             $"Save this trip ({Format.TimeToGo(trip.Duration.TotalSeconds)}, "
             + $"{distance.Text(trip.DistanceMetres)} {distance.Symbol}) as a route. Name:",
-            initialValue: suggested,
-            confirmLabel: "Save");
+            "Save",
+            initialValue: suggested);
         if (chosen is null) return;
         string name = string.IsNullOrWhiteSpace(chosen) ? suggested : chosen;
 
@@ -87,7 +87,7 @@ public sealed class TripActions(
                 // The fields plotters read from a track, by Garmin's extension.
                 // GeoJSON has no such custom, and gets the figures of the trip.
                 var fields = await confirmations.MultiChooseAsync("Include which per-point fields in the GPX?",
-                    [Speed, Course, Depth], defaults: [Speed, Course, Depth]);
+                    [Speed, Course, Depth], defaults: [Speed, Course, Depth], confirmLabel: "Export");
                 if (fields is null) return;
                 extension = "gpx";
                 content = ResourceExporter.TripGpx(name, points, new GpxTrackPointOptions(

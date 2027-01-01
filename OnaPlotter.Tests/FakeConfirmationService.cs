@@ -34,8 +34,8 @@ internal sealed class FakeConfirmationService : IConfirmationService
         held?.SetResult(ok);
     }
 
-    public Task<bool> ConfirmAsync(string message, bool destructive = true,
-        string? confirmLabel = null, string? cancelLabel = null)
+    public Task<bool> ConfirmAsync(string message, string confirmLabel,
+        bool destructive = true, string? cancelLabel = null)
     {
         CallCount++;
         LastMessage = message;
@@ -56,8 +56,8 @@ internal sealed class FakeConfirmationService : IConfirmationService
     /// <summary>What the last prompt's field held.</summary>
     public string? PromptedWith { get; private set; }
 
-    public Task<string?> PromptAsync(string message, string initialValue = "",
-        string? confirmLabel = null, string? cancelLabel = null)
+    public Task<string?> PromptAsync(string message, string confirmLabel,
+        string initialValue = "", string? cancelLabel = null)
     {
         CallCount++;
         LastMessage = message;
@@ -94,11 +94,11 @@ internal sealed class FakeConfirmationService : IConfirmationService
     public Task<IReadOnlySet<string>?> MultiChooseAsync(string message,
         IReadOnlyList<string> options,
         IReadOnlyCollection<string> defaults,
-        string? confirmLabel = null)
+        string confirmLabel)
     {
         CallCount++;
         LastMessage = message;
-        ConfirmLabel = confirmLabel ?? "Export";
+        ConfirmLabel = confirmLabel;
         CancelLabel = "Cancel";
         return Task.FromResult(AutoConfirm
             ? AutoMultiChooseValue ?? new HashSet<string>(defaults ?? [], StringComparer.Ordinal)
