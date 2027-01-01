@@ -25,6 +25,12 @@ namespace OnaPlotter.Engine.Map.Labels;
 /// the order reaches their priority: no name of theirs or below covers a
 /// buoy, and no label above them moves or drops for one.</para>
 ///
+/// <para><b>Name obstacles.</b> What the names alone go around
+/// (<see cref="LabelLook.Name"/>) is in a grid of its own: in the one every
+/// label asks, a hazard would take away a CPA warning chip, the next
+/// waypoint's label or the figure of a measurement to it. A name with no room
+/// clear of it is left out, also one the last pass kept.</para>
+///
 /// <para><b>Off screen.</b> A label is placed when its box shares area with
 /// the viewport the pass started for. One so far outside that no box of its
 /// text could reach it (<see cref="FarOutsidePx"/>) is counted off screen
@@ -44,6 +50,8 @@ internal sealed class LabelPass
     internal const double FarOutsidePx = 256;
 
     private readonly LabelGrid _grid = new();
+    // What the names alone go around.
+    private readonly LabelGrid _offNames = new();
     private Work[] _work = [];
     private int[] _order = [];
     private int _count;
@@ -101,8 +109,10 @@ internal sealed class LabelPass
     /// <summary>Starts a pass for <paramref name="camera"/> as it is now, on
     /// top of <paramref name="obstacles"/>, the Danger stage's run for the same
     /// camera and data, reading candidates in the same order (the ordinals
-    /// match).</summary>
-    public void Start(MapCamera camera, List<ILabelSource> sources, ILabelMetrics metrics, ILabelObstacles obstacles)
+    /// match). <paramref name="nameObstacles"/> are what the names alone go
+    /// around, as it is now.</summary>
+    public void Start(MapCamera camera, List<ILabelSource> sources, ILabelMetrics metrics, ILabelObstacles obstacles,
+        ILabelObstacles? nameObstacles = null)
     {
         Abort();
         _width = camera.ViewportWidth;
@@ -113,6 +123,8 @@ internal sealed class LabelPass
         _grid.Reset(_width, _height);
         obstacles.AddObstaclesTo(_grid);
         _obstacles = _grid.Count;
+        _offNames.Reset(_width, _height);
+        nameObstacles?.AddObstaclesTo(_offNames);
         Gather(camera, sources, metrics);
         SortByPriority();
     }
@@ -248,7 +260,8 @@ internal sealed class LabelPass
             return;
         }
         var padded = Padded(label);
-        if (_grid.Overlaps(padded, w.Ordinal) && !HasRoomAside(w, ref padded, out aside))
+        if ((w.Candidate.Look == LabelLook.Name && _offNames.Overlaps(padded, w.Ordinal))
+            || (_grid.Overlaps(padded, w.Ordinal) && !HasRoomAside(w, ref padded, out aside)))
         {
             _dropped++;
             return;
