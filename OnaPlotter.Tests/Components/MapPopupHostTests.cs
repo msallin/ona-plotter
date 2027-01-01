@@ -345,9 +345,12 @@ public class MapPopupHostTests
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[] { "Time11:57:55", "Lat47°30.000'N", "Lon008°30.000'W", "MMSI230000000" }, CollectionOrdering.Matching);
 
-        rig.Cut.Find(".mob-popup-go-btn").Click();
+        var show = rig.Cut.Find("[data-ona-mob-show]");
+        await Assert.That(show.TextContent.Trim()).IsEqualTo("Show");
+        await Assert.That(show.GetAttribute("title")).IsEqualTo("Centre the chart on this position");
+        show.Click();
         rig.Cut.Find(".mob-popup-share-btn").Click();
-        await Assert.That(rig.Control.Positions).IsEquivalentTo(new[] { (47.5, -8.5, MobPopupView.GoMinZoom) }, CollectionOrdering.Matching);
+        await Assert.That(rig.Control.Positions).IsEquivalentTo(new[] { (47.5, -8.5, MobPopupView.ShowMinZoom) }, CollectionOrdering.Matching);
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "WaypointShare mob2" }, CollectionOrdering.Matching);
     }
 

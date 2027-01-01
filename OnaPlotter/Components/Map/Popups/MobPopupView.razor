@@ -1,6 +1,6 @@
 @* An active MOB's popup:
    when it was raised and how long ago (as the popup opened), where, and the
-   own MMSI for the VHF. GO brings the casualty to the chart's centre at
+   own MMSI for the VHF. Show brings the casualty to the chart's centre at
    zoom 15 or closer (the helm steers back by hand: no autopilot goto);
    Share is the waypoint's. No Edit or Delete: a MOB is immutable. *@
 @using OnaPlotter.Engine.Layers
@@ -24,16 +24,16 @@
         </tbody>
     </table>
     <div class="mob-popup-actions">
-        <button class="mob-popup-go-btn" type="button" data-ona-mob-go="1"
-                @onclick="() => Host.ShowPosition(Popup.Lat, Popup.Lon, GoMinZoom)">GO</button>
+        <button class="mob-popup-show-btn" type="button" data-ona-mob-show="1" title="Centre the chart on this position"
+                @onclick="() => Host.ShowPosition(Popup.Lat, Popup.Lon, ShowMinZoom)">Show</button>
         <button class="mob-popup-share-btn" type="button" data-ona-mob-share="1"
                 @onclick="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)">Share</button>
     </div>
 </div>
 
 @code {
-    /// <summary>GO's least zoom; a chart zoomed in further stays there.</summary>
-    public const double GoMinZoom = 15;
+    /// <summary>Show's least zoom; a chart zoomed in further stays there.</summary>
+    public const double ShowMinZoom = 15;
 
     private const string WhatShare = "MOB share";
 

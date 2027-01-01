@@ -40,7 +40,7 @@ public interface IMapPopupControl
 
     /// <summary>Puts (<paramref name="lat"/>, <paramref name="lon"/>) at the
     /// chart's centre at <paramref name="minZoom"/> or closer: a MOB popup's
-    /// GO.</summary>
+    /// Show.</summary>
     void ShowPosition(double lat, double lon, double minZoom);
 }
 

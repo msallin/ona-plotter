@@ -351,7 +351,7 @@
     gap: 8px;
     margin-top: 8px;
 }
-.mob-popup-go-btn,
+.mob-popup-show-btn,
 .mob-popup-share-btn {
     flex: 1;
     background: transparent;
@@ -362,11 +362,11 @@
     font-weight: 600;
     cursor: pointer;
 }
-.mob-popup-go-btn {
+.mob-popup-show-btn {
     color: var(--sev-danger);
     border-color: rgba(var(--sev-danger-rgb), 0.55);
 }
-.mob-popup-go-btn:hover {
+.mob-popup-show-btn:hover {
     background: var(--sev-danger-bg);
     border-color: var(--sev-danger);
 }
@@ -376,7 +376,7 @@
 }
 .mob-popup-share-btn:hover { background: var(--sk-surface-hover); }
 @media (any-pointer: coarse) {
-    .mob-popup-go-btn,
+    .mob-popup-show-btn,
     .mob-popup-share-btn { min-height: var(--hud-touch-min); }
 }
 

@@ -111,7 +111,7 @@ public partial class MapPopupHost
         catch (Exception ex) { Logger.LogHandledError($"[map] the popup's {what} failed", ex); }
     }
 
-    /// <summary>A MOB's GO: the engine puts the position at the chart's
+    /// <summary>A MOB's Show: the engine puts the position at the chart's
     /// centre at <paramref name="minZoom"/> or closer.</summary>
     public void ShowPosition(double lat, double lon, double minZoom) => _control?.ShowPosition(lat, lon, minZoom);
 
