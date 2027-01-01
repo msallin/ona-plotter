@@ -18,10 +18,11 @@ const BOAT = { latitude: 48.0, longitude: 7.85 };
 const NORTH_EAST = Math.PI / 4;
 const RESUME_S = 10;
 
-/** Opens a chart that follows the boat, at 6 kn to the north-east. Answers
+/** Opens a chart that follows the boat, at 6 kn to the north-east; `extra`
+ * readings go with every frame, as they are then. Answers
  * `freshReadings()`, which sends every reading and waits until the page has
  * taken them in: until the HUD shows the depth that came with them. */
-async function followBoat(page, { orientation = 'north', resume = 0, clock = false } = {}) {
+async function followBoat(page, { orientation = 'north', resume = 0, clock = false, extra = [] } = {}) {
     if (clock) await page.clock.install();
     const depth = { path: 'environment.depth.belowTransducer', value: 12 };
     const motion = [
@@ -32,6 +33,7 @@ async function followBoat(page, { orientation = 'north', resume = 0, clock = fal
         depth,
         { path: 'environment.wind.angleApparent', value: 0.6 },
         { path: 'environment.wind.speedApparent', value: 7 },
+        ...extra,
     ];
     const send = await controllableStream(page, motion);
     await page.addInitScript(([up, seconds]) => {
@@ -144,6 +146,33 @@ test('the boat has more chart ahead and no card over it at every size', async ({
         await resizeTo(page, { width: height, height: width });
         await expect.poll(looksAhead).toBe(true);
     });
+});
+
+test('waypoint up, the next waypoint is straight above the boat until the course ends', async ({ page }) => {
+    // Due west, while the boat heads north-east: neither course nor heading up
+    // would put it above.
+    const waypoint = { latitude: BOAT.latitude, longitude: BOAT.longitude - 0.02 };
+    const next = { path: 'navigation.course.nextPoint.position', value: waypoint };
+    await followBoat(page, { orientation: 'waypoint', extra: [next] });
+    // The waypoint's place from the boat's, in px.
+    const fromBoat = async () => {
+        const boat = await screenPointOf(page, BOAT);
+        const mark = await screenPointOf(page, waypoint);
+        return { x: mark.x - boat.x, y: mark.y - boat.y };
+    };
+    await expect.poll(async () => {
+        const { x, y } = await fromBoat();
+        return Math.abs(x) < 3 && y < -50;
+    }).toBe(true);
+    const chip = page.getByRole('status').filter({ hasText: 'North up' });
+    await expect(chip).toBeHidden();
+
+    Object.assign(next, { path: 'navigation.course.nextPoint', value: null });
+    await expect(chip).toContainText('no waypoint');
+    await expect.poll(async () => {
+        const { x, y } = await fromBoat();
+        return x < -50 && Math.abs(y) < 3;
+    }).toBe(true);
 });
 
 test('north up, the boat sits against its course', async ({ page }) => {

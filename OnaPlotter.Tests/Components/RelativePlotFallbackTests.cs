@@ -590,6 +590,14 @@ public class RelativePlotFallbackTests
     }
 
     [Test]
+    [Arguments(OrientationMode.North, "North up")]
+    [Arguments(OrientationMode.Course, "Course up")]
+    [Arguments(OrientationMode.Head, "Head up")]
+    [Arguments(OrientationMode.Waypoint, "Waypoint up")]
+    public async Task Each_Orientation_Has_Its_Words(OrientationMode orientation, string words)
+        => await Assert.That(RelativePlotFallback.OrientationText(orientation)).IsEqualTo(words);
+
+    [Test]
     public async Task A_Plot_Showing_North_Up_Says_Why_In_The_Charts_Words()
     {
         using var rig = MakeRig();

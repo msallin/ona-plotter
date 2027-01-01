@@ -4,7 +4,7 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Why a course-up / head-up chart is showing north up instead.
+/// Why a course-up / head-up / waypoint-up chart is showing north up instead.
 /// <para>When adding a cause:
 /// 1. add the value here;
 /// 2. decide it in <see cref="ChartRotation.FallbackFor"/> (or in the
@@ -26,11 +26,17 @@ public enum ChartRotationFallback
     /// <summary>Course-up whose position fix, the source of the COG, is
     /// stale (set by the position freshness check).</summary>
     PositionStale,
+    /// <summary>Waypoint-up without a next point.</summary>
+    NoWaypoint,
+    /// <summary>Waypoint-up on a boat that never had a position.</summary>
+    WaypointNoPosition,
+    /// <summary>Waypoint-up whose position fix is stale.</summary>
+    WaypointPositionStale,
 }
 
 /// <summary>
-/// The angles a course-up / head-up chart turns by, radians from TRUE
-/// north, in every frame whether or not there is a fix: head-up needs a
+/// The angles a course-up / head-up / waypoint-up chart turns by, radians
+/// from TRUE north, in every frame whether or not there is a fix: head-up needs a
 /// heading, not a position, so a lost fix with a live compass keeps the
 /// bow up. Null: that mode shows north up (<see cref="ChartRotation"/>).
 /// </summary>
@@ -47,24 +53,34 @@ public enum ChartRotationFallback
 /// draws the vector from, for what must not sway with every wave (the
 /// look-ahead of a followed boat). Null in a turn, and as
 /// <paramref name="CourseUpRad"/> is.</param>
+/// <param name="WaypointUpRad">The bearing to the next point, held close to
+/// it (<see cref="WaypointUpBearing"/>); null without a next point or while
+/// the fix is stale.</param>
+/// <param name="HasWaypoint">There is a next point
+/// (<see cref="NavigationData.HasActiveCourse"/>). C# only: it words the
+/// chip.</param>
 public readonly record struct FrameRotation(
     double? HeadUpRad,
     double? CourseUpRad,
     bool HeadingStale = false,
     bool PositionStale = false,
-    double? SettledCourseRad = null);
+    double? SettledCourseRad = null,
+    double? WaypointUpRad = null,
+    bool HasWaypoint = false);
 
 /// <summary>
-/// The rule for a course-up / head-up chart that has no true angle to
-/// turn by. The chart is true north, so it may only turn by a true
-/// heading or COG (<see cref="FrameRotation"/>); a magnetic one without a
-/// published variation would leave the bow (or the course) off straight
-/// up by the local variation.
+/// The rule for a course-up / head-up / waypoint-up chart that has no true
+/// angle to turn by. The chart is true north, so it may only turn by a true
+/// heading, COG or bearing (<see cref="FrameRotation"/>); a magnetic one
+/// without a published variation would leave the bow (or the course) off
+/// straight up by the local variation.
 /// <para>Without one the chart shows north up and the page says so with a
 /// chip. Holding the last angle instead would freeze a turned chart that no
 /// longer follows the boat while still reading as head-up, and on a fresh
 /// start there is no last angle to hold: north up is the one orientation that
-/// is right without the missing value.</para>
+/// is right without the missing value. Close to the next point waypoint-up does
+/// hold its bearing, which is a value it has
+/// (<see cref="WaypointUpBearing"/>).</para>
 /// </summary>
 public static class ChartRotation
 {
@@ -99,6 +115,9 @@ public static class ChartRotation
             (OrientationMode.Head, { HeadUpRad: null }) => ChartRotationFallback.NoTrueHeading,
             (OrientationMode.Course, { CourseUpRad: null, PositionStale: true }) => ChartRotationFallback.PositionStale,
             (OrientationMode.Course, { CourseUpRad: null }) => ChartRotationFallback.NoTrueCourse,
+            (OrientationMode.Waypoint, { HasWaypoint: false }) => ChartRotationFallback.NoWaypoint,
+            (OrientationMode.Waypoint, { WaypointUpRad: null, PositionStale: true }) => ChartRotationFallback.WaypointPositionStale,
+            (OrientationMode.Waypoint, { WaypointUpRad: null }) => ChartRotationFallback.WaypointNoPosition,
             _ => ChartRotationFallback.None,
         };
 }

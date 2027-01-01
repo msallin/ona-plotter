@@ -138,7 +138,7 @@ public interface IMapFrameSink
 /// <list type="bullet">
 ///   <item>the camera has been still for <see cref="RingSettleMs"/>, where
 ///   only a gesture or an animated move counts as moving (the host tells
-///   <see cref="Tick"/>). Following the boat and turning course-up do not,
+///   <see cref="Tick"/>). Following the boat and turning the chart with it do not,
 ///   so rings load under way;</item>
 ///   <item>no visible tile of any chart, staged ones included, is in flight
 ///   for the first time (a ring tile in flight that came into view is one).

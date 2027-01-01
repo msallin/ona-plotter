@@ -15,6 +15,7 @@ public class ChartOrientationTests
     [Arguments("north", OrientationMode.North)]
     [Arguments("course", OrientationMode.Course)]
     [Arguments("head", OrientationMode.Head)]
+    [Arguments("waypoint", OrientationMode.Waypoint)]
     [Arguments("Head", OrientationMode.North)]
     [Arguments("", OrientationMode.North)]
     [Arguments(null, OrientationMode.North)]
@@ -28,6 +29,7 @@ public class ChartOrientationTests
     [Arguments(OrientationMode.North, "north")]
     [Arguments(OrientationMode.Course, "course")]
     [Arguments(OrientationMode.Head, "head")]
+    [Arguments(OrientationMode.Waypoint, "waypoint")]
     public async Task A_Mode_Is_Persisted_By_Its_Name(OrientationMode mode, string name)
     {
         await Assert.That(ChartOrientation.Persisted(mode)).IsEqualTo(name);
@@ -36,8 +38,12 @@ public class ChartOrientationTests
     [Test]
     public async Task Up_Bearing_Is_The_Modes_True_Angle_Or_North_Without_One()
     {
-        var both = new UpAngles(Rad(100), Rad(250));
+        var both = new UpAngles(Rad(100), Rad(250), Rad(30));
 
+        await Assert.That(ChartOrientation.UpBearingDeg(OrientationMode.Waypoint, both)).IsEqualTo(30.0).Within(1e-9);
+        await Assert.That(ChartOrientation.UpBearingDeg(OrientationMode.Waypoint, new UpAngles(Rad(100), Rad(250)))).IsEqualTo(0.0);
+        await Assert.That(ChartOrientation.Turns(OrientationMode.Waypoint, both)).IsTrue();
+        await Assert.That(ChartOrientation.Turns(OrientationMode.Waypoint, new UpAngles(Rad(100), Rad(250)))).IsFalse();
         await Assert.That(ChartOrientation.UpBearingDeg(OrientationMode.North, both)).IsEqualTo(0.0);
         await Assert.That(ChartOrientation.UpBearingDeg(OrientationMode.Head, both)).IsEqualTo(100.0).Within(1e-9);
         await Assert.That(ChartOrientation.UpBearingDeg(OrientationMode.Course, both)).IsEqualTo(250.0).Within(1e-9);

@@ -29,6 +29,7 @@ public class FollowFuzzTests
         int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 150;
 
     private const int Steps = 100;
+    private static readonly OrientationMode[] Modes = Enum.GetValues<OrientationMode>();
 
     [Test]
     public async Task TheBoatStaysInSight_AndTheChartComesBackOnlyWhenItMay()
@@ -162,7 +163,8 @@ public class FollowFuzzTests
         private void Apply(double? course, double speed)
         {
             var (lat, lon) = Projection.ToLatLon(_boat);
-            _view.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(course + 0.2, course), speed, course));
+            double? waypoint = _rng.Next(4) == 0 ? null : _rng.NextDouble() * Math.Tau;
+            _view.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(course + 0.2, course, waypoint), speed, course));
         }
 
         // Cards along the edges, now and then over nearly everything.
@@ -199,7 +201,7 @@ public class FollowFuzzTests
 
         private void Orient()
         {
-            var mode = (OrientationMode)_rng.Next(3);
+            var mode = Modes[_rng.Next(Modes.Length)];
             _actions.Add($"orient {mode}");
             _view.SetMapOrientation(mode);
         }

@@ -93,6 +93,8 @@ public class MapFrameBuilderFreshnessTests
         await Assert.That(stale.Rotation.CourseUpRad).IsNull();
         await Assert.That(stale.Rotation.SettledCourseRad).IsNull();
         await Assert.That(stale.Rotation.PositionStale).IsTrue();
+        await Assert.That(stale.Rotation.WaypointUpRad).IsNull();
+        await Assert.That(stale.Rotation.HasWaypoint).IsTrue();
         // The live compass still turns the icon; no COG does.
         await Assert.That(stale.Pos!.Value.IconTrueRad).IsEqualTo(0.7);
         await Assert.That(stale.Pos!.Value.SogMs).IsNull();
@@ -108,6 +110,7 @@ public class MapFrameBuilderFreshnessTests
         await Assert.That(back.Pos!.Value.PositionStale).IsFalse();
         await Assert.That(back.Pos!.Value.SogMs).IsEqualTo(3.0);
         await Assert.That(back.Course).IsNotNull();
+        await Assert.That(back.Rotation.WaypointUpRad).IsNotNull();
         await Assert.That(back.Current).IsNotNull();
         await Assert.That(back.Laylines).IsNotNull();
     }

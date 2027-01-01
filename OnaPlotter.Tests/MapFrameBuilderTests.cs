@@ -1,3 +1,4 @@
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -289,6 +290,44 @@ public class MapFrameBuilderTests
 
         nav.ClearCourse();
         await Assert.That(b.Build(nav).Course).IsNull();
+    }
+
+    [Test]
+    public async Task Waypoint_Up_Bears_On_The_Next_Point_In_The_Frame_That_Brings_It()
+    {
+        // No bearing of the server's: none without its course provider.
+        var b = new MapFrameBuilder(TestClock.New());
+        var nav = NavAt(47.4, 8.5);
+        await Assert.That(b.Build(nav).Rotation.HasWaypoint).IsFalse();
+
+        nav.ApplyCourseNextPointPosition(47.6, 8.5);
+        var north = b.Build(nav).Rotation;
+        await Assert.That(north.HasWaypoint).IsTrue();
+        await Assert.That(north.WaypointUpRad!.Value).IsEqualTo(0.0).Within(1e-9);
+
+        nav.ApplyCourseNextPointPosition(47.2, 8.5);
+        await Assert.That(b.Build(nav).Rotation.WaypointUpRad!.Value).IsEqualTo(Math.PI).Within(1e-9);
+
+        // Close to it the builder's hold lasts from one frame to the next.
+        nav.ApplyCourseNextPointPosition(47.401, 8.5);
+        b.Build(nav);
+        nav.ApplyPosition(47.401, 8.501);
+        await Assert.That(b.Build(nav).Rotation.WaypointUpRad!.Value).IsEqualTo(0.0).Within(1e-9);
+
+        nav.ClearCourse();
+        var ended = b.Build(nav).Rotation;
+        await Assert.That(ended.WaypointUpRad).IsNull();
+        await Assert.That(ended.HasWaypoint).IsFalse();
+    }
+
+    [Test]
+    public async Task Waypoint_Up_On_A_Boat_Without_A_Position_Says_So()
+    {
+        var nav = NavAt(null, null);
+        nav.ApplyCourseNextPointPosition(47.6, 8.5);
+        var rotation = new MapFrameBuilder(TestClock.New()).Build(nav).Rotation;
+        await Assert.That(ChartRotation.FallbackFor(OrientationMode.Waypoint, rotation))
+            .IsEqualTo(ChartRotationFallback.WaypointNoPosition);
     }
 
     [Test]

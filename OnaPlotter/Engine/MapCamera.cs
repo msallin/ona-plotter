@@ -76,7 +76,7 @@ public enum MovedBy
 /// <c>256 * 2^z</c> CSS pixels, the XYZ tile convention, so integer zoom
 /// shows 256 px tiles 1:1. <see cref="BearingDeg"/> is the true bearing
 /// that points up on screen (0 north-up, 90 means east is up), matching
-/// the course-up and head-up modes: the map turns by <c>-bearing</c>.
+/// the course-up, head-up and waypoint-up modes: the map turns by <c>-bearing</c>.
 /// There is no pitch.</para>
 ///
 /// <para><b>Follow mode.</b> While <see cref="FollowTarget"/> is set the
@@ -569,7 +569,7 @@ public sealed class MapCamera
     /// <summary>
     /// The lat/lon box around the circle that holds the viewport at every
     /// bearing (its half-diagonal about the centre): what a turning chart
-    /// may show, so it stays valid while course-up or head-up turns.
+    /// may show, so it stays valid while course-up, head-up or waypoint-up turns.
     /// Longitudes as <see cref="VisibleBounds"/>.
     /// </summary>
     public GeoBounds CircumscribedBounds()

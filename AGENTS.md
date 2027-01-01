@@ -142,8 +142,10 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
   readout's T / M comes from its reading (`DirectionReading`), or from
   `NavigationData.ShownReference` for directions known in true, never from the
   preference flag. Wind direction and current set stay true (`Directions.AsTrue`).
-- `ChartRotation` decides head-up and course-up. Without a live angle the chart
-  shows north up and says so; it never holds the last angle.
+- `ChartRotation` decides head-up, course-up and waypoint-up. Without a live
+  angle the chart shows north up and says so, never the last angle. Close to
+  the waypoint, waypoint-up holds its bearing on purpose
+  (`WaypointUpBearing`).
 
 ### Units
 

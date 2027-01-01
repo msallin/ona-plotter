@@ -979,6 +979,7 @@ public class RelativePlotModelTests
     [Arguments(OrientationMode.Head, false, ChartRotationFallback.NoTrueHeading)]
     [Arguments(OrientationMode.Head, true, ChartRotationFallback.HeadingStale)]
     [Arguments(OrientationMode.Course, false, ChartRotationFallback.NoTrueCourse)]
+    [Arguments(OrientationMode.Waypoint, false, ChartRotationFallback.NoWaypoint)]
     public async Task Without_Its_Angle_The_Plot_Shows_North_Up_And_Says_Why(OrientationMode orientation, bool headingStale,
         ChartRotationFallback expected)
     {
@@ -986,6 +987,22 @@ public class RelativePlotModelTests
 
         await Assert.That(m.UpRad).IsEqualTo(0.0);
         await Assert.That(m.RotationFallback).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(1.2, 1.2, ChartRotationFallback.None)]
+    [Arguments(double.NaN, 0.0, ChartRotationFallback.WaypointNoPosition)]
+    public async Task Waypoint_Up_Turns_By_The_Frames_Bearing_To_The_Waypoint(double angle, double up,
+        ChartRotationFallback expected)
+    {
+        var rotation = new FrameRotation(0.2, 0.3, WaypointUpRad: angle, HasWaypoint: true);
+
+        var m = Build(_ => { }, new RelativePlotOwnShip(OwnLat, OwnLon, rotation, default), OrientationMode.Waypoint);
+
+        await Assert.That(m.UpRad).IsEqualTo(up);
+        await Assert.That(m.RotationFallback).IsEqualTo(expected);
+        // The icon still shows the heading, turned with the plot.
+        await AssertNear(m.OwnRotationRad!.Value, 0.2 - up, 1e-12);
     }
 
     [Test]

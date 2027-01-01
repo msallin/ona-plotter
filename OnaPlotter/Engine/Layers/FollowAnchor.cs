@@ -62,7 +62,8 @@ public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func
     public void Update(in ViewFrame frame, OrientationMode mode)
     {
         _lookAhead.Update(frame.Up.CourseUpRad, frame.SettledCourseRad, frame.SpeedMps,
-            ChartOrientation.Turns(mode, frame.Up));
+            ChartOrientation.Turns(mode, frame.Up),
+            mode == OrientationMode.Waypoint ? frame.Up.WaypointUpRad : null);
         Place();
     }
 

@@ -433,11 +433,11 @@ public class ViewLayerTests
         // The angles the chart turns by, not the frame's icon or
         // radar heading: course-up gets the own COG vector's true angle.
         var frame = new FramePayload(new FramePos(54.3, 10.1, 0.1, 0.2, 3, 0.3, default), null, null, null, null,
-            default, new FrameRotation(0.25, 0.2, SettledCourseRad: 0.15));
+            default, new FrameRotation(0.25, 0.2, SettledCourseRad: 0.15, WaypointUpRad: 0.35));
 
         var view = ViewFrame.From(frame);
 
-        await Assert.That(view).IsEqualTo(new ViewFrame(true, 54.3, 10.1, new UpAngles(0.25, 0.2), 3, 0.15));
+        await Assert.That(view).IsEqualTo(new ViewFrame(true, 54.3, 10.1, new UpAngles(0.25, 0.2, 0.35), 3, 0.15));
         await Assert.That(ViewFrame.From(default).HasFix).IsFalse();
     }
 
@@ -519,22 +519,24 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task A_Switch_Between_North_Up_And_A_Turning_Mode_Reports_At_Once()
+    [Arguments(OrientationMode.Head)]
+    [Arguments(OrientationMode.Waypoint)]
+    public async Task A_Switch_Between_North_Up_And_A_Turning_Mode_Reports_At_Once(OrientationMode mode)
     {
         var r = new ViewRig();
-        r.Fix(headDeg: 30);
+        r.Fix(headDeg: 30, waypointDeg: 30);
         await r.Calls();
         int reports = r.Page.Bounds.Count;
 
         // No gesture, no clock: the switch itself reports.
-        r.View.SetMapOrientation(OrientationMode.Head);
+        r.View.SetMapOrientation(mode);
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 1);
         var all = r.Cam.CircumscribedBounds();
         var turned = r.Page.Bounds[^1];
         await Assert.That((turned.West, turned.South, turned.East, turned.North)).IsEqualTo((all.West, all.South, all.East, all.North));
 
-        // Head-up to course-up keeps the kind: nothing new.
+        // From one turning mode to another keeps the kind: nothing new.
         r.View.SetMapOrientation(OrientationMode.Course);
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 1);

@@ -421,8 +421,9 @@
                                       HarborMode="Settings.HarborMode"
                                       LocalCpaOff="@(AlarmRuleIds.IsDisabledIn(AlarmRuleId.Cpa, Settings.DisabledAlarmRules))"
                                       OnResume="ResumeServerCollisionAlarms" />
-            @* Course-up / head-up without a true angle shows north up; the
-               orientation switch is in the More menu, so say it here. *@
+            @* Course- / head- / waypoint-up without a true angle shows north
+               up; the orientation switch is in the More menu, so say it
+               here. *@
             <RotationFallbackChip Fallback="RotationFallback" />
             <ChartNoticeChip Notice="_chartNotice" />
             @foreach (var chart in QuickBarChartsSorted())
@@ -672,6 +673,7 @@
     {
         OrientationMode.Course => "C\u2191",
         OrientationMode.Head => "H\u2191",
+        OrientationMode.Waypoint => "W\u2191",
         OrientationMode.North => "N\u2191",
     };
 
@@ -1252,13 +1254,13 @@
         : _lastPageSnapshot.AnchorDragging ? "dragging"
         : "holding";
 
-    /// <summary>What the chart turns by in course-up / head-up, from the
-    /// last frame; null before the first.</summary>
+    /// <summary>What the chart turns by in course-up / head-up /
+    /// waypoint-up, from the last frame; null before the first.</summary>
     private FrameRotation? _lastRotation;
 
-    /// <summary>Course-up / head-up showing north up for want of a true
-    /// angle (the chip in the quick bar). Re-read on every render, so an
-    /// orientation switch updates it at once.</summary>
+    /// <summary>Course-up / head-up / waypoint-up showing north up for want
+    /// of a true angle (the chip in the quick bar). Re-read on every render,
+    /// so an orientation switch updates it at once.</summary>
     private ChartRotationFallback RotationFallback =>
         ChartRotation.FallbackFor(mapOrientation, _lastRotation);
 
@@ -1470,7 +1472,8 @@
         {
             OrientationMode.North => OrientationMode.Course,
             OrientationMode.Course => OrientationMode.Head,
-            OrientationMode.Head => OrientationMode.North,
+            OrientationMode.Head => OrientationMode.Waypoint,
+            OrientationMode.Waypoint => OrientationMode.North,
         };
         await Settings.SetMapOrientationAsync(ChartOrientation.Persisted(mapOrientation));
         Layers.View.SetMapOrientation(mapOrientation);

@@ -9,8 +9,14 @@ namespace OnaPlotter.Engine;
 ///   <item>the boat is moved astern from the middle of the free part of the
 ///   chart, by <see cref="Fraction"/> of that part's height when it moves up
 ///   or down the screen, of its width when it moves across;</item>
-///   <item>a chart turned to its course or heading has "ahead" straight up.
-///   A yawing bow then never moves the boat sideways;</item>
+///   <item>a chart turned to its course, heading or next waypoint has "ahead"
+///   straight up. A yawing bow then never moves the boat sideways;</item>
+///   <item>a boat sailing away from the waypoint its chart is turned to, its
+///   course more than <see cref="AwayFromWaypointDeg"/> off up, sits in the
+///   middle: astern of up it would have the least chart where it goes. It looks
+///   ahead again once less than <see cref="TowardWaypointDeg"/> off; a beat
+///   comes near the one and not past the other. In a turn that stays as it
+///   was;</item>
 ///   <item>on a north-up chart "ahead" is the course. The boat stays where it
 ///   is until it has settled on a course more than
 ///   <see cref="MinCourseChangeDeg"/> off the one it was placed for, so a turn
@@ -37,6 +43,14 @@ public sealed class LookAhead
     /// boat was placed for before there was one, a glimpse of its yaw.</summary>
     public const double MinGuessErrorDeg = 10;
 
+    /// <summary>A course further than this off the waypoint is away from
+    /// it.</summary>
+    public const double AwayFromWaypointDeg = 110;
+
+    /// <summary>A course that was away is toward the waypoint again once
+    /// closer than this to it.</summary>
+    public const double TowardWaypointDeg = 90;
+
     /// <summary>The boat looks ahead from this speed on, 1.5 kn.</summary>
     public const double StartMps = 1.5 / Unit.MsToKnots;
 
@@ -56,6 +70,10 @@ public sealed class LookAhead
     private double? _placedDeg;
     // It was a settled one, or up: not a first guess.
     private bool _placedForGood;
+    // It was placed on a turned chart, astern of up.
+    private bool _placedForUp;
+    // Sailing away from the waypoint up; null without one, or before a course.
+    private bool? _away;
 
     /// <summary>The part of the free height (or width) the boat is moved
     /// astern, 0 to <see cref="MaxFraction"/>; 0 keeps it in the
@@ -73,17 +91,26 @@ public sealed class LookAhead
     /// there is one, a boat with a course is placed for that.</param>
     /// <param name="speedMps">The speed over ground; null without a live
     /// one.</param>
-    /// <param name="aheadIsUp">The chart is turned to the boat's course or
-    /// heading; false: it is north up.</param>
-    public void Update(double? courseRad, double? settledRad, double? speedMps, bool aheadIsUp)
+    /// <param name="aheadIsUp">The chart is turned to the boat's course,
+    /// heading or next waypoint; false: it is north up.</param>
+    /// <param name="waypointRad">The true bearing up on a chart turned to the
+    /// next waypoint; null on any other.</param>
+    public void Update(double? courseRad, double? settledRad, double? speedMps, bool aheadIsUp,
+        double? waypointRad = null)
     {
         double least = _placedDeg is null ? StartMps : StopMps;
         if (courseRad is not { } course || !double.IsFinite(course) || !(speedMps >= least))
         {
             _placedDeg = null;
             _astern = default;
+            _away = null;
             return;
         }
+        UpdateAway(course, settledRad, waypointRad);
+        // Up is no course: on a chart that is north up again, also in a turn,
+        // the boat is placed for the one it has.
+        if (_placedForUp && !aheadIsUp) _placedDeg = null;
+        _placedForUp = aheadIsUp;
         // In a turn the boat stays placed for the course before it.
         if (!aheadIsUp && _placedDeg is not null && settledRad is null) return;
         double deg = aheadIsUp ? 0 : (settledRad ?? course) * GeoMath.RadToDeg;
@@ -99,6 +126,23 @@ public sealed class LookAhead
         _astern = new ScreenPoint(-sin, cos);
     }
 
+    // The settled course decides, and until there is a verdict the course too.
+    private void UpdateAway(double course, double? settledRad, double? waypointRad)
+    {
+        if (waypointRad is not { } up || !double.IsFinite(up))
+        {
+            _away = null;
+            return;
+        }
+        if (settledRad is not { } by || !double.IsFinite(by))
+        {
+            if (_away is not null) return;
+            by = course;
+        }
+        double off = Math.Abs(Angle.Delta(up * GeoMath.RadToDeg, by * GeoMath.RadToDeg));
+        _away = _away == true ? off >= TowardWaypointDeg : off > AwayFromWaypointDeg;
+    }
+
     /// <summary>Where the boat goes on a chart of <paramref name="width"/> x
     /// <paramref name="height"/> CSS px whose edges <paramref name="covered"/>
     /// are under the HUD, from the chart's centre.</summary>
@@ -106,9 +150,10 @@ public sealed class LookAhead
     {
         double freeWidth = Math.Max(0, width - covered.Left - covered.Right);
         double freeHeight = Math.Max(0, height - covered.Top - covered.Bottom);
+        var astern = _away == true ? default : _astern;
         return new ScreenPoint(
-            (covered.Left - covered.Right) / 2 + Within(_astern.X * Fraction * freeWidth, freeWidth),
-            (covered.Top - covered.Bottom) / 2 + Within(_astern.Y * Fraction * freeHeight, freeHeight));
+            (covered.Left - covered.Right) / 2 + Within(astern.X * Fraction * freeWidth, freeWidth),
+            (covered.Top - covered.Bottom) / 2 + Within(astern.Y * Fraction * freeHeight, freeHeight));
     }
 
     // Kept MarginPx from the ends of a side; on one too short for that, in

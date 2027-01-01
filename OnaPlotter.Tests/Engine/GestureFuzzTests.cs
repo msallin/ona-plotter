@@ -43,6 +43,7 @@ public class GestureFuzzTests
         int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 200;
 
     private const int Steps = 120;
+    private static readonly OrientationMode[] Modes = Enum.GetValues<OrientationMode>();
 
     [Test]
     public async Task RandomInput_EndsAtRest_WithNoTapAfterADrag_AndFollowAsTheEventsSay()
@@ -337,7 +338,7 @@ public class GestureFuzzTests
             bool has = _rng.Next(8) != 0;
             double? angle = _rng.Next(4) == 0 ? null : _rng.NextDouble() * Math.Tau;
             _actions.Add(has ? $"fix {lat:0.#####},{lon:0.#####} up {angle:0.##}" : "no fix");
-            _view.ApplyFrame(new ViewFrame(has, lat, lon, new UpAngles(angle, angle)));
+            _view.ApplyFrame(new ViewFrame(has, lat, lon, new UpAngles(angle, angle, angle)));
             _fix = has ? (lat, lon) : null;
             if (has && _view.IsFollowing) CheckAnchor();
         }
@@ -353,7 +354,7 @@ public class GestureFuzzTests
 
         private void Turn()
         {
-            _mode = (OrientationMode)_rng.Next(3);
+            _mode = Modes[_rng.Next(Modes.Length)];
             _actions.Add("orient " + _mode);
             _view.SetMapOrientation(_mode);
             _mode = _view.Orientation;

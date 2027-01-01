@@ -59,9 +59,9 @@ namespace OnaPlotter.Engine.Layers;
 /// frames. The first report goes when the view is made. Follow never rests:
 /// it reports at once when it has moved the chart
 /// <see cref="FollowReportFraction"/> of the view since the last report.
-/// While the chart may turn (course-up, head-up) the bounds are those of
-/// every bearing (<see cref="MapCamera.CircumscribedBounds"/>), so a small
-/// turn needs no new report; a mode switch between north up and a turning
+/// While the chart may turn (course-up, head-up, waypoint-up) the bounds are
+/// those of every bearing (<see cref="MapCamera.CircumscribedBounds"/>), so a
+/// small turn needs no new report; a mode switch between north up and a turning
 /// mode reports at once, since the kind of bounds changed, and an eased turn
 /// where it ends (<see cref="CameraAnimator.TurnTo"/>).</para>
 ///
