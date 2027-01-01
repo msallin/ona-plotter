@@ -204,6 +204,21 @@ public class ViewLayerTests
     }
 
     [Test]
+    public async Task A_Zoom_Button_Pressed_Just_Before_The_First_Fix_Still_Zooms_On_A_Following_Chart()
+    {
+        var r = new ViewRig();
+        r.View.SetFollow(true);
+        r.View.ZoomByLevels(zoomIn: true, 1);
+
+        r.View.ShowFirstFix(48.0, 7.85, 14);
+        r.Fix(48.0, 7.85);
+        r.Bridge.Settle(200);
+
+        await Assert.That(r.Cam.Zoom).IsEqualTo(13.0);
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
+    }
+
+    [Test]
     public async Task The_Zoom_Steps_Are_Half_And_Whole_Levels_And_A_Second_Press_Steps_On()
     {
         var r = new ViewRig();

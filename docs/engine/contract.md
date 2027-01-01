@@ -189,7 +189,8 @@ Three clocks, never mixed (AGENTS.md, "Time"):
 - `CameraAnimator`, an Input stage after the gestures, owns the page's eased
   moves, turns and follow shifts (durations, curves, when to jump or snap):
   three channels, and a press or gesture stops the move and the shift, never
-  the turn. A move that ends settles the camera.
+  the turn. Follow engaging stops a move of the centre; a zoom goes on, about
+  the boat. A move that ends settles the camera.
 - Under reduced motion (§2.3) each of them lands at once and settles, and
   follow is kept or broken as by the eased one. One already running when the
   setting changes runs out, and a coast after the helm's own drag stays.
