@@ -16,7 +16,7 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="StalledSwapRetry"/>). Where the page starts with no known
 /// address, a raster map stands in until the vector one covers the view.
 /// </summary>
-internal sealed class HistoryBaseMap : IDisposable
+internal sealed class HistoryBaseMap : IWakeSource, IDisposable
 {
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
@@ -90,6 +90,7 @@ internal sealed class HistoryBaseMap : IDisposable
             _style = new MapStyleLayer([Names.Glyphs], _host.Theme);
             _host.NetworkOnline += _refreshVectorAddress;
             _host.VectorTiles.AddressDoubted += _refreshVectorAddress;
+            _host.AddWakeSource(this);
             if (_vector.Url.Length > 0) SetUrl(_vector.Url);
         }
         catch
@@ -149,8 +150,11 @@ internal sealed class HistoryBaseMap : IDisposable
         _credits.Remove(attribution);
     }
 
-    // The tiles that cover the view are drawn after this frame's Layers phase,
-    // and new ones of a vector layer ask for the next.
+    /// <summary>The next frame, when the vector map covers the view in this one:
+    /// nothing else may ask for it, as after a move that needed no other
+    /// tiles.</summary>
+    double? IWakeSource.NextWakeMs => StandInMayGo ? _ranAtMs + 1 : null;
+
     private bool StandInMayGo => _standIn is not null && !_vectorBatch.IsNone && _host.Tiles.CoversView(_vectorBatch);
 
     // What was asked for last is what counts.
@@ -195,6 +199,7 @@ internal sealed class HistoryBaseMap : IDisposable
     {
         _host.NetworkOnline -= _refreshVectorAddress;
         _host.VectorTiles.AddressDoubted -= _refreshVectorAddress;
+        _host.RemoveWakeSource(this);
         _retry.Dispose();
         Names!.Dispose();
     }
