@@ -64,9 +64,10 @@ const makeOld = (page) => page.evaluate(async (url) => {
     await cache.put(url, new Response(await tile.arrayBuffer(), { headers }));
 }, TILE);
 
-test('a tile of the session that installed the worker is there without the server', async ({ playwright, browserName }, testInfo) => {
-    // A profile on the disk: WebKit has no HTTP cache without.
-    const context = await playwright[browserName].launchPersistentContext(testInfo.outputPath('profile'), { serviceWorkers: 'allow' });
+test('a tile of the session that installed the worker is there without the server', async ({ playwright, browserName }) => {
+    // A profile on the disk, which Playwright makes ('') and removes: WebKit
+    // has no HTTP cache without.
+    const context = await playwright[browserName].launchPersistentContext('', { serviceWorkers: 'allow' });
     const [page] = context.pages();
     await page.goto(host.url);
     expect(await shown(page)).toBe('first');
