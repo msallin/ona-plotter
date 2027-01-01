@@ -11,6 +11,9 @@ internal sealed class FakeCrowsNestApi : ICrowsNestApi
     public ApiResult<bool> Presence { get; set; } = ApiResult<bool>.Ok(true);
     public int PresenceReads { get; private set; }
 
+    /// <summary>When set, the next presence read waits for it.</summary>
+    public TaskCompletionSource<ApiResult<bool>>? PresenceGate { get; set; }
+
     public ApiResult<CrowsNestAnswer> Points { get; set; } = Answer();
     public List<GeoBounds> Boxes { get; } = [];
     public CancellationToken LastPointsToken { get; private set; }
@@ -25,7 +28,9 @@ internal sealed class FakeCrowsNestApi : ICrowsNestApi
     public Task<ApiResult<bool>> IsPresentAsync(CancellationToken ct = default)
     {
         PresenceReads++;
-        return Task.FromResult(Presence);
+        var gate = PresenceGate;
+        PresenceGate = null;
+        return gate?.Task ?? Task.FromResult(Presence);
     }
 
     public Task<ApiResult<CrowsNestAnswer>> GetPointsAsync(GeoBounds box, CancellationToken ct = default)

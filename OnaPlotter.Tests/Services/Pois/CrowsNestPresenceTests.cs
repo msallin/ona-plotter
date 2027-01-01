@@ -87,6 +87,24 @@ public class CrowsNestPresenceTests
     }
 
     [Test]
+    public async Task A_Slow_First_Read_Leaves_The_Retries_Running()
+    {
+        using var rig = new Rig();
+        rig.Api.Presence = ApiResult<bool>.Ok(true);
+        rig.Client.Connect();
+        rig.Client.Disconnect();
+        rig.Api.Presence = ApiResult<bool>.Ok(false);
+        var slow = rig.Api.PresenceGate = new();
+        rig.Client.Connect();
+
+        await rig.Time.AdvanceWhenArmedAsync(2, TimeSpan.FromSeconds(5));
+        await rig.Time.WaitForTimerAsync(TimeSpan.FromSeconds(10), 1);
+        slow.SetResult(ApiResult<bool>.Ok(false));
+
+        await Eventually.Is(() => !rig.Sut.IsPresent);
+    }
+
+    [Test]
     public async Task A_Lost_Link_Ends_The_Retries()
     {
         using var rig = new Rig();
