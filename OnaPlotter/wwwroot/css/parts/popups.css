@@ -408,7 +408,8 @@
 
 /* A Crow's Nest point: details of any length, scrolled within the chart. */
 .crows-nest-popup .ona-popup-content {
-    max-height: min(360px, 55cqh);
+    /* Above a mark in mid-chart, the head stays clear of the controls over the chart. */
+    max-height: clamp(150px, 50cqh - 90px, 360px);
     overflow-y: auto;
     overscroll-behavior: contain;
     overflow-wrap: anywhere;
