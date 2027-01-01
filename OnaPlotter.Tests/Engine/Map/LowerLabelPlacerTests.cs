@@ -43,17 +43,6 @@ public class LowerLabelPlacerTests
         public void Slow() => Clock.Step = TimeSpan.FromMilliseconds(0.5);
     }
 
-    private sealed class Box(MapCamera camera, double x, double y) : IVersionedObstacles
-    {
-        public long ObstacleVersion { get; set; }
-
-        public void AddObstaclesTo(LabelGrid grid)
-        {
-            var at = camera.WorldToScreen(camera.ScreenToWorld(new ScreenPoint(x, y)));
-            grid.Add(new LabelBox(at.X, at.Y, at.X + 20, at.Y + 20, LabelLayout.NoOwner));
-        }
-    }
-
     [Test]
     public async Task Its_Labels_Stay_Off_What_Is_Above_Them_And_Every_Other_Symbol()
     {
@@ -72,7 +61,7 @@ public class LowerLabelPlacerTests
             rig.Name(24, 100, 700, symbol: 20),                 // on its own symbol
             rig.Name(25, 100, 700),                             // on the symbol of another
             rig.Name(26, 600, 600));
-        var lower = rig.Lower(source, above, new Box(rig.Camera, 120, 495));
+        var lower = rig.Lower(source, above, new BoxObstacle(rig.Camera, 120, 495));
 
         lower.Tick(0);
 
