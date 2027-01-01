@@ -136,10 +136,12 @@ public static class PopupText
     {
         string raw = tags.TryGetValue("website", out var w) && !string.IsNullOrEmpty(w) ? w
             : tags.TryGetValue("contact:website", out var cw) && !string.IsNullOrEmpty(cw) ? cw : "";
-        string url = raw.Trim();
-        return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-            || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? url : null;
+        return HttpUrl(raw);
     }
+
+    /// <summary>A third party's address when it may be a link
+    /// (<see cref="HttpAddress.OrNull"/>).</summary>
+    public static string? HttpUrl(string? raw) => HttpAddress.OrNull(raw);
 
     /// <summary>The OSM page of a POI id ("n123" a node, "w456" a way, "r789"
     /// a relation), or null for another id.</summary>

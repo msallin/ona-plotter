@@ -42,15 +42,19 @@ public class AppSettingsContractTests
         typeof(AppSettingsService).GetMethods(BindingFlags.Public | BindingFlags.Instance)
             .Where(m => (m.Name.StartsWith("Set") || m.Name.StartsWith("Mark") || m.Name.StartsWith("Clear"))
                 && m.Name.EndsWith("Async"))
-            .Where(m => (m.GetParameters().Length <= 1 || m.Name == nameof(AppSettingsService.SetMarinePoiAsync))
+            .Where(m => (m.GetParameters().Length <= 1 || IsEnumSwitch(m.GetParameters()))
                 && typeof(Task).IsAssignableFrom(m.ReturnType));
+
+    // A switch of one member of an enum, as a layer's type.
+    private static bool IsEnumSwitch(ParameterInfo[] parameters) =>
+        parameters is [var first, var second] && first.ParameterType.IsEnum && second.ParameterType == typeof(bool);
 
     // The arguments of each call the golden file pins.
     private static IEnumerable<object[]> Calls(MethodInfo m) => m.GetParameters() switch
     {
         [] => [[]],
         [var only] => Samples(only.ParameterType).Select(sample => new[] { sample }),
-        _ => from category in Enum.GetValues<MarinePoiCategory>()
+        var two => from category in Enum.GetValues(two[0].ParameterType).Cast<object>()
              from enabled in new[] { true, false }
              select new object[] { category, enabled },
     };
@@ -60,6 +64,7 @@ public class AppSettingsContractTests
         : t == typeof(double) ? 12.5
         : t == typeof(int) ? 3
         : t == typeof(MarinePoiCategory) ? MarinePoiCategory.Fuel
+        : t == typeof(CrowsNestType) ? CrowsNestType.Marina
         : t == typeof(string) ? "x"
         : t == typeof(IEnumerable<string>) ? new[] { "a" }
         : t == typeof(OnaPlotter.Utilities.CpaSailingArea) ? OnaPlotter.Utilities.CpaSailingArea.Harbour

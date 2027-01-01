@@ -57,6 +57,7 @@ public static class SettingDefaults
     public const bool PreferMagneticHeading = false;
     public const bool AutoAdvanceWaypoints = true;
     public const bool MarinePoiEnabled = false;
+    public const bool CrowsNestEnabled = false;
     public const bool StandaloneMode = false;
     public const bool RememberSession = true;
     public const bool RememberPassword = false;

@@ -30,6 +30,7 @@ public interface IAppSettings :
     IPersistedView,
     IWindPageSettings,
     IMarinePoiSettings,
+    ICrowsNestSettings,
     IServerSettings
 {
     /// <summary>Fires after any setter persists. Existing

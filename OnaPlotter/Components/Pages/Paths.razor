@@ -194,6 +194,8 @@
         lat is null || lon is null ? null : CoordinateText.Position(lat, lon, CoordinateFormat.Dd);
 
     private const string TidesPlugins = "<code>signalk-tides</code> or <code>signalk-tides-api</code>";
+    private const string CrowsNestPlugin =
+        "<code>signalk-crows-nest</code> plugin v0.19+ and Signal K server v2.12+ required";
     private const string RadarPlugin =
         "<code>mayara-server</code> + its plugin <code>@marineyachtradar/signalk-plugin</code>";
     private const string RadarServer =
@@ -640,6 +642,18 @@
                     "Tidal current overlay on the chart",
                     "<code>signalk-tidal-currents</code> v0.4.0+, with a dataset from its Tidal Currents Manager",
                     GetValue: _ => TidalCurrentValue(TidalCurrents, Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone)),
+            ]),
+            new PathGroup("Crow's Nest (REST)",
+            [
+                new(SignalKUrls.NotesProvidersPath,
+                    "Finds the plugin; nothing else is requested without it",
+                    CrowsNestPlugin),
+                new(SignalKUrls.NotesPath + "?provider=" + SignalKUrls.CrowsNestPluginId + "&bbox=",
+                    "The points of the chart view (Layers, Crow's Nest)",
+                    CrowsNestPlugin),
+                new(SignalKUrls.NotesPath + "/{id}?provider=" + SignalKUrls.CrowsNestPluginId,
+                    "The details in a point's popup",
+                    CrowsNestPlugin),
             ]),
             // Radar: live status, range and antenna offset ride the v1
             // stream (the plugin relays mayara's controls onto it); REST
