@@ -246,6 +246,9 @@ dependency, run `npm run bootstrap:subset`. Classes named in comments don't coun
 - **Zero compiler warnings.** Warnings fail the build.
 - **A switch expression over an enum of ours has no default arm.** The
   compiler then reports a new value at every switch that must answer it.
+  A default arm is right for data from outside (strings, numbers, codes), for
+  patterns over types or tuples, and where a large enum has a few special
+  values among many ordinary ones.
 - **No history in comments.** They say why the current shape is what it is. No
   "was X, now Y", no PR numbers.
 
