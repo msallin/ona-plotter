@@ -1,5 +1,6 @@
 using System.Globalization;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Map.Popups;
@@ -26,27 +27,30 @@ public static class CrowsNestText
         CrowsNestType.Inlet => "Inlet",
         CrowsNestType.LocalKnowledge => "Local knowledge",
         CrowsNestType.Airport => "Airport",
-        _ => "Other",
+        CrowsNestType.Other => "Other",
     };
 
-    public static string Title(CrowsNestPoint point) =>
-        string.IsNullOrWhiteSpace(point.Name) ? TypeName(point.Type) : point.Name;
+    public static string Title(CrowsNestMark mark) =>
+        string.IsNullOrWhiteSpace(mark.Name) ? TypeName(mark.Point.Type) : mark.Name;
 
     public static CrowsNestValue Of(string sectionId, CrowsNestItem item, UnitSystem units)
     {
         if (item.Flag is bool flag) return new(FlagText(sectionId, item.Label, flag));
         if (item.Number is double number)
         {
+            // A number with a unit is a measure, whatever its kind says.
+            if (!string.IsNullOrWhiteSpace(item.Unit) || item.Kind == CrowsNestItemKind.Measure)
+                return new(Measure(item.Label, number, item.Unit, units));
             return new(item.Kind switch
             {
-                CrowsNestItemKind.Measure => Measure(item.Label, number, item.Unit, units),
                 CrowsNestItemKind.Count => Plain(Math.Truncate(number)),
-                CrowsNestItemKind.Rating => Plain(number) + " of 5",
+                CrowsNestItemKind.Rating => number.ToString("0.#", CultureInfo.InvariantCulture) + " of 5",
                 _ => Plain(number),
             });
         }
         string text = item.Text ?? "";
-        return item.Kind == CrowsNestItemKind.Link ? Link(text) : new(text);
+        if (item.Kind == CrowsNestItemKind.Link) return Link(text);
+        return new(string.IsNullOrWhiteSpace(item.Unit) ? text : text + " " + item.Unit);
     }
 
     // The plugin's flag of these two says that the place costs nothing.
@@ -66,8 +70,8 @@ public static class CrowsNestText
         return new(text);
     }
 
-    // Lengths are limits (clearance, beam, depth): converted ones are cut off,
-    // never rounded up, and one already in the helm's unit stays as published.
+    // A converted length stands beside the published one: cut off, it is the
+    // safe side of a clearance or a depth but not of every length.
     private static string Measure(string label, double number, string? unit, UnitSystem units)
     {
         if (string.IsNullOrWhiteSpace(unit)) return Plain(number) + " (unit not given)";
@@ -84,11 +88,17 @@ public static class CrowsNestText
         bool isDistance = from == Unit.NauticalMiles || from == Unit.Miles;
         Unit to = isDistance ? units.Distance
             : label.Contains("depth", StringComparison.OrdinalIgnoreCase) ? units.Depth : units.Length;
-        string shown = to == from ? Plain(number)
-            : isDistance ? to.Text(from.ToSi(number))
-            : to.DepthText(from.ToSi(number));
-        return shown + " " + to.Symbol;
+        string published = Plain(number) + " " + from.Symbol;
+        if (to == from) return published;
+        string converted = isDistance ? to.Text(from.ToSi(number)) : to.DepthText(from.ToSi(number));
+        return $"{converted} {to.Symbol} ({published})";
     }
 
-    private static string Plain(double number) => number.ToString(CultureInfo.InvariantCulture);
+    // At most three decimals and never more than the number, without the noise
+    // of a conversion the source made: 10.668000000000001 -> "10.668".
+    private static string Plain(double number)
+    {
+        double cut = Math.Abs(number) < 1e12 ? Math.Floor(number * 1000 + 1e-6) / 1000 : number;
+        return cut.ToString(CultureInfo.InvariantCulture);
+    }
 }
