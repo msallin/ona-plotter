@@ -101,14 +101,14 @@
 .ona-tooltip,
 .ona-map-tooltip {
     padding: 6px;
-    background-color: #fff;
-    border: 1px solid #fff;
+    background-color: var(--panel-bg-strong);
+    border: 1px solid var(--panel-border);
     border-radius: 3px;
-    color: #222;
+    color: var(--panel-text);
     white-space: nowrap;
     user-select: none;
     pointer-events: none;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--panel-shadow);
 }
 
 .map-container.chart-engine-lost .ona-popup-host { visibility: hidden; }
@@ -275,26 +275,22 @@
 /* ===== Tooltips ===== */
 
 .bearing-tooltip {
-    background: rgba(30, 34, 44, 0.9);
-    border: 1px solid rgba(255,255,255,0.1);
-    color: #e2e8f0;
     font-size: 12px;
     font-weight: 500;
     padding: 4px 10px;
     border-radius: 6px;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
 }
 
 /* Name first, position dimmer; tabular digits keep it from jittering. */
 .wp-tooltip-name {
     font-weight: 600;
-    color: #f1f5f9;
+    color: var(--panel-text);
     line-height: 1.25;
 }
 .wp-tooltip-coords {
     margin-top: 2px;
     font-size: 10.5px;
-    color: rgba(226, 232, 240, 0.72);
+    color: var(--panel-text-muted);
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
 }
