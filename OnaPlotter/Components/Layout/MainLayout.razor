@@ -1,5 +1,6 @@
 @inherits LayoutComponentBase
 @using OnaPlotter.Models
+@using OnaPlotter.Engine.Facades
 @using OnaPlotter.Engine.Layers
 @inject SignalkClient SignalkClient
 @inject IAppSettings Settings
@@ -259,11 +260,11 @@
             <div class="toast-stack @(activeAlarms.Count > 0 ? "toast-stack-below-banner" : "")" role="status" aria-live="polite">
                 @foreach (var t in Toasts.Active)
                 {
-                    <div class="toast-item toast-@(t.Level.ToString().ToLowerInvariant())"
                     @* The empty handler: see Backdrop. *@
+                    <div class="toast-item toast-@(t.Level.ToString().ToLowerInvariant())"
                          @key="t.Id"
-                         role="status"
                          onmousedown=""
+                         role="status"
                          aria-live="@(t.Level == ToastLevel.Error ? "assertive" : "polite")"
                          @onclick="() => Toasts.Dismiss(t.Id)">
                         <span class="toast-message">@t.Message</span>
@@ -579,11 +580,17 @@
         }
     }
 
-    private void ZoomIn() =>
-        OpenMap.Current?.Layers.View.ZoomByLevels(zoomIn: true, 1);
+    private void ZoomIn() => OnChart(static view => view.ZoomByLevels(zoomIn: true, 1));
 
-    private void ZoomOut() =>
-        OpenMap.Current?.Layers.View.ZoomByLevels(zoomIn: false, 1);
+    private void ZoomOut() => OnChart(static view => view.ZoomByLevels(zoomIn: false, 1));
+
+    /// <summary>Does what the helm asks of the chart, or tells that it has not
+    /// opened yet, as the chart's own buttons do.</summary>
+    private void OnChart(Action<IViewLayer> act)
+    {
+        if (OpenMap.Current is { } map) act(map.Layers.View);
+        else Toasts.Error(Pages.Map.ChartNotReady);
+    }
 
     /// <summary>
     /// Topbar SearchBox -> picked PlaceResult. Flies the map and drops the
@@ -592,7 +599,7 @@
     /// helm searching a city doesn't end up looking at a continent.
     /// </summary>
     private void HandlePlacePicked(OnaPlotter.Services.Places.PlaceResult result) =>
-        OpenMap.Current?.Layers.View.FlyToSearchResult(result.Lat, result.Lon, null);
+        OnChart(view => view.FlyToSearchResult(result.Lat, result.Lon, null));
 
     /// <summary>
     /// Topbar SearchBox -> helm cleared the input. Tear down the

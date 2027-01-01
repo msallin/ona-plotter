@@ -24,7 +24,9 @@ public partial class Map
     /// after the page is left. Read at each call, never kept.</summary>
     private MapLayers Layers => _live?.Map.Layers ?? MapLayers.Silent;
 
-    private const string ChartNotReady = "The chart is not ready yet; try again in a moment";
+    /// <summary>What the helm is told who asks for the chart before it has
+    /// opened.</summary>
+    internal const string ChartNotReady = "The chart is not ready yet; try again in a moment";
 
     /// <summary>For what the helm can ask for before the chart has opened and
     /// only a chart can do. Tells the helm when it is not there yet: a tap that
