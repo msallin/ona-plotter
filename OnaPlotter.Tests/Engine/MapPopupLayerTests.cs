@@ -108,7 +108,7 @@ public class MapPopupLayerTests
 
         public async Task Calls() => await Popups.CallsRun;
 
-        public void PushVessel(AisVesselPayload vessel, int seq = 1, int baseSeq = -1) =>
+        public void PushVessel(AisVesselUpdate vessel, int seq = 1, int baseSeq = -1) =>
             Ais.UpdateAisTargets(new AisUpdatePayload(seq, baseSeq, [vessel], []));
 
         // A second popup layer on the session's engine, its boxes measured
@@ -133,13 +133,16 @@ public class MapPopupLayerTests
         return bands;
     }
 
-    private static AisVesselPayload Vessel(double lat = Lat + 0.002, double lon = Lon, double sog = 5.2) => new()
+    private static AisVesselUpdate Vessel(double lat = Lat + 0.002, double lon = Lon, double sog = 5.2) => new()
     {
-        Context = A,
-        Lat = lat,
-        Lon = lon,
-        RotationRad = 0.5,
-        Sog = new(sog, Unit.Knots, 1),
+        Payload = new()
+        {
+            Context = A,
+            Lat = lat,
+            Lon = lon,
+            RotationRad = 0.5,
+            Sog = new(sog, Unit.Knots, 1),
+        },
         Static = new AisVesselStatic { Name = "Freya", Mmsi = "211000001", Title = "Freya", DisplayName = "Freya" },
     };
 
@@ -221,7 +224,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         rig.PushVessel(AisPayloads.Threat(Vessel(lat: Lat), AisCpaOverlay.Alarm, cpaLat: Lat + 0.002, cpaLon: Lon + 0.008,
-            ownLat: Lat - 0.002, ownLon: Lon + 0.008) with { Pulse = false });
+            ownLat: Lat - 0.002, ownLon: Lon + 0.008).WithPayload(p => p with { Pulse = false }));
         rig.Run();
 
         rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.008));

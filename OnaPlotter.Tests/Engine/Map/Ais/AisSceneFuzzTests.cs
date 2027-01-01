@@ -138,11 +138,12 @@ public class AisSceneFuzzTests
             // A full snapshot as the controller sends it: identity and the
             // whole trail on every entry, now and then a repeated context.
             int n = rng.Next(0, 7);
-            var vessels = new AisVesselPayload[n];
+            var vessels = new AisVesselUpdate[n];
             for (int i = 0; i < n; i++)
             {
-                vessels[i] = RandomVessel(rng, Contexts[rng.Next(Pool)]) with
+                vessels[i] = new AisVesselUpdate
                 {
+                    Payload = RandomVessel(rng, Contexts[rng.Next(Pool)]),
                     Static = Identities[rng.Next(Identities.Length)],
                     Trail = RandomTrail(rng, rng.Next(0, 24)),
                 };
@@ -158,13 +159,13 @@ public class AisSceneFuzzTests
         var removed = new string[rng.NextDouble() < 0.3 ? rng.Next(1, 3) : 0];
         for (int i = 0; i < removed.Length; i++) removed[i] = Contexts[rng.Next(Pool)];
         int count = rng.Next(0, 6);
-        var entries = new AisVesselPayload[count];
+        var entries = new AisVesselUpdate[count];
         // What the scene holds when it reaches each entry: removals go first.
         var held = Contexts.Where(c => reference.Holds(c) && !removed.Contains(c)).ToHashSet(StringComparer.Ordinal);
         for (int i = 0; i < count; i++)
         {
             string context = Contexts[rng.Next(Pool)];
-            var v = RandomVessel(rng, context);
+            var v = new AisVesselUpdate { Payload = RandomVessel(rng, context) };
             // The identity a new vessel needs; sometimes resent or changed.
             if (held.Add(context) || rng.NextDouble() < 0.2)
                 v = v with { Static = Identities[rng.Next(Identities.Length)] };
@@ -253,19 +254,19 @@ public class AisSceneFuzzTests
             }
             if (update.IsFull)
             {
-                var listed = update.Vessels.Select(v => v.Context).ToHashSet(StringComparer.Ordinal);
+                var listed = update.Vessels.Select(v => v.Payload.Context).ToHashSet(StringComparer.Ordinal);
                 foreach (var context in _held.Keys.Where(c => !listed.Contains(c)).ToList()) _held.Remove(context);
             }
             foreach (var context in update.Removed) _held.Remove(context);
             foreach (var v in update.Vessels)
             {
-                if (!_held.TryGetValue(v.Context, out var held))
+                if (!_held.TryGetValue(v.Payload.Context, out var held))
                 {
                     held = new Held();
-                    _held[v.Context] = held;
+                    _held[v.Payload.Context] = held;
                 }
                 if (v.Static is not null) held.Static = v.Static;
-                held.Payload = v;
+                held.Payload = v.Payload;
                 if (v.Trail is not null)
                 {
                     held.Trail = Pairs(v.Trail);

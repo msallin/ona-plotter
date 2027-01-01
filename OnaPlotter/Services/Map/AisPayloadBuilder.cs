@@ -76,7 +76,7 @@ internal static class AisPayloadBuilder
     };
 
     /// <summary>Every rendered field of one vessel at a position that is
-    /// finite. Static and trail fields are left unset.</summary>
+    /// finite.</summary>
     public static AisVesselPayload Build(
         AisVessel v, double vLat, double vLon, in TargetThreat threat, in Tick tick)
     {

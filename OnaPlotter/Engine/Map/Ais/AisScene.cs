@@ -17,16 +17,18 @@ namespace OnaPlotter.Engine.Map.Ais;
 /// vessel it does not list;</item>
 /// <item>a delta only on the sequence held (<see cref="HeldSeq"/>), so
 /// after a refusal only a full snapshot is accepted;</item>
-/// <item>removals apply before the vessels; an entry replaces the
-/// vessel's whole dynamic state (a null field means absent, not
-/// unchanged), and a missing <c>Static</c> keeps the identity held;</item>
+/// <item>removals apply before the vessels; an entry's <c>Payload</c>
+/// replaces the vessel's whole dynamic state (a null field means absent,
+/// not unchanged), and a missing <c>Static</c> keeps the identity
+/// held;</item>
 /// <item>trails: a whole <c>Trail</c>
 /// replaces the held one, otherwise <c>TrailTrim</c> points (clamped to
 /// what is held) drop from the head and <c>TrailAppend</c> is appended;
 /// a trailing odd element is ignored.</item>
 /// </list>
 /// The values are the controller's and taken as they come: finite, every
-/// point with both coordinates or neither (<see cref="AisVesselPayload"/>).
+/// point with both coordinates or neither (<see cref="AisVesselPayload"/>,
+/// <see cref="AisVesselUpdate"/>).
 /// A new vessel without its <c>Static</c> breaks the protocol: the update
 /// throws <see cref="ArgumentException"/>, part applied, and the scene holds
 /// no sequence until a full snapshot rebuilds the picture. Refusing an
@@ -124,11 +126,12 @@ public sealed class AisScene
         {
             if (_slotOf.TryGetValue(context, out int slot)) RemoveSlot(slot);
         }
-        foreach (var v in update.Vessels)
+        for (int i = 0; i < update.Vessels.Length; i++)
         {
-            var d = Derive(v);
-            if (_slotOf.TryGetValue(v.Context, out int slot)) Update(slot, v, in d);
-            else Add(v, in d);
+            ref readonly var entry = ref update.Vessels[i];
+            var d = Derive(entry.Payload);
+            if (_slotOf.TryGetValue(entry.Payload.Context, out int slot)) Update(slot, in entry, in d);
+            else Add(in entry, in d);
         }
         HeldSeq = update.Seq;
         return true;
@@ -154,10 +157,8 @@ public sealed class AisScene
     public AisVesselStatic Static(int slot) => _slots[LiveSlot(slot)].Static!;
 
     /// <summary>The last payload record for the vessel: tones, pulse, label,
-    /// CPA band and popup values. Its <c>Static</c> and trail fields are wire
-    /// deltas, and what <see cref="AisSlot"/> has is there in the form that
-    /// is drawn: read <see cref="Static(int)"/>, <see cref="Trail(int)"/> and
-    /// <see cref="this[int]"/> instead.</summary>
+    /// CPA band and popup values. What <see cref="AisSlot"/> has is there in
+    /// the form that is drawn: read <see cref="this[int]"/> instead.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
     public AisVesselPayload Payload(int slot) => _slots[LiveSlot(slot)].Payload!;
 
@@ -196,12 +197,12 @@ public sealed class AisScene
         lat is double la && lon is double lo ? Projection.ToWorld(la, lo) : null;
 
     /// <summary>Removes every vessel a full snapshot does not list.</summary>
-    private void RemoveUnlisted(AisVesselPayload[] vessels)
+    private void RemoveUnlisted(AisVesselUpdate[] vessels)
     {
         _snapshots++;
-        foreach (var v in vessels)
+        foreach (var entry in vessels)
         {
-            if (_slotOf.TryGetValue(v.Context, out int listed)) _slots[listed].ListedIn = _snapshots;
+            if (_slotOf.TryGetValue(entry.Payload.Context, out int listed)) _slots[listed].ListedIn = _snapshots;
         }
         for (int slot = 0; slot < SlotCount; slot++)
         {
@@ -209,31 +210,33 @@ public sealed class AisScene
         }
     }
 
-    private void Add(AisVesselPayload v, in AisSlot derived)
+    private void Add(in AisVesselUpdate entry, in AisSlot derived)
     {
-        var identity = v.Static
-            ?? throw new ArgumentException($"AIS vessel {v.Context} is new to the chart but came without its identity", nameof(v));
+        string context = entry.Payload.Context;
+        var identity = entry.Static
+            ?? throw new ArgumentException($"AIS vessel {context} is new to the chart but came without its identity", nameof(entry));
         int slot = _free.TryPop(out int free) ? free : NewSlot();
-        _slotOf.Add(v.Context, slot);
+        _slotOf.Add(context, slot);
         ref var held = ref _slots[slot];
-        held.Context = v.Context;
+        held.Context = context;
         held.Generation++;
         held.Static = identity;
-        held.Payload = v;
+        held.Payload = entry.Payload;
         held.Derived = derived;
         held.Trail ??= new AisTrail();
-        ApplyTrail(held.Trail, v, out _);
+        ApplyTrail(held.Trail, in entry, out _);
         Mark(slot, AisSceneChangeExtensions.Everything, 0);
     }
 
-    private void Update(int slot, AisVesselPayload v, in AisSlot derived)
+    private void Update(int slot, in AisVesselUpdate entry, in AisSlot derived)
     {
+        var v = entry.Payload;
         ref var held = ref _slots[slot];
         var before = held.Payload!;
         ref readonly var drawn = ref held.Derived;
         var what = AisSceneChange.None;
 
-        if (v.Static is { } identity && !ReferenceEquals(identity, held.Static))
+        if (entry.Static is { } identity && !ReferenceEquals(identity, held.Static))
         {
             var known = held.Static!;
             if (identity.ShipColor != known.ShipColor || identity.Beacon != known.Beacon
@@ -261,24 +264,24 @@ public sealed class AisScene
 
         held.Payload = v;
         held.Derived = derived;
-        if (ApplyTrail(held.Trail!, v, out long trailFrom)) what |= AisSceneChange.Trail;
+        if (ApplyTrail(held.Trail!, in entry, out long trailFrom)) what |= AisSceneChange.Trail;
         Mark(slot, what, trailFrom);
     }
 
     /// <summary>Applies an entry's trail fields; returns whether the trail
     /// changed, and in <paramref name="from"/> the number of the first point
     /// that may have: the end it had unless it was replaced.</summary>
-    private static bool ApplyTrail(AisTrail trail, AisVesselPayload v, out long from)
+    private static bool ApplyTrail(AisTrail trail, in AisVesselUpdate entry, out long from)
     {
         from = trail.End;
-        if (v.Trail is { } whole)
+        if (entry.Trail is { } whole)
         {
             if (!trail.Replace(whole)) return false;
             from = 0;
             return true;
         }
-        int trimmed = trail.TrimHead(v.TrailTrim);
-        int appended = v.TrailAppend is { } append ? trail.Append(append) : 0;
+        int trimmed = trail.TrimHead(entry.TrailTrim);
+        int appended = entry.TrailAppend is { } append ? trail.Append(append) : 0;
         return trimmed > 0 || appended > 0;
     }
 

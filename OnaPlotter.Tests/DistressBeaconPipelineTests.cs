@@ -101,10 +101,10 @@ public class DistressBeaconPipelineTests
             return _manager.AllActiveAlarms;
         }
 
-        public AisVesselPayload[] Drawn()
+        public AisVesselUpdate[] Drawn()
         {
             _chart.Push(Client.Data);
-            return _layer.V(_layer.Updates.Count - 1);
+            return _layer.Updates[^1].Vessels;
         }
     }
 
@@ -128,7 +128,7 @@ public class DistressBeaconPipelineTests
 
         var drawn = now.Drawn().Single();
         await Assert.That(AisSart.BeaconText(drawn.Static!.Beacon)).IsEqualTo(category);
-        await Assert.That(drawn.Label).IsEqualTo(AisLabel.Always);
+        await Assert.That(drawn.Payload.Label).IsEqualTo(AisLabel.Always);
         await Assert.That(JsonSerializer.Serialize(drawn)).IsEqualTo(JsonSerializer.Serialize(old.Drawn().Single()));
     }
 
@@ -142,7 +142,7 @@ public class DistressBeaconPipelineTests
         string? key = rig.Alarms().Single(a => a.RuleId == AlarmRuleId.Sart).TargetKey;
         rig.Hears(second + "972611234", latitude: 47.02);
 
-        await Assert.That(rig.Drawn().Single().Lat).IsEqualTo(47.02);
+        await Assert.That(rig.Drawn().Single().Payload.Lat).IsEqualTo(47.02);
         // The same key: what the helm did to the alarm still holds.
         await Assert.That(rig.Alarms().Single(a => a.RuleId == AlarmRuleId.Sart).TargetKey).IsEqualTo(key);
     }

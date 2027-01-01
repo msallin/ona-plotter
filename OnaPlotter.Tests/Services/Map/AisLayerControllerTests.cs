@@ -160,13 +160,13 @@ public class AisLayerControllerTests
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer);
         svc.Push(new NavigationData(TestClock.New()));
-        var firstName = layer.V(0)[0].Static!.DisplayName;
+        var firstName = layer.Updates[0].V0().Static!.DisplayName;
 
         // Tick 2: name delta arrives (AIS Type 5 static). MUST override
         // the MMSI fallback on the next push.
         store.Apply(ctx, "name", "Salty Breeze");
         svc.Push(new NavigationData(TestClock.New()));
-        var secondName = layer.V(1)[0].Static!.DisplayName;
+        var secondName = layer.Updates[1].V0().Static!.DisplayName;
 
         await Assert.That(firstName).IsEqualTo("211234567");
         await Assert.That(secondName).IsEqualTo("Salty Breeze");
@@ -185,12 +185,13 @@ public class AisLayerControllerTests
 
         // A representative subset of the fields.
         var entry = layer.V(0)[0];
+        var identity = layer.Updates[0].V0().Static!;
         await Assert.That(entry.Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
         await Assert.That(entry.Lat).IsEqualTo(47.0);
         await Assert.That(entry.Lon).IsEqualTo(8.0);
-        await Assert.That(entry.Static!.DisplayName).IsEqualTo("Test Boat");
-        await Assert.That(entry.Static.Title).IsEqualTo("Test Boat");
-        await Assert.That(entry.Static.Radar).IsFalse();
+        await Assert.That(identity.DisplayName).IsEqualTo("Test Boat");
+        await Assert.That(identity.Title).IsEqualTo("Test Boat");
+        await Assert.That(identity.Radar).IsFalse();
         await Assert.That(entry.CpaThreat).IsEqualTo(Cpa.Threat.None);
         await Assert.That(entry.MarkerTone).IsEqualTo(AisTone.Ship);
         await Assert.That(entry.Label).IsEqualTo(AisLabel.Declutter);
@@ -441,7 +442,7 @@ public class AisLayerControllerTests
             svc.Push(nav);
             Cpa.Threat banner = alarms.Count == 0 ? Cpa.Threat.None : alarms[0].Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Cpa.Threat.Warn;
             // Deltas carry only changed vessels: the newest one sent.
-            Cpa.Threat chip = layer.Updates.SelectMany(u => u.Vessels).Last().CpaThreat;
+            Cpa.Threat chip = layer.Updates.SelectMany(u => u.Vessels).Last().Payload.CpaThreat;
             banners.Add(banner);
             if (banner != chip) mismatches.Add($"{aheadNm[i]} nm: banner {banner}, chip {chip}");
         }
@@ -633,11 +634,11 @@ public class AisLayerControllerTests
         svc.Push(new NavigationData(TestClock.New()));
         time.Advance(TimeSpan.FromSeconds(17));
         svc.Push(new NavigationData(TestClock.New()));
-        await Assert.That(layer.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85]);
+        await Assert.That(layer.Updates.Select(u => u.V0().Payload.Opacity)).IsEquivalentTo([0.85]);
 
         time.Advance(TimeSpan.FromSeconds(17));
         svc.Push(new NavigationData(TestClock.New()));
-        await Assert.That(layer.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85, 0.8]);
+        await Assert.That(layer.Updates.Select(u => u.V0().Payload.Opacity)).IsEquivalentTo([0.85, 0.8]);
     }
 
     [Test]
@@ -658,8 +659,8 @@ public class AisLayerControllerTests
         await Assert.That(u.BaseSeq).IsEqualTo(layer.Updates[0].Seq);
         await Assert.That(u.Vessels.Length).IsEqualTo(1);
         var v = u.V0();
-        await Assert.That(v.Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
-        await Assert.That(v.Lat).IsEqualTo(47.001);
+        await Assert.That(v.Payload.Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
+        await Assert.That(v.Payload.Lat).IsEqualTo(47.001);
         await Assert.That(v.Static).IsNull()
             .Because("identity fields are unchanged");
         await Assert.That(v.Trail).IsNull();
@@ -707,6 +708,35 @@ public class AisLayerControllerTests
         svc.Push(new NavigationData(TestClock.New()));
 
         await Assert.That(layer.Updates[^1].V0().Trail).IsEquivalentTo(new[] { 47.001, 8.0 });
+    }
+
+    [Test]
+    public async Task ATrailOnlyUpdate_CarriesThePayloadTheChartHolds()
+    {
+        const string boat = "vessels.urn:mrn:imo:mmsi:111";
+        var time = TestClock.New();
+        var store = TestAis.Store(time);
+        SeedVessel(store, boat, 47.0, 8.0);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, time: time);
+        svc.Push(new NavigationData(TestClock.New()));
+        time.Advance(TimeSpan.FromSeconds(3));
+        SeedVessel(store, boat, 47.001, 8.0);
+        svc.Push(new NavigationData(TestClock.New()));
+
+        // Quiet until just before the first fix leaves the trail's window, then just after.
+        time.Advance(TimeSpan.FromSeconds(293));
+        svc.Push(new NavigationData(TestClock.New()));
+        var held = layer.Updates[^1].V0().Payload;
+        int pushes = layer.Updates.Count;
+        time.Advance(AisLayerController.MaxSkipInterval);
+        svc.Push(new NavigationData(TestClock.New()));
+
+        await Assert.That(layer.Updates.Count).IsEqualTo(pushes + 1);
+        var update = layer.Updates[^1].V0();
+        await Assert.That(update.TrailTrim).IsEqualTo(1);
+        await Assert.That(update.Static).IsNull();
+        await Assert.That(update.Payload).IsSameReferenceAs(held);
     }
 
     [Test]
@@ -820,13 +850,13 @@ public class AisLayerControllerTests
         var own = new NavigationData(TestClock.New());
         own.ApplyPosition(47, 8);
         sut.Push(own);
-        await Assert.That(layer.V(0)[0].Static!.Subtitle).EndsWith("10.0 × 3.0 m");
+        await Assert.That(layer.Updates[0].V0().Static!.Subtitle).EndsWith("10.0 × 3.0 m");
 
         units.Set(UnitSystem.ImperialUs);
         sut.Push(own);
 
         await Assert.That(layer.Updates.Count).IsEqualTo(2);
-        await Assert.That(layer.V(1)[0].Static!.Subtitle).EndsWith("32.8 × 9.8 ft");
+        await Assert.That(layer.Updates[1].V0().Static!.Subtitle).EndsWith("32.8 × 9.8 ft");
         await Assert.That(layer.V(1)[0].Range).IsEqualTo(new Figure(0.69, Unit.Miles, 2));
     }
 
@@ -1032,5 +1062,5 @@ public class AisLayerControllerTests
 
 internal static class AisUpdatePayloadTestExtensions
 {
-    public static AisVesselPayload V0(this AisUpdatePayload u) => u.Vessels[0];
+    public static AisVesselUpdate V0(this AisUpdatePayload u) => u.Vessels[0];
 }

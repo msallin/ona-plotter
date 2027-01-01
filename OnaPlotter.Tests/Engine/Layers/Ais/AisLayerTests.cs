@@ -104,12 +104,13 @@ public class AisLayerTests
 
     private static string Ctx(int i) => $"vessels.urn:mrn:imo:mmsi:{211000000 + i}";
 
-    private static AisVesselPayload Target(string context, double lat, double lon, string name = "Freya",
+    private static AisVesselUpdate Target(string context, double lat, double lon, string name = "Freya",
         AisVesselStatic? identity = null, double[]? trail = null) =>
-        Vessel(context, lat, lon, identity ?? Identity(name), trail) with { RotationRad = 0.5 };
+        Vessel(context, lat, lon, identity ?? Identity(name), trail).WithPayload(p => p with { RotationRad = 0.5 });
 
     // A delta entry: the vessel moved, its identity as held.
-    private static AisVesselPayload Moved(string context, double lat, double lon) => Vessel(context, lat, lon) with { RotationRad = 0.5 };
+    private static AisVesselUpdate Moved(string context, double lat, double lon) =>
+        Vessel(context, lat, lon).WithPayload(p => p with { RotationRad = 0.5 });
 
     private static int Alpha(ReadOnlySpan<float> quad) => Rgba.FromPacked(MemoryMarshal.Cast<float, int>(quad)[QuadRecord.Color]).A;
 
@@ -119,12 +120,12 @@ public class AisLayerTests
     public async Task A_Snapshot_Draws_Markers_Trails_Vectors_And_Labels()
     {
         var rig = new Rig();
-        var a = Target(A, Lat, Lon, trail: Wire((Lat - 0.002, Lon - 0.002), (Lat - 0.001, Lon - 0.001), (Lat, Lon))) with
+        var a = Target(A, Lat, Lon, trail: Wire((Lat - 0.002, Lon - 0.002), (Lat - 0.001, Lon - 0.001), (Lat, Lon))).WithPayload(p => p with
         {
             VectorEndLat = Lat + 0.003,
             VectorEndLon = Lon + 0.003,
-        };
-        var b = Target(B, Lat + 0.004, Lon + 0.01, "Radar 1", Identity("Radar 1", radar: true)) with { MarkerTone = AisTone.Radar };
+        });
+        var b = Target(B, Lat + 0.004, Lon + 0.01, "Radar 1", Identity("Radar 1", radar: true)).WithPayload(p => p with { MarkerTone = AisTone.Radar });
 
         await Assert.That(rig.Push(Full(1, a, b))).IsTrue();
         rig.Run();
@@ -170,8 +171,8 @@ public class AisLayerTests
     {
         var rig = new Rig();
         rig.Push(Full(1,
-            Target(A, Lat, Lon) with { MarkerTone = AisTone.Danger, RotationRad = null },
-            Target(B, Lat + 0.004, Lon, "Mate", Identity("Mate") with { Buddy = true, GlyphCategory = ShipCategory.Sail }) with { MarkerTone = AisTone.Buddy }));
+            Target(A, Lat, Lon).WithPayload(p => p with { MarkerTone = AisTone.Danger, RotationRad = null }),
+            Target(B, Lat + 0.004, Lon, "Mate", Identity("Mate") with { Buddy = true, GlyphCategory = ShipCategory.Sail }).WithPayload(p => p with { MarkerTone = AisTone.Buddy })));
         rig.Run();
 
         var markers = rig.Records(rig.Layer.Markers.Markers);
@@ -207,7 +208,7 @@ public class AisLayerTests
     {
         var rig = new Rig();
         rig.Push(Full(1, Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.01,
-            ownLat: Lat - 0.004, ownLon: Lon + 0.01) with { Opacity = 0.55, Pulse = false }));
+            ownLat: Lat - 0.004, ownLon: Lon + 0.01).WithPayload(p => p with { Opacity = 0.55, Pulse = false })));
         rig.Run();
 
         await Assert.That(Alpha(Rig.Quad(rig.Records(rig.Layer.Markers.Markers), 0))).IsEqualTo(140);
@@ -222,7 +223,7 @@ public class AisLayerTests
 
         // Fresh again: both opaque.
         rig.Push(Delta(2, 1, [Threat(Moved(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004,
-            cpaLon: Lon + 0.01, ownLat: Lat - 0.004, ownLon: Lon + 0.01) with { Pulse = false }]));
+            cpaLon: Lon + 0.01, ownLat: Lat - 0.004, ownLon: Lon + 0.01).WithPayload(p => p with { Pulse = false })]));
         rig.Run(2);
         labels = rig.Records(rig.Layer.Labels.Labels);
         await Assert.That(Alpha(Rig.Quad(rig.Records(rig.Layer.Markers.Markers), 0))).IsEqualTo(255);
@@ -234,7 +235,7 @@ public class AisLayerTests
     {
         var rig = new Rig();
         var threat = Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.01,
-            ownLat: Lat - 0.004, ownLon: Lon + 0.01) with { Pulse = false };
+            ownLat: Lat - 0.004, ownLon: Lon + 0.01).WithPayload(p => p with { Pulse = false });
         rig.Push(Full(1, threat));
         rig.Run();
 
@@ -293,7 +294,7 @@ public class AisLayerTests
     {
         var rig = new Rig();
         var threat = Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.01,
-            ownLat: Lat - 0.004, ownLon: Lon + 0.01) with { Pulse = false };
+            ownLat: Lat - 0.004, ownLon: Lon + 0.01).WithPayload(p => p with { Pulse = false });
         rig.Push(Full(1, threat));
         rig.Run();
         await Assert.That(rig.Lines(rig.Layer.Lines.Overlays)).IsEqualTo(2);
@@ -338,7 +339,7 @@ public class AisLayerTests
     public async Task The_Alarm_Ring_Pulses_And_Stops_With_The_Alarm()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger }));
+        rig.Push(Full(1, Target(A, Lat, Lon).WithPayload(p => p with { Pulse = true, MarkerTone = AisTone.Danger })));
         rig.Run(3);
         // Early in a ring.
         rig.Bridge.StrayFrame(AisPulse.NextRing(rig.Bridge.Clock) + 10 - rig.Bridge.Clock);
@@ -366,8 +367,8 @@ public class AisLayerTests
     {
         var rig = new Rig();
         // Far east of the viewport at zoom 14.
-        var target = Target(A, Lat, Lon + 0.5) with { Pulse = !beacon, MarkerTone = AisTone.Danger };
-        rig.Push(Full(1, beacon ? target with { Static = Identity("Raft", beacon: BeaconKind.Sart), RotationRad = null } : target));
+        var target = Target(A, Lat, Lon + 0.5).WithPayload(p => p with { Pulse = !beacon, MarkerTone = AisTone.Danger });
+        rig.Push(Full(1, beacon ? target.WithPayload(p => p with { RotationRad = null }) with { Static = Identity("Raft", beacon: BeaconKind.Sart) } : target));
         rig.Bridge.Settle();
         var animated = rig.Layer.Markers.Animated;
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -387,7 +388,7 @@ public class AisLayerTests
     public async Task A_Ring_That_Faded_Out_Lets_The_Engine_Rest_Until_The_Next_One()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger }));
+        rig.Push(Full(1, Target(A, Lat, Lon).WithPayload(p => p with { Pulse = true, MarkerTone = AisTone.Danger })));
         rig.Run();
         double next = AisPulse.NextRing(rig.Bridge.Clock);
         // Into the invisible fifth of the period, then until the labels rest.
@@ -406,7 +407,7 @@ public class AisLayerTests
     public async Task A_Change_Of_The_Reduced_Motion_Setting_Stops_And_Starts_The_Rings()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger }));
+        rig.Push(Full(1, Target(A, Lat, Lon).WithPayload(p => p with { Pulse = true, MarkerTone = AisTone.Danger })));
         rig.Run();
         float Width() => Rig.Quad(rig.Records(rig.Layer.Markers.Animated), 0)[QuadRecord.OffsetW];
 
@@ -431,8 +432,8 @@ public class AisLayerTests
         var bridge = new FakeGlBridge { ReducedMotion = true };
         var rig = new Rig(bridge: bridge);
         rig.Push(Full(1,
-            Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger, Opacity = 0.6 },
-            Target(B, Lat + 0.004, Lon, "Raft", Identity("Raft", beacon: BeaconKind.Sart)) with { RotationRad = null }));
+            Target(A, Lat, Lon).WithPayload(p => p with { Pulse = true, MarkerTone = AisTone.Danger, Opacity = 0.6 }),
+            Target(B, Lat + 0.004, Lon, "Raft", Identity("Raft", beacon: BeaconKind.Sart)).WithPayload(p => p with { RotationRad = null })));
         rig.Bridge.Settle();
 
         var animated = rig.Records(rig.Layer.Markers.Animated);
@@ -560,10 +561,10 @@ public class AisLayerTests
         rig.Layer.SetHarborMode(true);
         rig.Layer.SetAisLabelsVisible(false);
         rig.Push(Full(1,
-            Target(A, Lat, Lon, "Liferaft 3", Identity("Liferaft 3", beacon: BeaconKind.Sart)) with { RotationRad = null, Label = AisLabel.Hidden },
-            Target(B, Lat + 0.02, Lon, "", Identity("", beacon: BeaconKind.Mob) with { DisplayName = null }) with { RotationRad = null },
+            Target(A, Lat, Lon, "Liferaft 3", Identity("Liferaft 3", beacon: BeaconKind.Sart)).WithPayload(p => p with { RotationRad = null, Label = AisLabel.Hidden }),
+            Target(B, Lat + 0.02, Lon, "", Identity("", beacon: BeaconKind.Mob) with { DisplayName = null }).WithPayload(p => p with { RotationRad = null }),
             Target(C, Lat - 0.02, Lon, "Alma"),
-            Target(Ctx(4), Lat - 0.04, Lon, "Raft 7", Identity("Raft 7", beacon: BeaconKind.Epirb)) with { RotationRad = null }));
+            Target(Ctx(4), Lat - 0.04, Lon, "Raft 7", Identity("Raft 7", beacon: BeaconKind.Epirb)).WithPayload(p => p with { RotationRad = null })));
         rig.Run();
 
         await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Liferaft 3", "AIS-MOB", "Raft 7"], TUnit.Assertions.Enums.CollectionOrdering.Any);
@@ -587,10 +588,10 @@ public class AisLayerTests
         // the crowd, not the alarm. A chip whose figures tick keeps a label
         // on screen in every frame.
         var rig = new Rig();
-        var vessels = new List<AisVesselPayload>();
+        var vessels = new List<AisVesselUpdate>();
         for (int i = 1; i <= 200; i++) vessels.Add(Target(Ctx(i), Lat + 0.0001 * (i % 10), Lon + 0.0001 * (i / 10), $"Boat {i}"));
         vessels.Add(Threat(Target(Ctx(0), Lat, Lon, "Alarm"), AisCpaOverlay.Alarm, cpaLat: Lat + 0.0005, cpaLon: Lon + 0.0005,
-            ownLat: Lat - 0.0005, ownLon: Lon + 0.0005) with { Pulse = false });
+            ownLat: Lat - 0.0005, ownLon: Lon + 0.0005).WithPayload(p => p with { Pulse = false }));
         rig.Push(Full(1, [.. vessels]));
         rig.Run();
         var texts = rig.LabelTexts();
@@ -611,7 +612,7 @@ public class AisLayerTests
         {
             rig.Push(Delta(seq, seq - 1, [Threat(Moved(Ctx(0), Lat, Lon), AisCpaOverlay.Alarm,
                 cpaLat: Lat + 0.0005, cpaLon: Lon + 0.0005, ownLat: Lat - 0.0005, ownLon: Lon + 0.0005,
-                cpaNm: 0.12, tcpaMin: 20 - seq) with { Pulse = false }]));
+                cpaNm: 0.12, tcpaMin: 20 - seq).WithPayload(p => p with { Pulse = false })]));
             for (int f = 0; f < 3; f++)
             {
                 rig.Run(1);
@@ -651,9 +652,9 @@ public class AisLayerTests
         // other, with a leader back to its anchor.
         var rig = new Rig();
         var one = Threat(Target(A, Lat, Lon, "One"), AisCpaOverlay.Alarm, cpaLat: Lat + 0.0005, cpaLon: Lon + 0.0005,
-            ownLat: Lat - 0.0005, ownLon: Lon + 0.0005) with { Pulse = false };
+            ownLat: Lat - 0.0005, ownLon: Lon + 0.0005).WithPayload(p => p with { Pulse = false });
         var two = Threat(Target(B, Lat, Lon + 0.001, "Two"), AisCpaOverlay.Alarm, cpaLat: Lat + 0.0005, cpaLon: Lon + 0.0005,
-            ownLat: Lat - 0.0005, ownLon: Lon + 0.0005) with { Pulse = false };
+            ownLat: Lat - 0.0005, ownLon: Lon + 0.0005).WithPayload(p => p with { Pulse = false });
         rig.Push(Full(1, one, two));
         rig.Run();
 
@@ -734,7 +735,7 @@ public class AisLayerTests
         var trail = Wire((Lat, Lon), (Lat + 0.0005, Lon));
         // 1: a snapshot of two; 2: A moves, its trail grows; 3: B leaves.
         await Assert.That(rig.Push(Full(1, Target(A, Lat, Lon, trail: trail), Target(B, Lat + 0.004, Lon, "Bodil")))).IsTrue();
-        await Assert.That(rig.Push(Delta(2, 1, [Vessel(A, Lat + 0.001, Lon, append: Wire((Lat + 0.001, Lon))) with { RotationRad = 0.5 }]))).IsTrue();
+        await Assert.That(rig.Push(Delta(2, 1, [Vessel(A, Lat + 0.001, Lon, append: Wire((Lat + 0.001, Lon))).WithPayload(p => p with { RotationRad = 0.5 })]))).IsTrue();
         await Assert.That(rig.Push(Delta(3, 2, [], B))).IsTrue();
         rig.Run();
         await Assert.That(rig.Quads(rig.Layer.Markers.Markers)).IsEqualTo(1);
@@ -862,7 +863,7 @@ public class AisLayerTests
         for (int seq = 2; seq < 120; seq++)
         {
             int k = n + seq - 2;
-            rig.Push(Delta(seq, seq - 1, [Vessel(A, Lat + 0.00001 * k, Lon, append: Wire((Lat + 0.00001 * k, Lon)), trim: 1) with { RotationRad = 0.5 }]));
+            rig.Push(Delta(seq, seq - 1, [Vessel(A, Lat + 0.00001 * k, Lon, append: Wire((Lat + 0.00001 * k, Lon)), trim: 1).WithPayload(p => p with { RotationRad = 0.5 })]));
             rig.Bridge.ClearLog();
             rig.Run(1);
             int chunks = 0;
@@ -1073,7 +1074,7 @@ public class AisLayerTests
     {
         var rig = new Rig(zoom: 18);
         var gone = Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon)));
-        AisVesselPayload[] others = othersStay ? [Target(B, Lat, Lon + 0.01, "Bodil"), Target(C, Lat, Lon - 0.01, "Alma")] : [];
+        AisVesselUpdate[] others = othersStay ? [Target(B, Lat, Lon + 0.01, "Bodil"), Target(C, Lat, Lon - 0.01, "Alma")] : [];
         rig.Push(Full(1, othersStay ? [others[0], gone, others[1]] : [gone]));
         int slot = rig.SlotOf(A);
         rig.Push(Full(2, others));
@@ -1128,7 +1129,7 @@ public class AisLayerTests
 
     // --- The warning chip ----------------------------------------------------------------------
 
-    private static AisVesselPayload Warned(double tcpaMin = 9) => Threat(Target(A, Lat, Lon), AisCpaOverlay.Warn,
+    private static AisVesselUpdate Warned(double tcpaMin = 9) => Threat(Target(A, Lat, Lon), AisCpaOverlay.Warn,
         cpaLat: Lat, cpaLon: Lon + 0.03, ownLat: Lat, ownLon: Lon + 0.01, tcpaMin: tcpaMin);
 
     private static bool ChipShown(Rig rig) => rig.LabelTexts().Any(t => t.StartsWith("Freya\n", StringComparison.Ordinal));
@@ -1223,7 +1224,7 @@ public class AisLayerTests
     public async Task A_Theme_Change_Recolours_The_Cpa_Cross_And_The_Ring()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Warned() with { CpaOverlay = AisCpaOverlay.Alarm, CpaThreat = Cpa.Threat.Alarm, Pulse = true }));
+        rig.Push(Full(1, Warned().WithPayload(p => p with { CpaOverlay = AisCpaOverlay.Alarm, CpaThreat = Cpa.Threat.Alarm, Pulse = true })));
         rig.Run();
         var night = new Rgba(120, 30, 30, 255);
 
@@ -1243,12 +1244,12 @@ public class AisLayerTests
         var rig = new Rig();
         rig.Bridge.LightTheme = true;
         rig.Host.Theme.Refresh();
-        rig.Push(Full(1, Target(A, Lat, Lon) with
+        rig.Push(Full(1, Target(A, Lat, Lon).WithPayload(p => p with
         {
             VectorEndLat = Lat + 0.003,
             VectorEndLon = Lon + 0.003,
             VectorTone = AisTone.Danger,
-        }));
+        })));
         rig.Run();
 
         var line = Rig.Line(rig.Records(rig.Layer.Lines.Vectors), 0);
@@ -1262,11 +1263,11 @@ public class AisLayerTests
     {
         var rig = new Rig();
         var shape = beacon ? SpriteShape.SartBeacon : SpriteShape.Circle;
-        AisVesselPayload At(double x)
+        AisVesselUpdate At(double x)
         {
             var (lat, lon) = Projection.ToLatLon(rig.Camera.ScreenToWorld(new ScreenPoint(x, rig.Camera.ViewportHeight / 2)));
-            var target = Target(A, lat, lon) with { Pulse = !beacon, MarkerTone = AisTone.Danger };
-            return beacon ? target with { Static = Identity("Raft", beacon: BeaconKind.Sart), RotationRad = null } : target;
+            var target = Target(A, lat, lon).WithPayload(p => p with { Pulse = !beacon, MarkerTone = AisTone.Danger });
+            return beacon ? target.WithPayload(p => p with { RotationRad = null }) with { Static = Identity("Raft", beacon: BeaconKind.Sart) } : target;
         }
         // How far the sprite reaches from its anchor at its widest.
         rig.Push(Full(1, At(100)));
@@ -1287,7 +1288,7 @@ public class AisLayerTests
     public async Task A_Beacon_Pulses_On_While_A_Ring_Would_Be_Faded_Out()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon, identity: Identity("Raft", beacon: BeaconKind.Sart)) with { RotationRad = null }));
+        rig.Push(Full(1, Target(A, Lat, Lon, identity: Identity("Raft", beacon: BeaconKind.Sart)).WithPayload(p => p with { RotationRad = null })));
         rig.Run();
         rig.Bridge.StrayFrame(AisPulse.NextRing(rig.Bridge.Clock) - 200 - rig.Bridge.Clock);
         for (int i = 0; rig.Bridge.FrameRequested && i < 5; i++) rig.Bridge.Frame();
@@ -1306,7 +1307,7 @@ public class AisLayerTests
     {
         var rig = new Rig();
         var vessel = Target(A, Lat, Lon);
-        var raft = Target(B, Lat, Lon, identity: Identity("Raft", beacon: BeaconKind.Sart)) with { RotationRad = null };
+        var raft = Target(B, Lat, Lon, identity: Identity("Raft", beacon: BeaconKind.Sart)).WithPayload(p => p with { RotationRad = null });
         rig.Push(Full(1, beaconFirst ? [raft, vessel] : [vessel, raft]));
         rig.Run();
 
@@ -1322,8 +1323,8 @@ public class AisLayerTests
         var rig = new Rig();
         rig.Push(Full(1,
             Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.02, ownLat: Lat - 0.004, ownLon: Lon + 0.02)
-                with { Pulse = false },
-            Target(B, Lat + 0.004, Lon - 0.02, "Liferaft", Identity("Liferaft", beacon: BeaconKind.Sart)) with { RotationRad = null }));
+                .WithPayload(p => p with { Pulse = false }),
+            Target(B, Lat + 0.004, Lon - 0.02, "Liferaft", Identity("Liferaft", beacon: BeaconKind.Sart)).WithPayload(p => p with { RotationRad = null })));
         rig.Run();
 
         async Task Expect(ScreenPoint at, PointerKind pointer, string context, AisHitPart part, SceneSlot slot)
@@ -1394,7 +1395,7 @@ public class AisLayerTests
     public async Task A_World_Rebase_Keeps_Every_Target_On_Screen()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon))) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon }));
+        rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon))).WithPayload(p => p with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon })));
         rig.Run();
         // Pan two worlds east, then settle: the camera re-bases by two
         // worlds, and every batch is placed in the copy it shows.
@@ -1419,7 +1420,7 @@ public class AisLayerTests
     public async Task A_Context_Restore_Uploads_Every_Ais_Batch_Again()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon))) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon }));
+        rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon))).WithPayload(p => p with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon })));
         rig.Run();
         rig.Layer.Trails.StreamOf(rig.SlotOf(A))!.TryGetChunk(0, out var chunk);
         var batches = new[] { rig.Layer.Markers.Markers, rig.Layer.Lines.Vectors, rig.Layer.Labels.Labels, chunk };
@@ -1436,7 +1437,7 @@ public class AisLayerTests
     public async Task A_Theme_That_Only_Scales_The_Vectors_Differently_Redraws_Them()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon }));
+        rig.Push(Full(1, Target(A, Lat, Lon).WithPayload(p => p with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon })));
         rig.Run();
 
         // The bridge's colour tokens are the same in every theme.
@@ -1451,7 +1452,7 @@ public class AisLayerTests
     public async Task A_Theme_Change_Recolours_The_Targets()
     {
         var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon) with { MarkerTone = AisTone.Danger }));
+        rig.Push(Full(1, Target(A, Lat, Lon).WithPayload(p => p with { MarkerTone = AisTone.Danger })));
         rig.Run();
         var night = new Rgba(255, 74, 74, 255);
         rig.Bridge.Colors[AisColors.DangerToken] = night.Packed;
@@ -1493,10 +1494,10 @@ public class AisLayerTests
     {
         const int Count = 200;
         var updates = new AisUpdatePayload[seconds + 1];
-        AisVesselPayload At(int i, int s, bool full)
+        AisVesselUpdate At(int i, int s, bool full)
         {
             double lat = Lat - 0.02 + 0.002 * (i / 20) + 0.00001 * s, lon = Lon - 0.04 + 0.004 * (i % 20);
-            var v = Vessel(Ctx(i), lat, lon, full ? Identity($"Boat {i}", beacon: i == 7 ? BeaconKind.Sart : BeaconKind.None) : null) with { RotationRad = 0.5 };
+            var v = Vessel(Ctx(i), lat, lon, full ? Identity($"Boat {i}", beacon: i == 7 ? BeaconKind.Sart : BeaconKind.None) : null).WithPayload(p => p with { RotationRad = 0.5 });
             if (full)
             {
                 var trail = new double[60 * 2];
@@ -1508,17 +1509,17 @@ public class AisLayerTests
                 v = v with { Trail = trail };
             }
             else v = v with { TrailAppend = [lat, lon], TrailTrim = 1 };
-            v = v with { VectorEndLat = lat + 0.001, VectorEndLon = lon };
+            v = v.WithPayload(p => p with { VectorEndLat = lat + 0.001, VectorEndLon = lon });
             return i % 70 == 3
                 ? Threat(v, AisCpaOverlay.Alarm, cpaLat: lat + 0.001, cpaLon: lon + 0.001, ownLat: lat - 0.001, ownLon: lon + 0.001)
                 : v;
         }
-        var first = new AisVesselPayload[Count];
+        var first = new AisVesselUpdate[Count];
         for (int i = 0; i < Count; i++) first[i] = At(i, 0, full: true);
         updates[0] = Full(1, first);
         for (int s = 1; s <= seconds; s++)
         {
-            var moved = new AisVesselPayload[Count];
+            var moved = new AisVesselUpdate[Count];
             for (int i = 0; i < Count; i++) moved[i] = At(i, s, full: false);
             updates[s] = Delta(s + 1, s, moved);
         }
@@ -1620,7 +1621,7 @@ public class AisLayerTests
             int added = seq < 20 ? 1 : 2;
             var next = Enumerable.Range(fixes, added).Select(Fix).ToArray();
             fixes += added;
-            rig.Push(Delta(seq, seq - 1, [Vessel(A, next[^1].Item1, next[^1].Item2, append: Wire(next), trim: 1) with { RotationRad = 0.5 }]));
+            rig.Push(Delta(seq, seq - 1, [Vessel(A, next[^1].Item1, next[^1].Item2, append: Wire(next), trim: 1).WithPayload(p => p with { RotationRad = 0.5 })]));
             rig.Run(1);
             await DrawsItsTrail(rig, A);
         }

@@ -76,7 +76,7 @@ public class ContextRestoreTests
         yield return ("AIS", c => c.Session.Layers.Ais.UpdateAisTargets(AisPayloads.Full(1 + v,
             AisPayloads.Vessel(AisPayloads.B, Lat - 0.002, Lon + 0.001 + d, AisPayloads.Identity("Skadi")),
             AisPayloads.Threat(AisPayloads.Vessel(AisPayloads.A, Lat + 0.001 + d, Lon + 0.002, AisPayloads.Identity("Freya"),
-                [Lat, Lon + 0.002, Lat + 0.001, Lon + 0.002]) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon + 0.002 },
+                [Lat, Lon + 0.002, Lat + 0.001, Lon + 0.002]).WithPayload(p => p with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon + 0.002 }),
                 AisCpaOverlay.Alarm, Lat + 0.002, Lon + 0.002, Lat + 0.002, Lon + 0.001))));
         yield return ("AtoN", c => c.Session.Layers.Aton.SetAtons([new AtonPayload("aton", Lat + d, Lon + 0.004, AtonSymbol.Cardinal, AtonSide.North, false, "Aton", "a mark", "MMSI", "Buoy")]));
         yield return ("POI", c =>

@@ -63,7 +63,7 @@ public sealed class AisTrail
     /// <summary>Replaces the whole trail with the points of a flat
     /// <c>[lat0, lon0, lat1, lon1, ...]</c> wire array, numbered from 0.
     /// A trailing odd element is ignored. The values are finite, as the
-    /// controller sends them (<see cref="Utilities.AisVesselPayload"/>).</summary>
+    /// controller sends them (<see cref="Utilities.AisVesselUpdate"/>).</summary>
     /// <returns>False when the trail already held exactly these points
     /// from number 0 (a full snapshot resending what is drawn), so the
     /// layer has nothing to re-upload.</returns>
