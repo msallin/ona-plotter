@@ -57,13 +57,21 @@
     visibility: hidden;      /* without the animation, every tap counts */
     animation: alarm-settle 0.5s;
 }
-/* The same by other names: a banner that moves one place up or down gets another, so
-   it starts anew. */
-.alarm-banner:first-child::before { animation-name: alarm-settle-top; }
-.alarm-banner:nth-child(even)::before { animation-name: alarm-settle-even; }
+/* The same by other names, one for each of the six places (AlarmManager): a banner
+   that moves gets another, so it starts anew. */
+.alarm-banner:nth-child(2)::before { animation-name: alarm-settle-2; }
+.alarm-banner:nth-child(3)::before { animation-name: alarm-settle-3; }
+.alarm-banner:nth-child(4)::before { animation-name: alarm-settle-4; }
+.alarm-banner:nth-child(5)::before { animation-name: alarm-settle-5; }
+.alarm-banner:nth-child(6)::before { animation-name: alarm-settle-6; }
 @keyframes alarm-settle { from, to { visibility: visible; } }
-@keyframes alarm-settle-top { from, to { visibility: visible; } }
-@keyframes alarm-settle-even { from, to { visibility: visible; } }
+@keyframes alarm-settle-2 { from, to { visibility: visible; } }
+@keyframes alarm-settle-3 { from, to { visibility: visible; } }
+@keyframes alarm-settle-4 { from, to { visibility: visible; } }
+@keyframes alarm-settle-5 { from, to { visibility: visible; } }
+@keyframes alarm-settle-6 { from, to { visibility: visible; } }
+/* A hold under way goes on while the pointer is still on the alarm. */
+.alarm-banner:has(.alarm-holding)::before { pointer-events: none; }
 
 /* Compact: in the thumb zone above the control bar, the top alarm only. A phone
    never shows just the blinking icon for a danger alarm: a guest wouldn't know it. */

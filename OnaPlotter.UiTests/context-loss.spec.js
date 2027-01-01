@@ -176,12 +176,12 @@ test.describe('context loss on the chart', () => {
             })).toBe(true);
             const hold = page.locator('.alarm-body-hold').first();
             await expect(hold).toBeVisible();
-            const box = await hold.boundingBox();
-            const onTop = await hold.evaluate((el) => {
+            // A banner that has just come up or moved takes no press for a moment.
+            await expect.poll(() => hold.evaluate((el) => {
                 const r = el.getBoundingClientRect();
                 return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
-            });
-            expect(onTop).toBe(true);
+            })).toBe(true);
+            const box = await hold.boundingBox();
             await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
             await page.mouse.down();
             await expect(hold).toHaveClass(/alarm-holding/, { timeout: 1_000 });
