@@ -61,6 +61,6 @@ public sealed class StatCardTests
         var cut = ctx.Render<TripStat>(p => p.Add(c => c.Label, "Avg TWD").AddChildContent<DirectionValue>(d => d
             .Add(c => c.Reading, Directions.AsTrue(Math.PI / 2)).Add(c => c.UnitClass, "trip-stat-unit")));
 
-        await Assert.That(cut.Find(".trip-stat-value").TextContent.Trim()).IsEqualTo("90\u00b0T");
+        await Assert.That(cut.Find(".trip-stat-value").TextContent.Trim()).IsEqualTo("090\u00b0T");
     }
 }

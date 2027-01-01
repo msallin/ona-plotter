@@ -272,7 +272,7 @@
     /// <summary>A true bearing as the helm reads it, the chart's way
     /// (<see cref="ShownReference.Text"/>): magnetic with an "M" when the
     /// helm prefers magnetic and the variation is known, else true with a
-    /// "T". <code>135, true -> "135°T"; 135, magnetic +10° -> "125°M"; 359.7, true -> "0°T"</code></summary>
+    /// "T". <code>135, true -> "135°T"; 135, magnetic +10° -> "125°M"; 359.7, true -> "000°T"</code></summary>
     internal static string Bearing(double trueDeg, ShownReference shown) =>
         shown.Text(trueDeg * GeoMath.DegToRad);
 
@@ -286,7 +286,7 @@
     }
 
     /// <summary>A distress beacon on the plot.
-    /// <code>"AIS-MOB 45°T 0.32 nm"; unplaced: "AIS-MOB · position unknown relative to own boat"</code></summary>
+    /// <code>"AIS-MOB 045°T 0.32 nm"; unplaced: "AIS-MOB · position unknown relative to own boat"</code></summary>
     internal static string BeaconText(in RelativePlotBeacon beacon, ShownReference shown, Unit distance) =>
         beacon.Mark.Placed
             ? AisSart.BeaconText(beacon.Kind) + " " + Bearing(beacon.Mark.BearingDeg, shown) + " " + distance.Text(beacon.Mark.DistanceM) + " " + distance.Symbol

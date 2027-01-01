@@ -21,7 +21,7 @@
 //     containers and a long name ends in an ellipsis; Harbor's label is
 //     whole; the Collision Alerts quiet chip ellipsizes its headline.
 //   - "AW/TW 13.6 kn" with no dial -> the label reads AWS.
-//   - "101 °" vs "77°T" -> COG / BRG / HDG read "<n>°T".
+//   - "101 °" vs "077°T" -> COG / BRG / HDG read "<n>°T".
 //   - "296m S" -> "296" + dimmed "m" + "STBD".
 //   - "1019→" -> "→ 1019 hPa".
 //
@@ -335,7 +335,7 @@ async function expectMapReadsRight(page, c) {
     const cog = page.locator('.hud-stack-tl .hud-card .hud-value:not(.hud-primary)').first();
     const hdg = page.locator('.hud-stack-br .hud-card:has(.compass-dial) > .hud-value');
     const brg = page.locator('.route-info-item', { hasText: 'BRG' }).locator('.hud-value');
-    for (const [name, loc, deg] of [['COG', cog, 101], ['HDG', hdg, 77], ['BRG', brg, 101]]) {
+    for (const [name, loc, deg] of [['COG', cog, 101], ['HDG', hdg, '077'], ['BRG', brg, 101]]) {
         expect(squash(await loc.innerText()), `${name} reads ${deg}°T`).toBe(`${deg}°T`);
         await expect(loc.locator('.hud-unit'), `${name} reference dimmed`).toHaveText('T');
         // DirectionValue's T / M takes the tier's unit size like

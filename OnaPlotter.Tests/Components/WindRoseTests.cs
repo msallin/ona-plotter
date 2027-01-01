@@ -541,6 +541,21 @@ public sealed class WindRoseTests
     }
 
     [Test]
+    public async Task TheTrueWindsDirectionAxis_ReadsThreeDigitBearings()
+    {
+        await using var rig = new Rig();
+        var page = rig.Open();
+        rig.TurningWind(2);
+
+        Choose(page, "True");
+
+        string[] ticks = [.. page.FindAll(".card-dir text[text-anchor='end']").Select(t => t.TextContent).Where(t => t != "°")];
+        await Assert.That(ticks.Length).IsEqualTo(5);
+        await Assert.That(ticks.All(t => t.Length == 3)).IsTrue();
+        await Assert.That(ticks).Contains("090");
+    }
+
+    [Test]
     [Arguments(3, "once 2 more land")]
     [Arguments(4, "once 1 more lands")]
     [Arguments(6, "in a few seconds")]

@@ -100,7 +100,7 @@ public class SailSteerLayoutTests
     [Arguments(359.0)]
     public async Task CardLabels_StandAtTheirBearingLessTheHeading(double heading)
     {
-        string[] card = ["N", "30", "60", "E", "120", "150", "S", "210", "240", "W", "300", "330"];
+        string[] card = ["N", "030", "060", "E", "120", "150", "S", "210", "240", "W", "300", "330"];
         var labels = new Scene(heading, Twa, Awa).Labels
             .Where(l => l.Face.Kind is LabelKind.North or LabelKind.Cardinal or LabelKind.Bearing).ToList();
 
@@ -308,7 +308,7 @@ public class SailSteerLayoutTests
 
     /// <summary>
     /// Sweeps the wind round the boat (apparent a little forward of true as on
-    /// a moving boat) at a spread of headings: close-hauled (AWD over "60"),
+    /// a moving boat) at a spread of headings: close-hauled (AWD over "060"),
     /// TWD beside the "TWS knots" / "AWS knots" rows in the upwind groove,
     /// broad reaches where a downwind tgt meets AWD, deep runs where TWD nears
     /// the VMG meter and S and P close in at the bow, and head to wind, where

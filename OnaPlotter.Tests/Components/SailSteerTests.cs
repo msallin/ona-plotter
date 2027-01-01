@@ -171,7 +171,7 @@ public class SailSteerTests
         await Assert.That(RoseTransform(cut)).IsEqualTo("rotate(-45.0, 250, 250)");
         await Assert.That(cut.Markup).Contains("y2=\"56\"");
         await Assert.That(cut.FindAll(".sailsteer-no-heading").Count).IsEqualTo(0);
-        await Assert.That(Texts(cut)).Contains("45°T");
+        await Assert.That(Texts(cut)).Contains("045°T");
     }
 
     [Test]
@@ -185,14 +185,14 @@ public class SailSteerTests
         data.Apply("navigation.headingTrue", 45 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 50 * Deg);
         var cut = Render(ctx, data);
-        await Assert.That(Texts(cut)).Contains("50°T");
+        await Assert.That(Texts(cut)).Contains("050°T");
 
         using var ctx2 = new BunitContext();
         var mag = new NavigationData(TestClock.New()) { PreferMagneticCourse = true };
         mag.Apply("navigation.headingTrue", 45 * Deg);
         mag.Apply("navigation.courseOverGroundMagnetic", 40 * Deg);
         var cut2 = Render(ctx2, mag);
-        await Assert.That(Texts(cut2)).Contains("40°M");
+        await Assert.That(Texts(cut2)).Contains("040°M");
         await Assert.That(Texts(cut2)).Contains("magnetic");
     }
 

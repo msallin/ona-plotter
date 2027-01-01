@@ -409,9 +409,9 @@ public class MapHudTests
     }
 
     [Test]
-    [Arguments("trueSmoothed", "69°T", "30 s mean COG (true)")]
-    [Arguments("magneticSmoothed", "80°M", "30 s mean COG (magnetic)")]
-    [Arguments("trueRealtime", "46°T", "Live COG (true)")]
+    [Arguments("trueSmoothed", "069°T", "30 s mean COG (true)")]
+    [Arguments("magneticSmoothed", "080°M", "30 s mean COG (magnetic)")]
+    [Arguments("trueRealtime", "046°T", "Live COG (true)")]
     public async Task OnceThereAreMeans_TheCardsShowThem_AndTheCogAsPicked(string cogSource, string cog, string cogTitle)
     {
         using var ctx = new Bunit.BunitContext();
@@ -432,7 +432,7 @@ public class MapHudTests
         await Assert.That((course.TextContent.Trim(), course.GetAttribute("title"))).IsEqualTo((cog, cogTitle));
 
         string wind = string.Join(" ", cut.FindAll(".hud-stack-tr .hud-extra-v").Select(v => v.TextContent));
-        await Assert.That(wind).IsEqualTo("30° STBD 11.0kn 50° PORT 9.0kn 92°T F3 Gentle");
+        await Assert.That(wind).IsEqualTo("30° STBD 11.0kn 50° PORT 9.0kn 092°T F3 Gentle");
         await Assert.That(cut.Find(".hud-stack-tr .hud-value").TextContent.Trim()).IsEqualTo("11.0kn");
         await Assert.That(cut.FindAll(".wind-dial g").Select(g => g.GetAttribute("style")!))
             .IsEquivalentTo(new[] { "transform: rotate(-50deg);", "transform: rotate(30deg);" });

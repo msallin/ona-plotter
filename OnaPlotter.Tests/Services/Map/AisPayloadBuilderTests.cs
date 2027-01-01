@@ -114,7 +114,7 @@ public class AisPayloadBuilderTests
 
     [Test]
     [Arguments(true, "170°M", "350°M")]    // 10 deg east
-    [Arguments(false, "180°T", "0°T")]
+    [Arguments(false, "180°T", "000°T")]
     public async Task Directions_ReadInTheHelmsReference_TrueWithoutAVariation(bool variation, string cog, string bearing)
     {
         var own = Own();
@@ -174,7 +174,7 @@ public class AisPayloadBuilderTests
         var v = Target();
         (v.Latitude, v.Longitude) = (47.0, 8.01);
 
-        await Assert.That(Build(v).BearingText).IsEqualTo("90°T");
+        await Assert.That(Build(v).BearingText).IsEqualTo("090°T");
     }
 
     [Test]

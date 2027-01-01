@@ -18,7 +18,7 @@ internal static class EditTexts
     /// <summary>The number in a handle, from 1.</summary>
     public static string Number(int index) => (index + 1).ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>A leg of the ruler: "83°M / 0.27 nm / 500 m" over
+    /// <summary>A leg of the ruler: "083°M / 0.27 nm / 500 m" over
     /// "total 0.27 nm / 500 m"; dashes for what is not known.</summary>
     public static string Leg(ShownLeg l) =>
         $"{l.Bearing} / {Measured(l.Length, l.Units) ?? $"-- {l.Units.Distance.Symbol} / -- {l.Units.Length.Symbol}"}\ntotal {Measured(l.Total, l.Units) ?? "--"}";

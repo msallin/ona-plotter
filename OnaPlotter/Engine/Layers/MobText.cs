@@ -73,9 +73,10 @@ public static class MobText
     /// <summary>
     /// Writes the line label, <c>"123°T / 0.45 nm"</c>, into
     /// <paramref name="destination"/> without allocating: the true bearing
-    /// from the boat to the casualty (0 to 360) in whole degrees (0 to 359) and the
-    /// distance in <paramref name="unit"/> to two decimals. The caller compares the characters with
-    /// the text it shows and allocates a new string only when they differ.
+    /// from the boat to the casualty (0 to 360) in three digits of degrees
+    /// (000 to 359) and the distance in <paramref name="unit"/> to two
+    /// decimals. The caller compares the characters with the text it shows and
+    /// allocates a new string only when they differ.
     /// False when <paramref name="destination"/> is too short
     /// (<see cref="MaxBearingChars"/> always fits).
     /// </summary>
@@ -86,7 +87,7 @@ public static class MobText
         // Each part on its own: an interpolated double with a format boxes
         // on the span handler's path.
         written = 0;
-        if (!degrees.TryFormat(destination, out int n, default, CultureInfo.InvariantCulture)
+        if (!degrees.TryFormat(destination, out int n, "000", CultureInfo.InvariantCulture)
             || !Append(destination, ref n, "°T / ")
             || !distance.TryFormat(destination[n..], out int m, "F2", CultureInfo.InvariantCulture))
             return false;

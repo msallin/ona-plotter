@@ -32,6 +32,28 @@ public class FormatTests
     }
 
     [Test]
+    [Arguments(0.0, "000")]
+    [Arguments(5.0, "005")]
+    [Arguments(63.0, "063")]
+    [Arguments(359.4, "359")]
+    [Arguments(359.6, "000")]
+    [Arguments(360.0, "000")]
+    [Arguments(-90.0, "270")]
+    public async Task Bearing_HasThreeDigits_NorthIs000(double degrees, string expected)
+    {
+        await Assert.That(Format.Bearing(degrees / GeoMath.RadToDeg)).IsEqualTo(expected);
+    }
+
+    [Test]
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    [Arguments(null)]
+    public async Task Bearing_MissingOrNonFinite_ReturnsDashes(double? rad)
+    {
+        await Assert.That(Format.Bearing(rad)).IsEqualTo("--");
+    }
+
+    [Test]
     [Arguments(0.0, 0)]
     [Arguments(229.6, 230)]
     [Arguments(359.6, 0)]

@@ -172,6 +172,12 @@
 
     private static string? DegFromRad(double? rad) =>
         rad is double v ? $"{v * GeoMath.RadToDeg:F1}°" : null;
+    // A compass direction has three digits before the point. Rounded to a
+    // tenth before wrapping, so that 359.96 reads 000.0.
+    private static string? BearingFromRad(double? rad) =>
+        rad is double v
+            ? (Math.Round(Directions.Normalize(v) * GeoMath.RadToDeg, 1) % 360).ToString("000.0", System.Globalization.CultureInfo.InvariantCulture) + "°"
+            : null;
     private string? Speed(double? ms) =>
         ms is double v ? $"{Units.Speed.Text(v, 2)} {Units.Speed.Symbol}" : null;
     private string? Depth(double? m, int decimals = 1) => In(Units.Depth, m, decimals);
@@ -353,16 +359,16 @@
                     GetValue: d => Speed(d.SpeedThroughWater)),
                 new(SkPaths.Navigation.CourseOverGroundTrue, "COG HUD when Settings prefers True",
                     "GPS (RMC / PGN 129026)",
-                    GetValue: d => DegFromRad(d.CourseOverGroundTrue)),
+                    GetValue: d => BearingFromRad(d.CourseOverGroundTrue)),
                 new(SkPaths.Navigation.CourseOverGroundMagnetic, "COG HUD when Settings prefers Magnetic",
                     "GPS with magnetic-variation fix (RMC)",
-                    GetValue: d => DegFromRad(d.CourseOverGroundMagnetic)),
+                    GetValue: d => BearingFromRad(d.CourseOverGroundMagnetic)),
                 new(SkPaths.Navigation.HeadingTrue, "Compass HUD when Settings prefers True",
                     "GPS / gyro with variation correction",
-                    GetValue: d => DegFromRad(d.HeadingTrue)),
+                    GetValue: d => BearingFromRad(d.HeadingTrue)),
                 new(SkPaths.Navigation.HeadingMagnetic, "Compass HUD when Settings prefers Magnetic",
                     "Fluxgate / rate compass via <code>signalk-n2k</code>",
-                    GetValue: d => DegFromRad(d.HeadingMagnetic)),
+                    GetValue: d => BearingFromRad(d.HeadingMagnetic)),
             ]),
             // OnaPlotter's anchor flow is plugin-driven end-to-end:
             // Drop POSTs /plugins/anchoralarm/dropAnchor, the radius
@@ -408,7 +414,7 @@
                     + "chart; pulled from history for History trip detail "
                     + "(avg TWD) and to seed the WindRose shift-rate readout",
                     "NMEA 0183 MWD / derived from AWA + COG via <code>signalk-derived-data</code>",
-                    GetValue: d => DegFromRad(d.WindDirectionTrue)),
+                    GetValue: d => BearingFromRad(d.WindDirectionTrue)),
                 new(SkPaths.Environment.Wind.SpeedTrue,
                     "TWS HUD, polar performance, race HUD, WindRose speed "
                     + "history chart; pulled from history for History trip "
@@ -471,7 +477,7 @@
                     GetValue: d => Length(d.CourseNextPointDistance)),
                 new(SkPaths.Navigation.Course.CalcValues.BearingTrue, "Next-waypoint HUD, SailSteer waypoint line",
                     "<code>course-provider-plugin</code>",
-                    GetValue: d => DegFromRad(d.CourseNextPointBearing)),
+                    GetValue: d => BearingFromRad(d.CourseNextPointBearing)),
                 new(SkPaths.Navigation.Course.CalcValues.TimeToGo, "TTG HUD",
                     "<code>course-provider-plugin</code>",
                     GetValue: d => d.CourseNextPointTimeToGo is double s ? $"{s / 60:F0} min" : null),
@@ -499,11 +505,11 @@
                     IsCurrent: d => d.IsLive(InstrumentChannel.AutopilotState)),
                 new(SkPaths.Steering.Autopilot.TargetHeadingTrue, "AP target-heading row (true) in extended HDG HUD",
                     "<code>signalk-autopilot</code>",
-                    GetValue: d => DegFromRad(d.Reported(InstrumentChannel.AutopilotTargetHeadingTrue)),
+                    GetValue: d => BearingFromRad(d.Reported(InstrumentChannel.AutopilotTargetHeadingTrue)),
                     IsCurrent: d => d.IsLive(InstrumentChannel.AutopilotTargetHeadingTrue)),
                 new(SkPaths.Steering.Autopilot.TargetHeadingMagnetic, "AP target-heading row (magnetic) in extended HDG HUD",
                     "<code>signalk-autopilot</code> (AP heads steering in magnetic)",
-                    GetValue: d => DegFromRad(d.Reported(InstrumentChannel.AutopilotTargetHeadingMagnetic)),
+                    GetValue: d => BearingFromRad(d.Reported(InstrumentChannel.AutopilotTargetHeadingMagnetic)),
                     IsCurrent: d => d.IsLive(InstrumentChannel.AutopilotTargetHeadingMagnetic)),
                 new(SkPaths.Steering.Autopilot.TargetWindAngleApparent, "AP target-TWA HUD (wind mode)",
                     "<code>signalk-autopilot</code> (wind-steering pilots)",

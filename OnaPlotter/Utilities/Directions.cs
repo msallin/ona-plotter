@@ -110,11 +110,11 @@ public static class Directions
     public static DirectionReading? AsTrue(double? trueRad) =>
         trueRad is double t && double.IsFinite(t) ? new DirectionReading(Normalize(t), NorthReference.True) : null;
 
-    /// <summary>Label text: whole degrees as <see cref="Format.Degrees"/>
-    /// rounds them, the degree sign and the reference.
-    /// <code>100°M    0°T (for 359.6°)    --° (null)</code></summary>
+    /// <summary>Label text: the digits of <see cref="Format.Bearing"/>, the
+    /// degree sign and the reference.
+    /// <code>100°M    063°T    000°T (for 359.6°)    --° (null)</code></summary>
     /// <remarks>Allocation-free: every label is one of 721 pre-built
-    /// strings (<c>"0°T".."359°T"</c>, <c>"0°M".."359°M"</c>, <c>"--°"</c>),
+    /// strings (<c>"000°T".."359°T"</c>, <c>"000°M".."359°M"</c>, <c>"--°"</c>),
     /// so a frame or an AIS push with 200 targets builds no text.</remarks>
     public static string Text(DirectionReading? reading)
     {
@@ -147,7 +147,7 @@ public static class Directions
     {
         var labels = new string[360];
         for (int i = 0; i < 360; i++)
-            labels[i] = string.Concat(i.ToString(System.Globalization.CultureInfo.InvariantCulture), "°", suffix);
+            labels[i] = string.Concat(Format.Bearing(i * GeoMath.DegToRad), "°", suffix);
         return labels;
     }
 }

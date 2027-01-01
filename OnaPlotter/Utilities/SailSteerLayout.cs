@@ -144,7 +144,7 @@ public static class SailSteerLayout
     /// <summary>The compass card, every 30° from north.</summary>
     private static readonly Face[] Card =
     [
-        new(LabelKind.North, "N", 13, 700), Bearing("30"), Bearing("60"),
+        new(LabelKind.North, "N", 13, 700), Bearing("030"), Bearing("060"),
         Cardinal("E"), Bearing("120"), Bearing("150"),
         Cardinal("S"), Bearing("210"), Bearing("240"),
         Cardinal("W"), Bearing("300"), Bearing("330"),
