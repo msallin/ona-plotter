@@ -114,7 +114,7 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(alarm!.Title).IsEqualTo("ANCHOR TIDE");
         await Assert.That(alarm.Severity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(alarm.Message).IsEqualTo(
-            $"Low clearance at LW {LocalClock(now.AddHours(2))} in 2h00: 0.7m under keel");
+            $"Low clearance at LW {LocalClock(now.AddHours(2))} in 2h00: 0.7 m under keel");
         // The warning goes when the water rises again, without the helm.
         await Assert.That(rule.AutoClear).IsTrue();
     }
@@ -130,7 +130,7 @@ public class AnchorTideAlarmRuleTests
         var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
 
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
-        await Assert.That(alarm.Message).Contains("(0.0m short)");
+        await Assert.That(alarm.Message).Contains("(0.0 m short)");
     }
 
     [Test]
@@ -145,7 +145,7 @@ public class AnchorTideAlarmRuleTests
 
         var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
 
-        await Assert.That(alarm!.Message).EndsWith("(0.5m short)");
+        await Assert.That(alarm!.Message).EndsWith("(0.5 m short)");
     }
 
     [Test]
@@ -184,7 +184,7 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(CheckNow()).IsNotNull();
 
         clock.Advance(TimeSpan.FromSeconds(20));
-        await Assert.That(CheckNow()?.Message).Contains("0.2m under keel");
+        await Assert.That(CheckNow()?.Message).Contains("0.2 m under keel");
 
         clock.Advance(TimeSpan.FromSeconds(10));
         await Assert.That(CheckNow()).IsNull();
@@ -202,11 +202,11 @@ public class AnchorTideAlarmRuleTests
         nav.RefreshFreshness();
 
         var alarm = rule.Check(Ctx(nav, new FakeSettings(), clock.GetUtcNow().UtcDateTime));
-        await Assert.That(alarm?.Message).Contains("0.4m under keel");
+        await Assert.That(alarm?.Message).Contains("0.4 m under keel");
     }
 
     [Test]
-    [Arguments(35, "in 35min")] // under an hour: no "0h"
+    [Arguments(35, "in 35 min")] // under an hour: no "0h"
     [Arguments(60, "in 1h00")]
     [Arguments(155, "in 2h35")]
     // Anchored at 20:00, low water at 06:00: the helm wants to know before
@@ -356,7 +356,7 @@ public class AnchorTideAlarmRuleTests
 
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
-        await Assert.That(alarm.Message).Contains("0.5m under keel");
+        await Assert.That(alarm.Message).Contains("0.5 m under keel");
     }
 
     [Test]
@@ -374,7 +374,7 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(alarm.Message).Contains("touches");
-        await Assert.That(alarm.Message).Contains("0.5m short");
+        await Assert.That(alarm.Message).Contains("0.5 m short");
     }
 
     [Test]
@@ -398,7 +398,7 @@ public class AnchorTideAlarmRuleTests
 
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Warn);
-        await Assert.That(alarm.Message).Contains("0.5m under keel");
+        await Assert.That(alarm.Message).Contains("0.5 m under keel");
     }
 
     [Test]
@@ -459,7 +459,7 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(alarm.Message).Contains($"at LW {LocalClock(now.AddHours(15.4))} in 15h24");
-        await Assert.That(alarm.Message).Contains("(0.4m short)");
+        await Assert.That(alarm.Message).Contains("(0.4 m short)");
         await Assert.That(alarm.TimeToEventMinutes!.Value).IsCloseTo(15.4 * 60, 1e-6);
     }
 
@@ -478,7 +478,7 @@ public class AnchorTideAlarmRuleTests
 
         await Assert.That(withForecast).IsNotNull();
         await Assert.That(withForecast!.Severity).IsEqualTo(AlarmSeverity.Warn);
-        await Assert.That(withForecast.Message).Contains("in 15h24: 0.1m under keel");
+        await Assert.That(withForecast.Message).Contains("in 15h24: 0.1 m under keel");
         await Assert.That(withoutForecast).IsNull();
     }
 
@@ -521,9 +521,9 @@ public class AnchorTideAlarmRuleTests
         var alarm = rule.Check(Ctx(nav, new FakeSettings(), now));
 
         await Assert.That(alarm!.Severity).IsEqualTo(AlarmSeverity.Danger);
-        await Assert.That(alarm.Message).Contains("in 3h00 (0.6m short");
+        await Assert.That(alarm.Message).Contains("in 3h00 (0.6 m short");
         // The later low is worse; its shortfall is named too.
-        await Assert.That(alarm.Message).Contains($"; 1.4m short at LW {LocalClock(now.AddHours(15.4))})");
+        await Assert.That(alarm.Message).Contains($"; 1.4 m short at LW {LocalClock(now.AddHours(15.4))})");
     }
 
     // --- Dismiss latch with a long look-ahead ---

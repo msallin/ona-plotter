@@ -28,7 +28,7 @@
         <tbody>
             @if (v.Cpa is { } cpa && v.TcpaMin is double tcpa)
             {
-                <tr><td>CPA</td><td class="@(v.CpaThreat == Cpa.Threat.Alarm ? "ais-popup-cpa-danger" : "ais-popup-cpa")"><strong>@cpa.Number</strong>@cpa.Unit.Symbol in <strong>@tcpa.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)</strong>min</td></tr>
+                <tr><td>CPA</td><td class="@(v.CpaThreat == Cpa.Threat.Alarm ? "ais-popup-cpa-danger" : "ais-popup-cpa")"><strong>@cpa.Number</strong> @cpa.Unit.Symbol in <strong>@tcpa.ToString("F0", System.Globalization.CultureInfo.InvariantCulture)</strong> min</td></tr>
             }
             @if (!string.IsNullOrEmpty(v.ColregsLabel))
             {

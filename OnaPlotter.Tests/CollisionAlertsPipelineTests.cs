@@ -102,7 +102,7 @@ public class CollisionAlertsPipelineTests
 
         await Assert.That(a.RuleId).IsEqualTo(AlarmRuleId.CollisionAlerts);
         await Assert.That(a.TargetKey).IsEqualTo(Context);
-        await Assert.That(a.Message).StartsWith("ALPHA: CPA 0.01nm");
+        await Assert.That(a.Message).StartsWith("ALPHA: CPA 0.01 nm");
     }
 
     [Test]

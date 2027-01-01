@@ -84,7 +84,7 @@ public class CollisionAlertsAlarmRuleTests
 
         await Assert.That(a.RuleId).IsEqualTo(AlarmRuleId.CollisionAlerts);
         await Assert.That(a.Title).IsEqualTo("CPA");
-        await Assert.That(a.Message).IsEqualTo("ALPHA: CPA 0.42nm T -6′");
+        await Assert.That(a.Message).IsEqualTo("ALPHA: CPA 0.42 nm T -6′");
         await Assert.That(a.Severity).IsEqualTo(AlarmSeverity.Danger);
         await Assert.That(a.TargetKey).IsEqualTo(Context);
         await Assert.That(a.TargetLabel).IsEqualTo("ALPHA");
@@ -180,7 +180,7 @@ public class CollisionAlertsAlarmRuleTests
     {
         var r = new Rig();
         r.Store.Apply(PluginPath, "warn", "Collision risk: BRAVO, CPA 0.42 NM in 6 min", collision: Data());
-        await Assert.That(r.Check().Single().Message).StartsWith("BRAVO: CPA 0.42nm");
+        await Assert.That(r.Check().Single().Message).StartsWith("BRAVO: CPA 0.42 nm");
     }
 
     [Test]
@@ -273,7 +273,7 @@ public class CollisionAlertsAlarmRuleTests
 
         string message = r.Check(own, target).Single().Message;
 
-        await Assert.That(message).IsEqualTo("ALPHA: CPA 0.00nm T -2′ - Head-on, Give way");
+        await Assert.That(message).IsEqualTo("ALPHA: CPA 0.00 nm T -2′ - Head-on, Give way");
     }
 
     [Test]

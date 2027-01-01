@@ -93,7 +93,7 @@ public sealed class AnchorDragAlarmRule : SingleAlarmRule
     private AlarmInfo BuildInfo(double cur, double max, Unit unit) => new(
         RuleId: Id,
         Title: Title,
-        Message: $"Dragging: {unit.Text(cur, 0)}{unit.Symbol} / {unit.Text(max, 0)}{unit.Symbol} radius",
+        Message: $"Dragging: {Format.WithUnit(cur, unit, 0)} / {Format.WithUnit(max, unit, 0)} radius",
         Severity: AlarmSeverity.Danger,
         TimeToEventMinutes: 0);
 }

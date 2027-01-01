@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Alarms;
 
@@ -87,7 +88,7 @@ public sealed class ShallowAlarmRule : SingleAlarmRule
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,
-            Message: $"Depth {unit.Text(d)}{unit.Symbol} < {unit.Text(threshold)}{unit.Symbol}",
+            Message: $"Depth {Format.WithUnit(d, unit)} < {Format.WithUnit(threshold, unit)}",
             Severity: AlarmSeverity.Danger,
             TimeToEventMinutes: 0);
     }
