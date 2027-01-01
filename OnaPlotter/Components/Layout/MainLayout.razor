@@ -30,9 +30,9 @@
 
     @if (_navDrawerOpen)
     {
-        <div class="nav-drawer-backdrop" @onclick="CloseNavDrawer">
+        <Backdrop Class="nav-drawer-backdrop" OnTap="CloseNavDrawer">
             <HoldsChart OnHidden="() => _navDrawerOpen = false" />
-        </div>
+        </Backdrop>
     }
 
     <main id="main-content">
@@ -260,8 +260,10 @@
                 @foreach (var t in Toasts.Active)
                 {
                     <div class="toast-item toast-@(t.Level.ToString().ToLowerInvariant())"
+                    @* The empty handler: see Backdrop. *@
                          @key="t.Id"
                          role="status"
+                         onmousedown=""
                          aria-live="@(t.Level == ToastLevel.Error ? "assertive" : "polite")"
                          @onclick="() => Toasts.Dismiss(t.Id)">
                         <span class="toast-message">@t.Message</span>

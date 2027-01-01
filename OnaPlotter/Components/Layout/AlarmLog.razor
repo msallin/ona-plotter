@@ -9,7 +9,7 @@
 
 <HoldsChart />
 @* A tap beside the panel closes it. Seen only on a phone, under the sheet. *@
-<div class="alarm-log-backdrop" @onclick="OnClose"></div>
+<Backdrop Class="alarm-log-backdrop" OnTap="OnClose" />
 <div class="alarm-log-panel"
      role="dialog" aria-modal="true" aria-labelledby="alarm-log-title"
      tabindex="-1"

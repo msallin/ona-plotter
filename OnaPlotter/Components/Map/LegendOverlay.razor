@@ -12,7 +12,7 @@
    vessel, why it's there, when the alarm fires). "Cargo / tanker /
    passenger / tug" instead of "cargo with a solid-dot glyph". *@
 
-<div class="shortcuts-overlay" @onclick="OnDismiss">
+<Backdrop Class="shortcuts-overlay" OnTap="OnDismiss">
     <div class="shortcuts-card legend-card" @onclick:stopPropagation>
         <h5>Map Legend</h5>
         @if (DepthShades.Count > 0)
@@ -216,7 +216,7 @@
             </li>
         </ul>
     </div>
-</div>
+</Backdrop>
 
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;

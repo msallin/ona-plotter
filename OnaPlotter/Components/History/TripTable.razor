@@ -36,7 +36,8 @@
                     int index = i;
                     var s = Segments[i];
                     if (s.IsStationary && !ShowStationary) continue;
-                    <tr class="history-trip-row" @onclick="() => OnOpenDetail.InvokeAsync(index)"
+                    @* The empty handler: see Backdrop. *@
+                    <tr class="history-trip-row" onmousedown="" @onclick="() => OnOpenDetail.InvokeAsync(index)"
                         title="Click for trip detail">
                         <td data-label="From">@s.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)</td>
                         <td data-label="To">@Format.EndTime(s.StartUtc.ToLocalTime(), s.EndUtc.ToLocalTime())</td>

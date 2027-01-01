@@ -33,7 +33,7 @@
 @if (Questions.Pending is { } question)
 {
     <HoldsChart />
-    <div class="confirm-backdrop" @onclick="OnCancel"></div>
+    <Backdrop Class="confirm-backdrop" OnTap="OnCancel" />
     <div class="confirm-dialog"
          @ref="_panelRef"
          role="alertdialog"

@@ -3,7 +3,7 @@
    gl/glKeyboard.js which keys to forward; the arrow-key pan rows are the
    chart engine's. Dismissed by clicking outside or pressing Esc. *@
 
-<div class="shortcuts-overlay" @onclick="OnDismiss">
+<Backdrop Class="shortcuts-overlay" OnTap="OnDismiss">
     <div class="shortcuts-card" @onclick:stopPropagation>
         <h5>Keyboard Shortcuts</h5>
         <div class="shortcuts-grid">
@@ -23,7 +23,7 @@
             Hold the on-screen Danger banner (or hold <kbd>Space</kbd> / <kbd>Enter</kbd> on a focused banner) to dismiss the alarm.
         </div>
     </div>
-</div>
+</Backdrop>
 
 @code {
     [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }

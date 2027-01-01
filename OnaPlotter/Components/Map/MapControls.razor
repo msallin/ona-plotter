@@ -320,7 +320,7 @@
    .map-controls so it isn't clipped by the bar's overflow. *@
 @if (MoreMenuOpen)
 {
-    <div class="menu-backdrop" @onclick="OnToggleMore"></div>
+    <Backdrop Class="menu-backdrop" OnTap="OnToggleMore" />
 }
 
 @code {

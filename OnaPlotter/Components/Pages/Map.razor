@@ -309,7 +309,7 @@
        full-screen backdrop for outside-click dismissal lives here. *@
     @if (fabMenuOpen)
     {
-        <div class="menu-backdrop" @onclick="() => fabMenuOpen = false"></div>
+        <Backdrop Class="menu-backdrop" OnTap="() => fabMenuOpen = false" />
     }
 
     @* === Context Menu (right-click) === *@
@@ -455,7 +455,7 @@
            the panel. The panel sits at z-index:var(--z-controls), backdrop
            one layer under. LayersPanel itself stops click propagation via
            its own stopPropagation, so taps inside keep the panel open. *@
-        <div class="panel-backdrop" @onclick="() => chartPanelOpen = false"></div>
+        <Backdrop Class="panel-backdrop" OnTap="() => chartPanelOpen = false" />
         <LayersPanel AvailableCharts="availableCharts"
                      DepthShades="DepthShades"
                      ChartFilterLimits="BaseFilterLimits"

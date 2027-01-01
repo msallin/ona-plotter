@@ -1,0 +1,13 @@
+@* What lies under a dialog, a menu or a panel and closes it at a tap beside
+   it. The empty handler: WebKit makes mouse events of a tap only for an element
+   that has a handler of its own or takes the focus, and Blazor's handlers are
+   on the document. *@
+
+<div class="@Class" onmousedown="" @onclick="OnTap">@ChildContent</div>
+
+@code {
+    /// <summary>Its place and looks.</summary>
+    [Parameter, EditorRequired] public string Class { get; set; } = "";
+    [Parameter, EditorRequired] public EventCallback OnTap { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}
