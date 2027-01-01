@@ -21,26 +21,13 @@
         break;
     case MarinePoiPopup { Poi: var p }:
         var (title, subtitle) = PopupText.PoiTitle(p);
-        var website = PopupText.PoiWebsite(p.Tags);
-        var osm = PopupText.OsmUrl(p.Id);
         <div class="marine-poi-popup">
             <strong>@title</strong>
             @if (subtitle is not null)
             {
                 <div class="marine-poi-popup-sub">@subtitle</div>
             }
-            @foreach (var (label, value) in PopupText.PoiRows(p.Tags))
-            {
-                <div class="marine-poi-popup-row"><span class="marine-poi-popup-label">@(label):</span> @value</div>
-            }
-            @if (website is not null)
-            {
-                <div class="marine-poi-popup-row"><a href="@website" target="_blank" rel="noopener noreferrer">Website</a></div>
-            }
-            @if (osm is not null)
-            {
-                <div class="marine-poi-popup-row marine-poi-popup-source"><a href="@osm" target="_blank" rel="noopener noreferrer">View on OSM</a></div>
-            }
+            <PoiTagRows Poi="p" />
         </div>
         break;
     case ChartMarkPopup { Marks: var marks }:

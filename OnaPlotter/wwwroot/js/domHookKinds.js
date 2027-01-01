@@ -29,5 +29,6 @@ export const POPUP = Object.freeze({
     region: 'region',
     aton: 'aton',
     marinePoi: 'marine-poi',
+    crowsNest: 'crows-nest',
     chartMark: 'chart-mark',
 });

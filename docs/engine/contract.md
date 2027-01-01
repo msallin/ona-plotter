@@ -1326,6 +1326,7 @@ the same for the data and the link, once per waking.
   in tests), the view, the page's edits, and one `IPopupSource` per layer
   with popups, asked in order (`OwnBoatPopups`, `AisPopups`,
   `WaypointPopups`, `MarkPopups.Atons`, `MarkPopups.MarinePois`,
+  `MarkPopups.CrowsNest`,
   `ChartMarkPopups` (§10.0: one box per place, shown as an AtoN's),
   `NotePopups`, `RegionPopups` §10.8, `RoutePopups` §10.7). A layer with
   popups adds its source to that list; one that opens popups by itself

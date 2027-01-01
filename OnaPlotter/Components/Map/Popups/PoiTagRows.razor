@@ -1,0 +1,19 @@
+@* What OSM tags a marine POI with: the labelled rows, the website when it is
+   http(s) and the OSM page. *@
+
+@foreach (var (label, value) in PopupText.PoiRows(Poi.Tags))
+{
+    <div class="marine-poi-popup-row"><span class="marine-poi-popup-label">@(label):</span> @value</div>
+}
+@if (PopupText.PoiWebsite(Poi.Tags) is { } website)
+{
+    <div class="marine-poi-popup-row"><a href="@website" target="_blank" rel="noopener noreferrer">Website</a></div>
+}
+@if (PopupText.OsmUrl(Poi.Id) is { } osm)
+{
+    <div class="marine-poi-popup-row marine-poi-popup-source"><a href="@osm" target="_blank" rel="noopener noreferrer">View on OSM</a></div>
+}
+
+@code {
+    [Parameter, EditorRequired] public MarinePoiPayload Poi { get; set; } = null!;
+}

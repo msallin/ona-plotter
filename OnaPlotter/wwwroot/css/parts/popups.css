@@ -409,3 +409,17 @@
     font-size: 11px;
     opacity: 0.75;
 }
+
+/* A Crow's Nest point: details of any length, scrolled within the chart. */
+.crows-nest-popup .ona-popup-content {
+    max-height: min(360px, 55cqh);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+}
+.crows-nest-details { min-width: 180px; }
+.crows-nest-section {
+    margin-top: 6px;
+    font-weight: 700;
+}
+.crows-nest-retry { margin-top: 6px; }

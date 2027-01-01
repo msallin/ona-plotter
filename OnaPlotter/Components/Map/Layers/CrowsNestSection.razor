@@ -1,3 +1,4 @@
+@using OnaPlotter.Components.Map.Popups
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Map
 @using OnaPlotter.Services.Pois
@@ -24,9 +25,9 @@
             <div class="chart-section-hint" role="status">@line</div>
         }
 
-        @foreach (var (type, name, description) in Rows)
+        @foreach (var (type, description) in Rows)
         {
-            <LayerToggle @key="type" Name="@name" Description="@description"
+            <LayerToggle @key="type" Name="@CrowsNestText.TypeName(type)" Description="@description"
                          Value="Settings.EnabledCrowsNest.Contains(type)"
                          ValueChanged="on => Settings.SetCrowsNestAsync(type, on)" />
         }
@@ -36,21 +37,21 @@
 @code {
     [Parameter] public CrowsNestStatus Status { get; set; }
 
-    private static readonly (CrowsNestType Type, string Name, string Description)[] Rows =
+    private static readonly (CrowsNestType Type, string Description)[] Rows =
     [
-        (CrowsNestType.Marina, "Marina", ""),
-        (CrowsNestType.BoatRamp, "Boat ramp", ""),
-        (CrowsNestType.Anchorage, "Anchorage", "Anchorages, berths and moorings."),
-        (CrowsNestType.Hazard, "Hazard", "Reported rocks, wrecks and obstructions. Not a replacement for the chart."),
-        (CrowsNestType.Business, "Business", ""),
-        (CrowsNestType.Bridge, "Bridge", ""),
-        (CrowsNestType.Lock, "Lock", ""),
-        (CrowsNestType.Dam, "Dam", ""),
-        (CrowsNestType.Ferry, "Ferry", ""),
-        (CrowsNestType.Inlet, "Inlet", ""),
-        (CrowsNestType.LocalKnowledge, "Local knowledge", ""),
-        (CrowsNestType.Airport, "Airport", ""),
-        (CrowsNestType.Other, "Other", "Types this version of Ona does not know."),
+        (CrowsNestType.Marina, ""),
+        (CrowsNestType.BoatRamp, ""),
+        (CrowsNestType.Anchorage, "Anchorages, berths and moorings."),
+        (CrowsNestType.Hazard, "Reported rocks, wrecks and obstructions. Not a replacement for the chart."),
+        (CrowsNestType.Business, ""),
+        (CrowsNestType.Bridge, ""),
+        (CrowsNestType.Lock, ""),
+        (CrowsNestType.Dam, ""),
+        (CrowsNestType.Ferry, ""),
+        (CrowsNestType.Inlet, ""),
+        (CrowsNestType.LocalKnowledge, ""),
+        (CrowsNestType.Airport, ""),
+        (CrowsNestType.Other, "Types this version of Ona does not know."),
     ];
 
     private bool expanded = false;

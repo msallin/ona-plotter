@@ -94,6 +94,10 @@ public sealed record AtonPopup(AtonPayload Aton) : MapPopup;
 /// <summary>A marine POI's popup: its name, category and OSM tags.</summary>
 public sealed record MarinePoiPopup(MarinePoiPayload Poi) : MapPopup;
 
+/// <summary>A Crow's Nest point's popup; its details are loaded by the
+/// box.</summary>
+public sealed record CrowsNestPopup(CrowsNestMark Mark) : MapPopup;
+
 /// <summary>A mark of an electronic chart as its popup tells it: what the chart
 /// says, in SI units and S-57 codes, null for what it does not say
 /// (<c>ChartMarkText</c> writes it). <paramref name="Symbol"/> is what is drawn;
