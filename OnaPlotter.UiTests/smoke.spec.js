@@ -92,7 +92,7 @@ test('every page shows the boat it is given', async ({ page, pageErrors }) => {
         const { zoom } = await drawnCamera(page);
         await page.locator('[data-ona-map] [data-ona-zoom-in]').click();
         await expect.poll(async () => (await drawnCamera(page)).zoom).toBeGreaterThan(zoom);
-        await page.getByRole('button', { name: 'Table', exact: true }).click();
+        await page.getByText('Table', { exact: true }).click();
         await expect(page.locator('.history-page tbody tr')).toHaveCount(1);
     });
 

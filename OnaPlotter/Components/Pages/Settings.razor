@@ -430,15 +430,8 @@
     <SettingsCard>
         <SettingField Name="Theme">
             <ChildContent>
-                <div class="btn-group w-100" role="group" aria-label="Theme">
-                    @foreach (var (val, label) in new[] { ("system", "Same as device"), ("light", "Light"), ("dark", "Dark"), ("high-contrast", "High contrast") })
-                    {
-                        <input type="radio" class="btn-check" id="@($"theme-{val}")" name="theme"
-                               checked="@(AppSettings.Theme == val)"
-                               @onchange="() => AppSettings.SetThemeAsync(val)" />
-                        <label class="btn btn-outline-secondary btn-sm" for="@($"theme-{val}")">@label</label>
-                    }
-                </div>
+                <SegmentedControl Label="Theme" TValue="string" Name="theme" Class="w-100" Options="s_themes"
+                                  Value="AppSettings.Theme" ValueChanged="AppSettings.SetThemeAsync" />
             </ChildContent>
         </SettingField>
     </SettingsCard>
@@ -528,17 +521,8 @@
     <SettingsCard>
         <SettingField Name="Sailing Mode">
             <ChildContent>
-                <div class="btn-group w-100" role="group" aria-label="Sailing mode">
-                    @foreach (var (val, label, tip) in SailingModes)
-                    {
-                        <input type="radio" class="btn-check" name="sailing-mode"
-                               id="@($"mode-{val}")" autocomplete="off"
-                               checked="@(AppSettings.SailingMode == val)"
-                               @onchange="() => AppSettings.SetSailingModeAsync(val)" />
-                        <label class="btn btn-outline-secondary btn-sm" for="@($"mode-{val}")"
-                               title="@tip">@label</label>
-                    }
-                </div>
+                <SegmentedControl Label="Sailing mode" TValue="string" Name="sailing-mode" Class="w-100" Options="s_sailingModes"
+                                  Value="AppSettings.SailingMode" ValueChanged="AppSettings.SetSailingModeAsync" />
             </ChildContent>
             <Hint>
                 Race adds the race timer and, with a polar loaded, target speed and best wind angle.
@@ -549,21 +533,8 @@
     <SettingsCard>
         <SettingField Name="Own vessel type">
             <ChildContent>
-                <div class="btn-group w-100" role="group" aria-label="Own vessel type">
-                    <input type="radio" class="btn-check" name="own-vessel-type"
-                           id="vessel-power" autocomplete="off"
-                           checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Power)"
-                           @onchange="@(() => AppSettings.SetOwnVesselTypeAsync(Colregs.VesselType.Power))" />
-                    <label class="btn btn-outline-secondary btn-sm" for="vessel-power"
-                           title="Power-driven vessel under way">Power</label>
-
-                    <input type="radio" class="btn-check" name="own-vessel-type"
-                           id="vessel-sail" autocomplete="off"
-                           checked="@(AppSettings.OwnVesselType == Colregs.VesselType.Sail)"
-                           @onchange="@(() => AppSettings.SetOwnVesselTypeAsync(Colregs.VesselType.Sail))" />
-                    <label class="btn btn-outline-secondary btn-sm" for="vessel-sail"
-                           title="Sailing vessel under way">Sail</label>
-                </div>
+                <SegmentedControl Label="Own vessel type" TValue="Colregs.VesselType" Name="own-vessel-type" Class="w-100" Options="s_vesselTypes"
+                                  Value="AppSettings.OwnVesselType" ValueChanged="AppSettings.SetOwnVesselTypeAsync" />
             </ChildContent>
             <Hint>
                 Used to work out who gives way. Set Power when motoring, even with sails up.
@@ -686,16 +657,8 @@
     <SettingsCard>
         <SettingField Name="Heading source">
             <ChildContent>
-                <div class="btn-group w-100" role="group" aria-label="Heading reference">
-                    <input type="radio" class="btn-check" id="hdg-true" name="hdg-ref"
-                           checked="@(!AppSettings.PreferMagneticHeading)"
-                           @onchange="() => AppSettings.SetPreferMagneticHeadingAsync(false)" />
-                    <label class="btn btn-outline-secondary btn-sm" for="hdg-true">True</label>
-                    <input type="radio" class="btn-check" id="hdg-mag" name="hdg-ref"
-                           checked="@AppSettings.PreferMagneticHeading"
-                           @onchange="() => AppSettings.SetPreferMagneticHeadingAsync(true)" />
-                    <label class="btn btn-outline-secondary btn-sm" for="hdg-mag">Magnetic</label>
-                </div>
+                <SegmentedControl Label="Heading reference" TValue="bool" Name="hdg-ref" Class="w-100" Options="s_headingReferences"
+                                  Value="AppSettings.PreferMagneticHeading" ValueChanged="AppSettings.SetPreferMagneticHeadingAsync" />
             </ChildContent>
             <Hint>
                 If one is missing, the other is used.
@@ -1063,10 +1026,30 @@
         : AppSettings.SetAlarmRulesDisabledAsync(
             [.. AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds)], disabled: true);
 
-    private static readonly (string val, string label, string tip)[] SailingModes =
+    private static readonly Segment<string>[] s_themes =
     [
-        ("cruise", "Cruise", "The standard chart and HUD."),
-        ("race",   "Race",   "Adds the race timer and, with a polar loaded, target speed and best wind angle."),
+        new("system", "theme-system", "Same as device"),
+        new("light", "theme-light", "Light"),
+        new("dark", "theme-dark", "Dark"),
+        new("high-contrast", "theme-high-contrast", "High contrast"),
+    ];
+
+    private static readonly Segment<string>[] s_sailingModes =
+    [
+        new("cruise", "mode-cruise", "Cruise", "The standard chart and HUD."),
+        new("race", "mode-race", "Race", "Adds the race timer and, with a polar loaded, target speed and best wind angle."),
+    ];
+
+    private static readonly Segment<Colregs.VesselType>[] s_vesselTypes =
+    [
+        new(Colregs.VesselType.Power, "vessel-power", "Power", "Power-driven vessel under way"),
+        new(Colregs.VesselType.Sail, "vessel-sail", "Sail", "Sailing vessel under way"),
+    ];
+
+    private static readonly Segment<bool>[] s_headingReferences =
+    [
+        new(false, "hdg-true", "True"),
+        new(true, "hdg-mag", "Magnetic"),
     ];
 
     // Through NightToggle: a deliberate switch holds against "Night Mode at

@@ -208,6 +208,8 @@
     --field-border: #6b7588;
     --field-radius: 6px;
     --field-min-h:  31px;
+    /* The text of a segmented control's chosen segment. */
+    --segment-on-ink: var(--btn-active-ink);
 }
 
 /* Light theme, for direct sun and polarised sunglasses: opaque panels, muted
@@ -753,6 +755,8 @@
     --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
     --anchor-edit-border:     rgba(255, 154, 107, 0.45);
     --field-border:         #a05050;
+    /* The active button's ink is too dim to tell the chosen segment by. */
+    --segment-on-ink:       var(--sk-text);
     /* The browser's own parts of a control: a date picker, a spinner, an
        unchecked box. */
     color-scheme:           dark;

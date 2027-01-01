@@ -39,16 +39,8 @@
                         <option value="@option.Minutes" selected="@(option == _window)">@option.DropdownLabel</option>
                     }
                 </select>
-                <div class="btn-group btn-group-sm" role="group" aria-label="Wind reference">
-                    <button type="button"
-                            class="btn @(_reference == WindReference.Apparent ? "btn-primary" : "btn-outline-secondary")"
-                            @onclick="() => SetReferenceAsync(WindReference.Apparent)"
-                            title="Show apparent wind (AWA + AWS) - sail-trim reading">Apparent</button>
-                    <button type="button"
-                            class="btn @(_reference == WindReference.True ? "btn-primary" : "btn-outline-secondary")"
-                            @onclick="() => SetReferenceAsync(WindReference.True)"
-                            title="Show true wind (TWD + TWS) - tactical / anchoring reading">True</button>
-                </div>
+                <SegmentedControl Label="Wind reference" TValue="WindReference" Name="wind-reference" Options="s_references"
+                                  Value="_reference" ValueChanged="SetReferenceAsync" />
                 <button type="button"
                         class="btn btn-sm @(helpMode ? "btn-primary" : "btn-outline-secondary") wind-help-btn ms-auto"
                         aria-pressed="@(helpMode ? "true" : "false")"
@@ -331,6 +323,12 @@
     private WindReference _reference;
     private WindSource _apparent = null!, _true = null!;
     private WindSource Source => _reference == WindReference.True ? _true : _apparent;
+
+    private static readonly Segment<WindReference>[] s_references =
+    [
+        new(WindReference.Apparent, "wind-reference-apparent", "Apparent", "Show apparent wind (AWA + AWS) - sail-trim reading"),
+        new(WindReference.True, "wind-reference-true", "True", "Show true wind (TWD + TWS) - tactical / anchoring reading"),
+    ];
 
     private async Task SetReferenceAsync(WindReference reference)
     {

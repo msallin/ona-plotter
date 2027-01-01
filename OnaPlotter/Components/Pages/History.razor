@@ -29,15 +29,9 @@
     @* On top, as the window and the resolution are those of both views. *@
     <div class="history-top-bar">
         <div class="d-flex align-items-center gap-2 flex-wrap history-filters">
-            <div class="btn-group btn-group-sm" role="group" aria-label="View mode">
-                <button class="btn @(State.View == HistoryView.Map ? "btn-primary" : "btn-outline-secondary")"
-                        @onclick="() => State.View = HistoryView.Map"
-                        title="Map view (playback)">Map</button>
-                <button class="btn @(State.View == HistoryView.Table ? "btn-primary" : "btn-outline-secondary")"
-                        @onclick="() => State.View = HistoryView.Table"
-                        disabled="@(segments.Length == 0)"
-                        title="Table view (list of trips)">Table</button>
-            </div>
+            <SegmentedControl Label="View mode" TValue="HistoryView" Name="history-view"
+                              Options="@(segments.Length == 0 ? s_viewsWithoutTrips : s_views)"
+                              Value="State.View" ValueChanged="view => State.View = view" />
             <HistoryWindowPicker @bind-Window="State.Window" />
             <select class="form-select form-select-sm" aria-label="Sampling resolution" @bind="State.Resolution">
                 @foreach (var (value, label) in TrackChoices.Resolutions)
@@ -148,6 +142,15 @@
 </div>
 
 @code {
+    private static readonly Segment<HistoryView>[] s_views =
+    [
+        new(HistoryView.Map, "history-view-map", "Map", "Map view (playback)"),
+        new(HistoryView.Table, "history-view-table", "Table", "Table view (list of trips)"),
+    ];
+
+    // The table lists the trips of a loaded track: without one there is none.
+    private static readonly Segment<HistoryView>[] s_viewsWithoutTrips = [s_views[0], s_views[1] with { Disabled = true }];
+
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
     // The units the map's tooltips are written in.

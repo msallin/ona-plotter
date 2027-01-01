@@ -191,7 +191,7 @@ async function startEdit(page, kind = 'Route') {
         await page.locator('.ctrl-more-item', { hasText: `Add ${kind}` }).click();
     }
     if (kind === 'Region') {
-        await page.getByRole('tab', { name: 'Polygon' }).click();
+        await page.locator('.region-mode-toggle').getByText('Polygon').click();
         await page.locator('.map-btn', { hasText: 'Start drawing' }).click();
     }
     await expect(page.locator('.route-edit-bar')).toBeVisible();

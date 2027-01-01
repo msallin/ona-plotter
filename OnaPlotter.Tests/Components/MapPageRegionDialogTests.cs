@@ -55,7 +55,7 @@ public class MapPageRegionDialogTests
         var (page, _) = await OpenAsync("Rock");
         await using var _1 = page;
 
-        await page.ClickAsync(shape, Dialog);
+        await page.Cut.ChooseAsync(shape, Dialog);
 
         await Assert.That(await page.Cut.InvokeAsync(() => string.Join("|",
             page.Cut.FindAll(".dialog-actions button").Select(b => b.TextContent.Trim())))).IsEqualTo(buttons);
@@ -67,11 +67,10 @@ public class MapPageRegionDialogTests
         var (page, _) = await OpenAsync("Rock");
         await using var _1 = page;
 
-        await page.ClickAsync("Polygon", Dialog);
+        await page.Cut.ChooseAsync("Polygon", Dialog);
 
-        await Assert.That(await page.Cut.InvokeAsync(() => page.Cut.FindAll($"{Dialog} [role=tab]")
-            .Select(t => (t.TextContent, t.GetAttribute("aria-selected")!)).ToArray()))
-            .IsEquivalentTo([("Circle", "false"), ("Polygon", "true")]);
+        await Assert.That(await page.Cut.InvokeAsync(() => page.Cut.Segments(Dialog)))
+            .IsEquivalentTo([("Circle", false), ("Polygon", true)]);
     }
 
     [Test]

@@ -157,7 +157,7 @@ public class MapPagePinDialogTests
         await page.ClickAsync("500 m", Dialog);
         await page.Cut.InvokeAsync(() => page.Cut.Find($"{Dialog} input[type=checkbox]").ChangeAsync(new() { Value = true }));
 
-        await page.ClickAsync("Polygon", Dialog);
+        await page.Cut.ChooseAsync("Polygon", Dialog);
 
         await Assert.That(Entered(page, "Region title")).IsEqualTo("Rock");
         await Assert.That(page.Cut.Find($"{Dialog} input[type=checkbox]").HasAttribute("checked")).IsTrue();
@@ -166,8 +166,8 @@ public class MapPagePinDialogTests
         await page.OpenContextMenuAsync();
         await page.ClickAsync("Add Region");
 
-        await Assert.That(page.Cut.Find($"{Dialog} [role=tab].active").TextContent).IsEqualTo("Polygon");
-        await page.ClickAsync("Circle", Dialog);
+        await Assert.That(page.Cut.Segments(Dialog).Single(s => s.Chosen).Label).IsEqualTo("Polygon");
+        await page.Cut.ChooseAsync("Circle", Dialog);
         await Assert.That((Entered(page, "Region title"), Entered(page, "Region description"))).IsEqualTo(("", ""));
         await Assert.That(page.Cut.Find($"{Dialog} input[type=checkbox]").HasAttribute("checked")).IsFalse();
         await Assert.That(page.Cut.FindAll($"{Dialog} .region-radius-chips button").Select(b => b.TextContent))
@@ -399,7 +399,7 @@ public class MapPagePinDialogTests
         await using var _ = page;
         string stored = server.Server["w1"]!["feature"]!["geometry"]!.ToJsonString();
 
-        foreach (string format in new[] { "DMS", "DD", "DDM" }) await page.ClickAsync(format, Dialog);
+        foreach (string format in new[] { "DMS", "DD", "DDM" }) await page.Cut.ChooseAsync(format, Dialog);
         await EnterAsync(page, "Waypoint name", "Pier");
         await page.ClickAsync("Save", Dialog);
 
@@ -1137,7 +1137,7 @@ public class MapPagePinDialogTests
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
         await page.ClickAsync("Add Region");
-        await page.ClickAsync("Polygon", Dialog);
+        await page.Cut.ChooseAsync("Polygon", Dialog);
         await AddAsync(page, "Route");
         await page.TapChartAsync(200, 200);
         page.Confirmations.AutoConfirm = false;

@@ -188,13 +188,13 @@ test.describe('Waypoints, notes and circles', () => {
 
         test('the fields are large enough that iOS does not zoom, and hold a whole position', async ({ page }) => {
             const dialog = await createWaypoint(page);
-            await dialog.getByRole('button', { name: 'DMS' }).click();
+            await dialog.getByText('DMS', { exact: true }).click();
             await dialog.getByLabel('Longitude').fill('179 59 59.9 W');
             await dialog.getByLabel('Longitude').blur();
             for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 667, height: 375 }]) {
                 await page.setViewportSize(viewport);
                 await expect(save(dialog)).toBeInViewport({ ratio: 1 });
-                for (const field of await dialog.locator('input, textarea').all()) {
+                for (const field of await dialog.locator('input[type="text"], textarea').all()) {
                     expect(await field.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
                     expect(await field.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
                 }

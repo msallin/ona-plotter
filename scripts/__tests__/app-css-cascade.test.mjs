@@ -64,7 +64,6 @@ const ALLOWED_PAIRS = new Map([
 const COMPONENT_RULES = new Map([
     ['.history-trip-detail-header .map-btn', 'the one-glyph close button'],
     ['.anchor-edit-chips > .map-btn', 'a chip row that must fit its panel; the 44 px height stays'],
-    ['.region-mode-toggle .map-btn', 'two halves of one toggle; the 44 px height stays'],
     ['.note-popup-actions .map-btn', 'the popup\'s buttons share one row and may shrink'],
     ['.resource-actions .btn', 'wider than a thumb needs, so that Delete stays clear of its neighbour'],
     ['.polar-plot svg', 'a drawing, not an icon'],
@@ -206,9 +205,9 @@ test('allow: a component rule beats a generic override, not one for the componen
     const css = `
 @media (pointer: coarse) {
     .map-btn { padding: 10px; }
-    .region-mode-toggle .map-btn { padding: 12px; }
+    .note-popup-actions .map-btn { padding: 12px; }
 }
-.region-mode-toggle .map-btn { padding: 6px; }`;
+.note-popup-actions .map-btn { padding: 6px; }`;
     assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.override.value), ['12px']);
 });
 

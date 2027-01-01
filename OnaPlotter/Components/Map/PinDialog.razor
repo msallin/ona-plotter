@@ -18,14 +18,8 @@
     {
         <div class="position-entry" role="group" aria-label="Position">
             <div class="position-entry-tools">
-                <div class="position-format" role="group" aria-label="Position format">
-                    @foreach (var format in CoordinateFormats.All)
-                    {
-                        <button type="button" class="position-format-option @(entry.Format == format ? "active" : "")"
-                                aria-pressed="@(entry.Format == format ? "true" : "false")"
-                                @onclick="() => entry.SetFormat(format)">@format.Label()</button>
-                    }
-                </div>
+                <SegmentedControl Label="Position format" TValue="CoordinateFormat" Name="pin-format" Options="s_formats"
+                                  Value="entry.Format" ValueChanged="entry.SetFormat" />
                 @if (_canPaste)
                 {
                     <button type="button" class="map-btn position-paste" title="Paste a position or a shared waypoint"
@@ -75,6 +69,8 @@
 </div>
 
 @code {
+    private static readonly Segment<CoordinateFormat>[] s_formats =
+        [.. CoordinateFormats.All.Select(f => new Segment<CoordinateFormat>(f, $"pin-format-{f}", f.Label()))];
     private static readonly CoordinateAxis[] s_axes = [CoordinateAxis.Latitude, CoordinateAxis.Longitude];
 
     private static readonly IReadOnlyDictionary<string, object> s_fieldAttributes = new Dictionary<string, object>

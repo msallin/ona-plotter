@@ -17,17 +17,8 @@
     </Head>
     <ChildContent>
         <AlarmReadinessNote Rule="AlarmRuleId.Cpa" />
-        <div class="btn-group w-100" role="group" aria-label="Sailing area">
-            @foreach (var (area, label) in Areas)
-            {
-                <input type="radio" class="btn-check" name="cpa-area" autocomplete="off"
-                       id="@($"cpa-area-{area.ToString().ToLowerInvariant()}")"
-                       checked="@(AppSettings.CpaSailingArea == area)"
-                       @onchange="() => AppSettings.SetCpaSailingAreaAsync(area)" />
-                <label class="btn btn-outline-secondary btn-sm"
-                       for="@($"cpa-area-{area.ToString().ToLowerInvariant()}")">@label</label>
-            }
-        </div>
+        <SegmentedControl Label="Sailing area" TValue="CpaSailingArea" Name="cpa-area" Class="w-100" Options="Areas"
+                          Value="AppSettings.CpaSailingArea" ValueChanged="AppSettings.SetCpaSailingAreaAsync" />
 
         @if (AppSettings.CpaSailingArea == CpaSailingArea.Custom)
         {
@@ -101,12 +92,12 @@
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
-    private static readonly (CpaSailingArea Area, string Label)[] Areas =
+    private static readonly Segment<CpaSailingArea>[] Areas =
     [
-        (CpaSailingArea.Harbour, "In harbour"),
-        (CpaSailingArea.Coastal, "Along the coast"),
-        (CpaSailingArea.Offshore, "Offshore"),
-        (CpaSailingArea.Custom, "Custom"),
+        new(CpaSailingArea.Harbour, "cpa-area-harbour", "In harbour"),
+        new(CpaSailingArea.Coastal, "cpa-area-coastal", "Along the coast"),
+        new(CpaSailingArea.Offshore, "cpa-area-offshore", "Offshore"),
+        new(CpaSailingArea.Custom, "cpa-area-custom", "Custom"),
     ];
 
     /// <summary>"15 m" / "50 m" / "100 m": the chosen set's passing

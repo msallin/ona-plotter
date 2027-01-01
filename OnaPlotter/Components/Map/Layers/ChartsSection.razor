@@ -35,18 +35,8 @@
     </label>
     <div class="chart-theme-group" @onclick:stopPropagation>
         <span class="chart-filter-title">Chart theme</span>
-        <div class="chart-theme-chips" role="radiogroup" aria-label="Chart theme">
-            @* Native radios: the arrow keys choose among them, and the
-               chart's keyboard shortcuts leave an input its keys. *@
-            @foreach (var (choice, label) in Themes)
-            {
-                <input @key='("input", choice)' type="radio" class="btn-check" name="chart-theme"
-                       id="chart-theme-@choice" checked="@(Theme == choice)"
-                       @onchange="() => OnTheme.InvokeAsync(choice)" />
-                <label @key="choice" class="map-btn @(Theme == choice ? "active" : "")"
-                       for="chart-theme-@choice">@label</label>
-            }
-        </div>
+        <SegmentedControl Label="Chart theme" TValue="ChartThemeChoice" Name="chart-theme" Class="chart-theme-choice w-100" Options="Themes"
+                          Value="Theme" ValueChanged="OnTheme" />
         <div class="chart-section-hint">
             For the built-in map and S-57 charts, and the symbols over every chart. Charts
             made of images keep their own colours.
@@ -281,12 +271,12 @@
     /// <summary>Night mode, which goes before the choice.</summary>
     [Parameter] public bool NightMode { get; set; }
 
-    private static readonly (ChartThemeChoice Choice, string Label)[] Themes =
+    private static readonly Segment<ChartThemeChoice>[] Themes =
     [
-        (ChartThemeChoice.SameAsApp, "Same as app"),
-        (ChartThemeChoice.Dark, "Dark"),
-        (ChartThemeChoice.Light, "Light"),
-        (ChartThemeChoice.HighContrast, "High contrast"),
+        new(ChartThemeChoice.SameAsApp, "chart-theme-SameAsApp", "Same as app"),
+        new(ChartThemeChoice.Dark, "chart-theme-Dark", "Dark"),
+        new(ChartThemeChoice.Light, "chart-theme-Light", "Light"),
+        new(ChartThemeChoice.HighContrast, "chart-theme-HighContrast", "High contrast"),
     ];
 
     // Collapsed by default - the Layers panel opens compact, the user

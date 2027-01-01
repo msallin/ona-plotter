@@ -247,7 +247,7 @@ jobs:
             charts anchor notes-regions
             history night-overlays forecast-overlays units limit-fields
             indexed-triangles vector-base vector-names s57-charts chart-theme weather
-            hud-layout layout-matrix mouse-touchscreen long-press hung-tiles
+            hud-layout layout-matrix page-targets mouse-touchscreen long-press hung-tiles
           LIVE: >-
             ais aton context-loss radar radar-resume live-server
             isolation fuzz
