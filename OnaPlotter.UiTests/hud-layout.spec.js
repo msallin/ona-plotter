@@ -846,12 +846,12 @@ const BANNER_VIEWPORTS = EDIT_VIEWPORTS.map(vp => ({
  */
 async function expectTappable(locator, what) {
     await expect(locator, `${what} visible`).toBeVisible();
-    const hit = await locator.evaluate(el => {
+    // An alarm that has just come up or moved takes no taps for a moment.
+    await expect.poll(() => locator.evaluate(el => {
         const r = el.getBoundingClientRect();
         const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
         return el.contains(at) ? 'self' : `${at?.tagName}.${at?.className}`;
-    });
-    expect(hit, `element at the centre of ${what}`).toBe('self');
+    }), { message: `element at the centre of ${what}` }).toBe('self');
     await locator.click({ trial: true, timeout: 2000 });
 }
 

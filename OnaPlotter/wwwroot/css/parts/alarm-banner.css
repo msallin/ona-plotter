@@ -47,6 +47,24 @@
     pointer-events: none;
     animation: cue-blink 2.5s steps(1, end) infinite;
 }
+/* Lies over a banner that has just come up and takes the taps: the helm aimed at
+   what was there before, not at Mute or Dismiss. */
+.alarm-banner::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    visibility: hidden;      /* without the animation, every tap counts */
+    animation: alarm-settle 0.5s;
+}
+/* The same by other names: a banner that moves one place up or down gets another, so
+   it starts anew. */
+.alarm-banner:first-child::before { animation-name: alarm-settle-top; }
+.alarm-banner:nth-child(even)::before { animation-name: alarm-settle-even; }
+@keyframes alarm-settle { from, to { visibility: visible; } }
+@keyframes alarm-settle-top { from, to { visibility: visible; } }
+@keyframes alarm-settle-even { from, to { visibility: visible; } }
+
 /* Compact: in the thumb zone above the control bar, the top alarm only. A phone
    never shows just the blinking icon for a danger alarm: a guest wouldn't know it. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
