@@ -427,7 +427,7 @@ public sealed class DashboardTests
         });
 
         await Assert.That(Card(page, "Home leg", "DTG")).IsEqualTo("DTG 2.00nm");
-        await Assert.That(Card(page, "Home leg", "BRG")).IsEqualTo("BRG 90°T");
+        await Assert.That(Card(page, "Home leg", "BRG")).IsEqualTo("BRG 090°T");
         foreach (var missing in new[] { "VMG", "XTE", "TTG", "ETA" })
             await Assert.That(Has(page, "Home leg", missing)).IsFalse();
 

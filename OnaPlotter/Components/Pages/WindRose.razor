@@ -247,7 +247,7 @@
 
                 @if (hasDirHistory)
                 {
-                    <WindHistoryChart Series="visibleDir" View="WindChartView.Direction" SpeedUnit="Units.Speed" />
+                    <WindHistoryChart Series="visibleDir" View="WindChartView.Direction" IsCompass="Source.IsCompass" SpeedUnit="Units.Speed" />
                 }
                 else
                 {
@@ -266,7 +266,7 @@
 
                 @if (hasSpdHistory)
                 {
-                    <WindHistoryChart Series="visibleSpd" View="WindChartView.Speed" SpeedUnit="Units.Speed" />
+                    <WindHistoryChart Series="visibleSpd" View="WindChartView.Speed" IsCompass="Source.IsCompass" SpeedUnit="Units.Speed" />
                 }
                 else
                 {
@@ -324,7 +324,8 @@
         string Title, string SpeedLabel, string DirectionLabel,
         RollingScalarSeries Speeds, RollingDirectionSeries Angles,
         InstrumentChannel SpeedChannel, InstrumentChannel DirectionChannel,
-        Func<NavigationData, double?> Speed, Func<NavigationData, double?> Angle, Func<double, string> AngleText);
+        Func<NavigationData, double?> Speed, Func<NavigationData, double?> Angle, Func<double, string> AngleText,
+        bool IsCompass);
 
     // The rose stays on the apparent wind whatever is chosen here.
     private WindReference _reference;
@@ -443,10 +444,10 @@
     {
         _apparent = new WindSource("Apparent wind", "AWS", "AWA", Avg.Aws, Avg.Awa,
             InstrumentChannel.WindSpeedApparent, InstrumentChannel.WindAngleApparent,
-            d => d.WindSpeedApparent, d => d.WindAngleApparent, rad => Format.Degrees(rad) + "°");
+            d => d.WindSpeedApparent, d => d.WindAngleApparent, rad => Format.Degrees(rad) + "°", IsCompass: false);
         _true = new WindSource("True wind", "TWS", "TWD", Avg.Tws, Avg.Twd,
             InstrumentChannel.WindSpeedTrue, InstrumentChannel.WindDirectionTrue,
-            d => d.WindSpeedTrue, d => d.WindDirectionTrue, rad => Directions.Text(Directions.AsTrue(rad)));
+            d => d.WindSpeedTrue, d => d.WindDirectionTrue, rad => Directions.Text(Directions.AsTrue(rad)), IsCompass: true);
 
         // All that Dispose takes back is set up before the first await.
         _handleDataThrottle = new RenderThrottle(HandleDataThrottle, HandleSignalkData, Time, Logger);

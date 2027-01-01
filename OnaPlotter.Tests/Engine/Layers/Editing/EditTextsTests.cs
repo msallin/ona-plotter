@@ -22,8 +22,8 @@ public class EditTextsTests
     }
 
     [Test]
-    [Arguments(500.0, 90.0, 1500.0, "90°T / 0.27 nm / 500 m\ntotal 0.81 nm / 1500 m")]
-    [Arguments(500.0, 90.0, double.NaN, "90°T / 0.27 nm / 500 m\ntotal --")]
+    [Arguments(500.0, 90.0, 1500.0, "090°T / 0.27 nm / 500 m\ntotal 0.81 nm / 1500 m")]
+    [Arguments(500.0, 90.0, double.NaN, "090°T / 0.27 nm / 500 m\ntotal --")]
     [Arguments(double.NaN, double.NaN, double.NaN, "--° / -- nm / -- m\ntotal --")]
     public async Task A_Ruler_Leg_Has_Dashes_For_What_Is_Not_Known(double meters, double bearing, double total, string text) =>
         await Assert.That(EditTexts.Leg(ShownLeg.Of(new MeasureLeg(meters, bearing, total), new ShownReference(NorthReference.True, 0), UnitSystem.NauticalMetric)))
@@ -37,7 +37,7 @@ public class EditTextsTests
         await Assert.That(EditTexts.Distance(ShownDistance.Of(16093.44, units))).IsEqualTo("10.00 mi");
         var leg = new MeasureLeg(500, 90, double.NaN);
         await Assert.That(EditTexts.Leg(ShownLeg.Of(leg, new ShownReference(NorthReference.True, 0), units)))
-            .IsEqualTo("90°T / 0.31 mi / 1640 ft\ntotal --");
+            .IsEqualTo("090°T / 0.31 mi / 1640 ft\ntotal --");
         var unknown = new MeasureLeg(double.NaN, double.NaN, double.NaN);
         await Assert.That(EditTexts.Leg(ShownLeg.Of(unknown, new ShownReference(NorthReference.True, 0), units)))
             .IsEqualTo("--° / -- mi / -- ft\ntotal --");

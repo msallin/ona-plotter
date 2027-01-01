@@ -802,7 +802,7 @@ public class AisLayerControllerTests
         await Assert.That(v.ColregsGiveWay).IsTrue()
             .Because("head-on: both vessels give way");
         await Assert.That(v.Range).IsEqualTo(new Figure(0.3, Unit.NauticalMiles, 2));
-        await Assert.That(v.BearingText).IsEqualTo("0°T");
+        await Assert.That(v.BearingText).IsEqualTo("000°T");
         await Assert.That(v.Sog).IsEqualTo(new Figure(9.7, Unit.Knots, 1));
         await Assert.That(v.CogText).IsEqualTo("180°T");
     }

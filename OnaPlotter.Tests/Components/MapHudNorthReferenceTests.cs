@@ -57,7 +57,7 @@ public class MapHudNorthReferenceTests
         var cut = Render(ctx, data);
 
         var value = cut.Find(".hud-stack-br .hud-value");
-        await Assert.That(value.TextContent.Trim()).IsEqualTo("45°T");
+        await Assert.That(value.TextContent.Trim()).IsEqualTo("045°T");
         await Assert.That(value.QuerySelector(".hud-unit")!.TextContent).IsEqualTo("T");
     }
 
@@ -70,7 +70,7 @@ public class MapHudNorthReferenceTests
         var cut = Render(ctx, data, cogSource: "magneticSmoothed");
 
         var cog = cut.FindAll(".hud-stack-tl .hud-value")[1];
-        await Assert.That(cog.TextContent.Trim()).IsEqualTo("95°T");
+        await Assert.That(cog.TextContent.Trim()).IsEqualTo("095°T");
         await Assert.That(cog.GetAttribute("title")).IsEqualTo("Live COG (true)");
     }
 
@@ -84,7 +84,7 @@ public class MapHudNorthReferenceTests
         var cut = Render(ctx, data, cogSource: "magneticRealtime");
 
         var cog = cut.FindAll(".hud-stack-tl .hud-value")[1];
-        await Assert.That(cog.TextContent.Trim()).IsEqualTo("85°M");
+        await Assert.That(cog.TextContent.Trim()).IsEqualTo("085°M");
         await Assert.That(cog.GetAttribute("title")).IsEqualTo("Live COG (magnetic)");
     }
 

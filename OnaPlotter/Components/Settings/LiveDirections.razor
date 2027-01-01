@@ -48,5 +48,5 @@
     }
 
     private static string Text(double? radians) =>
-        radians is null ? "-" : $"{Format.Degrees(radians)}\u00B0";
+        $"{Format.Bearing(radians)}\u00B0";
 }

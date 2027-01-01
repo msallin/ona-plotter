@@ -9,23 +9,29 @@
     [Parameter, EditorRequired] public required ChartSeries Series { get; set; }
     [Parameter, EditorRequired] public WindChartView View { get; set; }
 
+    /// <summary>A direction series of compass bearings (TWD), not of angles off
+    /// the bow (AWA): its ticks have three digits.</summary>
+    [Parameter, EditorRequired] public bool IsCompass { get; set; }
+
     /// <summary>What the values of a speed series are in.</summary>
     [Parameter, EditorRequired] public required Unit SpeedUnit { get; set; }
 
     private MarkupString _svg;
     private ChartSeries? _drawnSeries;
     private WindChartView _drawnView;
+    private bool _drawnCompass;
     private Unit? _drawnUnit;
     private bool _changed;
 
     protected override void OnParametersSet()
     {
-        _changed = !ReferenceEquals(Series, _drawnSeries) || View != _drawnView || SpeedUnit != _drawnUnit;
+        _changed = !ReferenceEquals(Series, _drawnSeries) || View != _drawnView || IsCompass != _drawnCompass || SpeedUnit != _drawnUnit;
         if (!_changed) return;
         _drawnSeries = Series;
         _drawnView = View;
+        _drawnCompass = IsCompass;
         _drawnUnit = SpeedUnit;
-        _svg = BuildHistoryChartSvg(Series, View, SpeedUnit);
+        _svg = BuildHistoryChartSvg(Series, View, IsCompass, SpeedUnit);
     }
 
     protected override bool ShouldRender() => _changed;
@@ -64,7 +70,7 @@
     /// </list>
     /// The series is in the view's display unit (speed or deg) already.
     /// </summary>
-    private static MarkupString BuildHistoryChartSvg(ChartSeries series, WindChartView view, Unit speedUnit)
+    private static MarkupString BuildHistoryChartSvg(ChartSeries series, WindChartView view, bool isCompass, Unit speedUnit)
     {
         var (yMin, yMax) = ChartAxis.For(series.Min, series.Max, view);
         DateTime oldest = series.Vertices[0].Time;
@@ -75,7 +81,7 @@
         var sb = new System.Text.StringBuilder(8192);
         sb.Append("<svg class=\"wind-history-svg\" viewBox=\"0 0 ").Append(Width)
           .Append(' ').Append(Height).Append("\">");
-        AppendGrid(sb, yMin, yMax, view, speedUnit);
+        AppendGrid(sb, yMin, yMax, view, isCompass, speedUnit);
         AppendMean(sb, PlotY(series.Mean, yMin, yMax));
         AppendSeries(sb, series.Vertices, yMin, yMax, timeSpanSecs, view);
         AppendTimeAxis(sb, timeSpanSecs);
@@ -88,7 +94,7 @@
     private static string Coord(double value) => value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The grid lines, their values and the unit above them.</summary>
-    private static void AppendGrid(System.Text.StringBuilder sb, double yMin, double yMax, WindChartView view, Unit speedUnit)
+    private static void AppendGrid(System.Text.StringBuilder sb, double yMin, double yMax, WindChartView view, bool isCompass, Unit speedUnit)
     {
         var ci = System.Globalization.CultureInfo.InvariantCulture;
         bool isSpeed = view == WindChartView.Speed;
@@ -100,8 +106,10 @@
               .Append("\" x2=\"").Append(Width - 10).Append("\" y2=\"").Append(Coord(y))
               .Append("\" style=\"stroke: var(--sk-border);\" stroke-width=\"0.5\" />");
             // A direction axis runs on past north in either direction; its
-            // ticks are whole degrees and read as compass values.
-            string tick = isSpeed ? yVal.ToString("F1", ci) : ((int)Math.Round(Angle.Wrap360(yVal))).ToString(ci);
+            // ticks are whole degrees and read as values from 0 to 359.
+            string tick = isSpeed ? yVal.ToString("F1", ci)
+                : isCompass ? Format.Bearing(yVal * GeoMath.DegToRad)
+                : ((int)Math.Round(Angle.Wrap360(yVal))).ToString(ci);
             AppendSvgText(sb, Pad - 4, y, tick, "var(--sk-text-muted)", AxisFontSize, anchor: "end");
         }
         AppendSvgText(sb, Pad - 4, Pad - 14, isSpeed ? speedUnit.Symbol : "°", "var(--sk-text-muted)",

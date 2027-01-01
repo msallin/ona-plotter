@@ -1,4 +1,4 @@
-@* A direction as the helm reads it: whole degrees, the degree sign and
+@* A direction as the helm reads it: three digits of degrees, the degree sign and
    the T / M of the reference the number is actually in, the reference
    in the caller's unit style. Every Razor site that prints a heading,
    course or bearing renders through this, with the reading resolved by
@@ -9,7 +9,7 @@
 
 @if (Reading is { } r)
 {
-    @Format.Degrees(r.Rad)<text>&deg;</text><span class="@UnitClass">@r.Suffix</span>
+    @Format.Bearing(r.Rad)<text>&deg;</text><span class="@UnitClass">@r.Suffix</span>
 }
 else
 {

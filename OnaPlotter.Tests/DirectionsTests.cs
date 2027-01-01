@@ -146,7 +146,7 @@ public class DirectionsTests
     public async Task Text_RoundsLikeTheHudAndCarriesTheReference()
     {
         await Assert.That(Directions.Text(M(99.6))).IsEqualTo("100°M");
-        await Assert.That(Directions.Text(T(359.6))).IsEqualTo("0°T");
+        await Assert.That(Directions.Text(T(359.6))).IsEqualTo("000°T");
         await Assert.That(Directions.Text(null)).IsEqualTo("--°");
         await Assert.That(Directions.Text(T(double.NaN))).IsEqualTo("--°");
     }
@@ -158,19 +158,19 @@ public class DirectionsTests
     {
         for (int deg = 0; deg < 360; deg++)
         {
-            await Assert.That(Directions.Text(T(deg))).IsEqualTo($"{deg}°T");
-            await Assert.That(Directions.Text(M(deg))).IsEqualTo($"{deg}°M");
+            await Assert.That(Directions.Text(T(deg))).IsEqualTo($"{deg:000}°T");
+            await Assert.That(Directions.Text(M(deg))).IsEqualTo($"{deg:000}°M");
         }
     }
 
     [Test]
-    [Arguments(-0.4, "0°T")]
-    [Arguments(-0.5, "0°T")]      // wrapped to 359.5 first, then rounded half up: 0
+    [Arguments(-0.4, "000°T")]
+    [Arguments(-0.5, "000°T")]      // wrapped to 359.5 first, then rounded half up: 0
     [Arguments(-0.6, "359°T")]
-    [Arguments(359.5, "0°T")]
+    [Arguments(359.5, "000°T")]
     [Arguments(359.4, "359°T")]
-    [Arguments(89.5, "90°T")]
-    [Arguments(450.0, "90°T")]
+    [Arguments(89.5, "090°T")]
+    [Arguments(450.0, "090°T")]
     public async Task Text_OfShow_WrapsThenRoundsHalfUp(double trueDeg, string expected)
     {
         await Assert.That(Directions.ShownReference(false, null).Text(trueDeg * D)).IsEqualTo(expected);

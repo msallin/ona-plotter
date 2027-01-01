@@ -473,7 +473,7 @@ public class WaypointLayerTests
         await Assert.That(rig.Bridge.Log).DoesNotContain("upload " + overlay.Fills.Value);
         // Due north of the boat, a few hundred metres off: the bearing label halfway.
         var mid = rig.Placed.Single(p => p.Text.Contains("°T", StringComparison.Ordinal));
-        await Assert.That(mid.Text).IsEqualTo("0°T / 0.15 nm");
+        await Assert.That(mid.Text).IsEqualTo("000°T / 0.15 nm");
         await IsAt(rig.Host.Camera.WorldToScreen(mid.Anchor), 400, 400);
 
         rig.Layer.SetBoatPosition(null, null);

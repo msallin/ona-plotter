@@ -24,18 +24,18 @@ public sealed class LiveDirectionsTests
         var cut = ctx.Render<LiveDirections>(p => p
             .Add(x => x.TrueReading, d => { reads++; return d.HeadingTrue; })
             .Add(x => x.MagneticReading, d => d.HeadingMagnetic));
-        await Assert.That(cut.Find("span").TextContent).IsEqualTo("Live: True = -, Magnetic = -");
+        await Assert.That(cut.Find("span").TextContent).IsEqualTo("Live: True = --\u00B0, Magnetic = --\u00B0");
 
         client.Data.Apply(SkPaths.Navigation.HeadingTrue, Radians(359.7));
         client.RaiseDataChanged();
-        await Assert.That(cut.Find("span").TextContent).IsEqualTo("Live: True = 0\u00B0, Magnetic = -");
+        await Assert.That(cut.Find("span").TextContent).IsEqualTo("Live: True = 000\u00B0, Magnetic = --\u00B0");
 
         client.Data.Apply(SkPaths.Navigation.HeadingMagnetic, Radians(91));
         client.RaiseDataChanged();
-        await Assert.That(cut.Find("span").TextContent).EndsWith("Magnetic = -");
+        await Assert.That(cut.Find("span").TextContent).EndsWith("Magnetic = --\u00B0");
 
         await cut.InvokeAsync(() => time.Advance(TimeSpan.FromSeconds(1)));
-        await Assert.That(cut.Find("span").TextContent).EndsWith("Magnetic = 91\u00B0");
+        await Assert.That(cut.Find("span").TextContent).EndsWith("Magnetic = 091\u00B0");
 
         // Neither the refresh that waits nor new data reaches it once it is gone.
         client.RaiseDataChanged();

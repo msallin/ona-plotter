@@ -10,9 +10,22 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class Format
 {
+    private static readonly string[] s_bearings =
+        [.. Enumerable.Range(0, 360).Select(d => d.ToString("000", CultureInfo.InvariantCulture))];
+
     /// <summary>
-    /// Formats an angle in radians as whole degrees 0..359. Rounds before
-    /// wrapping so a heading just under north reads "0", never "360".
+    /// A compass direction in radians as three digits, "000".."359", as every
+    /// heading, course, bearing, set and wind direction reads; "--" for null
+    /// or a non-finite value. No allocation. An angle off the bow is not a
+    /// compass direction: <see cref="Degrees"/>.
+    /// <code>0 -> "000"    63 deg -> "063"    359.6 deg -> "000"</code>
+    /// </summary>
+    public static string Bearing(double? rad) =>
+        WholeDegrees(rad) is int deg ? s_bearings[deg] : Unit.Missing;
+
+    /// <summary>
+    /// Formats an angle off the bow in radians as whole degrees 0..359. Rounds
+    /// before wrapping so an angle just under zero reads "0", never "360".
     /// Returns "--" for null or a non-finite value.
     /// <code>
     /// 359.6 deg -> "0"      -0.001 rad (359.94 deg) -> "0"
@@ -24,7 +37,7 @@ public static class Format
 
     /// <summary>
     /// An angle in radians as whole degrees 0..359, rounded the way
-    /// <see cref="Degrees"/> prints it, so a drawn direction (the forecast
+    /// <see cref="Bearing"/> prints it, so a drawn direction (the forecast
     /// wind arrow) and its "230°" text agree. Null for null or a
     /// non-finite value.
     /// <code>

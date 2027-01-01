@@ -737,17 +737,17 @@ public class EditLayerTests
         var legs = rig.Measure.Legs.ToArray();
         string first = $"{legs[0].Meters / 1852:F2} nm / {legs[0].Meters:F0} m";
         var texts = Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure);
-        await Assert.That(texts[0]).IsEqualTo($"90°T / {first}\ntotal {first}");
-        await Assert.That(texts[1]).StartsWith("0°T / ");
+        await Assert.That(texts[0]).IsEqualTo($"090°T / {first}\ntotal {first}");
+        await Assert.That(texts[1]).StartsWith("000°T / ");
 
         rig.Edit.SetUnits(UnitSystem.ImperialUs);
         rig.Run();
         first = $"{legs[0].Meters / 1609.344:F2} mi / {legs[0].Meters / 0.3048:F0} ft";
-        await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).IsEqualTo($"90°T / {first}\ntotal {first}");
+        await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).IsEqualTo($"090°T / {first}\ntotal {first}");
 
         rig.Edit.ApplyFrame(new FramePayload(null, null, null, null, null, new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad), default));
         rig.Run();
-        await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("83°M / ");
+        await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("083°M / ");
     }
 
     [Test]
@@ -825,7 +825,7 @@ public class EditLayerTests
 
         rig.Edit.SetBoatPosition(Lat, Lon);
         rig.Run();
-        await Assert.That(Rig.Texts(tool, LabelLook.Measure)[0]).StartsWith("90°T / ");
+        await Assert.That(Rig.Texts(tool, LabelLook.Measure)[0]).StartsWith("090°T / ");
     }
 
     [Test]
@@ -1238,7 +1238,7 @@ public class EditLayerTests
 
         await Assert.That(rig.Edit.Measure.Points.ToArray().Select(p => p.IsVessel)).IsEquivalentTo([true, false], CollectionOrdering.Matching);
         await Assert.That(rig.Notices).IsEmpty();
-        await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("83°M / ");
+        await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("083°M / ");
 
         rig.Frame(stale: true, north: new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad));
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("--° / ");

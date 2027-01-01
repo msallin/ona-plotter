@@ -160,9 +160,9 @@ public class HudAnchorCardTests
     }
 
     [Test]
-    [Arguments(Math.PI / 2, "90°T")]
+    [Arguments(Math.PI / 2, "090°T")]
     [Arguments(-Math.PI / 2, "270°T")] // outside the specification, but a plugin may
-    [Arguments(100.0 * Math.PI, "0°T")]
+    [Arguments(100.0 * Math.PI, "000°T")]
     public async Task Bearing_ReadsInDegreesTrue(double radians, string expected)
     {
         using var ctx = new Bunit.BunitContext();
@@ -246,8 +246,8 @@ public class HudAnchorCardTests
         var shown = OnaPlotter.Utilities.Directions.ShownReference(true, 10 * Math.PI / 180);
         var cut = ctx.Render<HudAnchorCard>(p => p
             .Add(x => x.Snapshot, Snap(bearingTrue: Math.PI / 2) with { Shown = shown }));
-        await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo("80°M");
-        await Assert.That(cut.Find(".anchor-bearing").GetAttribute("title")).IsEqualTo("Bearing back to anchor: 80°M");
+        await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo("080°M");
+        await Assert.That(cut.Find(".anchor-bearing").GetAttribute("title")).IsEqualTo("Bearing back to anchor: 080°M");
         await Assert.That(cut.Find(".anchor-bearing g").GetAttribute("style")).Contains("rotate(90deg)");
     }
 

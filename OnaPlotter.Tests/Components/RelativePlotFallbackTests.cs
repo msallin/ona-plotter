@@ -426,7 +426,7 @@ public class RelativePlotFallbackTests
 
         var lines = cut.FindAll(".relative-plot-mob").Select(e => e.TextContent).ToArray();
         await Assert.That(lines).IsEquivalentTo(
-            ["MOB · position unknown · 0:30 ago", $"SART 45°T {Unit.NauticalMiles.Text(600)} nm"],
+            ["MOB · position unknown · 0:30 ago", $"SART 045°T {Unit.NauticalMiles.Text(600)} nm"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -577,11 +577,11 @@ public class RelativePlotFallbackTests
 
     [Test]
     [Arguments(135.0, null, "135°T")]
-    [Arguments(359.7, null, "0°T")]
-    [Arguments(0.0, null, "0°T")]
+    [Arguments(359.7, null, "000°T")]
+    [Arguments(0.0, null, "000°T")]
     [Arguments(135.0, 10.0, "125°M")]
     [Arguments(5.0, 10.0, "355°M")]
-    [Arguments(355.0, -10.0, "5°M")]
+    [Arguments(355.0, -10.0, "005°M")]
     public async Task Bearings_Print_True_Or_Magnetic_As_The_Chart_Does(double trueDeg, double? variationDeg, string expected)
     {
         // The chart's own text (Directions), so plot and chart read alike.

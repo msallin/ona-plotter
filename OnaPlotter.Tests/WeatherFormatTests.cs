@@ -125,7 +125,7 @@ public class WeatherFormatTests
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t), UnitSystem.NauticalMetric)).IsEqualTo("--\u00A0kn");
         // A gust equal to the mean is dropped.
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 6.2, WindDirectionRad: 37 * Math.PI / 180, GustMs: 6.2), UnitSystem.NauticalMetric))
-            .IsEqualTo("12\u00A0kn\u00A037°T");
+            .IsEqualTo("12\u00A0kn\u00A0037°T");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, GustMs: 10.3), UnitSystem.NauticalMetric)).IsEqualTo("14\u00A0kn\u00A0g20");
         await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, WindDirectionRad: double.NaN), UnitSystem.NauticalMetric)).IsEqualTo("14\u00A0kn");
     }

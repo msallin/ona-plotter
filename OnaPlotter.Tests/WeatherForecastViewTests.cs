@@ -63,7 +63,7 @@ public class WeatherForecastViewTests
 
         await Assert.That(view.Rows[0].Gust).IsEqualTo("");
         await Assert.That(view.Rows[0].GustClass).IsEqualTo("");
-        await Assert.That(view.Summary).IsEqualTo("12\u00A0kn\u00A037°T\u00A0· →\u00A01019\u00A0hPa");
+        await Assert.That(view.Summary).IsEqualTo("12\u00A0kn\u00A0037°T\u00A0· →\u00A01019\u00A0hPa");
     }
 
     [Test]

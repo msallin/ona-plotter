@@ -88,18 +88,20 @@ public sealed class WindRosePartsTests
     }
 
     [Test]
-    [Arguments(0)]
-    [Arguments(-360)]
-    [Arguments(360)]
-    public async Task Chart_DirectionAboutNorth_LabelsBothSidesWithCompassValues(int turns)
+    [Arguments(0, false, "20 10 0 350 340")]
+    [Arguments(-360, false, "20 10 0 350 340")]
+    [Arguments(360, false, "20 10 0 350 340")]
+    [Arguments(0, true, "020 010 000 350 340")]
+    public async Task Chart_DirectionAboutNorth_LabelsBothSides_CompassBearingsWithThreeDigits(
+        int turns, bool isCompass, string expected)
     {
         using var ctx = new BunitContext();
         var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, Series(turns - 5, turns + 5))
-            .Add(c => c.View, WindChartView.Direction).Add(c => c.SpeedUnit, Unit.Knots));
+            .Add(c => c.View, WindChartView.Direction).Add(c => c.IsCompass, isCompass).Add(c => c.SpeedUnit, Unit.Knots));
 
-        string[] ticks = [.. cut.FindAll("text[text-anchor='end']").Select(t => t.TextContent).Where(t => t != "°")];
+        var ticks = cut.FindAll("text[text-anchor='end']").Select(t => t.TextContent).Where(t => t != "°");
 
-        await Assert.That(ticks.SequenceEqual(["20", "10", "0", "350", "340"])).IsTrue();
+        await Assert.That(string.Join(' ', ticks)).IsEqualTo(expected);
     }
 
     [Test]

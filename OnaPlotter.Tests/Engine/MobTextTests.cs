@@ -51,10 +51,11 @@ public class MobTextTests
 
     [Test]
     [Arguments(123.4, 0.4549, "123°T / 0.45 nm")]
-    [Arguments(359.6, 1.0, "0°T / 1.00 nm")]
-    [Arguments(360.0, 0.0, "0°T / 0.00 nm")]
-    [Arguments(double.NaN, double.NaN, "0°T / 0.00 nm")]
-    [Arguments(double.PositiveInfinity, double.PositiveInfinity, "0°T / 0.00 nm")]
+    [Arguments(7.4, 0.5, "007°T / 0.50 nm")]
+    [Arguments(359.6, 1.0, "000°T / 1.00 nm")]
+    [Arguments(360.0, 0.0, "000°T / 0.00 nm")]
+    [Arguments(double.NaN, double.NaN, "000°T / 0.00 nm")]
+    [Arguments(double.PositiveInfinity, double.PositiveInfinity, "000°T / 0.00 nm")]
     public async Task The_Line_Label_Is_The_True_Bearing_And_The_Distance(double bearing, double nm, string text)
     {
         var buffer = new char[MobText.MaxBearingChars];

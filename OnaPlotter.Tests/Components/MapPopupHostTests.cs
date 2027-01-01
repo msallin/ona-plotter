@@ -82,7 +82,7 @@ public class MapPopupHostTests
             CogText = "212°M",
             HeadingText = "210°M",
             Range = new(1.23, Unit.NauticalMiles, 2),
-            BearingText = "45°M",
+            BearingText = "045°M",
             LastAisSeen = new DateTime(2026, 12, 21, 11, 58, 0, DateTimeKind.Utc),
         };
         return with is null ? v : with(v);
@@ -118,7 +118,7 @@ public class MapPopupHostTests
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[]
         {
-            "CPA0.42nm in 7min", "SOG5.2 kn", "COG212°M", "HDG210°M", "Dist1.23 nm", "BRG45°M", "Last11:58 (2 min ago)",
+            "CPA0.42nm in 7min", "SOG5.2 kn", "COG212°M", "HDG210°M", "Dist1.23 nm", "BRG045°M", "Last11:58 (2 min ago)",
         }, CollectionOrdering.Matching);
         await Assert.That(box.QuerySelectorAll(".ais-popup-extern").Select(a => a.GetAttribute("href") ?? "").ToArray())
             .IsEquivalentTo(new[]
@@ -286,7 +286,7 @@ public class MapPopupHostTests
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[]
         {
-            "Pos47°30.000'N 008°15.000'W (last fix, not live)", "SOG4.9 kn", "COG95°T", "HDG100°M", "MMSI230000000", "CallOH1234",
+            "Pos47°30.000'N 008°15.000'W (last fix, not live)", "SOG4.9 kn", "COG095°T", "HDG100°M", "MMSI230000000", "CallOH1234",
         }, CollectionOrdering.Matching);
         await Assert.That(box.QuerySelector(".ais-popup-flag")!.GetAttribute("src"))
             .IsEqualTo("http://sk:3000/signalk/v2/api/resources/flags/mmsi/230000000");
