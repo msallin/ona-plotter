@@ -23,8 +23,8 @@ namespace OnaPlotter.Tests.Components;
 /// change refreshes the map palette once (no topbar use needed), so does
 /// an OS dark / light flip while the theme is "system", any other change
 /// pushes nothing, and the topbar zoom and search act on
-/// <see cref="IMapSessionHolder.Current"/> and send nothing to a map
-/// that is not published. Also that "Next WP" on a banner of the server
+/// <see cref="IMapSessionHolder.Current"/> and tell the helm while none
+/// is published. Also that "Next WP" on a banner of the server
 /// comes and goes with the leg, that banner and log say where aboard an
 /// alarm comes from, and that a return from the background
 /// (never the state the page boots in) ages the instruments.
@@ -493,14 +493,23 @@ public class MainLayoutMapTopbarTests
     }
 
     [Test]
-    public async Task Zoom_Buttons_Without_A_Map_Do_Nothing()
+    [Arguments("Zoom in")]
+    [Arguments("Zoom out")]
+    [Arguments("search")]
+    public async Task What_Needs_The_Chart_Says_So_Before_It_Has_Opened(string what)
     {
         await using var rig = await MakeAsync(withMap: false);
 
-        await rig.Cut.Find("button[aria-label='Zoom in']").ClickAsync(new());
-        await rig.Cut.Find("button[aria-label='Zoom out']").ClickAsync(new());
+        if (what == "search")
+        {
+            var search = rig.Cut.FindComponent<Stub<SearchBox>>();
+            await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnPicked)
+                .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, PlaceSource.Photon)));
+        }
+        else await rig.Cut.Find($"button[aria-label='{what}']").ClickAsync(new());
 
-        await Assert.That(rig.Map.Calls).IsEmpty();
+        await Assert.That(rig.Toasts.Shown).IsEquivalentTo(
+            [(ToastLevel.Error, "The chart is not ready yet; try again in a moment")]);
     }
 
     [Test]
