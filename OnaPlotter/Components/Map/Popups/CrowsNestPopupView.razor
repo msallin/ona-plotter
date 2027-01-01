@@ -1,0 +1,125 @@
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Api
+@implements IDisposable
+@inject ICrowsNestApi Api
+
+@* A Crow's Nest point's popup: the head from the list entry at once, then its
+   details, loaded for each point and kept only while the box is open, and what
+   OSM says of the same place. Every text is encoded: it is third-party. *@
+
+@{
+    var point = Popup.Mark.Point;
+    string title = CrowsNestText.Title(point);
+}
+<div class="crows-nest-details">
+    <strong>@title</strong>
+    <div class="marine-poi-popup-sub">@CrowsNestText.TypeName(point.Type) · advisory, not from the chart</div>
+
+    @if (_result is null)
+    {
+        <div class="marine-poi-popup-row" role="status">Loading details...</div>
+    }
+    else if (_result is not { Success: true, Value: { } detail })
+    {
+        <div class="marine-poi-popup-row" role="status">
+            @(_result.StatusCode == 404 ? "No details." : "Details could not be loaded.")
+        </div>
+        <button class="crows-nest-retry map-btn" type="button" @onclick="Load">Retry</button>
+    }
+    else if (detail.IsNewer)
+    {
+        <div class="marine-poi-popup-row">
+            This plugin version is newer than Ona knows. Update Ona to see the details.
+        </div>
+    }
+    else
+    {
+        foreach (var section in detail.Sections)
+        {
+            if (section.Items.Count == 0) continue;
+            <div class="crows-nest-section">@section.Title</div>
+            foreach (var item in section.Items)
+            {
+                var value = CrowsNestText.Of(section.Id, item, Units);
+                <div class="marine-poi-popup-row">
+                    <span class="marine-poi-popup-label">@(item.Label):</span>
+                    @(" ")
+                    @if (value.Href is { } href)
+                    {
+                        <a href="@href" target="_blank" rel="noopener noreferrer">@value.Text</a>
+                    }
+                    else if (item.Kind == CrowsNestItemKind.Note)
+                    {
+                        @PopupLines.Render(value.Text)
+                    }
+                    else
+                    {
+                        @value.Text
+                    }
+                </div>
+            }
+        }
+    }
+
+    @if (Popup.Mark.Twin is { } twin)
+    {
+        <div class="crows-nest-section">OpenStreetMap</div>
+        @if (!string.IsNullOrEmpty(twin.Name) && !twin.Name.Equals(title, StringComparison.OrdinalIgnoreCase))
+        {
+            <div class="marine-poi-popup-row">@twin.Name</div>
+        }
+        <PoiTagRows Poi="twin" />
+    }
+    @if (!string.IsNullOrEmpty(point.Attribution))
+    {
+        <div class="marine-poi-popup-row marine-poi-popup-source">@point.Attribution</div>
+    }
+    @if (PopupText.HttpUrl(point.Url) is { } source)
+    {
+        <div class="marine-poi-popup-row"><a href="@source" target="_blank" rel="noopener noreferrer">View at source</a></div>
+    }
+</div>
+
+@code {
+    private string? _id;
+    // Null while loading.
+    private ApiResult<CrowsNestDetail>? _result;
+    private CancellationTokenSource? _load;
+
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    [Parameter, EditorRequired] public CrowsNestPopup Popup { get; set; } = null!;
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (Popup.Mark.Point.Id == _id) return Task.CompletedTask;
+        _id = Popup.Mark.Point.Id;
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        Cancel();
+        var load = _load = new CancellationTokenSource();
+        var token = load.Token;
+        _result = null;
+        try
+        {
+            var result = await Api.GetDetailAsync(_id!, token);
+            if (!token.IsCancellationRequested) _result = result;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // The box closed or shows another point.
+        }
+    }
+
+    private void Cancel()
+    {
+        _load?.Cancel();
+        _load?.Dispose();
+        _load = null;
+    }
+
+    public void Dispose() => Cancel();
+}
