@@ -78,12 +78,15 @@ public sealed class TextQuestion(string message, string initialValue, string con
 }
 
 /// <summary>One of several options, each with a button of its own.</summary>
-public sealed class ChoiceQuestion(string message, IReadOnlyList<string> options, string cancelLabel)
+public sealed class ChoiceQuestion(string message, IReadOnlyList<string> options, string? destructive, string cancelLabel)
     : Question(message, cancelLabel)
 {
     private readonly TaskCompletionSource<string?> _answer = NewAnswer<string?>();
 
     public IReadOnlyList<string> Options { get; } = options;
+
+    /// <summary>The option that destroys something; null when none does.</summary>
+    public string? Destructive { get; } = destructive;
 
     internal Task<string?> Answered => _answer.Task;
 

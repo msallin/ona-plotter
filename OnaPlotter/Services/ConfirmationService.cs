@@ -40,7 +40,7 @@ public sealed class ConfirmationService : IConfirmationService, IPendingQuestion
         return question.Answered;
     }
 
-    public Task<string?> ChooseAsync(string message, IReadOnlyList<string> options)
+    public Task<string?> ChooseAsync(string message, IReadOnlyList<string> options, string? destructive = null)
     {
         if (options.Count == 0)
         {
@@ -48,7 +48,7 @@ public sealed class ConfirmationService : IConfirmationService, IPendingQuestion
             Resolve(false);
             return Task.FromResult<string?>(null);
         }
-        var question = new ChoiceQuestion(message, options, "Cancel");
+        var question = new ChoiceQuestion(message, options, destructive, "Cancel");
         Ask(question);
         return question.Answered;
     }

@@ -73,8 +73,14 @@ internal sealed class FakeConfirmationService : IConfirmationService
     /// false.</summary>
     public string? AutoChooseValue { get; set; }
 
-    public Task<string?> ChooseAsync(string message, IReadOnlyList<string> options)
+    /// <summary>The option of the last chooser that destroys, and the order
+    /// of all of them.</summary>
+    public string? Destructive { get; private set; }
+    public IReadOnlyList<string>? Options { get; private set; }
+
+    public Task<string?> ChooseAsync(string message, IReadOnlyList<string> options, string? destructive = null)
     {
+        (Options, Destructive) = (options, destructive);
         CallCount++;
         LastMessage = message;
         ConfirmLabel = null;

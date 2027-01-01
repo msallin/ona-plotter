@@ -188,7 +188,7 @@ public partial class Map
         for (int i = drafts.Count - 1; i >= 0 && !_disposing; i--)
         {
             var draft = drafts[i];
-            var choice = await Confirmations.ChooseAsync(RestoreQuestion(draft), ["Restore", "Discard"]);
+            var choice = await Confirmations.ChooseAsync(RestoreQuestion(draft), ["Discard", "Restore"], destructive: "Discard");
             if (choice is not ("Restore" or "Discard")) return;
             // The question can stay open for long, and the other tabs of the
             // app ask it at their start too.

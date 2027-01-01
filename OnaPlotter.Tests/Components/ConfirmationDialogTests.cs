@@ -3,6 +3,7 @@ using Bunit.TestDoubles;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Services;
@@ -19,6 +20,7 @@ public class ConfirmationDialogTests
         public Bunit.BunitContext Ctx { get; } = new();
         public ConfirmationService Confirmations { get; } = new();
         public ChartHold Chart { get; } = new();
+        public FakeTimeProvider Time { get; } = new();
         public BunitJSModuleInterop Module { get; }
         public IRenderedComponent<ConfirmationDialog> Cut { get; }
 
@@ -28,6 +30,7 @@ public class ConfirmationDialogTests
             if (runtime is not null) Ctx.Services.AddSingleton(runtime(Ctx.JSInterop.JSRuntime));
             Ctx.Services.AddSingleton<IPendingQuestion>(Confirmations);
             Ctx.Services.AddSingleton(Chart);
+            Ctx.Services.AddSingleton<TimeProvider>(Time);
             Ctx.JSInterop.Mode = JSRuntimeMode.Loose;
             Module = Ctx.JSInterop.SetupModule(Viewport);
             Module.Mode = JSRuntimeMode.Loose;
@@ -60,6 +63,9 @@ public class ConfirmationDialogTests
             => _controls[((ElementReference)Ctx.JSInterop.Invocations["Blazor._internal.domWrapper.focus"][^1].Arguments[0]!).Id];
 
         public int FocusCalls => Ctx.JSInterop.Invocations["Blazor._internal.domWrapper.focus"].Count;
+
+        public Task ClickAsync(string selector)
+            => Cut.InvokeAsync(() => Cut.Find(selector).ClickAsync(new()));
 
         public Task PressOnDialogAsync(string key)
             => Cut.InvokeAsync(() => Cut.Find(".confirm-dialog").KeyDownAsync(new KeyboardEventArgs { Key = key }));
@@ -169,6 +175,7 @@ public class ConfirmationDialogTests
         using var rig = new Rig();
         var yes = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
         await Assert.That(rig.Cut.Find(".confirm-btn-danger").TextContent.Trim()).IsEqualTo("Delete");
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
         await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-danger").ClickAsync(new()));
         await Assert.That(await yes).IsTrue();
 
@@ -184,6 +191,79 @@ public class ConfirmationDialogTests
         await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-primary").ClickAsync(new()));
         await Assert.That(await fields).IsEquivalentTo(["Depth"]);
         await Assert.That(rig.Cut.FindAll(".confirm-dialog")).IsEmpty();
+    }
+
+    // The second tap of a double tap lands where the dialog just came up.
+    [Test]
+    public async Task The_Red_Button_Takes_No_Press_For_Half_A_Second()
+    {
+        using var rig = new Rig();
+        var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
+
+        await rig.ClickAsync(".confirm-btn-danger");
+        rig.Time.Advance(TimeSpan.FromMilliseconds(499));
+        await rig.ClickAsync(".confirm-btn-danger");
+        await Assert.That(asked.IsCompleted).IsFalse();
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await rig.ClickAsync(".confirm-btn-danger");
+        await Assert.That(await asked).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Question_That_Takes_Anothers_Place_Starts_Its_Own_Half_Second()
+    {
+        using var rig = new Rig();
+        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete A?", "Delete"));
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+
+        var second = await rig.AskAsync(c => c.ConfirmAsync("Delete B?", "Delete"));
+        await rig.ClickAsync(".confirm-btn-danger");
+
+        await Assert.That(second.IsCompleted).IsFalse();
+    }
+
+    // Two drafts are asked about one after the other, in the same place.
+    [Test]
+    public async Task An_Option_That_Destroys_Is_Red_And_Takes_No_Press_For_Half_A_Second()
+    {
+        using var rig = new Rig();
+        var first = await rig.AskAsync(c => c.ChooseAsync("Restore A?", ["Discard", "Restore"], destructive: "Discard"));
+        await Assert.That(rig.Cut.Find(".confirm-btn-danger").TextContent.Trim()).IsEqualTo("Discard");
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await rig.ClickAsync(".confirm-btn-danger");
+        await Assert.That(await first).IsEqualTo("Discard");
+
+        var second = await rig.AskAsync(c => c.ChooseAsync("Restore B?", ["Discard", "Restore"], destructive: "Discard"));
+        await rig.ClickAsync(".confirm-btn-danger");
+        rig.Time.Advance(TimeSpan.FromMilliseconds(499));
+        await rig.ClickAsync(".confirm-btn-danger");
+        await Assert.That(second.IsCompleted).IsFalse();
+
+        rig.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await rig.ClickAsync(".confirm-btn-danger");
+        await Assert.That(await second).IsEqualTo("Discard");
+    }
+
+    [Test]
+    public async Task Cancel_Escape_And_What_Destroys_Nothing_Answer_At_Once()
+    {
+        using var rig = new Rig();
+        var cancelled = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
+        await rig.ClickAsync(".confirm-btn-cancel");
+        await Assert.That(await cancelled).IsFalse();
+
+        var escaped = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
+        await rig.PressOnDialogAsync("Escape");
+        await Assert.That(await escaped).IsFalse();
+
+        var resumed = await rig.AskAsync(c => c.ConfirmAsync("Resume?", "Resume", destructive: false));
+        await rig.ClickAsync(".confirm-btn-primary");
+        await Assert.That(await resumed).IsTrue();
+
+        var restored = await rig.AskAsync(c => c.ChooseAsync("Restore?", ["Discard", "Restore"], destructive: "Discard"));
+        await rig.ClickAsync(".confirm-btn-primary");
+        await Assert.That(await restored).IsEqualTo("Restore");
     }
 
     public static IEnumerable<Func<Exception>> NoTrap() => [() => new JSException("no element"), () => new JSDisconnectedException("gone")];
