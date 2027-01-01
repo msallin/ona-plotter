@@ -122,6 +122,8 @@
     --bs-table-color: var(--sk-text);
     --bs-table-bg: transparent;
     --bs-table-border-color: var(--sk-border);
+    --bs-table-hover-color: var(--sk-text);
+    --bs-table-hover-bg: var(--sk-surface-hover);
 }
 .history-trip-table thead th {
     position: sticky;
@@ -159,6 +161,12 @@
 #historyMapDiv {
     width: 100%;
     height: 100%;
+}
+
+/* Bootstrap's grey badge glares at night. */
+.badge.history-count {
+    background: var(--sk-surface-hover);
+    color: var(--sk-text);
 }
 
 /* Filters on History and Stats. */

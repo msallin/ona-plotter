@@ -82,7 +82,7 @@
             </button>
             @if (t.TripCount > 0)
             {
-                <a class="btn btn-outline-primary btn-sm"
+                <a class="btn btn-outline-secondary btn-sm"
                    href="@DrillDownHref(t)"
                    title="Show these trips on the History page (table view + same window)">
                     View @t.TripCount trip@(t.TripCount == 1 ? "" : "s") &rarr;
@@ -211,7 +211,7 @@
                     aria-expanded="@(State.ShowDaily ? "true" : "false")">
                 <span style="font-size:1.1rem; line-height:1;">@(State.ShowDaily ? "▾" : "▸")</span>
                 <span>@(State.ShowDaily ? "Hide" : "Show") daily breakdown</span>
-                <span class="badge bg-secondary">@State.Daily.Count day@(State.Daily.Count == 1 ? "" : "s")</span>
+                <span class="badge history-count">@State.Daily.Count day@(State.Daily.Count == 1 ? "" : "s")</span>
             </button>
             @if (State.ShowDaily)
             {

@@ -32,7 +32,7 @@
         @* The toolbar group. Import takes GPX or GeoJSON and sorts each
            feature by its kind; Export is on each row. *@
         <div class="d-flex align-items-start gap-2 flex-wrap">
-            <label class="btn btn-outline-primary @(IsImporting ? "disabled" : "")"
+            <label class="btn btn-outline-secondary @(IsImporting ? "disabled" : "")"
                    style="white-space:nowrap;"
                    title="Drop in a GPX or GeoJSON file - format auto-detected">
                 @if (IsImporting)

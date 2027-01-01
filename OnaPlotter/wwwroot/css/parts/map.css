@@ -114,33 +114,37 @@
     position: absolute;
     top: 10px;
     left: 10px;
-    border: 2px solid rgba(0, 0, 0, 0.2);
+    border: 1px solid var(--btn-border);
     border-radius: 4px;
-    background-clip: padding-box;
+    box-shadow: var(--panel-shadow);
+    overflow: hidden;
 }
 .ona-map-zoom a {
     display: block;
     width: 30px;
     height: 30px;
-    background-color: #fff;
-    border-bottom: 1px solid #ccc;
-    color: black;
+    background-color: var(--btn-bg);
+    border-bottom: 1px solid var(--btn-border);
+    color: var(--btn-ink);
     font: bold 22px/30px "Lucida Console", Monaco, monospace;
     text-align: center;
     text-decoration: none;
     text-indent: 1px;
 }
 .ona-map-zoom a:hover,
-.ona-map-zoom a:focus { background-color: #f4f4f4; }
-.ona-map-zoom a:first-child { border-radius: 2px 2px 0 0; }
-.ona-map-zoom a:last-child {
-    border-radius: 0 0 2px 2px;
-    border-bottom: none;
-}
+.ona-map-zoom a:focus { background-color: var(--btn-hover-bg); }
+.ona-map-zoom a:last-child { border-bottom: none; }
 .ona-map-zoom a[aria-disabled="true"] {
     cursor: default;
-    background-color: #f4f4f4;
-    color: #bbb;
+    background-color: var(--btn-bg);
+    opacity: 0.45;
+}
+@media (any-pointer: coarse) {
+    .ona-map-zoom a {
+        width: 44px;
+        height: 44px;
+        line-height: 44px;
+    }
 }
 
 /* ODbL wants the OSM / OpenSeaMap credit visible: faint until hovered. */
