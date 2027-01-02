@@ -95,7 +95,7 @@
     flex: 1 1 auto;
 }
 .wind-polar-key-link {
-    color: var(--sk-accent);
+    color: var(--sk-accent-ink);
     text-decoration: none;
     font-weight: 500;
     white-space: nowrap;

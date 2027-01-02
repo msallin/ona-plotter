@@ -21,7 +21,7 @@
 .ona-popup-host:not(:has(> .ona-popup, > .ona-tooltip)) {
     display: none;
 }
-.ona-popup-host a { color: var(--sk-link); }
+.ona-popup-host a { color: var(--sk-accent-ink); }
 .ona-popup,
 .ona-tooltip {
     position: absolute;

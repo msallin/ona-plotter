@@ -177,7 +177,7 @@
 }
 .hud-card-progress {
     font-size: 0.7rem;
-    color: var(--sk-accent);
+    color: var(--sk-accent-ink);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }

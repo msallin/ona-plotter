@@ -58,6 +58,13 @@ public class ThemeContrastTests
         ("a", null, "--sk-surface", Text),
         (".ona-popup-host a", null, "--panel-bg-strong", Text),
         (".paths-plugin code", null, "--sk-surface", Text),
+        // The accent as text.
+        (".forecast-bar-later .forecast-bar-time", null, "--hud-card-bg", Text),
+        (".forecast-bar-btn.active", ".forecast-bar-btn", "--hud-card-bg", Text),
+        (".shortcuts-grid kbd", ".shortcuts-grid kbd", "--panel-bg-strong", Text),
+        (".wind-polar-key-link", null, "--sk-surface", Text),
+        (".hud-card-progress", null, "--hud-card-bg", Text),
+        (".ctrl-btn.active .ctrl-ico", ".ctrl-btn.active", "--ctrl-bg", Graphic),
         (".paths-row.paths-row-missing > *", null, "--sk-surface", Text),
         (".section-count", null, "--panel-bg", Text),
         (".build-stamp-time", null, "--sk-bg", Text),

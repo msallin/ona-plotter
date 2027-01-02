@@ -117,6 +117,18 @@ public class AppCssTokenTests
     }
 
     [Test]
+    public async Task TheAccent_IsWrittenInItsInk()
+    {
+        // The accent itself is too dim for text at night.
+        var offenders = StylesOutsideTheTokenFile()
+            .SelectMany(s => Regex.Matches(s.Css, @"(?<![\w-])color\s*:\s*var\(--sk-accent\)")
+                .Select(d => $"{s.File}: {d.Value}"))
+            .ToList();
+
+        await Assert.That(offenders).IsEmpty().Because("--sk-accent-ink is the accent as text");
+    }
+
+    [Test]
     public async Task Corners_HaveOneOfThreeRadii()
     {
         // Besides the tokens: none, a circle, the parent's, the 1-2 px of a

@@ -50,7 +50,7 @@
 }
 .paths-plugin code {
     font-size: var(--text-sm);
-    color: var(--sk-link);
+    color: var(--sk-accent-ink);
     background: transparent;
     padding: 0;
 }

@@ -122,7 +122,7 @@
 .rawstream-time   { color: var(--sk-text-muted); font-size: var(--text-xs); }
 .rawstream-chev   { color: var(--sk-text-muted); align-self: center; }
 .rawstream-context{
-    color: var(--sk-link);
+    color: var(--sk-accent-ink);
     font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;

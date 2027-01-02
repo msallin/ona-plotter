@@ -53,7 +53,7 @@
     padding: 2px 8px;
     min-width: 28px;
     text-align: center;
-    color: var(--sk-accent);
+    color: var(--sk-accent-ink);
     font-size: var(--text-sm);
     font-weight: 600;
 }
