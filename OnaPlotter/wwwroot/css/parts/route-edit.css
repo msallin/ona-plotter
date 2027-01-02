@@ -121,7 +121,7 @@
     cursor: pointer;
 }
 @media (hover: hover) {
-    .route-edit-list-header:hover { background: rgba(255, 255, 255, 0.03); }
+    .route-edit-list-header:hover { background: var(--fill-faint); }
 }
 .route-edit-list.labelled:not(.collapsed) { width: 290px; }
 /* Only the header chip, so the chart and cards show. */
@@ -177,8 +177,8 @@
     width: 20px;
     height: 20px;
     border-radius: 50%;
-    background: #a78bfa;
-    color: #1a1206;
+    background: var(--map-edit);
+    color: var(--sk-bg);
     font-size: 0.7rem;
     font-weight: 700;
     display: flex;

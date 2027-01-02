@@ -44,6 +44,19 @@
     --alarm-danger-wash: rgba(0, 0, 0, 0.35);
     --alarm-warn-wash:   rgba(255, 255, 255, 0.75);
 
+    /* What dims the page under a dialog, a faint fill and a hairline, which
+       follow the card's buttons and dividers through every look. */
+    --scrim:      rgba(0, 0, 0, 0.5);
+    --fill-faint: var(--hud-btn-bg);
+    --hairline:   var(--hud-divider);
+    /* A button on the alarm banner's fill. */
+    --alarm-action-bg: rgba(0, 0, 0, 0.3);
+    /* The boot screen is dark in every look. */
+    --boot-bg:  #0f172a;
+    --boot-ink: #e2e8f0;
+    /* The ring round a marker in the legend, as the chart draws it. */
+    --legend-ring: #ffffff;
+
     /* The chart's own colours are in its token blocks, after the theme blocks. */
 
     /* Sidebar and top bar, apart from the content colours. */
@@ -407,6 +420,8 @@
    with --map-, --ann- or --sev- (AppCssTokenTests). */
 :root,
 [data-chart-theme="dark"] {
+    /* Deep water under the legend's swatches. */
+    --map-legend-ground: #0a0f13;
     /* One amber family for notes, regions and routes, told apart by shape. */
     --ann-route: #e09f3e;
     --ann-route-rgb: 224, 159, 62;
@@ -482,6 +497,8 @@
 
 :root.theme-effective-light:not(.night-mode-global),
 [data-chart-theme="light"] {
+    /* Deep water under the legend's swatches. */
+    --map-legend-ground: #f4fafd;
     --ann-route: #8a3a12;
     --ann-route-rgb: 138, 58, 18;
     --ann-waypoint: #9a3412;
@@ -545,6 +562,8 @@
 
 :root.theme-high-contrast:not(.night-mode-global),
 [data-chart-theme="high-contrast"] {
+    /* Deep water under the legend's swatches. */
+    --map-legend-ground: #ffffff;
     --ann-route: #5c1f00;
     --ann-route-rgb: 92, 31, 0;
     --ann-waypoint: #6b1d05;
@@ -667,6 +686,7 @@
 /* Night mode: red-shifted on every page, one toggle rather than presets. */
 .night-mode-global {
     --sk-bg: #1a0505;
+    --map-legend-ground: #0a0f13;
     --sk-surface: #200808;
     --sk-surface-hover: #2a0a0a;
     --sk-border: #3a1515;

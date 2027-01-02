@@ -109,7 +109,7 @@
         position: fixed;
         inset: 0;
         z-index: calc(var(--z-modal) - 1);
-        background: rgba(0, 0, 0, 0.45);
+        background: var(--scrim);
     }
 }
 
@@ -396,8 +396,10 @@
         height: 16px;
         padding: 0 3px;
         border-radius: 8px;
-        background: var(--sev-warn);
-        color: #1f2937;
+        background: var(--alarm-warn-bg);
+        color: var(--alarm-warn-fg);
+        /* Bright round a fill that is dim at night. */
+        box-shadow: 0 0 0 1px var(--sev-warn);
         font-size: 0.65rem;
         font-weight: 700;
         line-height: 16px;

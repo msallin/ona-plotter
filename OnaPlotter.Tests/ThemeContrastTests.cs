@@ -51,6 +51,12 @@ public class ThemeContrastTests
         (".anchor-edit-sub.anchor-edit-moving", null, "--panel-bg-strong", Text),
         (".ctx-menu-danger", null, "--panel-bg-strong", Text),
         (".rawstream-source", null, "--sk-surface", Text),
+        (".route-edit-wp-badge", ".route-edit-wp-badge", "--panel-bg-strong", Text),
+        // Chips and the credit lie on the chart, whose palest ground is white.
+        (".snooze-chip", ".snooze-chip", "#ffffff", Text),
+        (".snooze-chip-time", ".snooze-chip", "#ffffff", Text),
+        (".harbor-chip", ".harbor-chip", "#ffffff", Text),
+        (".ona-map-attribution", ".ona-map-attribution", "#ffffff", Text),
         .. RadarChips("--hud-card-bg"), .. RadarChips("--panel-bg"),
     ];
 
