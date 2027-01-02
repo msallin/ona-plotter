@@ -205,7 +205,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<PointForecastCache>();
         s.AddSingleton<PointForecastSource>();
         s.AddSingleton<ICurrentsApi, CurrentsApi>();
-        s.AddSingleton<ICrowsNestApi, CrowsNestApi>();
+        s.AddSingleton<ICrowsNestNotesApi, CrowsNestNotesApi>();
         s.AddSingleton<IAuthApi>(_ => new Startup.LoginStatusPollerTests.FakeAuthApi());
         s.AddSingleton<LoginStatusPoller>();
         s.AddSingleton<CrowsNestPresence>();

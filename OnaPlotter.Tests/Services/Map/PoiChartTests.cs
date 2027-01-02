@@ -10,7 +10,7 @@ public class PoiChartTests
 {
     private static readonly MarinePoiPayload Slip = new("w4", MarinePoiCategory.Slipway, 40.5, -74.5, null,
         new Dictionary<string, string>());
-    private static readonly CrowsNestPoint SameSlip = FakeCrowsNestApi.Point("openseamap-way_4", CrowsNestType.BoatRamp);
+    private static readonly CrowsNestPoint SameSlip = FakeCrowsNestNotesApi.Point("openseamap-way_4", CrowsNestType.BoatRamp);
 
     private static readonly GeoBounds View = new(40, -75, 41, -74);
 
@@ -66,7 +66,7 @@ public class PoiChartTests
     {
         var marina = new MarinePoiPayload("w9", MarinePoiCategory.Marina, 40.5, -74.5, "Ona",
             new Dictionary<string, string>());
-        var office = FakeCrowsNestApi.Point("activecaptain-1", lat: 40.503, lon: -74.5, name: "Ona");
+        var office = FakeCrowsNestNotesApi.Point("activecaptain-1", lat: 40.503, lon: -74.5, name: "Ona");
         var layers = new Layers();
         var chart = layers.Chart;
         chart.SetCrowsNest([office]);

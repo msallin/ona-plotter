@@ -6,7 +6,7 @@ namespace OnaPlotter.Tests;
 
 /// <summary>A plugin a test sets up: what each request is answered with, and
 /// which were made.</summary>
-internal sealed class FakeCrowsNestApi : ICrowsNestApi
+internal sealed class FakeCrowsNestNotesApi : ICrowsNestNotesApi
 {
     public ApiResult<bool> Presence { get; set; } = ApiResult<bool>.Ok(true);
     public int PresenceReads { get; private set; }

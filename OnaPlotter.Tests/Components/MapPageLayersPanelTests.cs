@@ -115,7 +115,7 @@ public class MapPageLayersPanelTests
         var time = new FakeTimeProvider();
         using var login = new LoginStatusPoller(new Startup.LoginStatusPollerTests.FakeAuthApi(), new FakeBaseUrl(), time,
             NullLogger<LoginStatusPoller>.Instance);
-        ctx.Services.AddSingleton(new CrowsNestPresence(new FakeCrowsNestApi(), new FakeSignalkClient(), login, time,
+        ctx.Services.AddSingleton(new CrowsNestPresence(new FakeCrowsNestNotesApi(), new FakeSignalkClient(), login, time,
             NullLogger<CrowsNestPresence>.Instance));
         string? typed = null;
         var cut = ctx.Render<LayersPanel>(p => p

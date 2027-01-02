@@ -35,7 +35,7 @@ public sealed class CrowsNestController : IAsyncDisposable
     internal static readonly TimeSpan MaxRetry = TimeSpan.FromMinutes(5);
     internal static readonly TimeSpan FreshFor = TimeSpan.FromMinutes(30);
 
-    private readonly ICrowsNestApi _api;
+    private readonly ICrowsNestNotesApi _api;
     private readonly CrowsNestPresence _presence;
     private readonly PoiChart _chart;
     private readonly ICrowsNestSettings _settings;
@@ -53,7 +53,7 @@ public sealed class CrowsNestController : IAsyncDisposable
     private IReadOnlySet<CrowsNestType>? _onChart;
     private bool _isDisposed;
 
-    public CrowsNestController(ICrowsNestApi api, CrowsNestPresence presence, PoiChart chart,
+    public CrowsNestController(ICrowsNestNotesApi api, CrowsNestPresence presence, PoiChart chart,
         ICrowsNestSettings settings, ISignalkClient client, TimeProvider time, ILogger<CrowsNestController> logger)
     {
         _api = api;

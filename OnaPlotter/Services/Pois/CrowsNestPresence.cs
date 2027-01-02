@@ -18,7 +18,7 @@ public sealed class CrowsNestPresence : IDisposable
     private static readonly TimeSpan[] s_retries =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(15)];
 
-    private readonly ICrowsNestApi _api;
+    private readonly ICrowsNestNotesApi _api;
     private readonly ISignalkClient _client;
     private readonly LoginStatusPoller _login;
     private readonly TimeProvider _time;
@@ -32,7 +32,7 @@ public sealed class CrowsNestPresence : IDisposable
     private bool _isDoubted;
     private bool _isDisposed;
 
-    public CrowsNestPresence(ICrowsNestApi api, ISignalkClient client, LoginStatusPoller login, TimeProvider time,
+    public CrowsNestPresence(ICrowsNestNotesApi api, ISignalkClient client, LoginStatusPoller login, TimeProvider time,
         ILogger<CrowsNestPresence> logger)
     {
         _api = api;

@@ -12,13 +12,13 @@ namespace OnaPlotter.Tests.Services.Map;
 
 public class CrowsNestControllerTests
 {
-    private static readonly CrowsNestPoint Marina = FakeCrowsNestApi.Point("a", sources: "activecaptain");
+    private static readonly CrowsNestPoint Marina = FakeCrowsNestNotesApi.Point("a", sources: "activecaptain");
     private static readonly CrowsNestPoint Ramp =
-        FakeCrowsNestApi.Point("r", CrowsNestType.BoatRamp, sources: "openseamap");
+        FakeCrowsNestNotesApi.Point("r", CrowsNestType.BoatRamp, sources: "openseamap");
 
     private sealed class Rig : ICrowsNestLayer, IDisposable
     {
-        public FakeCrowsNestApi Api { get; } = new() { Points = FakeCrowsNestApi.Answer(Marina, Ramp) };
+        public FakeCrowsNestNotesApi Api { get; } = new() { Points = FakeCrowsNestNotesApi.Answer(Marina, Ramp) };
         public FakeSettings Settings { get; } = new();
         public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
         public FakeSignalkClient Client { get; } = new();
@@ -139,7 +139,7 @@ public class CrowsNestControllerTests
 
         rig.Time.Advance(CrowsNestController.FirstRetry);
         await rig.Time.WaitForTimerAsync(CrowsNestController.FirstRetry * 2, 1);
-        rig.Api.Points = FakeCrowsNestApi.Answer(FakeCrowsNestApi.Point("b", lon: -69.9));
+        rig.Api.Points = FakeCrowsNestNotesApi.Answer(FakeCrowsNestNotesApi.Point("b", lon: -69.9));
         rig.Time.Advance(CrowsNestController.FirstRetry * 2);
         await rig.Time.WaitForTimerAsync(CrowsNestController.RepeatAfter, 2);
         await Assert.That(rig.Drawn).IsEquivalentTo(["b"]);
@@ -166,7 +166,7 @@ public class CrowsNestControllerTests
         await Eventually.Is(() => rig.Drawn.Length == 0);
 
         rig.Api.Presence = ApiResult<bool>.Ok(true);
-        rig.Api.Points = FakeCrowsNestApi.Answer(FakeCrowsNestApi.Point("b", lon: -69.9));
+        rig.Api.Points = FakeCrowsNestNotesApi.Answer(FakeCrowsNestNotesApi.Point("b", lon: -69.9));
         rig.Presence.Refresh();
         rig.Time.Advance(MarinePoiController.FetchDebounce);
         await Eventually.Is(() => rig.Drawn is ["b"]);
@@ -183,7 +183,7 @@ public class CrowsNestControllerTests
         int pushes = rig.Pushed.Count;
 
         await rig.Sut.DisposeAsync();
-        rig.Api.Gate.SetResult(FakeCrowsNestApi.Answer(Marina));
+        rig.Api.Gate.SetResult(FakeCrowsNestNotesApi.Answer(Marina));
         rig.Show(-70);
 
         await Assert.That(rig.Api.LastPointsToken.IsCancellationRequested).IsTrue();
@@ -212,7 +212,7 @@ public class CrowsNestControllerTests
     public async Task A_Cut_Answer_Is_Asked_For_Again_Only_For_A_Clearly_Smaller_Box()
     {
         using var rig = new Rig(CrowsNestType.Marina);
-        rig.Api.Points = ApiResult<CrowsNestAnswer>.Ok(FakeCrowsNestApi.Answer(Marina).Value! with { IsCut = true });
+        rig.Api.Points = ApiResult<CrowsNestAnswer>.Ok(FakeCrowsNestNotesApi.Answer(Marina).Value! with { IsCut = true });
         await rig.LoadAsync();
         await Assert.That(rig.Sut.Status).IsEqualTo(CrowsNestStatus.Cut);
 
@@ -242,7 +242,7 @@ public class CrowsNestControllerTests
             await rig.Time.WaitForTimerAsync(wait, failure == 7 ? 2 : 1);
             if (failure < 7) rig.Time.Advance(wait);
         }
-        rig.Api.Points = FakeCrowsNestApi.Answer(Marina);
+        rig.Api.Points = FakeCrowsNestNotesApi.Answer(Marina);
 
         if (byLink) rig.Client.Connect();
         else
@@ -269,7 +269,7 @@ public class CrowsNestControllerTests
         int pushes = rig.Pushed.Count;
 
         rig.Show(-70);
-        late.SetResult(FakeCrowsNestApi.Answer(Marina));
+        late.SetResult(FakeCrowsNestNotesApi.Answer(Marina));
 
         await Assert.That(rig.Pushed.Count).IsEqualTo(pushes);
     }
@@ -309,9 +309,9 @@ public class CrowsNestControllerTests
     [Arguments("openseamap", 41.5, -74.5, false)]
     public async Task Combine_Keeps_What_No_Answering_Source_Has(string sources, double lat, double lon, bool stays)
     {
-        var held = FakeCrowsNestApi.Point("held", lat: lat, lon: lon, sources: sources);
+        var held = FakeCrowsNestNotesApi.Point("held", lat: lat, lon: lon, sources: sources);
 
-        var points = CrowsNestController.Combine([held], FakeCrowsNestApi.Answer(Marina).Value!,
+        var points = CrowsNestController.Combine([held], FakeCrowsNestNotesApi.Answer(Marina).Value!,
             new GeoBounds(40, -75, 41, -74));
 
         await Assert.That(points.Contains(held)).IsEqualTo(stays);
@@ -321,9 +321,9 @@ public class CrowsNestControllerTests
     [Test]
     public async Task A_Cut_Answer_Takes_No_Held_Hazard_Off()
     {
-        var hazard = FakeCrowsNestApi.Point("h", CrowsNestType.Hazard, sources: "activecaptain");
+        var hazard = FakeCrowsNestNotesApi.Point("h", CrowsNestType.Hazard, sources: "activecaptain");
 
-        var points = CrowsNestController.Combine([hazard], FakeCrowsNestApi.Answer(Marina).Value! with { IsCut = true },
+        var points = CrowsNestController.Combine([hazard], FakeCrowsNestNotesApi.Answer(Marina).Value! with { IsCut = true },
             new GeoBounds(40, -75, 41, -74));
 
         await Assert.That(points).Contains(hazard);
@@ -332,9 +332,9 @@ public class CrowsNestControllerTests
     [Test]
     public async Task Combine_Reads_A_Box_Across_The_Antimeridian()
     {
-        var east = FakeCrowsNestApi.Point("east", lat: -17, lon: -179.9);
+        var east = FakeCrowsNestNotesApi.Point("east", lat: -17, lon: -179.9);
 
-        var points = CrowsNestController.Combine([east], FakeCrowsNestApi.Answer().Value!,
+        var points = CrowsNestController.Combine([east], FakeCrowsNestNotesApi.Answer().Value!,
             new GeoBounds(-18, 179.5, -16, 180.5));
 
         await Assert.That(points).IsEquivalentTo([east]);
