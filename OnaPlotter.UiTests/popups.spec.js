@@ -277,3 +277,100 @@ async function expectFingerSizedPopup(page, kind) {
     });
     expect(gap, 'content under the cross').toBeGreaterThanOrEqual(-0.5);
 }
+
+// A popup lies over the HUD, but for what must take a tap in an emergency.
+test.describe('Popups and the HUD\'s emergency controls', () => {
+    const buoyAt = { latitude: 43.1975, longitude: -7.597 };
+    const noteAt = { latitude: 43.1975, longitude: -7.602 };
+    const readings = [
+        { path: 'navigation.position', value: boat },
+        { path: 'navigation.speedOverGround', value: 3 },
+        { path: 'navigation.headingTrue', value: 1 },
+        { path: 'environment.depth.belowTransducer', value: 7 },
+    ];
+    const pilot = state => [
+        { path: 'steering.autopilot.state', value: state },
+        { path: 'steering.autopilot.target.headingTrue', value: 1 },
+    ];
+    const marks = {
+        [POPUP.waypoint]: buoyAt,
+        // A note's pin stands above its position.
+        [POPUP.note]: { ...noteAt, latitude: noteAt.latitude + 0.0004 },
+    };
+
+    /** Opens the chart, then a popup in its middle, then sends `values`: the
+     * cards they fill would take the tap. Every second, as instruments do: a
+     * source is live from its second reading, and goes stale without more. */
+    async function openPopupThen(page, kind, values) {
+        test.setTimeout(120_000);
+        await page.addInitScript(() => localStorage.setItem('ona.showAutopilotHud.v1', 'true'));
+        await blockBaseTiles(page);
+        await serveResources(page, {
+            notes: { rock: { title: 'Rock', description: 'Dries at low water. '.repeat(3), position: noteAt } },
+            waypoints: { buoy: {
+                name: 'Fairway buoy',
+                feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [buoyAt.longitude, buoyAt.latitude] } },
+            } },
+        });
+        await mockWeatherAbsent(page);
+        const send = await controllableStream(page, [{ path: 'navigation.position', value: boat }]);
+        await startAt(page, boat, ZOOM);
+        await page.goto('map');
+        await waitForMapReady(page);
+        await centreOn(page, marks[kind], ZOOM);
+        await tapUntilOpen(page, kind, () => marks[kind]);
+        send(values);
+        const feed = setInterval(() => send(values), 1_000);
+        page.on('close', () => clearInterval(feed));
+    }
+
+    /** Pans so that the open popup, which follows its mark, lies across `card`. */
+    async function layPopupOver(page, kind, card) {
+        await expect(card).toBeVisible();
+        const mark = marks[kind];
+        const [map, box, here, there] = await Promise.all([
+            page.locator('#mapDiv').boundingBox(), card.boundingBox(), screenPointOf(page, mark),
+            screenPointOf(page, { latitude: mark.latitude + 0.001, longitude: mark.longitude + 0.001 }),
+        ]);
+        await centreOn(page, {
+            latitude: mark.latitude + (map.y + map.height / 2 - box.y - box.height) * 0.001 / (there.y - here.y),
+            longitude: mark.longitude + (map.x + map.width / 2 - box.x - box.width / 2) * 0.001 / (there.x - here.x),
+        }, ZOOM);
+        await expect.poll(async () => {
+            const [a, b] = await Promise.all([page.locator(popup(kind)).boundingBox(), card.boundingBox()]);
+            return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        }, { message: `the ${kind} popup lies across the card` }).toBe(true);
+    }
+
+    for (const [width, height, kind] of [
+        [320, 568, POPUP.waypoint], [568, 320, POPUP.waypoint], [844, 390, POPUP.waypoint], [568, 320, POPUP.note],
+    ]) {
+        test(`an engaged pilot's buttons take the tap over a ${kind} popup at ${width}x${height}`, async ({ page }) => {
+            await page.setViewportSize({ width, height });
+            await openPopupThen(page, kind, [...readings, ...pilot('auto')]);
+            await layPopupOver(page, kind, page.locator('.autopilot-panel.ap-engaged'));
+            await expectInReach(page, '.autopilot-panel button');
+        });
+    }
+
+    test('a pilot in standby leaves the popup its buttons, on the smallest phone in Big screen mode', async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.addInitScript(() => localStorage.setItem('ona.bigType.v1', 'true'));
+        await openPopupThen(page, POPUP.waypoint, [...readings, ...pilot('standby')]);
+        await expect(page.locator('.autopilot-panel')).toBeVisible();
+        await expectInReach(page, `${popup(POPUP.waypoint)} a, ${popup(POPUP.waypoint)} button`);
+    });
+
+    for (const [width, height] of [[320, 568], [568, 320]]) {
+        test(`the dragging anchor's card takes the tap over a popup at ${width}x${height}`, async ({ page }) => {
+            await page.setViewportSize({ width, height });
+            await openPopupThen(page, POPUP.waypoint, [...readings,
+                { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
+                { path: 'navigation.anchor.maxRadius', value: 30 },
+                { path: 'navigation.anchor.currentRadius', value: 60 },
+            ]);
+            await layPopupOver(page, POPUP.waypoint, page.locator('.anchor-panel.anchor-alarm'));
+            await expectInReach(page, '.anchor-panel.anchor-alarm');
+        });
+    }
+});
