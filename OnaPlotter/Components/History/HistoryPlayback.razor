@@ -12,7 +12,7 @@
 <div class="mt-2 history-playback-track">
     <input type="range" class="range-slider history-scrub" aria-label="Playback position"
            min="0" max="@Last" @bind:get="_index" @bind:set="Show" @bind:event="oninput" />
-    <div class="d-flex justify-content-between history-muted-xs">
+    <div class="d-flex justify-content-between text-note">
         <span>@TimeOf(0, EndFormat)</span>
         <span class="history-time-current">@TimeOf(_index, DatedFormat)</span>
         <span>@TimeOf(Last, EndFormat)</span>
@@ -28,7 +28,7 @@
             disabled="@(_index == Last)">&gt;</button>
     <button class="map-btn" @onclick="() => Show(_index + 10)" aria-label="Forward 10 points"
             disabled="@(_index == Last)">&gt;&gt;</button>
-    <label class="d-inline-flex align-items-center gap-1 ms-2 history-muted-xs">
+    <label class="d-inline-flex align-items-center gap-1 ms-2 text-note">
         Speed
         <select class="form-select form-select-sm" aria-label="Playback speed"
                 @bind:get="Speed" @bind:set="ChooseSpeed" @bind:culture="CultureInfo.InvariantCulture">

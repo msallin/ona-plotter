@@ -7,10 +7,10 @@
 <div class="history-table-view">
     <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
         <h3 class="mb-0 history-trips-title">Trips</h3>
-        <span class="history-muted-sm">
+        <span class="text-note">
             @(ShowStationary ? Segments.Length : Segments.Count(s => !s.IsStationary)) of @Segments.Length segments
         </span>
-        <label class="check-label ms-auto history-text-sm">
+        <label class="check-label ms-auto text-note">
             <input type="checkbox" @bind:get="ShowStationary" @bind:set="show => ShowStationaryChanged.InvokeAsync(show)" />
             Show stationary
         </label>

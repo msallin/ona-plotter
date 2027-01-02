@@ -10,8 +10,8 @@
      tabindex="-1" @ref="_panel" @onkeydown="OnKeyDown">
     <div class="history-trip-detail-header">
         <div>
-            <h3 class="mb-0" style="font-size:1.1rem;">@Title</h3>
-            <div style="font-size:0.78rem; color:var(--sk-text-muted);">@SubTitle</div>
+            <h3 class="mb-0">@Title</h3>
+            <div class="text-note">@SubTitle</div>
         </div>
         <button class="map-btn map-btn-quiet" @onclick="OnClose" aria-label="Close">@((MarkupString)OnaPlotter.Utilities.Icons.X)</button>
     </div>

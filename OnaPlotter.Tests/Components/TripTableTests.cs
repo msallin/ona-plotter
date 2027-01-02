@@ -37,14 +37,14 @@ public sealed class TripTableTests : IDisposable
         var cut = Render();
         string[] Types() => [.. cut.FindAll("[data-label=Type]").Select(cell => cell.TextContent)];
         await Assert.That(Types()).IsEquivalentTo(["Moving"]);
-        await Assert.That(cut.Find(".history-muted-sm").TextContent.Trim()).IsEqualTo("1 of 3 segments");
+        await Assert.That(cut.Find(".text-note").TextContent.Trim()).IsEqualTo("1 of 3 segments");
 
         cut.Find("input").Change(true);
         await Assert.That(_told).IsEquivalentTo(["stays True"]);
         cut = Render(showStationary: true);
 
         await Assert.That(Types()).IsEquivalentTo(["Stationary", "Moving", "Stationary"]);
-        await Assert.That(cut.Find(".history-muted-sm").TextContent.Trim()).IsEqualTo("3 of 3 segments");
+        await Assert.That(cut.Find(".text-note").TextContent.Trim()).IsEqualTo("3 of 3 segments");
         await Assert.That(cut.FindAll("tbody tr").Select(row => string.Join(",", row.QuerySelectorAll("button").Select(b => b.TextContent))))
             .IsEquivalentTo(["Show", "Show,Save,Share,Export", "Show"]);
     }

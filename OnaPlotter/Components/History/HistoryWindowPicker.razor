@@ -24,7 +24,7 @@ else
        has typed so far. *@
     <input type="@DateTimeType" class="form-control form-control-sm" aria-label="Start of window (local time)"
            @bind:get="TextOf(Window.FromLocal)" @bind:set="text => ChooseAsync(Window with { FromLocal = TimeOf(text) })" />
-    <span class="history-muted-sm">to</span>
+    <span class="text-note">to</span>
     <input type="@DateTimeType" class="form-control form-control-sm" aria-label="End of window (local time)"
            @bind:get="TextOf(Window.ToLocal)" @bind:set="text => ChooseAsync(Window with { ToLocal = TimeOf(text) })" />
     @if (Window.Problem is { } problem)
