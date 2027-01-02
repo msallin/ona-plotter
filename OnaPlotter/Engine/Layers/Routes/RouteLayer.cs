@@ -68,7 +68,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     private const string SavedRoute = "saved route";
     private const string TheActiveRoute = "active route";
 
-    // A compact chart, by app.css's compact @container query, leaves the
+    // A compact chart, by hud.css's compact @container query, leaves the
     // forecast out of the label.
     internal const int CompactMaxWidthPx = 719;
     internal const int CompactMaxHeightPx = 440;

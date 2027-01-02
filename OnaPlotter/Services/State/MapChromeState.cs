@@ -4,7 +4,7 @@ namespace OnaPlotter.Services.State;
 /// Chart-page state that chrome outside the Map page lays itself out
 /// around. MainLayout turns it into classes on <c>.page</c>
 /// (<c>page-map-bottom-panel</c>, <c>page-map-anchor-dragging</c>), which
-/// app.css uses to keep the phone alarm banner off the bottom band
+/// alarm-banner.css uses to keep the phone alarm banner off the bottom band
 /// (page classes rather than descendant <c>:has()</c> queries, like the
 /// other page-state classes).
 /// <para>

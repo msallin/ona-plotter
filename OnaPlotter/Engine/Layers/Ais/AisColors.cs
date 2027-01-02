@@ -15,7 +15,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// </summary>
 internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
 {
-    // The tokens with app.css :root's values as the fallback.
+    // The tokens with tokens.css :root's values as the fallback.
     internal const string BuddyToken = "var(--map-buddy, #e9c46a)";
     internal const string DangerToken = "var(--map-danger, #c4453e)";
     internal const string RadarToken = "var(--map-radar, #b08d5a)";

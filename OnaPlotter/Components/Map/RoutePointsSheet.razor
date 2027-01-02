@@ -29,7 +29,7 @@
                 @if (followed)
                 {
                     <span>In</span>
-                    <span class="route-point-eta">ETA</span>
+                    <span>ETA</span>
                 }
             </div>
             <div class="route-points-list" tabindex="-1" @ref="_list">
@@ -58,7 +58,7 @@
                         @if (followed)
                         {
                             <span>@(row.Index < passed ? "" : TimeTo(row.Progress.Seconds))</span>
-                            <span class="route-point-eta">@(row.Index < passed ? "" : Format.Eta(row.Progress.Seconds, _rows.AsOf))</span>
+                            <span>@(row.Index < passed ? "" : Format.Eta(row.Progress.Seconds, _rows.AsOf))</span>
                         }
                     </button>
                 </Virtualize>
@@ -147,7 +147,7 @@
     // The row to scroll to once it is drawn.
     private int? _reveal;
 
-    // As in app.css (.route-point-row).
+    // As in route-points.css (.route-point-row).
     private const float RowHeight = 44;
     private (string? Title, bool Stopping) _parameters;
     private Unit? _shownIn;

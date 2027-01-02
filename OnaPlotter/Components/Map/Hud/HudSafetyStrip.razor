@@ -2,7 +2,7 @@
 @inject INavigationAverages Avg
 
 @* Depth and SOG while a route or region is edited and the cards make room
-   (app.css, .map-container.editing): planning a leg must not cost the helm
+   (hud.css, .map-container.editing): planning a leg must not cost the helm
    the depth. A tap goes through it to the chart. A named group, not a live
    region: a screen reader would read out every change of the speed. *@
 @{
@@ -10,11 +10,11 @@
     var freshness = Data.DepthFreshness;
 }
 <div class="hud-card hud-safety-strip" role="group" aria-label="Depth and speed over ground">
-    <div class="hud-safety-cell">
+    <div>
         <div class="hud-label">Depth <DepthFreshnessBadge Freshness="freshness" /></div>
         <div class="hud-value hud-safety-depth @Format.DepthClass(depth) @(freshness == FieldFreshness.Dead ? "hud-value-dead" : "")"><DepthFigure Meters="depth" /></div>
     </div>
-    <div class="hud-safety-cell">
+    <div>
         <div class="hud-label">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</div>
         <div class="hud-value hud-safety-sog">@Units.Speed.Text(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">@Units.Speed.Symbol</span></div>
     </div>

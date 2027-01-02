@@ -32,7 +32,7 @@
         break;
     case ChartMarkPopup { Marks: var marks }:
         var content = ChartMarkText.Of(marks, Units);
-        <div class="aton-popup chart-mark-popup">
+        <div class="aton-popup">
             <strong>@content.Title</strong>
             @if (content.Subtitle is not null)
             {

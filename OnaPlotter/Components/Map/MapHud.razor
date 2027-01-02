@@ -7,7 +7,7 @@
 @inject TimeProvider Time
 
 @* Lays the HUD's cards out over the chart and holds what they share: which
-   corner is open, and the COG they show. app.css places the stacks, and hides
+   corner is open, and the COG they show. hud.css places the stacks, and hides
    them while a route or region is edited. A corner's cards are off for a helm
    with instruments of their own; the others have their own switches. *@
 
@@ -213,7 +213,7 @@
     [Parameter] public bool ShowDefaultHud { get; set; } = true;
 
     /// <summary>True while the page is in route or polygon edit mode.
-    /// The HUD cards step aside for the edit overlay through app.css
+    /// The HUD cards step aside for the edit overlay through hud.css
     /// (<c>.map-container.editing .hud-stack</c>); this parameter only
     /// brings in the compact depth + SOG strip, so planning a leg never
     /// costs the helm depth awareness. Like the corner cards it replaces,

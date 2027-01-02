@@ -64,12 +64,12 @@
        ends meets nothing that acts at once. *@
     @if (Saving)
     {
-        <button class="map-btn route-edit-way-out" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
+        <button class="map-btn" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
                 title="Go on without the server's answer; the region may be saved or not"><span>Stop waiting</span></button>
     }
     else
     {
-        <button class="map-btn route-edit-way-out" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnCancel"><span>Cancel</span></button>
+        <button class="map-btn" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnCancel"><span>Cancel</span></button>
     }
     <button class="map-btn" @onclick="OnUndo"
             disabled="@(Saving || vertexCount == 0)"

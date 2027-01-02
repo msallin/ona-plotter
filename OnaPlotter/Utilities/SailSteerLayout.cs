@@ -97,7 +97,7 @@ public static class SailSteerLayout
     /// and standing on <paramref name="BaselineY"/>.</summary>
     public readonly record struct Readout(double X, double BaselineY, string Text, ReadoutKind Kind)
     {
-        /// <summary>From the metrics the kind's CSS class sets in app.css
+        /// <summary>From the metrics the kind's CSS class sets in sail-steer.css
         /// (.sailsteer-label 11 px, upper case, letter-spacing 0.05em, weight
         /// 600 with .sailsteer-label-stale; .sailsteer-value 18 px, weight 600;
         /// .sailsteer-unit 10 px). A label is boxed as drawn, in capitals

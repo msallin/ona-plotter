@@ -37,7 +37,7 @@
 
     @if (ServerTrackVisible)
     {
-        <div class="track-history-controls">
+        <div>
             @* Within-current-view sits ABOVE the duration / resolution
                dropdowns: it changes WHAT subset of the fetched track
                you see (clipping is a viewport filter), while the
@@ -47,9 +47,9 @@
             <LayerToggle Name="Within current view"
                          Description="Filter to the chart area on screen now"
                          Value="ServerTrackWithinBounds" ValueChanged="OnToggleServerTrackWithinBounds" />
-            <label class="chart-item track-history-row">
-                <span class="chart-item-label">Duration</span>
-                <select class="form-select form-select-sm track-history-select"
+            <label class="chart-item">
+                <span>Duration</span>
+                <select class="form-select form-select-sm"
                         value="@ServerTrackDuration"
                         @onchange="OnDurationChange"
                         aria-label="Ship track duration">
@@ -59,9 +59,9 @@
                     }
                 </select>
             </label>
-            <label class="chart-item track-history-row">
-                <span class="chart-item-label">Resolution</span>
-                <select class="form-select form-select-sm track-history-select"
+            <label class="chart-item">
+                <span>Resolution</span>
+                <select class="form-select form-select-sm"
                         value="@ServerTrackResolution"
                         @onchange="OnResolutionChange"
                         aria-label="Ship track sampling resolution">

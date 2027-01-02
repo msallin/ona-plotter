@@ -5,7 +5,7 @@ namespace OnaPlotter.Utilities;
 /// colour (stopped) through the middle one at 4 knots to the fast one at 8
 /// knots and more. The three colours are the chart theme's
 /// (<see cref="SlowToken"/>, <see cref="MidToken"/>,
-/// <see cref="FastToken"/>; app.css), which night mode redefines; track
+/// <see cref="FastToken"/>; tokens.css), which night mode redefines; track
 /// renderers group points by <see cref="SpeedBuckets.Bucket"/> and colour
 /// each run by its bucket's lower bound.
 /// </summary>
