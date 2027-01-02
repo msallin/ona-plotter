@@ -32,7 +32,7 @@
 }
 /* Wider by content, so the detail fits without crowding the chart. */
 .hud-panel-expanded {
-    border-color: rgba(0, 0, 0, 0.85);
+    border-color: var(--hud-card-stroke-out);
     /* Over its siblings in the stack. */
     position: relative;
     z-index: 1;

@@ -54,7 +54,7 @@
     margin-top: 0.75rem;
     padding: 0.75rem 1rem;
     border-left: 3px solid var(--sk-accent);
-    background: rgba(255, 255, 255, 0.025);
+    background: var(--fill-faint);
     font-size: 0.85rem;
     color: var(--sk-text-muted);
     border-radius: 4px;

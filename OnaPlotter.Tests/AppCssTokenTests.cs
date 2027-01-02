@@ -75,17 +75,43 @@ public class AppCssTokenTests
         await Assert.That(missing).IsEmpty();
     }
 
-    [Test]
-    public async Task SeverityAndAccentColours_AreWrittenInTokensOnly()
-    {
-        // The dark palette's hues as people type them: "#ef4444", "rgba(239, 68, 68, 0.5)".
-        const string Hues = @"#(?:ef4444|dc2626|f59e0b|22c55e|60a5fa|3b82f6|38bdf8|fecaca|93c5fd|f87171)\b"
-            + @"|\b(?:239,\s*68,\s*68|220,\s*38,\s*38|245,\s*158,\s*11|34,\s*197,\s*94|96,\s*165,\s*250|59,\s*130,\s*246|56,\s*189,\s*248)\b";
-        // "--sev-warn: #f59e0b;" is where such a colour belongs.
-        string outsideTokens = Regex.Replace(AppCss.Text, @"--[\w-]+\s*:[^;}]*", "");
+    // A colour written out: "#ef4444", "#fff", "rgba(0, 0, 0, 0.5)", "white"
+    // as (part of) a value. "rgba(var(--sk-accent-rgb), 0.5)" and the system
+    // colours of forced colours are none, nor is "var(--sk-red)".
+    private static readonly Regex FixedColour = new(
+        @"#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])"
+        + @"|\b(?:rgb|hsl)a?\(\s*[0-9.]"
+        + @"|(?<![-\w.#])(?:white|black|red|green|blue|yellow|orange|purple|gray|grey|silver|maroon|navy|teal|lime|aqua|fuchsia|olive)(?![-\w(])",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        var literals = Regex.Matches(outsideTokens, $@"[\w-]+\s*:[^;{{}}]*(?:{Hues})[^;{{}}]*", RegexOptions.IgnoreCase)
-            .Select(m => m.Value).ToList();
+    // "color: #fff" -> property "color", value "#fff". A selector's colon
+    // ("a:hover") ends in "{" and not in ";" or "}".
+    private static readonly Regex ColourDeclaration = new(@"(?<![\w-])(?<name>[\w-]+)\s*:\s*(?<value>[^;{}]+)(?=[;}]|$)", RegexOptions.Compiled);
+
+    private static IEnumerable<(string File, string Css)> StylesOutsideTheTokenFile()
+    {
+        string parts = RepoFiles.PathOf("OnaPlotter", "wwwroot", "css", "parts");
+        string components = RepoFiles.PathOf("OnaPlotter", "Components");
+        foreach (string file in Directory.EnumerateFiles(parts, "*.css")
+                     .Where(f => Path.GetFileName(f) != "tokens.css")
+                     .Concat(Directory.EnumerateFiles(components, "*.razor.css", SearchOption.AllDirectories)))
+            yield return (Path.GetFileName(file), AppCss.WithoutComments(File.ReadAllText(file)));
+        // style="...", whatever stands between the quotes.
+        foreach (string file in Directory.EnumerateFiles(components, "*.razor", SearchOption.AllDirectories))
+            foreach (Match style in Regex.Matches(AppCss.WithoutComments(File.ReadAllText(file)), "style=\"(?<css>[^\"]*)\""))
+                yield return (Path.GetFileName(file), style.Groups["css"].Value);
+    }
+
+    [Test]
+    public async Task Colours_AreWrittenInTheTokenFileOnly()
+    {
+        var literals = StylesOutsideTheTokenFile()
+            .SelectMany(s => ColourDeclaration.Matches(Regex.Replace(s.Css, @"url\([^)]*\)", ""))
+                // The boot screen is dark in every look, so its spinner takes the dark accent.
+                .Where(d => !(s.File == "boot.css" && d.Groups["name"].Value.StartsWith("--sk-accent", StringComparison.Ordinal)))
+                .Where(d => FixedColour.IsMatch(d.Groups["value"].Value))
+                .Select(d => $"{s.File}: {d.Value.Trim()}"))
+            .ToList();
 
         await Assert.That(literals).IsEmpty().Because("the light, high-contrast and night looks each have their own value");
     }

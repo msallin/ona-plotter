@@ -127,9 +127,9 @@
     width: 100%;
     height: auto;
     max-width: 320px;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--fill-faint);
     border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--hairline);
 }
 .polar-plot-legend {
     display: flex;
@@ -151,4 +151,13 @@
     width: 14px;
     height: 3px;
     border-radius: 2px;
+}
+
+.polar-sample {
+    margin-top: 4px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: var(--fill-faint);
+    font-size: 0.75rem;
+    overflow-x: auto;
 }

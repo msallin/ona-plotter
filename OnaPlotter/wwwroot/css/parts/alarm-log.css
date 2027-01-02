@@ -8,7 +8,7 @@
     background: transparent;
 }
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .alarm-log-backdrop { background: rgba(0, 0, 0, 0.35); }
+    .alarm-log-backdrop { background: var(--scrim); }
 }
 
 /* A dropdown under the Log button, a bottom sheet on phones; the list scrolls
@@ -120,7 +120,7 @@
     font-size: 0.7rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--fill-faint);
     border-radius: 3px;
     padding: 1px 5px;
     margin-left: 2px;

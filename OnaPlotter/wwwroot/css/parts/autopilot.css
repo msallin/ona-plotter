@@ -63,7 +63,7 @@
     font-weight: 500;
     border-radius: 6px;
     border: 1px solid var(--hud-btn-border);
-    background: transparent;
+    background: var(--hud-btn-bg);
     color: var(--hud-ink-dim);
     cursor: pointer;
     /* As .ap-btn. */
@@ -79,8 +79,8 @@
 }
 .ap-mode-btn.active {
     /* The theme's accent. */
-    background: rgba(var(--sk-accent-rgb), 0.25);
-    border-color: var(--sk-accent);
+    background: var(--btn-active-bg);
+    border-color: var(--btn-active-border);
     /* Card ink: the faint fill is nearly white on a light card. */
     color: var(--hud-ink);
     box-shadow: inset 0 0 0 1px rgba(var(--sk-accent-rgb), 0.3);
@@ -93,22 +93,4 @@
 }
 .ap-mode-btn.ap-engage-btn.holding::after {
     background: rgba(var(--sk-accent-rgb), 0.30);
-}
-
-/* The autopilot's mode buttons, which would stay white at night. */
-.night-mode-global .ap-mode-btn {
-    color: #ffb8b8;
-    border-color: rgba(255, 100, 100, 0.25);
-    background: rgba(30, 5, 5, 0.7);
-}
-@media (hover: hover) {
-    .night-mode-global .ap-mode-btn:hover {
-        border-color: rgba(255, 100, 100, 0.5);
-        color: #ffd4d4;
-    }
-}
-.night-mode-global .ap-mode-btn.active {
-    background: rgba(200, 60, 60, 0.3);
-    border-color: rgba(200, 60, 60, 0.6);
-    color: var(--sk-text);
 }

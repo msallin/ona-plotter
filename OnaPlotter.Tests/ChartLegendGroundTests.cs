@@ -5,7 +5,7 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// The legend's symbol swatches stand on the deep water of the chart's look
-/// (<c>--legend-ground</c> in <c>app.css</c>), a copy of the S-57 palettes'
+/// (<c>--map-legend-ground</c> in the chart's token blocks), a copy of the S-57 palettes'
 /// colour that nothing else holds to them.
 /// </summary>
 public class ChartLegendGroundTests
@@ -16,7 +16,7 @@ public class ChartLegendGroundTests
     [Arguments(ChartThemeKind.HighContrast)]
     public async Task The_Legend_Stands_On_The_Looks_Deep_Water(ChartThemeKind kind)
     {
-        string ground = AppCss.Declarations($".legend-list[data-chart-theme=\"{kind.CssName()}\"]")["--legend-ground"];
+        string ground = AppCss.Declarations($"[data-chart-theme=\"{kind.CssName()}\"]")["--map-legend-ground"];
         var deep = S57Style.Chart.PaletteOf(kind)[(int)S57Color.Deep];
 
         await Assert.That(ground.ToLowerInvariant()).IsEqualTo($"#{deep.R:x2}{deep.G:x2}{deep.B:x2}");
