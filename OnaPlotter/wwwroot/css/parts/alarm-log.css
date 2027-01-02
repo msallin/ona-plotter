@@ -73,7 +73,7 @@
     border-bottom: 1px solid var(--panel-border);
     flex-shrink: 0;
 }
-.alarm-log-empty { padding: 20px; color: var(--panel-text-muted); text-align: center; font-size: 0.85rem; }
+.alarm-log-empty { padding: 20px; color: var(--panel-text-muted); text-align: center; font-size: var(--text-md); }
 .alarm-log-list {
     list-style: none;
     margin: 0;
@@ -87,7 +87,7 @@
     grid-template-columns: auto auto auto 1fr;
     gap: 8px;
     padding: 8px 14px;
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     border-bottom: 1px solid var(--panel-border);
     align-items: baseline;
 }
@@ -112,12 +112,12 @@
     content-visibility: auto;
     contain-intrinsic-size: auto 36px;
 }
-.alarm-log-time { color: var(--panel-text-muted); font-variant-numeric: tabular-nums; font-size: 0.72rem; }
+.alarm-log-time { color: var(--panel-text-muted); font-variant-numeric: tabular-nums; font-size: var(--text-xs); }
 .alarm-log-title { color: var(--panel-text); font-weight: 600; }
 /* "x3" on a run of the same alarm. */
 .alarm-log-count {
     color: var(--panel-text-muted);
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     background: var(--fill-faint);
@@ -125,7 +125,7 @@
     padding: 1px 5px;
     margin-left: 2px;
 }
-.alarm-log-reason { color: var(--panel-text-muted); font-size: 0.72rem; }
+.alarm-log-reason { color: var(--panel-text-muted); font-size: var(--text-xs); }
 .alarm-log-msg { color: var(--panel-text-muted); }
 /* By disposition: dismissed, snoozed, cleared by itself. */
 .alarm-log-userdismissed .alarm-log-title { color: var(--sev-danger); }
@@ -134,7 +134,7 @@
 
 /* Compact, so the rows below stay above the fold on a phone. */
 .alarm-log-section-title {
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -162,7 +162,7 @@
     background: rgba(var(--sev-warn-rgb), 0.18);
     border-left-color: var(--sev-warn);
 }
-.alarm-log-active-item .alarm-log-title { grid-area: title; font-size: 0.95rem; }
+.alarm-log-active-item .alarm-log-title { grid-area: title; font-size: var(--text-lg); }
 .alarm-log-active-item .alarm-log-msg { grid-area: msg; color: var(--panel-text); }
 .alarm-log-active-item .alarm-log-active-actions {
     grid-area: actions;

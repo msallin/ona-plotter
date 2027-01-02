@@ -238,7 +238,6 @@ test.describe('Pages on a phone', () => {
         const wind = page.locator('.dashboard-section', { hasText: 'Wind' }).first();
         await expect(wind).not.toHaveAttribute('open');
         await wind.locator('summary').click();
-        // WebKit computes 19.200001px.
-        await expect(page.locator('.card .display-6').first()).toHaveCSS('font-size', /^19\.2\d*px$/);
+        await expect(page.locator('.card .display-6').first()).toHaveCSS('font-size', '20px');
     });
 });

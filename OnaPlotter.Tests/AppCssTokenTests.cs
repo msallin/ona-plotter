@@ -133,6 +133,31 @@ public class AppCssTokenTests
     }
 
     [Test]
+    public async Task Type_HasOneOfSixSizes()
+    {
+        // The HUD's and the instruments' cards have a scale of their own, tuned
+        // per tier, and the alarm banner is read from the helm.
+        string[] ownScale = ["hud.css", "hud-cards.css", "route-card.css", "autopilot.css", "radar-card.css",
+            "dashboard.css", "sail-steer.css", "alarm-banner.css"];
+        // 16 px: a field on touch, which iOS zooms into below. The rest: the
+        // map's credit, the popup's cross, the zoom glyphs, a hidden label, and
+        // a button without Bootstrap's size.
+        string[] asWritten = ["font-size: 16px", "font-size: 9px", "font-size: 8px", "font-size: 0 !important",
+            "font: 16px/var(--popup-cross) Tahoma, Verdana, sans-serif",
+            "font: bold 22px/30px \"Lucida Console\", Monaco, monospace", "font: inherit", "font-size: inherit"];
+
+        var offenders = StylesOutsideTheTokenFile()
+            .Where(s => !ownScale.Contains(s.File) && s.File.EndsWith(".css", StringComparison.Ordinal))
+            .SelectMany(s => Regex.Matches(s.Css, @"(?<![\w-])font(?:-size)?\s*:\s*(?<value>[^;{}]+?)\s*(?=[;}]|$)")
+                .Where(d => !Regex.IsMatch(d.Groups["value"].Value, @"^(var\(--(text|figure)-[\w-]+\)|var\(--hud-font[\w-]*\)|[\d.]+em)$"))
+                .Where(d => !asWritten.Contains(d.Value.Trim()))
+                .Select(d => $"{s.File}: {d.Value.Trim()}"))
+            .ToList();
+
+        await Assert.That(offenders).IsEmpty();
+    }
+
+    [Test]
     public async Task SafeAreaInsets_AreReadByTheirTokensOnly()
     {
         // --app-height counts on the same tokens: an inset read beside them is a second truth.

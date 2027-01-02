@@ -133,6 +133,20 @@
     --radius-panel:   8px;
     --radius-pill:    999px;
 
+    /* Six sizes of type outside the HUD and the instruments: labels, badges and
+       meta; controls, lists and tables; running text and touch; dialog text;
+       headings in a page; a page's title. */
+    --text-xs:    0.7rem;
+    --text-sm:    0.8rem;
+    --text-md:    0.85rem;
+    --text-lg:    1rem;
+    --text-xl:    1.25rem;
+    --text-title: 1.5rem;
+    /* Large figures on cards. */
+    --figure-sm: 1.6rem;
+    --figure-md: 2rem;
+    --figure-lg: 3rem;
+
     /* HUD tokens: HUD rules take padding, radius and colour from these. */
 
     --hud-edge: 12px;

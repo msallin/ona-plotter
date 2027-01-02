@@ -20,7 +20,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--sk-top-row-text);
     padding: 3px 10px;
     border-radius: var(--radius-pill);
@@ -82,7 +82,7 @@
     align-items: center;
     gap: 6px;
     padding: 4px 12px;
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     font-weight: 600;
     border-radius: var(--radius-control);
     cursor: pointer;
@@ -96,7 +96,7 @@
 }
 @media (any-pointer: coarse) {
     .update-available-chip,
-    .auth-warning-chip { min-height: 44px; padding: 10px 16px; font-size: 0.8rem; }
+    .auth-warning-chip { min-height: 44px; padding: 10px 16px; font-size: var(--text-sm); }
 }
 
 /* Compact only; outranks MainLayout.razor.css's scoped .topbar-icon-btn. */
@@ -150,7 +150,7 @@
     /* The height of .topbar-icon-btn. */
     height: var(--field-min-h);
     padding: 4px 28px 4px 10px;  /* room for spinner or clear button */
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     /* We render our own clear button. */
     appearance: none;
 }
@@ -227,17 +227,17 @@
 .topbar-search-name {
     /* The HUD palette's ink. */
     color: var(--hud-ink);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
 }
 .topbar-search-meta {
     color: var(--hud-ink-dim);
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     margin-top: 2px;
 }
 .topbar-search-empty {
     padding: 8px 10px;
     color: var(--hud-ink-dim);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
 }
 /* The hint is dimmer than the title: a recovery cue, not the verdict. */
 .topbar-search-empty-title {
@@ -245,7 +245,7 @@
 }
 .topbar-search-empty-hint {
     margin-top: 2px;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     opacity: 0.7;
 }
 
@@ -253,7 +253,7 @@
 .topbar-search-separator {
     padding: 6px 10px 4px;
     color: var(--sk-text-muted);
-    font-size: 0.65rem;
+    font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
     border-top: 1px solid var(--panel-border);
@@ -267,7 +267,7 @@
     display: inline-block;
     margin-left: 6px;
     padding: 0 5px;
-    font-size: 0.6rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--sk-text-muted);
@@ -400,7 +400,7 @@
         color: var(--alarm-warn-fg);
         /* Bright round a fill that is dim at night. */
         box-shadow: 0 0 0 1px var(--sev-warn);
-        font-size: 0.65rem;
+        font-size: var(--text-xs);
         font-weight: 700;
         line-height: 16px;
         text-align: center;
@@ -411,7 +411,7 @@
     .update-available-chip,
     .auth-warning-chip {
         padding: 0;
-        font-size: 1.15rem;
+        font-size: var(--text-xl);
         line-height: 1;
     }
 

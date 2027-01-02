@@ -50,15 +50,15 @@ const PHONE = {
 const SIZES = {
     phone: PHONE,
     big: {
-        value: '35.2px', primary: '54.4px', label: '16px', unit: '12px', pad: '10px 16px', wx: '14.4px',
+        value: '35.2px', primary: '54.4px', label: '16px', unit: '12px', pad: '10px 16px', wx: '13.6px',
         route: '17.6px', routeLabel: '16px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
     },
     ipad: {
-        value: '19.2px', primary: '28.8px', label: '10.008px', unit: '12px', pad: '10px 16px', wx: '14.4px',
+        value: '19.2px', primary: '28.8px', label: '10.008px', unit: '12px', pad: '10px 16px', wx: '13.6px',
         route: '17.6px', routeLabel: '11.2px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
     },
     desktop: {
-        value: '19.2px', primary: '28.8px', label: '10.8px', unit: '12px', pad: '5px 8px', wx: '14.4px',
+        value: '19.2px', primary: '28.8px', label: '10.8px', unit: '12px', pad: '5px 8px', wx: '13.6px',
         route: '17.6px', routeLabel: '12px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
     },
 };
@@ -413,12 +413,12 @@ async function expectMapReadsRight(page, c) {
         for (const ch of chips) expect(ch.height, `${ch.text} chip 44 px tall`).toBeGreaterThanOrEqual(44);
     }
     // Chips scale down with the phone HUD type; Big type keeps its
-    // own (chart chips 0.92rem, the Harbour chip the coarse 0.8rem).
+    // own (chart chips 0.85rem, the Harbour chip the coarse 0.8rem).
     if (compact) {
         for (const ch of chips) {
             const harborFrame = ch.cls.split(' ').includes('harbor-chip');
-            const [font, padding] = !c.big ? ['12px', '10px']
-                : harborFrame ? ['12.8px', '10px 14px'] : ['14.72px', '6px 14px'];
+            const [font, padding] = !c.big ? ['12.8px', '10px']
+                : harborFrame ? ['12.8px', '10px 14px'] : ['13.6px', '6px 14px'];
             expect(ch.font, `${ch.text} chip type`).toBe(font);
             expect(ch.padding, `${ch.text} chip padding`).toBe(padding);
         }
@@ -482,7 +482,7 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
         expect(headline.overflows && headline.textOverflow === 'ellipsis', 'headline ends in an ellipsis').toBe(true);
         expect(detail.shown, 'detail left to the title').toBe(false);
         // Same frame and size as the Harbour and chart chips.
-        expect([chip.font, chip.padding], 'quiet chip type and padding').toEqual(['12px', '10px']);
+        expect([chip.font, chip.padding], 'quiet chip type and padding').toEqual(['12.8px', '10px']);
         expect(chip.height, 'quiet chip 44 px tall').toBeGreaterThanOrEqual(44);
 
         await page.evaluate(() => window.Blazor.navigateTo('settings'));
@@ -521,7 +521,7 @@ test.describe('rotation fallback chip [phone-384]', () => {
         });
         expect(r.labelWhole, 'NORTH UP whole').toBe(true);
         if (!r.detailWhole) expect(r.detailOverflow, 'detail ends in an ellipsis').toBe('ellipsis');
-        expect([r.font, r.padding], 'compact chip type and padding').toEqual(['12px', '10px']);
+        expect([r.font, r.padding], 'compact chip type and padding').toEqual(['12.8px', '10px']);
         expect(r.height, 'chip 44 px tall').toBeGreaterThanOrEqual(44);
         await expectNoOverlayOverlaps(page);
     });

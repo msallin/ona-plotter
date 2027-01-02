@@ -18,13 +18,13 @@
     margin-right: 0;
 }
 .anchor-edit-title {
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     font-weight: 600;
     color: var(--sk-text);
     letter-spacing: 0.02em;
 }
 .anchor-edit-sub {
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     color: var(--sk-text-muted);
     font-variant-numeric: tabular-nums;
     /* Informational, so an ellipsis will do. */
@@ -71,7 +71,7 @@
     align-items: center;
     gap: 4px;
     flex: 0 0 auto;
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     user-select: none;
 }
@@ -81,7 +81,7 @@
 .anchor-edit-chain-input {
     width: 3.2rem;
     padding: 4px 6px;
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     font-variant-numeric: tabular-nums;
     text-align: right;
 }

@@ -39,7 +39,7 @@
     pointer-events: auto;
     padding: 10px 14px;
     border-radius: var(--radius-panel);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     background: var(--panel-bg-strong);
     border: 1px solid var(--panel-border);
     color: var(--panel-text);
@@ -76,11 +76,11 @@
 
 /* Toasts, readable from the nav station. */
 .page.page-big-type .toast-item {
-    font-size: 1rem;
+    font-size: var(--text-lg);
     padding: 0.85rem 1.1rem;
     min-width: 280px;
 }
 .page.page-big-type .toast-action {
-    font-size: 0.95rem;
+    font-size: var(--text-lg);
     padding: 0.4rem 0.8rem;
 }

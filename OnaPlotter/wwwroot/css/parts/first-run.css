@@ -30,15 +30,15 @@
 }
 .welcome-card h3 {
     margin: 0 0 6px 0;
-    font-size: 1.25rem;
+    font-size: var(--text-xl);
     color: var(--panel-text);
     letter-spacing: 0.01em;
 }
-.welcome-sub { color: var(--panel-text-muted); margin: 0 0 14px 0; font-size: 0.9rem; }
+.welcome-sub { color: var(--panel-text-muted); margin: 0 0 14px 0; font-size: var(--text-md); }
 .welcome-steps {
     margin: 0 0 18px 0;
     padding-left: 1.4em;
-    font-size: 0.88rem;
+    font-size: var(--text-md);
     line-height: 1.5;
 }
 .welcome-steps li { margin-bottom: 10px; color: var(--panel-text); }
@@ -77,7 +77,7 @@
     /* The UI's own surface; a custom pulsing box jars on the chart. */
     background: var(--sk-surface);
     color: var(--sk-text);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     border-radius: var(--radius-pill);
     border: 1px solid var(--sk-border);
     box-shadow: var(--panel-shadow);

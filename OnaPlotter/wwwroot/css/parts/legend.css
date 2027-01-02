@@ -5,7 +5,7 @@
     list-style: none;
     padding: 0;
     margin: 0 0 8px 0;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
 }
 .legend-list li {
     display: grid;
@@ -180,7 +180,7 @@
     list-style: none;
     padding: 0;
     margin: 4px 0;
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
 }
 .legend-list .depth-legend li,
 .depth-legend li {
@@ -199,7 +199,7 @@
 .legend-sounding {
     color: var(--sk-text);
     font-weight: 600;
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     line-height: 22px;
     text-align: center;
 }

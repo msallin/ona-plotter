@@ -40,7 +40,7 @@
     color: var(--ctrl-ink);
     padding: 6px 6px;
     min-width: 46px;
-    font-size: 0.65rem;
+    font-size: var(--text-xs);
     font-weight: 500;
     /* No letter-spacing: its trailing space makes centred labels lean left. */
     letter-spacing: 0;
@@ -135,7 +135,7 @@
         min-height: 56px;
         min-width: 64px;
         padding: 8px 12px;
-        font-size: 0.7rem;
+        font-size: var(--text-xs);
     }
     .ctrl-btn .ctrl-ico svg { width: 22px; height: 22px; }
     .map-controls { padding: 6px; gap: 3px; }
@@ -148,7 +148,7 @@
     display: block;
     padding: 4px 12px 2px;
     color: var(--panel-text-muted);
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     font-style: italic;
 }
 
@@ -218,7 +218,7 @@
     color: var(--panel-text);
     border: none;
     border-radius: var(--radius-control);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     text-align: left;
     cursor: pointer;
 }
@@ -254,7 +254,7 @@
     justify-content: center;
 }
 @media (any-pointer: coarse) {
-    .ctrl-more-item { min-height: 44px; font-size: 0.9rem; }
+    .ctrl-more-item { min-height: 44px; font-size: var(--text-md); }
 }
 
 /* Before the compact block: at equal specificity and !important the later wins. */
@@ -278,7 +278,7 @@
     /* 48px for a cold, wet thumb; bar 48 + 12 + 2 = 62px, as --ctrl-bar-height says. */
     .ctrl-btn {
         padding: 4px 6px;
-        font-size: 0.75rem;
+        font-size: var(--text-sm);
         min-height: 48px;
         min-width: 56px;
     }
@@ -290,7 +290,7 @@
     div.ctrl-more-overflow { display: block !important; }
     /* After the rule above, so it wins by order. */
     .ctrl-more-mobile-hide { display: none !important; }
-    .ctrl-more-item { min-height: 48px; font-size: 1rem; }
+    .ctrl-more-item { min-height: 48px; font-size: var(--text-lg); }
 }
 
 /* ===== Medium map ===== */
@@ -320,9 +320,9 @@
     min-height: 64px;
     min-width: 72px;
     padding: 10px 14px;
-    font-size: 0.95rem;
+    font-size: var(--text-lg);
 }
-.page.page-big-type .ctrl-btn .ctrl-lbl { font-size: 1rem; }
+.page.page-big-type .ctrl-btn .ctrl-lbl { font-size: var(--text-lg); }
 /* Compact: 72px a button would clip MOB. */
 @container map (max-width: 719px) or (max-height: 440px) {
     .page.page-big-type .ctrl-btn { min-width: 56px; }
@@ -330,6 +330,6 @@
 
 .page.page-big-type .ctrl-more-item {
     min-height: 52px;
-    font-size: 1rem;
+    font-size: var(--text-lg);
     padding: 10px 14px;
 }

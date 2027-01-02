@@ -13,14 +13,14 @@
 .app-page-subtitle {
     margin: 0;
     color: var(--sk-text-muted);
-    font-size: 0.875rem;
+    font-size: var(--text-md);
     max-width: 820px;
 }
 
 /* One class, so section headers don't drift between pages. */
 .page-section-header {
     color: var(--sk-text-muted);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     text-transform: uppercase;
     letter-spacing: 0.1em;
     font-weight: 500;
@@ -48,7 +48,7 @@
 
 /* Bootstrap's weight 300 reads wispy in sun; 500 matches .hud-value. */
 .card .display-6 {
-    font-size: 2rem;
+    font-size: var(--figure-md);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--sk-text);
@@ -57,37 +57,37 @@
 .card .card-subtitle {
     color: var(--sk-text-muted) !important;
     text-transform: uppercase;
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     letter-spacing: 0.05em;
 }
 
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .card .display-6 { font-size: 1.2rem; line-height: 1.1; }
+    .card .display-6 { font-size: var(--text-xl); line-height: 1.1; }
 }
 
 /* The three weights every large number uses; tabular digits keep columns still. */
 .metric-xl {
-    font-size: 3rem;
+    font-size: var(--figure-lg);
     font-weight: 700;
     margin: 0;
     font-variant-numeric: tabular-nums;
     line-height: 1.05;
 }
 .metric-lg {
-    font-size: 1.6rem;
+    font-size: var(--figure-sm);
     font-weight: 600;
     margin: 0;
     font-variant-numeric: tabular-nums;
 }
 .metric-md {
-    font-size: 1.1rem;
+    font-size: var(--text-lg);
     margin: 0;
     font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     /* Smaller metrics, so a phone shows more than one section. */
-    .metric-xl { font-size: 1.6rem; line-height: 1; }
+    .metric-xl { font-size: var(--figure-sm); line-height: 1; }
 }
 
 .empty-state {
@@ -105,14 +105,14 @@
     text-align: left;
 }
 .empty-state-title {
-    font-size: 0.95rem;
+    font-size: var(--text-lg);
     color: var(--sk-text);
     font-weight: 500;
     margin-bottom: 0.25rem;
 }
-.empty-state-compact .empty-state-title { font-size: 0.85rem; font-weight: 400; }
+.empty-state-compact .empty-state-title { font-size: var(--text-md); font-weight: 400; }
 .empty-state-message {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     line-height: 1.4;
     max-width: 36rem;
     margin: 0 auto;
@@ -125,7 +125,7 @@
     gap: 0.5rem;
     padding: 0.5rem 0;
     color: var(--sk-text-muted);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
 }
 .loading-dots {
     display: inline-flex;
@@ -159,14 +159,14 @@
     border: 1px solid var(--panel-border);
     border-radius: var(--radius-panel);
     text-align: center;
-    font-size: 0.9rem;
+    font-size: var(--text-md);
     box-shadow: var(--panel-shadow);
 }
 .instrument-empty-state strong {
     display: block;
     color: var(--panel-text);
     margin-bottom: 6px;
-    font-size: 1rem;
+    font-size: var(--text-lg);
 }
 
 .table-responsive,
