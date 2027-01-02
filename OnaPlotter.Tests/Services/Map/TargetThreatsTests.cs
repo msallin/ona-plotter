@@ -166,6 +166,25 @@ public class TargetThreatsTests
     }
 
     [Test]
+    [Arguments(null, AlarmRuleId.Cpa)] // the local alarm
+    [Arguments("alarm", AlarmRuleId.CollisionAlerts)]
+    public async Task ASharedAlarmSnoozedByItsPath_LeavesTheBoatsOtherAlarm(string? plugin, AlarmRuleId shown)
+    {
+        var scene = new TargetScene(plugin is null ? Cpa.Threat.Alarm : Cpa.Threat.None);
+        scene.Shared("alarm");
+        // Snoozed while the boat was not tracked yet.
+        scene.Manager.Evaluate(scene.Own, []);
+        await scene.Manager.SnoozeAsync(scene.Manager.AllActiveAlarms.Single());
+        scene.Snoozes.Snooze(TargetScene.SharedPath, scene.Now.AddMinutes(10));
+        if (plugin is not null) scene.Plugin(plugin);
+
+        var banner = scene.Evaluate().Single();
+
+        await Assert.That((banner.RuleId, banner.Audible)).IsEqualTo((shown, true));
+        await ShowsAsync(scene, Cpa.Threat.Alarm);
+    }
+
+    [Test]
     public async Task SnoozingTheSharedBanner_SnoozesTheBoat()
     {
         var scene = new TargetScene(Cpa.Threat.None);
