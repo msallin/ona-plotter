@@ -24,6 +24,7 @@ public sealed class TargetScene
     internal ServerNotificationStore Notifications { get; }
     internal FakeCollisionAlertSource Source { get; } = new();
     internal FakeSnoozeLedger Snoozes { get; } = new();
+    internal PublishedAlarmTracker Published { get; }
     internal FakeUnitPreferences Units { get; } = new();
     internal TargetThreats Threats { get; }
     internal FakeAisLayer Layer { get; } = new();
@@ -47,7 +48,9 @@ public sealed class TargetScene
         Own = new NavigationData(Time);
         Ais = TestAis.Store(Time);
         Notifications = new ServerNotificationStore(Time);
-        Threats = TestTargetThreats.Create(source: Source, notifications: Notifications, snoozes: Snoozes);
+        Published = new PublishedAlarmTracker(Time);
+        Threats = TestTargetThreats.Create(source: Source, notifications: Notifications, snoozes: Snoozes,
+            published: Published);
         Chart = new AisLayerController(Layer.Chart, Ais, new MooredVesselTracker(), Threats, Settings, Units,
             Time, NullLogger<AisLayerController>.Instance);
         List = new VesselListBuilder(Threats);
@@ -95,6 +98,20 @@ public sealed class TargetScene
         Notifications.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data"), state,
             "Crossing vessel", status: new NotificationStatus(false, acknowledged, true, true),
             targetRef: Target, source: "derived-data");
+
+    public const string SharedPath = "notifications.security.collision.urn_mrn_imo_mmsi_111";
+
+    /// <summary>Another plotter's own CPA alarm on the target.</summary>
+    public void Shared(string state, bool acknowledged = false) =>
+        Notifications.Apply(SharedPath, state, "CPA", status: new NotificationStatus(false, acknowledged, true, true));
+
+    /// <summary>The banner's severity for that shared alarm, null without
+    /// one.</summary>
+    internal AlarmSeverity? SharedBanner() =>
+        new ServerNotificationsAlarmRule(Notifications, NoopNotificationsApi.Instance, Published,
+                TestNotificationMonitor.Create())
+            .CheckMany(new AlarmEvaluationContext(Own, Ais.GetVessels(), Settings, Now, Snoozes.IsSnoozed))
+            .SingleOrDefault()?.Severity;
 
     public void SwitchOff(AlarmRuleId rule) => Settings.DisabledAlarmRulesSet.Add(rule.PersistedKey()!);
 

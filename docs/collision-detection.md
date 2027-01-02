@@ -214,8 +214,15 @@ aboard, still raises its own CPA alarm and shares it as
 `notifications.security.collision.<boat>`. While the plugin's alarm on
 that boat shows here at the same or a higher level, this plotter hides
 the shared one (it is the same boat twice); when the plugin only warns
-and the shared one is an alarm, or the plugin's alarm is acknowledged,
-snoozed or switched off, the shared one shows.
+and the shared one is an alarm, when only the shared one is an
+`emergency`, or when the plugin's alarm is acknowledged or switched off,
+the shared one shows. A snooze of the boat holds the shared one too, but
+for an `emergency`.
+
+The chart and the vessel list follow every server CPA alarm that raises a
+banner: the plugin's, Derived Data's and a shared one, amber for a
+warning and red for an alarm. A snoozed boat shows no red but for an
+`emergency`.
 
 ### Buddies
 

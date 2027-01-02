@@ -30,9 +30,10 @@ public readonly record struct TargetThreat(
 /// Collision Alerts plugin covers
 /// (<see cref="ICollisionAlertSource.CoversTarget"/>) the rule raises none, and
 /// the local judgement stops at a warning.</description></item>
-/// <item><description>A showing alarm of a server plugin, whatever the local
-/// judgement: Collision Alerts, or another publisher of CPA alarms (SK Derived
-/// Data).</description></item>
+/// <item><description>A showing CPA alarm of the server, whatever the local
+/// judgement: of Collision Alerts, of another publisher on its paths (SK Derived
+/// Data), or one another plotter shares
+/// (<see cref="CpaAlarmRule.PublishPathFor"/>).</description></item>
 /// </list>
 /// A buddy's server alarms count only in an emergency, as in the banner
 /// (<see cref="AlarmEvaluationContext.BuddyHolds"/>).
@@ -46,20 +47,25 @@ public sealed class TargetThreats
     private readonly ICollisionAlertSource _collisionSource;
     private readonly ServerNotificationStore _notifications;
     private readonly ISnoozeLedger _snoozes;
+    private readonly IPublishedAlarmTracker _published;
 
     /// <summary>What the server's showing CPA alarms say of one target.</summary>
     private readonly record struct ServerAlarm(Cpa.Threat Band, bool Emergency);
 
     private readonly Dictionary<string, ServerAlarm> _serverAlarms = new(StringComparer.Ordinal);
+    // Shared alarms name their boat by the path only, so they are matched
+    // per target rather than looked up.
+    private readonly List<(string Path, ServerAlarm Alarm)> _sharedAlarms = [];
     private readonly Func<AisVessel, bool> _hasServerAlarm;
 
     public TargetThreats(ICpaThreatEvaluator evaluator, ICollisionAlertSource collisionSource,
-        ServerNotificationStore notifications, ISnoozeLedger snoozes)
+        ServerNotificationStore notifications, ISnoozeLedger snoozes, IPublishedAlarmTracker published)
     {
         _evaluator = evaluator;
         _collisionSource = collisionSource;
         _notifications = notifications;
         _snoozes = snoozes;
+        _published = published;
         _hasServerAlarm = v => ServerAlarmOf(v).Band != Cpa.Threat.None;
     }
 
@@ -103,12 +109,24 @@ public sealed class TargetThreats
     private void FillServerAlarms(IAppSettings settings)
     {
         _serverAlarms.Clear();
+        _sharedAlarms.Clear();
         if (_notifications.Count == 0) return;
         bool collisionAlertsOff = IsOff(AlarmRuleId.CollisionAlerts, settings);
         foreach (var n in _notifications.ActiveView)
         {
             // The banner shows nothing for it.
             if (n.HiddenByAcknowledge) continue;
+            var alarm = new ServerAlarm(
+                n.Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Cpa.Threat.Warn, n.IsEmergency);
+            if (n.Path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal))
+            {
+                // Our own publication is the local judgement's echo. The
+                // helm snoozes a shared alarm's banner by its path.
+                if (!_published.IsOwnedPath(n.Path)
+                    && (n.IsEmergency || !_snoozes.IsSnoozed(n.Path)))
+                    _sharedAlarms.Add((n.Path, alarm));
+                continue;
+            }
             string key;
             if (CollisionAlertPaths.Owns(n.Path))
             {
@@ -124,16 +142,24 @@ public sealed class TargetThreats
                 continue;
             }
             _serverAlarms.TryGetValue(key, out var other);
-            _serverAlarms[key] = new ServerAlarm(
-                n.Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Higher(other.Band, Cpa.Threat.Warn),
-                other.Emergency || n.IsEmergency);
+            _serverAlarms[key] = Merge(other, alarm);
         }
     }
 
+    private static ServerAlarm Merge(ServerAlarm a, ServerAlarm b) =>
+        new(Higher(a.Band, b.Band), a.Emergency || b.Emergency);
+
     /// <summary>The server's alarms on <paramref name="v"/> as the banner
     /// shows them: a buddy's only in an emergency.</summary>
-    private ServerAlarm ServerAlarmOf(AisVessel v) =>
-        _serverAlarms.TryGetValue(v.Context, out var alarm) && (!v.IsBuddy || alarm.Emergency) ? alarm : default;
+    private ServerAlarm ServerAlarmOf(AisVessel v)
+    {
+        _serverAlarms.TryGetValue(v.Context, out var alarm);
+        foreach (var (path, shared) in _sharedAlarms)
+        {
+            if (CpaAlarmRule.IsPublishPathFor(path, v.Context)) alarm = Merge(alarm, shared);
+        }
+        return !v.IsBuddy || alarm.Emergency ? alarm : default;
+    }
 
     private static Cpa.Threat Higher(Cpa.Threat a, Cpa.Threat b) => a > b ? a : b;
 
@@ -164,7 +190,8 @@ public sealed class TargetThreats
         /// <summary>Whether a server alarm shows for a target; null when none
         /// shows for any.</summary>
         public Func<AisVessel, bool>? HasServerAlarm =>
-            _threats._serverAlarms.Count == 0 ? null : _threats._hasServerAlarm;
+            _threats._serverAlarms.Count == 0 && _threats._sharedAlarms.Count == 0
+                ? null : _threats._hasServerAlarm;
 
         /// <summary>Rates one target.</summary>
         public TargetThreat Judge(AisVessel v)

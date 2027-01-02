@@ -100,26 +100,31 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             if (CollisionAlertPaths.Owns(n.Path)) continue;
             // Another plotter's own CPA alarm for a boat the plugin is
             // alarming on right here: the same boat twice.
-            if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin) && plugin >= n.Severity) continue;
-            if (!n.IsEmergency && IsSharedCpaOfBuddy(n.Path, ctx)) continue;
+            // An emergency is shadowed by an emergency only: the banner that
+            // stays must be as hard to silence.
+            if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin)
+                && plugin.Severity >= n.Severity && (plugin.Emergency || !n.IsEmergency)) continue;
+            // Another plotter's CPA alarm for a boat the helm snoozed or a
+            // buddy here: the other plotter knows of neither.
+            if (SharedCpaBoat(n.Path, ctx) is { } boat
+                && (ctx.SnoozeHolds(n, boat.Context) || ctx.BuddyHolds(n, boat))) continue;
             yield return BuildAlarmInfo(n, _api, _monitor);
         }
         if (otherCpa is null) yield break;
         foreach (var (alarm, _) in otherCpa.Values) yield return alarm;
     }
 
-    /// <summary>Whether <paramref name="path"/> is where another plotter
-    /// shares its own CPA alarm for a boat that is a buddy here
-    /// (<see cref="CpaAlarmRule.PublishPathFor"/>): it may not know the
-    /// buddy yet.</summary>
-    private static bool IsSharedCpaOfBuddy(string path, AlarmEvaluationContext ctx)
+    /// <summary>The tracked boat whose CPA alarm another plotter shares at
+    /// <paramref name="path"/> (<see cref="CpaAlarmRule.PublishPathFor"/>);
+    /// null for any other path.</summary>
+    private static AisVessel? SharedCpaBoat(string path, AlarmEvaluationContext ctx)
     {
-        if (!path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal)) return false;
+        if (!path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal)) return null;
         foreach (var v in ctx.Vessels)
         {
-            if (v.IsBuddy && CpaAlarmRule.IsPublishPathFor(path, v.Context)) return true;
+            if (CpaAlarmRule.IsPublishPathFor(path, v.Context)) return v;
         }
-        return false;
+        return null;
     }
 
     /// <summary>Which of two publishers' CPA alarms on one boat shows: the
@@ -136,28 +141,30 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// support (on another device aboard) would publish for the targets
     /// the plugin is alarming on and this plotter is showing: not hidden
     /// by an acknowledge, not snoozed, not a buddy's, and the plugin's
-    /// alarms not switched off here; each with the plugin's severity, since a bridged
-    /// alarm more severe than the plugin's warning still shows. Null when
-    /// there are none. Fail-open: anything less than a showing plugin
-    /// alarm at least as severe leaves the bridged alarm alone.
+    /// alarms not switched off here; each with the plugin's severity and whether it
+    /// is an emergency, since a bridged alarm more severe than the plugin's
+    /// still shows. Null when there are none. Fail-open: anything less than a
+    /// showing plugin alarm at least as severe leaves the bridged alarm
+    /// alone.
     /// <code>
     /// showing ...closestApproach.urn:mrn:imo:mmsi:211234567
     ///   -> notifications.security.collision.urn_mrn_imo_mmsi_211234567
     /// </code>
     /// </summary>
-    internal static Dictionary<string, AlarmSeverity>? CollisionPathsShadowedByPlugin(
+    internal static Dictionary<string, (AlarmSeverity Severity, bool Emergency)>? CollisionPathsShadowedByPlugin(
         ServerNotificationStore.ActiveEntries active, AlarmEvaluationContext ctx)
     {
-        Dictionary<string, AlarmSeverity>? shadowed = null;
+        Dictionary<string, (AlarmSeverity Severity, bool Emergency)>? shadowed = null;
         foreach (var n in active)
         {
             if (!CollisionAlertPaths.Owns(n.Path) || n.HiddenByAcknowledge) continue;
             string key = CollisionAlertPaths.TargetKeyOf(n);
             if (ctx.SnoozeHolds(n, key) || ctx.BuddyHolds(n, ctx.VesselAt(key))) continue;
-            shadowed ??= new Dictionary<string, AlarmSeverity>(StringComparer.Ordinal);
+            shadowed ??= new Dictionary<string, (AlarmSeverity, bool)>(StringComparer.Ordinal);
             string path = CpaAlarmRule.PublishPathFor(key);
-            if (!shadowed.TryGetValue(path, out var prior) || n.Severity > prior)
-                shadowed[path] = n.Severity;
+            shadowed.TryGetValue(path, out var prior);
+            shadowed[path] = (n.Severity > prior.Severity ? n.Severity : prior.Severity,
+                prior.Emergency || n.IsEmergency);
         }
         if (shadowed is not null && AlarmRuleId.CollisionAlerts.IsDisabledIn(ctx.Settings.DisabledAlarmRules))
             return null;
