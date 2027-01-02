@@ -82,7 +82,7 @@ public class AppCssTokenTests
     // colours are none, nor is "var(--sk-red)".
     private static readonly Regex FixedColour = new(
         @"#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])"
-        + @"|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(\s*(?:[0-9.]|from\b)"
+        + @"|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(\s*[0-9.]"
         + @"|(?<![-\w.#])(?:" + string.Join('|', NamedColours()) + @")(?![-\w(])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
@@ -120,6 +120,12 @@ public class AppCssTokenTests
     [Arguments("color: lab(50% 40 20)")]
     [Arguments("color: hwb(90 10% 10%)")]
     public async Task TheColourGuard_Catches(string css) => await Assert.That(FixedColoursIn(css)).IsNotEmpty();
+
+    // A colour made from a token is none.
+    [Test]
+    [Arguments("color: rgb(from var(--sk-accent) r g b / 0.5)")]
+    [Arguments("color: oklch(from var(--sk-accent) l c h)")]
+    public async Task TheColourGuard_Passes(string css) => await Assert.That(FixedColoursIn(css)).IsEmpty();
 
     [Test]
     [Arguments("""<div style="color: red">""")]
