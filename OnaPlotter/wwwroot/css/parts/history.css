@@ -323,35 +323,14 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Compact: each History trip is a card, not a nine-column row scrolled sideways. */
+/* Compact: a trip's values stand in two columns (.stacked-table). */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .history-trip-table thead { display: none; }
-    .history-trip-table,
-    .history-trip-table tbody { display: block; }
-    .history-trip-table tr.history-trip-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 2px 12px;
-        padding: 8px 4px;
-        border-bottom: 1px solid var(--sk-border);
-    }
-    .history-trip-table tr.history-trip-row > td {
-        display: flex;
-        justify-content: space-between;
-        gap: 8px;
-        border: 0;
-        padding: 2px 0;
-        text-align: right;
-    }
-    .history-trip-table tr.history-trip-row > td::before {
-        content: attr(data-label);
-        color: var(--sk-text-muted);
-        text-align: left;
-    }
-    .history-trip-table tr.history-trip-row > td.history-trip-actions {
+    .history-trip-table.stacked-table tr.history-trip-row { grid-template-columns: 1fr 1fr; }
+    .history-trip-table.stacked-table tr.history-trip-row > td { text-align: right; }
+    .history-trip-table.stacked-table tr.history-trip-row > td::before { text-align: left; }
+    .history-trip-table.stacked-table tr.history-trip-row > td.history-trip-actions {
         grid-column: 1 / -1;
         justify-content: flex-start;
     }
-    .history-trip-table tr.history-trip-row > td.history-trip-actions::before { content: none; }
     .history-trip-table .map-btn { min-height: 44px; padding: 6px 12px; font-size: 0.85rem; }
 }

@@ -15,7 +15,7 @@
     {
         <tr>
             <td>@PopupText.Title(r.Name)</td>
-            <td>@CountVertices(r)@(r.OuterRings.Count == 0 ? " (no outline)" : r.IsPartial ? " (partial)" : "")</td>
+            <td data-label="Vertices">@CountVertices(r)@(r.OuterRings.Count == 0 ? " (no outline)" : r.IsPartial ? " (partial)" : "")</td>
             <td class="text-muted resource-text-cell" title="@(r.Description ?? "")">
                 @(r.Description ?? "")
             </td>

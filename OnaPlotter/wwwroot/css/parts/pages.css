@@ -182,3 +182,40 @@
     margin-bottom: 6px;
     font-size: 1rem;
 }
+
+/* Compact: each row of a table is a card, not a wide row scrolled sideways. A
+   cell with a bare value names it in data-label. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    /* Off screen, not gone: the columns keep their names for a screen reader. */
+    .stacked-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+    .stacked-table,
+    .stacked-table tbody { display: block; }
+    /* A filled cell would draw each line of a card as a bar of its own. */
+    .stacked-table { --bs-table-bg: transparent; }
+    .stacked-table tbody tr {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 2px 12px;
+        padding: 8px 4px;
+        border-bottom: 1px solid var(--sk-border);
+    }
+    .stacked-table tbody tr > td {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+        border: 0;
+        padding: 2px 0;
+    }
+    .stacked-table tbody tr > td[data-label]::before {
+        content: attr(data-label);
+        color: var(--sk-text-muted);
+    }
+}
