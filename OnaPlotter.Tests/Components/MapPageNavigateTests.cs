@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using Bunit;
 using OnaPlotter.Models;
 using OnaPlotter.Tests.Services.Routes;
@@ -178,6 +179,83 @@ public class MapPageNavigateTests
         await GoAsync(page, "note");
 
         await Assert.That(page.Told).Contains("Navigating to Reef");
+        await Assert.That(_course.Next).IsEqualTo((47.0, 8.0));
+    }
+
+    private static void Keep(MapPageFixture page, string to, string json) => page.Resources.HandleResourceDelta(
+        to == "waypoint" ? "waypoints" : "notes", to == "waypoint" ? "w1" : "n1", JsonDocument.Parse(json).RootElement);
+
+    private static string At(string to, double latitude) => to == "waypoint"
+        ? string.Create(CultureInfo.InvariantCulture,
+            $$$"""{"name":"Buoy","feature":{"type":"Feature","geometry":{"type":"Point","coordinates":[8,{{{latitude}}}]},"properties":{} } }""")
+        : string.Create(CultureInfo.InvariantCulture,
+            $$$"""{"title":"Reef","position":{"latitude":{{{latitude}}},"longitude":8}}""");
+
+    // The question can stay open while another plotter changes what it names.
+    [Test]
+    [Arguments("waypoint", "Waypoint not found")]
+    [Arguments("note", "Note not found")]
+    public async Task What_Is_Gone_Once_The_Helm_Has_Answered_Is_Not_Gone_To(string to, string told) =>
+        await NothingIsSentAsync(to, page => Keep(page, to, "null"), told);
+
+    // The store keeps a waypoint's last place and drops a note that lost its
+    // position: this is what the types allow, not what a server's change does.
+    [Test]
+    [Arguments("waypoint", "'Buoy' has no position")]
+    [Arguments("note", "'Reef' has no position")]
+    public async Task What_Has_No_Position_Once_The_Helm_Has_Answered_Is_Not_Gone_To(string to, string told) =>
+        await NothingIsSentAsync(to, page =>
+        {
+            if (to == "waypoint") page.Resources.GetWaypoint("w1")!.Latitude = null;
+            else page.Resources.GetNote("n1")!.Position = null;
+        }, told);
+
+    private async Task NothingIsSentAsync(string to, Action<MapPageFixture> whileAsked, string told)
+    {
+        await using var page = await UnderWayAsync(to: 45, toWaypoint: true);
+        page.Confirmations.WhileAsked = () => whileAsked(page);
+
+        await GoAsync(page, to);
+
+        await Assert.That(page.Told).IsEquivalentTo([told]);
+        await Assert.That(_course.Changes).IsEmpty();
+        await Assert.That(_course.Next).IsEqualTo((45.0, 8.0));
+    }
+
+    [Test]
+    public async Task A_Note_Moved_While_The_Helm_Was_Asked_Is_Gone_To_Where_It_Is()
+    {
+        await using var page = await UnderWayAsync(to: 45);
+        page.Confirmations.WhileAsked = () => Keep(page, "note", At("note", 47.5));
+
+        await GoAsync(page, "note");
+
+        await Assert.That(_course.Next).IsEqualTo((47.5, 8.0));
+    }
+
+    // The server reads the waypoint by its href: the course is to where it is
+    // now, and the plotter's own, though the stream has not told it.
+    [Test]
+    public async Task A_Waypoint_Moved_While_The_Helm_Was_Asked_Holds_The_Next_Go_To_Not_Back()
+    {
+        await using var page = await UnderWayAsync(to: 45);
+        page.Confirmations.WhileAsked = () =>
+        {
+            page.Confirmations.WhileAsked = null;
+            Keep(page, "waypoint", At("waypoint", 47.5));
+        };
+        _course.Before = name =>
+        {
+            if (name != "PUT destination") return null;
+            _course.Before = null;
+            _course.Go((47.5, 8));
+            return new(HttpStatusCode.OK);
+        };
+        await GoAsync(page, "waypoint");
+
+        await GoAsync(page, "note");
+
+        await Assert.That(page.Told).IsEquivalentTo(["Navigating to Buoy", "Navigating to Reef"]);
         await Assert.That(_course.Next).IsEqualTo((47.0, 8.0));
     }
 

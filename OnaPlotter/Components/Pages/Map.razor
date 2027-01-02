@@ -790,10 +790,30 @@
     private async Task NavigateToNote(SignalkNote n)
     {
         string name = ShortId.NameOr(n.Title, n.Id);
-        if (n.Position is { } at)
-            await NavigateCourseAsync(course => course.SetDestinationPositionAsync(at.Latitude, at.Longitude), to: name,
-                (at.Latitude, at.Longitude));
-        else TellNoPosition(name);
+        if (PositionOf(n) is not { } at) TellNoPosition(name);
+        else await NavigateCourseAsync((course, now) => course.SetDestinationPositionAsync(now.Latitude, now.Longitude),
+            to: name, at, () => PositionNow(ResourceKind.Note, ResourceStore.GetNote(n.Id), PositionOf, name));
+    }
+
+    private static (double Latitude, double Longitude)? PositionOf(SignalkNote n) =>
+        n.Position is { } at ? (at.Latitude, at.Longitude) : null;
+
+    private static (double Latitude, double Longitude)? PositionOf(SignalkWaypoint wp) =>
+        wp is { Latitude: { } lat, Longitude: { } lon } ? (lat, lon) : null;
+
+    /// <summary>Where <paramref name="item"/> is, as it is kept now; null, and
+    /// the helm is told, when it is gone or has no position.</summary>
+    private (double Latitude, double Longitude)? PositionNow<T>(ResourceKind kind, T? item,
+        Func<T, (double Latitude, double Longitude)?> positionOf, string name) where T : class
+    {
+        if (item is null)
+        {
+            Toasts.NotFound(kind);
+            return null;
+        }
+        var at = positionOf(item);
+        if (at is null) TellNoPosition(name);
+        return at;
     }
 
     // The radar overlay's session state, the auto-toggle policy, and
@@ -972,15 +992,24 @@
 
     /// <summary>Every "Navigate": asks before it replaces a course, sets the new
     /// one and says where to.</summary>
-    /// <param name="destination">Sets the course.</param>
+    /// <param name="destination">Sets the course to where it is.</param>
     /// <param name="to">What the helm knows the destination as.</param>
     /// <param name="at">Where it is.</param>
-    private async Task NavigateCourseAsync(Func<ICourseApi, Task<ApiResult>> destination, string to,
-        (double Latitude, double Longitude) at)
+    /// <param name="stillAt">Where it is once the helm has answered, for what can
+    /// change meanwhile; null from it, which has told why, sends nothing.</param>
+    private async Task NavigateCourseAsync(
+        Func<ICourseApi, (double Latitude, double Longitude), Task<ApiResult>> destination, string to,
+        (double Latitude, double Longitude) at, Func<(double Latitude, double Longitude)?>? stillAt = null)
     {
         bool isThereAlready = SeenLeg.Of(Data) is { Leg.RouteId: "", End: { } end } && NavigationData.IsSameWaypoint(end, at);
         if (await MayReplaceCourseAsync(to, isThereAlready) is not { } replaced) return;
-        await Toasts.CommandAsync("Navigate", () => StopFlow.SupersedeWithAsync(() => Course.SetAsync(replaced, at, destination)),
+        if (stillAt is not null)
+        {
+            if (stillAt() is not { } now) return;
+            at = now;
+        }
+        await Toasts.CommandAsync("Navigate",
+            () => StopFlow.SupersedeWithAsync(() => Course.SetAsync(replaced, at, course => destination(course, at))),
             success: $"Navigating to {to}");
     }
 
@@ -1688,7 +1717,7 @@
         // effect. Failures surface as toasts so "Navigate Here" never
         // silently does nothing.
         double lat = contextMenuLat, lon = contextMenuLon;
-        await NavigateCourseAsync(course => course.SetDestinationPositionAsync(lat, lon),
+        await NavigateCourseAsync((course, _) => course.SetDestinationPositionAsync(lat, lon),
             to: CoordinateText.Position(lat, lon, Settings.PositionFormat), (lat, lon));
     }
 
@@ -1782,9 +1811,10 @@
 
     private async Task NavigateToWaypoint(SignalkWaypoint wp)
     {
-        if (wp is { Latitude: { } lat, Longitude: { } lon })
-            await NavigateCourseAsync(course => course.SetDestinationAsync(wp.Id), to: wp.DisplayName, (lat, lon));
-        else TellNoPosition(wp.DisplayName);
+        if (PositionOf(wp) is not { } at) TellNoPosition(wp.DisplayName);
+        // By href: the server reads where the waypoint is.
+        else await NavigateCourseAsync((course, _) => course.SetDestinationAsync(wp.Id), to: wp.DisplayName, at,
+            () => PositionNow(ResourceKind.Waypoint, ResourceStore.GetWaypoint(wp.Id), PositionOf, wp.DisplayName));
     }
 
     /// <summary>The &gt; button of the route HUD card.</summary>
