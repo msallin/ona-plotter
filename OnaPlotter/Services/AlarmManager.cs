@@ -56,6 +56,9 @@ public sealed class AlarmManager : IAlarmManager
 
     private readonly IReadOnlyList<IAlarmRule> _rules;
     private readonly SnoozeLedger _snoozes;
+    // Handed to every evaluation, made once.
+    private readonly Func<string, bool> _isSnoozed;
+    private readonly Func<string, bool> _sharesSnoozedPath;
     private readonly DismissCooldowns _cooldowns = new();
     private readonly TimeProvider _time;
     private readonly ILogger<AlarmManager> _logger;
@@ -245,6 +248,8 @@ public sealed class AlarmManager : IAlarmManager
         _rules = rules.OrderBy(r => r.Priority).ToList();
         _time = time;
         _snoozes = new SnoozeLedger(kv, time, logger);
+        _isSnoozed = _snoozes.IsSnoozed;
+        _sharesSnoozedPath = _snoozes.SharesSnoozedPath;
         _settings = settings;
         _units = units;
         _logger = logger;
@@ -278,10 +283,10 @@ public sealed class AlarmManager : IAlarmManager
         _snoozes.Sweep(now);
         _cooldowns.Sweep(now);
 
-        var ctx = new AlarmEvaluationContext(data, vessels, _settings, now, _snoozes.IsSnoozed)
+        var ctx = new AlarmEvaluationContext(data, vessels, _settings, now, _isSnoozed)
         {
             Units = _units.Current,
-            SharesSnoozedPath = _snoozes.SharesSnoozedPath,
+            SharesSnoozedPath = _sharesSnoozedPath,
         };
         var disabledRules = _settings.DisabledAlarmRules;
         CollectHits(ctx, disabledRules);
