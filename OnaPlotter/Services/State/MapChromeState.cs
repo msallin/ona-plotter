@@ -16,7 +16,8 @@ public sealed class MapChromeState
 {
     /// <summary>
     /// A bottom edit panel is open: route or region editing, or the
-    /// anchor drop / set-radius panel.
+    /// anchor drop / set-radius panel. So is a dialog over the chart
+    /// (waypoint, note, region), which needs the same room.
     /// </summary>
     public bool BottomPanelOpen { get; private set; }
 

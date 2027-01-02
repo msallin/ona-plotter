@@ -55,6 +55,23 @@ public class MapPagePinDialogTests
         await Assert.That(page.Cut.FindAll(Dialog)).IsEmpty();
     }
 
+    // The phone's alarm banner makes room for a dialog as for a bottom panel.
+    [Test]
+    [Arguments("Create Waypoint")]
+    [Arguments("Add Note")]
+    [Arguments("Add Region")]
+    public async Task An_Open_Dialog_Counts_As_A_Bottom_Panel(string item)
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+
+        await page.ClickAsync(item);
+        await Assert.That(page.Chrome.BottomPanelOpen).IsTrue();
+
+        await page.ClickAsync("Cancel", Dialog);
+        await Assert.That(page.Chrome.BottomPanelOpen).IsFalse();
+    }
+
     // Picks an entry of the bar's Add menu.
     private static async Task AddAsync(MapPageFixture page, string what)
     {

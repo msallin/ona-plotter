@@ -490,8 +490,8 @@
     // descendant :has() queries that re-match on every DOM change.
     // Big-screen mode only applies on the map, where Settings.BigType
     // scales the chart chrome. page-map-bottom-panel (an open bottom
-    // edit panel) and page-map-anchor-dragging (the anchor alarm card
-    // is up) keep the phone alarm banner off the bottom band.
+    // edit panel or chart dialog) and page-map-anchor-dragging (the anchor
+    // alarm card is up) keep the phone alarm banner off the bottom band.
     private string PageRouteClass =>
         _isMapRoute
             ? "page-map"
