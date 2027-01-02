@@ -40,11 +40,11 @@
     overflow: hidden;
 }
 .relative-plot-legend.relative-plot-dense {
-    font-size: var(--text-xs);
+    font-size: 0.7rem;
     line-height: 1.25;
 }
 .relative-plot-legend.relative-plot-denser {
-    font-size: var(--text-xs);
+    font-size: 0.6rem;
     line-height: 1.2;
 }
 .relative-plot-more {

@@ -148,9 +148,10 @@ public class AppCssTokenTests
     public async Task Type_HasOneOfSixSizes()
     {
         // The HUD's and the instruments' cards have a scale of their own, tuned
-        // per tier, and the alarm banner is read from the helm.
+        // per tier, the alarm banner is read from the helm, and the legend of the
+        // lost chart shrinks in steps to keep every line.
         string[] ownScale = ["hud.css", "hud-cards.css", "route-card.css", "autopilot.css", "radar-card.css",
-            "dashboard.css", "sail-steer.css", "alarm-banner.css", "HudAutopilotCard.razor"];
+            "dashboard.css", "sail-steer.css", "alarm-banner.css", "chart-lost.css", "HudAutopilotCard.razor"];
         // 16 px: a field on touch, which iOS zooms into below. The rest: the
         // map's credit, the popup's cross, the zoom glyphs, a hidden label, and
         // a button without Bootstrap's size.
