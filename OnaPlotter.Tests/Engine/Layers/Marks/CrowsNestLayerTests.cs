@@ -13,7 +13,7 @@ public class CrowsNestLayerTests
         string? name = null)
     {
         var (lat, lon) = rig.At(x, 300);
-        return new CrowsNestMark(FakeCrowsNestApi.Point(id, type, lat, lon, name), null);
+        return new CrowsNestMark(FakeCrowsNestNotesApi.Point(id, type, lat, lon, name), null);
     }
 
     [Test]

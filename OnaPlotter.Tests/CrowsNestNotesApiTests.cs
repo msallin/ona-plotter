@@ -9,8 +9,8 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Tests;
 
 /// <summary>The wire of the signalk-crows-nest plugin
-/// (<see cref="CrowsNestApi"/>).</summary>
-public class CrowsNestApiTests
+/// (<see cref="CrowsNestNotesApi"/>).</summary>
+public class CrowsNestNotesApiTests
 {
     private const string List = """
         {"activecaptain-10377": {"name": " Newport Yacht Club ", "url": "https://activecaptain.garmin.com/10377",
@@ -32,7 +32,7 @@ public class CrowsNestApiTests
          "x-4": 7}
         """;
 
-    private static (CrowsNestApi Api, List<string> Urls) Build(string body, HttpStatusCode status = HttpStatusCode.OK)
+    private static (CrowsNestNotesApi Api, List<string> Urls) Build(string body, HttpStatusCode status = HttpStatusCode.OK)
     {
         var urls = new List<string>();
         var http = ApiTestHelpers.JsonClient(request =>
@@ -40,7 +40,7 @@ public class CrowsNestApiTests
             urls.Add(request.RequestUri!.AbsoluteUri[ApiTestHelpers.TestBase.Length..]);
             return body;
         }, status);
-        return (new CrowsNestApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<CrowsNestApi>.Instance), urls);
+        return (new CrowsNestNotesApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<CrowsNestNotesApi>.Instance), urls);
     }
 
     [Test]
@@ -68,7 +68,7 @@ public class CrowsNestApiTests
     {
         const string Entry = """{"position":{"latitude":1,"longitude":2},"properties":{"source":"s","plugin":"signalk-crows-nest","crowsNest":{"type":"Marina"}}}""";
         var body = new StringBuilder("{");
-        for (int i = 0; i <= CrowsNestApi.MaxPoints; i++)
+        for (int i = 0; i <= CrowsNestNotesApi.MaxPoints; i++)
             body.Append(i == 0 ? "" : ",").Append("\"p").Append(i).Append("\":").Append(Entry);
         body.Append(",\"rock\":").Append(Entry.Replace("Marina", "Hazard"));
         var (api, _) = Build(body.Append('}').ToString());
@@ -76,7 +76,7 @@ public class CrowsNestApiTests
         var answer = (await api.GetPointsAsync(new GeoBounds(0, 0, 1, 1))).Value!;
 
         // The hazard behind the limit is kept as well.
-        await Assert.That(answer.Points.Count).IsEqualTo(CrowsNestApi.MaxPoints + 1);
+        await Assert.That(answer.Points.Count).IsEqualTo(CrowsNestNotesApi.MaxPoints + 1);
         await Assert.That(answer.Points[^1].Id).IsEqualTo("rock");
         await Assert.That(answer.IsCut).IsTrue();
     }
@@ -166,7 +166,7 @@ public class CrowsNestApiTests
     [Test]
     public async Task The_Details_Of_A_Newer_Schema_Are_Not_Read()
     {
-        var detail = CrowsNestApi.ParseDetail(JsonDocument.Parse(
+        var detail = CrowsNestNotesApi.ParseDetail(JsonDocument.Parse(
             """{"properties": {"crowsNest": {"schemaVersion": 2, "sections": [{"items": [{"label": "a", "value": 1}]}]}}}""")
             .RootElement);
 

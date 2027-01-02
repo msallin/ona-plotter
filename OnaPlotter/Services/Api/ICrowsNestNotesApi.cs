@@ -5,7 +5,7 @@ namespace OnaPlotter.Services.Api;
 
 /// <summary>Reads the points of interest of the signalk-crows-nest plugin
 /// (0.19 or newer) over the server's notes API.</summary>
-public interface ICrowsNestApi
+public interface ICrowsNestNotesApi
 {
     /// <summary>Whether the plugin provides notes. A server before v2.12 does
     /// not tell its providers: <c>Ok(false)</c>.</summary>

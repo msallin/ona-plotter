@@ -4,7 +4,7 @@ namespace OnaPlotter.Models;
 /// The type of a point of interest of the Crow's Nest plugin, in the order of
 /// the Layers panel and of its symbols. Buoys, beacons and lights
 /// (<c>Navigational</c>) have none: they are not read.
-/// <para>When adding one: its name in <c>CrowsNestApi</c>, its
+/// <para>When adding one: its name in <c>CrowsNestNotesApi</c>, its
 /// <c>SpriteShape</c> and glyph in <c>wwwroot/js/gl/glCrowsNestSprites.js</c>,
 /// its row in <c>CrowsNestSection.razor</c>, its key in <c>SettingKeys</c> and
 /// <c>AppSettingsService</c>.</para>

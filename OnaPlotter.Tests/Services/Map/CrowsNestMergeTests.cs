@@ -10,7 +10,7 @@ public class CrowsNestMergeTests
     private static readonly Dictionary<string, string> NoTags = [];
 
     private static CrowsNestPoint Point(string id, string? name, double lat, double lon,
-        CrowsNestType type = CrowsNestType.Marina) => FakeCrowsNestApi.Point(id, type, lat, lon, name);
+        CrowsNestType type = CrowsNestType.Marina) => FakeCrowsNestNotesApi.Point(id, type, lat, lon, name);
 
     private static MarinePoiPayload Osm(string id, string? name, double lat, double lon,
         MarinePoiCategory category = MarinePoiCategory.Marina) => new(id, category, lat, lon, name, NoTags);

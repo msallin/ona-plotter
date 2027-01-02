@@ -11,7 +11,7 @@ public class CrowsNestPresenceTests
 {
     private sealed class Rig : IDisposable
     {
-        public FakeCrowsNestApi Api { get; } = new() { Presence = ApiResult<bool>.Ok(false) };
+        public FakeCrowsNestNotesApi Api { get; } = new() { Presence = ApiResult<bool>.Ok(false) };
         public FakeSignalkClient Client { get; } = new();
         public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
         public LoginStatusPollerTests.FakeAuthApi Auth { get; } = new();

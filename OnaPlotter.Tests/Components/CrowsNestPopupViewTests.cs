@@ -12,16 +12,16 @@ namespace OnaPlotter.Tests.Components;
 public class CrowsNestPopupViewTests
 {
     private static CrowsNestPopup Popup(string id = "a", CrowsNestPoint? point = null, MarinePoiPayload? twin = null) =>
-        new(new CrowsNestMark(point ?? FakeCrowsNestApi.Point(id, name: "Pier"), twin));
+        new(new CrowsNestMark(point ?? FakeCrowsNestNotesApi.Point(id, name: "Pier"), twin));
 
     private static ApiResult<CrowsNestDetail> Detail(string text, bool isNewer = false) =>
         ApiResult<CrowsNestDetail>.Ok(new CrowsNestDetail(
             [new("s", "Services", [new("Note", CrowsNestItemKind.Note, text, null, null, null)])], isNewer));
 
-    private static (BunitContext, IRenderedComponent<CrowsNestPopupView>) Render(FakeCrowsNestApi api, CrowsNestPopup popup)
+    private static (BunitContext, IRenderedComponent<CrowsNestPopupView>) Render(FakeCrowsNestNotesApi api, CrowsNestPopup popup)
     {
         var ctx = new BunitContext();
-        ctx.Services.AddSingleton<ICrowsNestApi>(api);
+        ctx.Services.AddSingleton<ICrowsNestNotesApi>(api);
         return (ctx, ctx.Render<CrowsNestPopupView>(p => p.Add(x => x.Popup, popup)));
     }
 
@@ -29,7 +29,7 @@ public class CrowsNestPopupViewTests
     public async Task The_Head_Shows_At_Once_And_The_Details_When_They_Arrive()
     {
         var gate = new TaskCompletionSource<ApiResult<CrowsNestDetail>>();
-        var api = new FakeCrowsNestApi { Detail = (_, _) => gate.Task };
+        var api = new FakeCrowsNestNotesApi { Detail = (_, _) => gate.Task };
         var (ctx, cut) = Render(api, Popup());
         using var _ = ctx;
 
@@ -48,7 +48,7 @@ public class CrowsNestPopupViewTests
     [Arguments(503, "Details could not be loaded.")]
     public async Task A_Failure_Offers_Another_Try(int status, string says)
     {
-        var api = new FakeCrowsNestApi
+        var api = new FakeCrowsNestNotesApi
         {
             Detail = (_, _) => Task.FromResult(ApiResult<CrowsNestDetail>.Fail(statusCode: status)),
         };
@@ -65,11 +65,11 @@ public class CrowsNestPopupViewTests
     [Test]
     public async Task Only_Another_Point_Loads_Again()
     {
-        var api = new FakeCrowsNestApi();
+        var api = new FakeCrowsNestNotesApi();
         var (ctx, cut) = Render(api, Popup("a"));
         using var _ = ctx;
 
-        cut.Render(p => p.Add(x => x.Popup, Popup("a", FakeCrowsNestApi.Point("a", name: "Renamed"))));
+        cut.Render(p => p.Add(x => x.Popup, Popup("a", FakeCrowsNestNotesApi.Point("a", name: "Renamed"))));
         await Assert.That(api.DetailIds).IsEquivalentTo(["a"]);
         await Assert.That(cut.Markup).Contains("Renamed");
 
@@ -85,7 +85,7 @@ public class CrowsNestPopupViewTests
             ["a"] = new(),
             ["b"] = new(),
         };
-        var api = new FakeCrowsNestApi { Detail = (id, _) => gates[id].Task };
+        var api = new FakeCrowsNestNotesApi { Detail = (id, _) => gates[id].Task };
         var (ctx, cut) = Render(api, Popup("a"));
         using var _ = ctx;
         cut.Render(p => p.Add(x => x.Popup, Popup("b")));
@@ -100,8 +100,8 @@ public class CrowsNestPopupViewTests
     [Test]
     public async Task Without_A_Credit_The_Sources_Are_Named()
     {
-        var point = FakeCrowsNestApi.Point("a", sources: "activecaptain,noaa");
-        var (ctx, cut) = Render(new FakeCrowsNestApi(), Popup(point: point));
+        var point = FakeCrowsNestNotesApi.Point("a", sources: "activecaptain,noaa");
+        var (ctx, cut) = Render(new FakeCrowsNestNotesApi(), Popup(point: point));
         using var _ = ctx;
 
         await Assert.That(cut.Find(".marine-poi-popup-source").TextContent.Trim()).IsEqualTo("Source: activecaptain, noaa");
@@ -111,7 +111,7 @@ public class CrowsNestPopupViewTests
     public async Task Closing_Cancels_The_Load()
     {
         CancellationToken token = default;
-        var api = new FakeCrowsNestApi
+        var api = new FakeCrowsNestNotesApi
         {
             Detail = (_, ct) =>
             {
@@ -129,7 +129,7 @@ public class CrowsNestPopupViewTests
     [Test]
     public async Task A_Newer_Schema_Says_So()
     {
-        var api = new FakeCrowsNestApi { Detail = (_, _) => Task.FromResult(Detail("hidden", isNewer: true)) };
+        var api = new FakeCrowsNestNotesApi { Detail = (_, _) => Task.FromResult(Detail("hidden", isNewer: true)) };
         var (ctx, cut) = Render(api, Popup());
         using var _ = ctx;
 
@@ -139,14 +139,14 @@ public class CrowsNestPopupViewTests
     [Test]
     public async Task The_Credit_Is_The_List_Entrys_And_A_Twin_Adds_What_Osm_Says()
     {
-        var point = FakeCrowsNestApi.Point("a", name: "Pier") with
+        var point = FakeCrowsNestNotesApi.Point("a", name: "Pier") with
         {
             Attribution = "OpenStreetMap contributors",
             Url = "javascript:alert(1)",
         };
         var twin = new MarinePoiPayload("n5", MarinePoiCategory.Marina, 40.5, -74.5, "Old Pier",
             new Dictionary<string, string> { ["vhf_channel"] = "72" });
-        var (ctx, cut) = Render(new FakeCrowsNestApi(), Popup(point: point, twin: twin));
+        var (ctx, cut) = Render(new FakeCrowsNestNotesApi(), Popup(point: point, twin: twin));
         using var _ = ctx;
 
         await Assert.That(cut.Find(".marine-poi-popup-source:not(:has(a))").TextContent.Trim())

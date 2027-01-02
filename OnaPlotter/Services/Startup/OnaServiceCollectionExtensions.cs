@@ -150,7 +150,7 @@ public static class OnaServiceCollectionExtensions
         // Optional: signalk-tidal-currents.
         services.AddSingleton<ICurrentsApi, CurrentsApi>();
         // Optional: signalk-crows-nest.
-        services.AddSingleton<ICrowsNestApi, CrowsNestApi>();
+        services.AddSingleton<ICrowsNestNotesApi, CrowsNestNotesApi>();
         return services;
     }
 

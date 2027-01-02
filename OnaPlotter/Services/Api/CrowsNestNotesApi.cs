@@ -5,10 +5,10 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
 
-/// <summary><see cref="ICrowsNestApi"/> over <see cref="ResourceHttp"/>. Bodies
+/// <summary><see cref="ICrowsNestNotesApi"/> over <see cref="ResourceHttp"/>. Bodies
 /// are parsed by hand: one bad entry must not cost the others. The plugin's
 /// HTML (<c>description</c>) is never read.</summary>
-public sealed class CrowsNestApi : ICrowsNestApi
+public sealed class CrowsNestNotesApi : ICrowsNestNotesApi
 {
     internal const int MaxPoints = 5000;
 
@@ -19,9 +19,9 @@ public sealed class CrowsNestApi : ICrowsNestApi
 
     private readonly HttpClient _http;
     private readonly ISignalKBaseUrl _baseUrl;
-    private readonly ILogger<CrowsNestApi> _logger;
+    private readonly ILogger<CrowsNestNotesApi> _logger;
 
-    public CrowsNestApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<CrowsNestApi> logger)
+    public CrowsNestNotesApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<CrowsNestNotesApi> logger)
     {
         _http = http;
         _baseUrl = baseUrl;
