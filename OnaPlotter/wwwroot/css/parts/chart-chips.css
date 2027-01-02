@@ -30,7 +30,7 @@
     cursor: pointer;
     white-space: nowrap;
 }
-/* No display: flex, which would stop the text ellipsizing. */
+/* No display: flex, which would stop the chart chip's text ellipsizing. */
 @media (any-pointer: coarse) {
     .chart-quick-chip,
     .harbor-chip {
