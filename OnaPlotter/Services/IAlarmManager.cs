@@ -7,7 +7,7 @@ namespace OnaPlotter.Services;
 /// snooze), and the history of those that ended. MainLayout shows them, and
 /// <see cref="Alarms.AlarmSounder"/> follows <see cref="OnAlarmChanged"/>.
 /// </summary>
-public interface IAlarmManager : ISnoozeLedger
+public interface IAlarmManager : ISnoozeLedger, ICpaDismissals
 {
     /// <summary>The alarms the banner shows, ordered by severity descending,
     /// then life-safety alarms first (<see cref="AlarmInfo.IsLifeSafety"/>),

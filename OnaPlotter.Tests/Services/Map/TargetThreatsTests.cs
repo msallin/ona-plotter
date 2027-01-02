@@ -198,6 +198,53 @@ public class TargetThreatsTests
     }
 
     [Test]
+    [Arguments(null)] // the local alarm
+    [Arguments("alarm")] // a server's
+    public async Task ADismissedAlarm_LeavesAWarning_UntilItGetsWorseThanDismissed(string? plugin)
+    {
+        var scene = new TargetScene(plugin is null ? Cpa.Threat.Alarm : Cpa.Threat.None);
+        if (plugin is not null) scene.Plugin(plugin);
+        await ShowsAsync(scene, Cpa.Threat.Alarm);
+
+        await scene.Manager.DismissAsync(scene.Evaluate().Single());
+
+        await ShowsAsync(scene, Cpa.Threat.Warn);
+        await Assert.That(scene.Evaluate()).IsEmpty();
+
+        scene.Plugin("emergency");
+
+        await Assert.That(scene.Evaluate().Single().IsLifeSafety).IsTrue();
+        await ShowsAsync(scene, Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task ADismissedWarning_LeavesTheAlarmRed()
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Plugin("warn");
+        await scene.Manager.DismissAsync(scene.Evaluate().Single());
+
+        scene.Plugin("alarm");
+
+        await Assert.That(scene.Evaluate().Single().Severity).IsEqualTo(AlarmSeverity.Danger);
+        await ShowsAsync(scene, Cpa.Threat.Alarm);
+    }
+
+    [Test]
+    public async Task ADismiss_HoldsTheChartForAsLongAsTheBanner()
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Plugin("alarm");
+        await scene.Manager.DismissAsync(scene.Evaluate().Single());
+        await ShowsAsync(scene, Cpa.Threat.Warn);
+
+        scene.Time.Advance(TimeSpan.FromSeconds(AlarmManager.CpaDismissCooldownSeconds));
+
+        await Assert.That(scene.Evaluate()).Count().IsEqualTo(1);
+        await ShowsAsync(scene, Cpa.Threat.Alarm);
+    }
+
+    [Test]
     public async Task AcknowledgedServerAlarms_ShowNothing()
     {
         var scene = new TargetScene(Cpa.Threat.None);

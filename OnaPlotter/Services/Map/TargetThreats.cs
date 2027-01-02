@@ -38,8 +38,9 @@ public readonly record struct TargetThreat(
 /// A buddy's server alarms count only in an emergency, as in the banner
 /// (<see cref="AlarmEvaluationContext.BuddyHolds"/>).
 /// A target the helm snoozed raises no banner. It stays visible as a warning,
-/// since the geometry has not changed, but shows no red. Only an emergency of
-/// the server comes through a snooze, here as in the banner.
+/// since the geometry has not changed, but shows no red. The same goes while
+/// a dismiss holds its alarm down (<see cref="ICpaDismissals"/>). Only an
+/// emergency of the server comes through either.
 /// </summary>
 public sealed class TargetThreats
 {
@@ -47,6 +48,7 @@ public sealed class TargetThreats
     private readonly ICollisionAlertSource _collisionSource;
     private readonly ServerNotificationStore _notifications;
     private readonly ISnoozeLedger _snoozes;
+    private readonly ICpaDismissals _dismissals;
     private readonly IPublishedAlarmTracker _published;
 
     /// <summary>What the server's showing CPA alarms say of one target.</summary>
@@ -59,13 +61,15 @@ public sealed class TargetThreats
     private readonly Func<AisVessel, bool> _hasServerAlarm;
 
     public TargetThreats(ICpaThreatEvaluator evaluator, ICollisionAlertSource collisionSource,
-        ServerNotificationStore notifications, ISnoozeLedger snoozes, IPublishedAlarmTracker published)
+        ServerNotificationStore notifications, ISnoozeLedger snoozes, IPublishedAlarmTracker published,
+        ICpaDismissals dismissals)
     {
         _evaluator = evaluator;
         _collisionSource = collisionSource;
         _notifications = notifications;
         _snoozes = snoozes;
         _published = published;
+        _dismissals = dismissals;
         _hasServerAlarm = v => ServerAlarmOf(v).Band != Cpa.Threat.None;
     }
 
@@ -76,7 +80,7 @@ public sealed class TargetThreats
         CpaZones.ZoneSet Zones, Colregs.VesselType OwnVesselType,
         bool HarborMode, bool CpaOff, bool OwnLost,
         bool CollisionAlertsOff, bool UseCollisionAlerts, CollisionAlertsQuiet Quiet,
-        int NotificationsVersion, int SnoozeVersion,
+        int NotificationsVersion, int SnoozeVersion, int DismissVersion,
         bool OwnCogApproximate, bool AnchorActive, double? AnchorMaxRadius);
 
     /// <summary>The <see cref="Inputs"/> as they are now.</summary>
@@ -84,7 +88,7 @@ public sealed class TargetThreats
         settings.CpaZoneSet, settings.OwnVesselType,
         settings.HarborMode, IsOff(AlarmRuleId.Cpa, settings), own.IsFixOrMotionLost,
         IsOff(AlarmRuleId.CollisionAlerts, settings), _collisionSource.Enabled, _collisionSource.Quiet,
-        _notifications.Version, _snoozes.SnoozeVersion,
+        _notifications.Version, _snoozes.SnoozeVersion, _dismissals.DismissVersion,
         own.CourseOverGroundIsApproximate, own.AnchorActive, own.AnchorMaxRadius);
 
     /// <summary>Takes what is the same for every target, and the server's
@@ -217,7 +221,8 @@ public sealed class TargetThreats
         /// band then and leaves the plugin's targets to it.</summary>
         private bool Alarms(AisVessel v, ServerAlarm server, bool snoozed) =>
             server.Emergency
-            || !snoozed && (server.Band == Cpa.Threat.Alarm || !_threats._collisionSource.CoversTarget(v, _now));
+            || !snoozed && !_threats._dismissals.IsCpaDismissed(v.Context)
+                && (server.Band == Cpa.Threat.Alarm || !_threats._collisionSource.CoversTarget(v, _now));
 
         /// <summary>The local judgement: without a band in Harbour mode or with
         /// the CPA switch off, where the figures stay, and none at all without

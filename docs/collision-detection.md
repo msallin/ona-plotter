@@ -229,7 +229,8 @@ banner of its own, and a snooze holds it alone.
 The chart and the vessel list follow every server CPA alarm that raises a
 banner: the plugin's, Derived Data's and a shared one, amber for a
 warning and red for an alarm. A snoozed boat shows no red but for an
-`emergency`.
+`emergency`, and neither does a boat whose CPA alarm you dismissed, for
+as long as the dismiss holds the banner down (below).
 
 ### Buddies
 
@@ -289,6 +290,7 @@ after an acknowledge, the local rule judges the boat again.
   comes back. A dismissed CPA alarm stays down for 15 minutes for that boat,
   whichever source raised it (one that gets worse still breaks through: a
   warning that becomes an alarm, an alarm the server raises to `emergency`).
+  Meanwhile the chart and the vessel list show the boat amber, not red.
   Dismissing a plugin alarm also acknowledges it on the server, which clears it
   on every plotter.
 - **Snooze 10 m** — mutes **this specific MMSI** for 10 minutes (Settings

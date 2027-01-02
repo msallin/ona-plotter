@@ -200,6 +200,24 @@ public sealed class AlarmManager : IAlarmManager
     public IReadOnlyList<SnoozedTarget> SnoozedTargets => _snoozes.SnoozedTargets;
 
     /// <inheritdoc/>
+    public int DismissVersion => _cooldowns.Version;
+
+    /// <inheritdoc/>
+    public bool IsCpaDismissed(string targetKey)
+    {
+        // A dismiss covers the CPA family with one cooldown, so any of its
+        // keys answers for the boat.
+        if (!_cooldowns.Covers(new AlarmKey(AlarmRuleId.Cpa, targetKey), AlarmSeverity.Danger,
+            isLifeSafety: false, UtcNow())) return false;
+        foreach (var id in AlarmRuleId.Cpa.CooldownFamily())
+        {
+            if (_active.TryGetValue(new AlarmKey(id, targetKey), out var standing)
+                && standing.Info.Severity == AlarmSeverity.Danger) return false;
+        }
+        return true;
+    }
+
+    /// <inheritdoc/>
     public bool IsWaitingToRearm(AlarmRuleId id)
     {
         foreach (var rule in _rules)

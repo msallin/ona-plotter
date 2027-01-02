@@ -68,6 +68,8 @@ public class AlarmPublisherTests
         public int HiddenAlarmsCount => 0;
         public IReadOnlyList<SnoozedTarget> SnoozedTargets => [];
         public int SnoozeVersion => 0;
+        public int DismissVersion => 0;
+        public bool IsCpaDismissed(string targetKey) => false;
         public DateTime? SnoozedUntil(string targetKey) => null;
         public bool IsSnoozed(string targetKey) => false;
         public IReadOnlyList<DismissedAlarm> DismissedHistory => [];

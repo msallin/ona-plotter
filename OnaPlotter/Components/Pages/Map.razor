@@ -886,7 +886,7 @@
     /// <summary>Rates the targets for the chart and the vessel list.</summary>
     private TargetThreats? _threats;
     private TargetThreats Threats =>
-        _threats ??= new(CpaEvaluator, CollisionSource, NotificationStore, Alarms, PublishedAlarms);
+        _threats ??= new(CpaEvaluator, CollisionSource, NotificationStore, Alarms, PublishedAlarms, Alarms);
 
     /// <summary>The Layers panel's vessel list, cached on quantised inputs
     /// (<see cref="VesselListBuilder"/>): an open section asks on every page
