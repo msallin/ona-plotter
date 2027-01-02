@@ -196,7 +196,7 @@
     cursor: pointer;
     white-space: nowrap;
 }
-@media (hover: hover) { .alarm-snooze:hover, .alarm-action:hover { background: var(--scrim); } }
+@media (hover: hover) { .alarm-snooze:hover, .alarm-action:hover { background: var(--alarm-action-hover-bg); } }
 /* Next WP reads as "do it", against Snooze's "silence". */
 .alarm-action {
     background: transparent;
@@ -238,6 +238,8 @@
     background: var(--alarm-warn-bg);
     color: var(--alarm-warn-fg);
     --alarm-wash: var(--alarm-warn-wash);
+    --alarm-action-bg: var(--alarm-warn-action-bg);
+    --alarm-action-hover-bg: var(--alarm-warn-action-hover-bg);
 }
 
 /* Muted, so they don't compete with the banner. Tap to un-snooze. */

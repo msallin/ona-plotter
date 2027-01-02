@@ -52,7 +52,7 @@
 }
 .setting-details > :last-child { margin-bottom: 0; }
 .alarm-readiness { display: block; margin-bottom: 0.25rem; }
-.alarm-readiness-blocked { color: var(--sev-danger); font-weight: 600; }
+.alarm-readiness-blocked { color: var(--sk-red); font-weight: 600; }
 
 /* Marks where the Settings filter matched, then fades. */
 .settings-highlight {
