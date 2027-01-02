@@ -13,8 +13,10 @@
     font-size: 0.75rem;
     line-height: 1.5;
 }
-/* An empty host would still merge the HUD above it into one screen-sized layer. */
-.ona-popup-host:not(:has(*)) {
+/* An empty host would still merge the HUD above it into one screen-sized layer.
+   Names both boxes of MapPopupHost.razor: with :has(*), Chromium does extra work for
+   every element added anywhere on the page. */
+.ona-popup-host:not(:has(> .ona-popup, > .ona-tooltip)) {
     display: none;
 }
 .ona-popup-host a { color: var(--sk-accent); }
