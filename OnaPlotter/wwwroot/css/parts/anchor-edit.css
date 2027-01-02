@@ -58,13 +58,11 @@
     min-width: 4.5rem;
 }
 /* Amber like the active chip: this changes the anchor. */
-.anchor-edit-drop.active,
 .anchor-edit-move.active {
     background: rgba(var(--sev-warn-rgb), 0.25);
     border-color: rgba(var(--sev-warn-rgb), 0.7);
     color: var(--sk-text);
 }
-.anchor-edit-drop.active:hover,
 .anchor-edit-move.active:hover {
     background: rgba(var(--sev-warn-rgb), 0.35);
 }

@@ -318,7 +318,7 @@ public class MapPagePinDialogTests
 
         await Assert.That(page.Cut.Find(".position-refused").TextContent.Trim()).IsEqualTo("Latitude goes up to 90°, longitude up to 180°");
         await Assert.That(Field(page, "Latitude").ClassList).Contains("is-invalid");
-        await Assert.That(page.Cut.Find($"{Dialog} .dialog-actions button.active").HasAttribute("disabled")).IsTrue();
+        await Assert.That(page.Cut.Find($"{Dialog} .dialog-actions button.map-btn-main").HasAttribute("disabled")).IsTrue();
         await Assert.That(server.Writes).IsEqualTo(0);
     }
 

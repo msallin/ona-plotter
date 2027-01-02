@@ -79,13 +79,13 @@
                     }
                     @if (_shown.Next is null)
                     {
-                        <button class="map-btn active" @onclick="() => OnStart.InvokeAsync((_shown, index))">Navigate from WP @(index + 1)</button>
+                        <button class="map-btn map-btn-main" @onclick="() => OnStart.InvokeAsync((_shown, index))">Navigate from WP @(index + 1)</button>
                     }
                     else
                     {
                         @if (index != _shown.Next)
                         {
-                            <button class="map-btn active" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(new(_shown, index))">
+                            <button class="map-btn map-btn-main" disabled="@Stopping" @onclick="() => OnMakeNext.InvokeAsync(new(_shown, index))">
                                 Make WP @(index + 1) next
                             </button>
                         }

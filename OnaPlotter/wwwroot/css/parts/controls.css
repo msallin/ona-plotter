@@ -108,6 +108,7 @@
     color: #ffb0b0;
 }
 
+/* The one button. A kind sets the tokens and leaves the rules alone. */
 .map-btn {
     /* A 20 px icon would make its button taller than a text one: min-height evens them. */
     display: inline-flex;
@@ -119,18 +120,53 @@
     box-sizing: border-box;
     background: var(--btn-bg);
     border: 1px solid var(--btn-border);
-    border-radius: 8px;
+    border-radius: 6px;
     color: var(--btn-ink);
     padding: 6px 12px;
-    font-size: 0.78rem;
+    font-size: 0.8rem;
     font-weight: 500;
+    /* Also on <a> and <label>. */
+    text-decoration: none;
     cursor: pointer;
     /* Listed properties: transition: all makes every style change check them all. */
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     white-space: nowrap;
 }
+.map-btn-sm { padding: 4px 8px; }
+.map-btn-main {
+    --btn-bg: var(--btn-main-bg);
+    --btn-border: var(--btn-main-border);
+    --btn-ink: var(--btn-main-ink);
+    --btn-hover-bg: var(--btn-main-hover-bg);
+    --btn-hover-border: var(--btn-main-hover-bg);
+    --btn-hover-ink: var(--btn-main-ink);
+}
+.map-btn-danger {
+    --btn-ink: var(--sk-red);
+    --btn-border: rgba(var(--sev-danger-rgb), 0.5);
+    --btn-hover-bg: var(--sev-danger-bg);
+    --btn-hover-border: var(--sev-danger);
+    --btn-hover-ink: var(--sk-red);
+}
+/* The answer that destroys, in the dialog. */
+.map-btn-main.map-btn-danger {
+    --btn-bg: var(--sev-danger);
+    --btn-border: var(--sev-danger);
+    --btn-ink: var(--sk-on-danger);
+    --btn-hover-bg: var(--sk-red);
+    --btn-hover-border: var(--sk-red);
+    --btn-hover-ink: var(--sk-on-danger);
+}
+.map-btn-quiet {
+    --btn-bg: transparent;
+    --btn-border: transparent;
+    --btn-ink: var(--sk-text-muted);
+    --btn-hover-bg: var(--sk-surface-hover);
+    --btn-hover-border: transparent;
+    --btn-hover-ink: var(--sk-text);
+}
 /* :where adds no weight, so states and variants below win. */
-@media (hover: hover) { .map-btn:where(:not(:disabled)):hover {
+@media (hover: hover) { .map-btn:where(:not(:disabled, [aria-disabled="true"])):hover {
     background: var(--btn-hover-bg);
     border-color: var(--btn-hover-border);
     color: var(--btn-hover-ink);
@@ -147,7 +183,7 @@
     color: var(--btn-active-ink);
 }
 /* Looks disabled, or a busy button reads as clickable on a dark panel. */
-.map-btn:disabled {
+.map-btn:disabled, .map-btn[aria-disabled="true"] {
     opacity: 0.45;
     cursor: progress;
     filter: saturate(0.6);
@@ -155,12 +191,11 @@
 
 /* Enabled while loading: amber says a tap cancels. */
 .map-btn.loading-cancel {
-    border-color: var(--sev-warn);
-    color: var(--sev-warn);
-}
-.map-btn.loading-cancel:hover {
-    background: var(--sev-warn-bg);
-    border-color: var(--sev-warn);
+    --btn-ink: var(--sev-warn);
+    --btn-border: var(--sev-warn);
+    --btn-hover-ink: var(--sev-warn);
+    --btn-hover-border: var(--sev-warn);
+    --btn-hover-bg: var(--sev-warn-bg);
 }
 
 @media (any-pointer: coarse) {
@@ -169,6 +204,14 @@
         min-width: 44px;
         padding: 10px 16px;
         font-size: 0.85rem;
+    }
+    .map-btn-sm { padding: 10px 8px; font-size: 0.8rem; }
+}
+@media (forced-colors: active) {
+    .map-btn.active {
+        forced-color-adjust: none;
+        background: Highlight;
+        color: HighlightText;
     }
 }
 

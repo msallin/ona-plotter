@@ -63,7 +63,7 @@
               @bind="Draft.Description" @bind:event="oninput"></textarea>
     <div class="dialog-actions">
         <button class="map-btn" @onclick="OnCancel">Cancel</button>
-        <button class="map-btn active" disabled="@(Saving || !Draft.IsComplete)" title="@Draft.Position?.Reason"
+        <button class="map-btn map-btn-main" disabled="@(Saving || !Draft.IsComplete)" title="@Draft.Position?.Reason"
                 @onclick="OnSave">@(Saving ? "Saving..." : "Save")</button>
     </div>
 </div>

@@ -76,7 +76,7 @@
     <button class="map-btn" @onclick="OnUndo"
             disabled="@(Saving || vertexCount == 0)"
             title="@(vertexCount == 0 ? "Nothing to undo" : "Remove last vertex")">Undo</button>
-    <button class="map-btn active" data-widest="Saving..." data-idle="Save" @onclick="OnSave"
+    <button class="map-btn map-btn-main" data-widest="Saving..." data-idle="Save" @onclick="OnSave"
             disabled="@(Saving || vertexCount < MinVertices)"
             title="@(vertexCount < MinVertices ? $"Need at least {MinVertices} vertices" : "Save region")"><span>@(Saving ? "Saving..." : "Save")</span></button>
 </div>

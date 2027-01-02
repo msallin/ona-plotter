@@ -115,6 +115,64 @@ public class ThemeContrastTests
         await Assert.That(weak).IsEmpty();
     }
 
+    // A kind of .map-btn sets the --btn-* tokens on the button itself, so its
+    // custom properties lie over the look's.
+    [Test]
+    [Arguments("dark")]
+    [Arguments("light")]
+    [Arguments("high-contrast")]
+    [Arguments("night")]
+    public async Task Every_Kind_Of_Button_Can_Be_Read_At_Rest_And_Hovered(string look)
+    {
+        string[][] kinds =
+        [
+            [".map-btn-main"], [".map-btn-danger"], [".map-btn-quiet"],
+            [".map-btn-main", ".map-btn-danger", ".map-btn-main.map-btn-danger"],
+        ];
+        var weak = new List<string>();
+        foreach (string[] kind in kinds)
+        {
+            var tokens = Tokens(look);
+            foreach (var (name, value) in AppCss.Declarations(kind))
+                if (name.StartsWith("--", StringComparison.Ordinal))
+                    tokens[name] = value;
+            foreach (string surface in new[] { "--panel-bg-strong", "--sk-surface" })
+            foreach (var (state, ink, fill) in new[] { ("rest", "--btn-ink", "--btn-bg"), ("hovered", "--btn-hover-ink", "--btn-hover-bg") })
+            {
+                var ground = Color(tokens, $"var({surface})");
+                ground = tokens[fill] == "transparent" ? ground : Over(Color(tokens, tokens[fill]), 1, ground);
+                double contrast = Contrast(Over(Color(tokens, tokens[ink]), 1, ground), ground);
+                if (contrast < Text)
+                    weak.Add(string.Create(CultureInfo.InvariantCulture, $"{kind[^1]} {state} on {surface}: {contrast:F2}"));
+            }
+        }
+
+        await Assert.That(weak).IsEmpty();
+    }
+
+    // Night vision: the main action is the loudest of an editor's buttons, and
+    // no louder than it takes. The answer that destroys stays louder still.
+    [Test]
+    public async Task At_Night_The_Main_Action_Is_Dim_And_The_Destroying_Answer_Stands_Above_It()
+    {
+        double Loudness(params string[] kind)
+        {
+            var tokens = Tokens("night");
+            foreach (var (name, value) in AppCss.Declarations(kind))
+                if (name.StartsWith("--", StringComparison.Ordinal))
+                    tokens[name] = value;
+            var panel = Color(tokens, "var(--panel-bg-strong)");
+            return Contrast(Over(Color(tokens, tokens["--btn-bg"]), 1, panel), panel);
+        }
+        double normal = Loudness(".map-btn");
+        double main = Loudness(".map-btn-main");
+        double destroying = Loudness(".map-btn-main", ".map-btn-danger", ".map-btn-main.map-btn-danger");
+
+        await Assert.That(main).IsGreaterThan(normal * 1.4);
+        await Assert.That(main).IsLessThan(2.5);
+        await Assert.That(destroying).IsGreaterThan(main * 2);
+    }
+
     // The card's own ink, not a fixed one: the same button stops a transmitting radar.
     [Test]
     public async Task An_Active_Mode_Button_Takes_The_Cards_Ink() =>

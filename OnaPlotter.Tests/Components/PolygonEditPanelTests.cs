@@ -21,8 +21,8 @@ public class PolygonEditPanelTests
         var cut = ctx.Render<PolygonEditPanel>(p => p
             .Add(x => x.Coords, corners[..vertices]));
 
-        // Save is the .active button in the bar.
-        var save = cut.Find("button.map-btn.active");
+        var save = cut.Find("button.map-btn-main");
+        await Assert.That(save.TextContent.Trim()).IsEqualTo("Save");
         await Assert.That(save.HasAttribute("disabled")).IsEqualTo(!enabled);
     }
 

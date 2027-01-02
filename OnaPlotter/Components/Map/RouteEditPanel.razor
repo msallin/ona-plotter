@@ -162,7 +162,7 @@
          (b) on a fresh create the helm reads "Save" as the obvious
              commit verb anyway. Save as primary in both cases
              removes the "wait, which button do I want?" pause. *@
-    <button class="map-btn active" data-widest="Saving..." data-idle="Save" @onclick="OnSave"
+    <button class="map-btn map-btn-main" data-widest="Saving..." data-idle="Save" @onclick="OnSave"
             disabled="@(!canSave)"
             title="@SaveTitle("Save route")">
         <span>@(Saving ? "Saving..." : "Save")</span>

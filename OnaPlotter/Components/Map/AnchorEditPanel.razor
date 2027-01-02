@@ -75,7 +75,7 @@
             </button>
         }
 
-        <button class="map-btn active anchor-edit-set"
+        <button class="map-btn map-btn-main anchor-edit-set"
                 type="button"
                 @onclick="OnSetClicked"
                 disabled="@(Busy || EffectiveRadius is null)"
@@ -86,7 +86,7 @@
     else
     {
         <button class="map-btn" @onclick="OnCancelClicked" disabled="@Busy">Close</button>
-        <button class="map-btn active anchor-edit-drop"
+        <button class="map-btn map-btn-main anchor-edit-drop"
                 @onclick="OnDropClicked" disabled="@Busy"
                 title="@(Busy ? "Dropping..." : "Mark the anchor at the current GPS position; set the radius after backing down")">
             @(Busy ? "Dropping..." : "Drop")

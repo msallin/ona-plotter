@@ -83,7 +83,7 @@ test.describe('Region editing', () => {
         await centreOn(page, BOAT, ZOOM);
     });
 
-    const saveButton = page => editBar(page).locator('button.active');
+    const saveButton = page => editBar(page).locator('button.map-btn-main');
     const alarm = (page, name) => page.locator('.alarm-banner', { hasText: name });
 
     /** Opens the reef and drags a corner of it over the boat. */
