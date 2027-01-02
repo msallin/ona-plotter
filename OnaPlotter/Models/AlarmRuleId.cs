@@ -45,8 +45,9 @@ public enum AlarmRuleId
     /// <summary>Per-target CPA alarm another server plugin raises on the
     /// Collision Alerts plugin's paths
     /// (<c>notifications.navigation.closestApproach.*</c>), such as SK
-    /// Derived Data's. Shown as CPA and keyed by the target, so the CPA
-    /// snooze and dismiss cover it with <see cref="Cpa"/> and
+    /// Derived Data's, or the one another plotter shares for a tracked boat
+    /// (<c>notifications.security.collision.*</c>). Shown as CPA and keyed by
+    /// the target, so the CPA snooze and dismiss cover it with <see cref="Cpa"/> and
     /// <see cref="CollisionAlerts"/>, but never stands in for this
     /// plotter's CPA rule and, like other server notifications, is not
     /// switchable here.</summary>

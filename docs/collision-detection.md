@@ -217,9 +217,14 @@ the shared one (it is the same boat twice); when the plugin only warns
 and the shared one is an alarm, when only the shared one is an
 `emergency`, or when the plugin's alarm is acknowledged or switched off,
 the shared one shows. For a boat this plotter tracks, a shared alarm is
-that boat's: snoozing it snoozes the boat, and a snooze of the boat holds
-it too, but for an `emergency`. For a boat it doesn't track, a snooze
-holds that shared alarm alone.
+that boat's **CPA** alarm: one banner, snooze, mute and dismiss for the
+boat with the other CPA sources, chosen between them like Derived Data's
+(above); at the same level Derived Data's goes before the shared one.
+Dismissing it acknowledges on the server only the alarm that was
+showing; the others stay down with it and show again after 15 minutes if
+still raised, or at once if one gets worse. A snooze of the boat never
+holds an `emergency`. For a boat it doesn't track, the shared alarm is a
+banner of its own, and a snooze holds it alone.
 
 The chart and the vessel list follow every server CPA alarm that raises a
 banner: the plugin's, Derived Data's and a shared one, amber for a
