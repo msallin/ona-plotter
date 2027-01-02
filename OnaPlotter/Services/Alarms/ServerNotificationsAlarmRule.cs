@@ -135,8 +135,8 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// an OnaPlotter build that predates the Collision Alerts plugin
     /// support (on another device aboard) would publish for the targets
     /// the plugin is alarming on and this plotter is showing: not hidden
-    /// by an acknowledge, not snoozed, and the plugin's alarms not
-    /// switched off here; each with the plugin's severity, since a bridged
+    /// by an acknowledge, not snoozed, not a buddy's, and the plugin's
+    /// alarms not switched off here; each with the plugin's severity, since a bridged
     /// alarm more severe than the plugin's warning still shows. Null when
     /// there are none. Fail-open: anything less than a showing plugin
     /// alarm at least as severe leaves the bridged alarm alone.
@@ -153,7 +153,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         {
             if (!CollisionAlertPaths.Owns(n.Path) || n.HiddenByAcknowledge) continue;
             string key = CollisionAlertPaths.TargetKeyOf(n);
-            if (ctx.SnoozeHolds(n, key)) continue;
+            if (ctx.SnoozeHolds(n, key) || ctx.BuddyHolds(n, ctx.VesselAt(key))) continue;
             shadowed ??= new Dictionary<string, AlarmSeverity>(StringComparer.Ordinal);
             string path = CpaAlarmRule.PublishPathFor(key);
             if (!shadowed.TryGetValue(path, out var prior) || n.Severity > prior)
