@@ -45,7 +45,7 @@
              data-status-chips="@StatusChipCount">
             @* Compact devices only (CSS): opens the navigation drawer
                that replaces the sidebar rail on phones. *@
-            <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-menu-btn"
+            <button class="map-btn topbar-icon-btn topbar-menu-btn"
                     @ref="_menuBtnRef"
                     @onclick="ToggleNavDrawer"
                     aria-label="@(_navDrawerOpen ? "Close menu" : "Open menu")"
@@ -67,7 +67,7 @@
                Hidden when connected. *@
             @if (!SignalkClient.IsConnected)
             {
-                <button class="connection-retry" @onclick="ReconnectNow"
+                <button class="map-btn map-btn-sm connection-retry" @onclick="ReconnectNow"
                         title="Try reconnecting now (bypasses the backoff delay)">
                     Retry
                 </button>
@@ -99,7 +99,7 @@
             @* Label is "Notifications" in every state - matches the
                SignalK v2 vocabulary (notifications.* paths) and how
                helms refer to the banner stack. *@
-            <button class="alarm-log-btn @(activeCount > 0 ? "alarm-log-btn-active" : "")"
+            <button class="map-btn alarm-log-btn @(activeCount > 0 ? "alarm-log-btn-active" : "")"
                     @onclick="ToggleAlarmLog"
                     title="@tipText">
                 @* Two forms:
@@ -182,12 +182,12 @@
             @* Zoom, on the Map page only: no other page has a map to zoom. *@
             @if (IsMapRoute)
             {
-                <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-zoom-btn"
+                <button class="map-btn topbar-icon-btn topbar-zoom-btn"
                         @onclick="ZoomIn" data-ona-zoom-in
                         title="Zoom in" aria-label="Zoom in">
                     @((MarkupString)OnaPlotter.Utilities.Icons.Small.Plus)
                 </button>
-                <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-zoom-btn"
+                <button class="map-btn topbar-icon-btn topbar-zoom-btn"
                         @onclick="ZoomOut" data-ona-zoom-out
                         title="Zoom out" aria-label="Zoom out">
                     @((MarkupString)OnaPlotter.Utilities.Icons.Small.Minus)
@@ -195,7 +195,7 @@
             }
 
             @* Night / day toggle: the moon goes to night, the sun back to day. *@
-            <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-night-btn @(IsMapRoute ? "" : "ms-auto")"
+            <button class="map-btn topbar-icon-btn topbar-night-btn @(IsMapRoute ? "" : "ms-auto")"
                     @onclick="ToggleNightMode"
                     title="@(Settings.NightMode ? "Night mode on - tap to disable" : "Night mode")"
                     aria-label="@(Settings.NightMode ? "Disable night mode" : "Enable night mode")">
@@ -212,7 +212,7 @@
             @* Fullscreen, hidden where the browser can't (iPad Safari in a tab, a
                standalone app). No @onclick: fullscreen.js wires the click. *@
             <button @ref="fsBtnRef"
-                    class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-fullscreen-btn @(fullscreenSupported ? "" : "d-none")"
+                    class="map-btn topbar-icon-btn topbar-fullscreen-btn @(fullscreenSupported ? "" : "d-none")"
                     title="@(isFullscreen ? "Exit fullscreen" : "Enter fullscreen")"
                     aria-label="@(isFullscreen ? "Exit fullscreen" : "Enter fullscreen")">
                 @if (isFullscreen)
@@ -270,7 +270,7 @@
                         <span class="toast-message">@t.Message</span>
                         @if (t.ActionLabel is { } label)
                         {
-                            <button class="toast-action" @onclick="() => RunToastAction(t.Id, label, t.Action!)"
+                            <button class="map-btn map-btn-sm toast-action" @onclick="() => RunToastAction(t.Id, label, t.Action!)"
                                     @onclick:stopPropagation>
                                 @label
                             </button>

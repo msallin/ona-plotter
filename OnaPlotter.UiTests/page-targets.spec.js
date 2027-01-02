@@ -57,7 +57,7 @@ function track() {
 /** "Refresh 61x38" of every control under `root` that is smaller than 44 px,
  * and how many were measured. A link within a line of text is none. */
 function measure(root) {
-    const CONTROLS = 'a[href], button, input, select, textarea, summary, label.btn:not([for]), [role="button"], [role="tab"], '
+    const CONTROLS = 'a[href], button, input, select, textarea, summary, label.map-btn:not([for]), [role="button"], [role="tab"], '
         + '.path-chip, .rawstream-row';
     const small = [];
     let count = 0;

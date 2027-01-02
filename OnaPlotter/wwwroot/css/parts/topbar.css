@@ -44,49 +44,21 @@
     font-weight: 600;
 }
 
-/* Offline only; compact, to fit the top row. */
-.connection-retry {
-    margin-left: 8px;
-    padding: 2px 10px;
-    font-size: 0.7rem;
-    font-weight: 600;
-    color: var(--sev-warn);
-    background: transparent;
-    border: 1px solid var(--sev-warn);
-    border-radius: 4px;
-    cursor: pointer;
-}
-.connection-retry:hover { background: var(--sev-warn-bg); }
-@media (any-pointer: coarse) {
-    /* Tapped only when the wifi has dropped, so a miss hurts. */
-    .connection-retry { min-height: 44px; padding: 10px 16px; font-size: 0.85rem; }
-}
+/* Offline only. */
+.connection-retry { margin-left: 8px; }
 
 /* ===== Buttons and chips ===== */
 
-/* Token colours, so it shows on a white topbar too. */
+/* .map-btn, sized to the top row. */
 .alarm-log-btn {
-    background: transparent;
-    border: 1px solid var(--sk-border);
-    color: var(--sk-text-muted);
-    padding: 0 10px;
     height: 2rem;
-    font-size: 0.72rem;
-    border-radius: 4px;
-    cursor: pointer;
+    padding: 0 10px;
     margin-left: 12px;
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
 }
-@media (hover: hover) { .alarm-log-btn:hover {
-    background: rgba(var(--sk-accent-rgb), 0.10);
-    color: var(--sk-text);
-    border-color: var(--sk-accent);
-} }
 @media (any-pointer: coarse) {
     /* 44px, within the 3rem topbar. */
-    .alarm-log-btn { padding: 0 8px; font-size: 0.78rem; height: 44px; min-height: 44px; }
+    .alarm-log-btn { padding: 0 8px; height: 44px; min-height: 44px; }
 }
 
 /* Accent filled, to stand out: the server has a newer version. */
@@ -205,17 +177,11 @@
     border-radius: 50%;
     animation: topbar-search-spin 0.7s linear infinite;
 }
+/* The glyph's own box, not a button's. */
 .topbar-search-clear {
-    background: transparent;
-    border: none;
-    color: var(--sk-text-muted);
-    font-size: 1.1rem;
-    line-height: 1;
-    cursor: pointer;
+    min-width: 0;
+    min-height: 0;
     padding: 0;
-}
-.topbar-search-clear:hover {
-    color: var(--sk-text);
 }
 @keyframes topbar-search-spin {
     to { transform: translateY(-50%) rotate(360deg); }
@@ -326,6 +292,9 @@
     /* The browser's immersive mode covers it, and iOS can't fullscreen a page. */
     .topbar-fullscreen-btn { display: none !important; }
 
+    /* The glyph alone, without .map-btn's side padding. */
+    .topbar-search .topbar-search-toggle { padding-inline: 0; }
+
     .top-row .topbar-icon-btn,
     .topbar-search .topbar-icon-btn,
     .alarm-log-btn,
@@ -337,6 +306,7 @@
         min-height: 44px;
         height: 44px;
         margin: 0;
+        padding-block: 0;
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -360,10 +330,6 @@
         cursor: help;
     }
     .connection-dot { margin-right: 0; }
-    .connection-retry {
-        padding: 0 8px;
-        font-size: 0.85rem;
-    }
 
     /* Magnifier until tapped. */
     .topbar-search {
@@ -462,7 +428,8 @@
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .alarm-log-btn.alarm-log-btn-active {
         position: relative;
-        background: rgba(var(--sev-danger-rgb), 0.25);
+        --btn-bg: rgba(var(--sev-danger-rgb), 0.25);
+        --btn-hover-bg: rgba(var(--sev-danger-rgb), 0.25);
     }
     .alarm-log-btn-active::after {
         content: "";

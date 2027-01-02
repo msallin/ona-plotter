@@ -42,8 +42,8 @@
                 <SegmentedControl Label="Wind reference" TValue="WindReference" Name="wind-reference" Options="s_references"
                                   Value="_reference" ValueChanged="SetReferenceAsync" />
                 <button type="button"
-                        class="btn btn-sm @(helpMode ? "btn-primary" : "btn-outline-secondary") wind-help-btn ms-auto"
-                        aria-pressed="@(helpMode ? "true" : "false")"
+                        class="map-btn wind-help-btn ms-auto @(helpMode ? "active" : "")"
+                        aria-expanded="@(helpMode ? "true" : "false")"
                         title="What's in the rose / chips / charts?"
                         @onclick="ToggleHelpMode">?</button>
             </div>

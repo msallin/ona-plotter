@@ -13,7 +13,7 @@
             <h3 class="mb-0" style="font-size:1.1rem;">@Title</h3>
             <div style="font-size:0.78rem; color:var(--sk-text-muted);">@SubTitle</div>
         </div>
-        <button class="map-btn" @onclick="OnClose" aria-label="Close">×</button>
+        <button class="map-btn map-btn-quiet" @onclick="OnClose" aria-label="Close">@((MarkupString)OnaPlotter.Utilities.Icons.X)</button>
     </div>
 
     <div class="history-trip-detail-body">
@@ -105,10 +105,10 @@
         {
             <button class="map-btn" @onclick="OnSave"
                     title="Save as a Signal K route">Save as route</button>
-            <button class="map-btn" @onclick="OnExport"
-                    title="Download as GPX or GeoJSON">Export</button>
             <button class="map-btn" @onclick="OnShare"
                     title="Share via system share sheet or clipboard">Share</button>
+            <button class="map-btn" @onclick="OnExport"
+                    title="Download as GPX or GeoJSON">Export</button>
         }
     </div>
 </div>

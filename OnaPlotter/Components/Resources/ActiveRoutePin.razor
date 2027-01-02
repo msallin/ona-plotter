@@ -29,12 +29,12 @@
         <div class="active-route-pin-actions">
             @if (_banner.Href is string href && SignalKUrls.ExtractRouteId(href) is { Length: > 0 } routeId)
             {
-                <button class="btn btn-sm btn-outline-secondary"
+                <button class="map-btn map-btn-sm"
                         @onclick='() => Nav.NavigateTo(MapDeepLink.Href(ResourceKind.Route, routeId, edit: false))'>
                     Show on chart
                 </button>
             }
-            <button class="btn btn-sm btn-outline-danger"
+            <button class="map-btn map-btn-sm map-btn-danger"
                     @onclick="StopActiveRoute"
                     disabled="@StopFlow.StopInProgress"
                     title="Clear the active route on the Signal K server">

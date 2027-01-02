@@ -32,8 +32,7 @@
         @* The toolbar group. Import takes GPX or GeoJSON and sorts each
            feature by its kind; Export is on each row. *@
         <div class="d-flex align-items-start gap-2 flex-wrap">
-            <label class="btn btn-outline-secondary @(IsImporting ? "disabled" : "")"
-                   style="white-space:nowrap;"
+            <label class="map-btn" aria-disabled="@(IsImporting ? "true" : null)"
                    title="Drop in a GPX or GeoJSON file - format auto-detected">
                 @if (IsImporting)
                 {
@@ -49,17 +48,16 @@
             </label>
             @if (IsImporting)
             {
-                <button type="button" class="btn btn-sm btn-outline-secondary"
+                <button type="button" class="map-btn"
                         @onclick="CancelImport"
                         title="Stop the import after the current item; already-saved items are kept on the server">
                     Cancel
                 </button>
             }
-            <button type="button" class="btn btn-outline-secondary"
+            <button type="button" class="map-btn"
                     @onclick="HandleManualRefresh"
                     disabled="@loading"
-                    title="Read every resource type again from the server."
-                    style="white-space:nowrap;">
+                    title="Read every resource type again from the server.">
                 @if (loading)
                 {
                     <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>

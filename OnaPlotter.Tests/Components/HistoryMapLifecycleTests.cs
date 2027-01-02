@@ -483,7 +483,7 @@ public class HistoryMapLifecycleTests
             var detail = cut.FindComponent<Stub<TripDetailPanel>>().Instance.Parameters;
             await cut.InvokeAsync(() => detail.Get(p => p.OnOpenOnMap).InvokeAsync());
         }
-        else await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Show").ClickAsync(new()));
+        else await cut.InvokeAsync(() => cut.FindAll(".history-trip-actions button").Last(b => b.TextContent == "Show").ClickAsync(new()));
 
         await Assert.That(cut.FindAll(".history-table-view")).IsEmpty();
         await Assert.That(cut.FindComponents<Stub<TripDetailPanel>>()).IsEmpty();
@@ -724,7 +724,7 @@ public class HistoryMapLifecycleTests
         await TapAsync(cut, "Boat");
         await cut.InvokeAsync(() => cut.Find(".history-scrub").InputAsync(new() { Value = "5" }));
         await cut.ChooseAsync("Table");
-        await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Show").ClickAsync(new()));
+        await cut.InvokeAsync(() => cut.FindAll(".history-trip-actions button").Last(b => b.TextContent == "Show").ClickAsync(new()));
 
         var gl = new FakeGlBridge();
         load.SetResult(gl);
@@ -1051,6 +1051,20 @@ public class HistoryMapLifecycleTests
         await Eventually.Is(() => Lines(gl) == 0);
     }
 
+    // The order of a stored item's actions (ItemActions).
+    [Test]
+    public async Task A_Trips_Actions_Stand_In_The_Apps_Order()
+    {
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), new OneTripApi(), new FakeChartApi());
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
+
+        var read = cut.FindAll(".history-trip-actions button").Select(b => b.TextContent);
+
+        await Assert.That(string.Join("|", read)).IsEqualTo("Show|Save|Share|Export");
+    }
+
     [Test]
     [Arguments("Save")]
     [Arguments("Export")]
@@ -1066,7 +1080,7 @@ public class HistoryMapLifecycleTests
         var cut = ctx.Render<History>();
         await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
 
-        var done = cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Single(b => b.TextContent == action).ClickAsync(new()));
+        var done = cut.InvokeAsync(() => cut.FindAll(".history-trip-actions button").Single(b => b.TextContent == action).ClickAsync(new()));
         api.StartLatitude = 50;
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
         if (asked.Pending is ChoiceQuestion) asked.Pick("GeoJSON");

@@ -27,13 +27,11 @@
                 <li class="route-edit-wp-row">
                     <span class="route-edit-wp-badge">@(idx + 1)</span>
                     <span class="route-edit-wp-coord">@CoordinateText.Position(c[0], c[1], PositionFormat)</span>
-                    <button class="route-edit-wp-remove"
+                    <button class="map-btn map-btn-quiet route-edit-wp-remove"
                             title="Remove vertex @(idx + 1)"
                             aria-label="Remove vertex @(idx + 1)"
                             disabled="@Saving"
-                            @onclick="() => OnRemoveVertex.InvokeAsync(idx)">
-                        ×
-                    </button>
+                            @onclick="() => OnRemoveVertex.InvokeAsync(idx)">@((MarkupString)OnaPlotter.Utilities.Icons.X)</button>
                 </li>
             }
         </ol>

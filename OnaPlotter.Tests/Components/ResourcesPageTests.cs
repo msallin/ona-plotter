@@ -836,12 +836,12 @@ public class ResourcesPageTests
         var import = cut.InvokeAsync(() => cut.FindComponent<InputFile>().Instance.OnChange.InvokeAsync(
             new InputFileChangeEventArgs([new BrokenFile(new StalledStream())])));
         cut.WaitForState(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Cancel"));
-        await Assert.That(cut.Find("label.btn").TextContent.Trim()).IsEqualTo("Importing...");
+        await Assert.That(cut.Find("label.map-btn").TextContent.Trim()).IsEqualTo("Importing...");
         await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Cancel").Click());
         await import;
 
         await Assert.That(f.Toasts.Active.Single().Message).IsEqualTo("Import cancelled.");
-        await Assert.That(cut.Find("label.btn").TextContent.Trim()).IsEqualTo("Import...");
+        await Assert.That(cut.Find("label.map-btn").TextContent.Trim()).IsEqualTo("Import...");
     }
 
     [Test]

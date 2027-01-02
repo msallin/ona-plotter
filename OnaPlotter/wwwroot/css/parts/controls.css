@@ -185,7 +185,7 @@
 /* Looks disabled, or a busy button reads as clickable on a dark panel. */
 .map-btn:disabled, .map-btn[aria-disabled="true"] {
     opacity: 0.45;
-    cursor: progress;
+    cursor: default;
     filter: saturate(0.6);
 }
 

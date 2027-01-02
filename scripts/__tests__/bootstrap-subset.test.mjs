@@ -40,7 +40,7 @@ test('the committed Bootstrap subset holds every Bootstrap class the markup uses
 
     const used = new Set(markup.flatMap(path => usedClasses(read(path))).filter(name => bootstrap.has(name)));
 
-    assert.ok(used.has('btn-primary'), 'the scan finds classes at all');
+    assert.ok(used.has('table-responsive'), 'the scan finds classes at all');
     assert.deepEqual([...used].filter(name => !committed.has(name)), [],
         'regenerate the subset: npm run bootstrap:subset');
 });

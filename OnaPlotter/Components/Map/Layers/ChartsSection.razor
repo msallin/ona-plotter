@@ -125,13 +125,13 @@
             </div>
             <span class="chart-active-actions" @onclick:stopPropagation
                   @onclick:preventDefault>
-                <button class="chart-reorder-btn"
+                <button class="map-btn map-btn-quiet chart-reorder-btn"
                         type="button"
                         disabled="@(above is null)"
                         title="Move up in list"
                         aria-label="Move @chart.Name up"
                         @onclick="() => OnReorder.InvokeAsync((chart, above!, true))">&#9650;</button>
-                <button class="chart-reorder-btn"
+                <button class="map-btn map-btn-quiet chart-reorder-btn"
                         type="button"
                         disabled="@(below is null)"
                         title="Move down in list"
@@ -182,7 +182,7 @@
             <span class="chart-filter-title">Display</span>
             @* Always there, so the helm need not move a slider to find it;
                disabled while there is nothing to reset. *@
-            <button class="chart-filter-reset"
+            <button class="map-btn map-btn-sm chart-filter-reset"
                     type="button"
                     disabled="@AtDefaults"
                     title="@(AtDefaults ? "All channels at default" : "Reset to defaults")"

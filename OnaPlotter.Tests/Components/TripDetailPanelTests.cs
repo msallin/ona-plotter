@@ -81,6 +81,20 @@ public sealed class TripDetailPanelTests
     }
 
     [Test]
+    public async Task A_Trips_Actions_Stand_In_The_Apps_Order()
+    {
+        await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var points = Points(47, 90);
+        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, Stay(points) with { IsStationary = false })
+            .Add(c => c.Points, new ArraySegment<TrackPoint>(points)));
+
+        var read = cut.FindAll(".history-trip-detail-actions button").Select(b => b.TextContent.Trim());
+
+        await Assert.That(string.Join("|", read)).IsEqualTo("Show on chart|Save as route|Share|Export");
+    }
+
+    [Test]
     public async Task The_Panel_Takes_The_Focus_For_Each_Trip_And_Closes_On_Esc()
     {
         await using var ctx = new BunitContext();

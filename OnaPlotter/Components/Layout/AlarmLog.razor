@@ -18,7 +18,7 @@
      @onkeydown="OnKeyDown">
     <div class="alarm-log-header">
         <strong id="alarm-log-title">Notifications</strong>
-        <button class="alarm-log-close" @onclick="OnClose" aria-label="Close notifications">x</button>
+        <button class="map-btn map-btn-quiet alarm-log-close" @onclick="OnClose" aria-label="Close notifications">@((MarkupString)OnaPlotter.Utilities.Icons.X)</button>
     </div>
     @if (Active.Count > 0)
     {

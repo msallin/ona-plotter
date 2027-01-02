@@ -32,7 +32,7 @@
         <div class="card-body">
             <div class="d-flex align-items-center gap-2 flex-wrap history-filters">
                 <HistoryWindowPicker @bind-Window="State.Window" />
-                <button class="btn btn-primary btn-sm" @onclick="Compute" disabled="@(loading || State.Window.Problem is not null)">
+                <button class="map-btn map-btn-main" @onclick="Compute" disabled="@(loading || State.Window.Problem is not null)">
                     @if (loading)
                     {
                         <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
@@ -75,14 +75,14 @@
     {
         <div class="d-flex justify-content-end gap-2 mb-2 flex-wrap">
             @* Without a trip too: a week in port is worth a message. *@
-            <button class="btn btn-outline-secondary btn-sm"
+            <button class="map-btn"
                     @onclick="() => ShareSummary(t)"
                     title="Share via WhatsApp / iMessage / Mail / clipboard">
                 Share
             </button>
             @if (t.TripCount > 0)
             {
-                <a class="btn btn-outline-secondary btn-sm"
+                <a class="map-btn"
                    href="@DrillDownHref(t)"
                    title="Show these trips on the History page (table view + same window)">
                     View @t.TripCount trip@(t.TripCount == 1 ? "" : "s") &rarr;
@@ -205,8 +205,7 @@
         @if (State.Daily.Count > 0)
         {
             <button type="button"
-                    class="btn btn-outline-secondary w-100 mt-3 d-flex align-items-center justify-content-center gap-2"
-                    style="font-weight:500;"
+                    class="map-btn w-100 mt-3"
                     @onclick="() => State.ShowDaily = !State.ShowDaily"
                     aria-expanded="@(State.ShowDaily ? "true" : "false")">
                 <span style="font-size:1.1rem; line-height:1;">@(State.ShowDaily ? "▾" : "▸")</span>

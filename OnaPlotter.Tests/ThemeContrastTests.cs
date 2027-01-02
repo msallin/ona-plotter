@@ -37,8 +37,6 @@ public class ThemeContrastTests
         (".hud-position", null, "--hud-card-bg", Text),
         (".hud-stale-badge", ".hud-stale-badge", "--hud-card-bg", Text),
         (".hud-dead-badge", ".hud-dead-badge", "--hud-card-bg", Text),
-        (".btn-primary", ".btn-primary", "--sk-surface", Text),
-        (".btn-outline-danger:hover", ".btn-outline-danger:hover", "--sk-surface", Text),
         (".update-available-chip", ".update-available-chip", "--sk-top-row-bg", Text),
         (".connection-status.stale", ".connection-status.stale", "--sk-top-row-bg", Text),
         (".connection-status.disconnected", ".connection-status.disconnected", "--sk-top-row-bg", Text),
@@ -50,10 +48,8 @@ public class ThemeContrastTests
         (".map-btn.active", ".map-btn.active", "--panel-bg-strong", Text),
         (".route-wp-tooltip", ".route-wp-tooltip", "--map-empty", Text),
         (".region-popup-hazard", ".region-popup-hazard", "--panel-bg-strong", Text),
-        (".route-edit-wp-remove:hover", ".route-edit-wp-remove:hover", "--panel-bg-strong", Text),
         (".anchor-edit-sub.anchor-edit-moving", null, "--panel-bg-strong", Text),
         (".ctx-menu-danger", null, "--panel-bg-strong", Text),
-        (".btn-outline-danger", null, "--sk-surface", Text),
         (".rawstream-source", null, "--sk-surface", Text),
         .. RadarChips("--hud-card-bg"), .. RadarChips("--panel-bg"),
     ];
@@ -144,6 +140,24 @@ public class ThemeContrastTests
         }
 
         await Assert.That(weak).IsEmpty();
+    }
+
+    // On a phone the top bar's Notifications button is tinted while an alarm
+    // stands. The rule is under a size query, which AppCss.Rules leaves out.
+    [Test]
+    [Arguments("dark")]
+    [Arguments("light")]
+    [Arguments("high-contrast")]
+    [Arguments("night")]
+    public async Task The_Tinted_Notifications_Button_Can_Be_Read(string look)
+    {
+        var tokens = Tokens(look);
+        string rule = Regex.Match(AppCss.Text, @"\.alarm-log-btn\.alarm-log-btn-active\s*\{([^}]*)\}").Groups[1].Value;
+        string tint = Regex.Match(rule, @"--btn-bg:\s*([^;]+);").Groups[1].Value;
+        var row = Color(tokens, "var(--sk-top-row-bg)");
+        var ground = Over(Color(tokens, tint), 1, row);
+
+        await Assert.That(Contrast(Over(Color(tokens, tokens["--btn-ink"]), 1, ground), ground)).IsGreaterThanOrEqualTo(Text);
     }
 
     // Night vision: the main action is the loudest of an editor's buttons, and

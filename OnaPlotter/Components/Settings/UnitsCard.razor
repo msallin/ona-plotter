@@ -22,7 +22,7 @@
                 @ServerText
                 <strong class="units-now">@Symbols(Preferences.Current)</strong>
             </div>
-            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" disabled="@_asking"
+            <button type="button" class="map-btn mt-2" disabled="@_asking"
                     @onclick="AskAgainAsync">@(_asking ? "Asking..." : "Ask the server again")</button>
         }
     </ChildContent>

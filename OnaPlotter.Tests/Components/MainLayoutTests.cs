@@ -119,6 +119,15 @@ public class MainLayoutTests
 
     // --- The buttons ----------------------------------------------------------
 
+    // It stands beside the top bar's icon buttons and looks like them.
+    [Test]
+    public async Task The_Notifications_Button_Is_The_Apps_Button()
+    {
+        await using var rig = await MakeAsync(withMap: false);
+
+        await Assert.That(rig.Cut.Find(".alarm-log-btn").ClassList).Contains("map-btn");
+    }
+
     [Test]
     public async Task The_Notifications_Button_Counts_What_Stands_Or_What_Was()
     {

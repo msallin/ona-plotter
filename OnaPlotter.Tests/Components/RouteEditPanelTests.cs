@@ -74,7 +74,7 @@ public class RouteEditPanelTests
             .Add(x => x.OnCancel, () => raised.Add("Cancel"))
             .Add(x => x.OnStopWaiting, () => raised.Add("Stop waiting")));
 
-        foreach (var button in cut.FindAll("button.map-btn").Where(b => !b.HasAttribute("disabled"))) button.Click();
+        foreach (var button in cut.FindAll(".route-edit-bar button.map-btn").Where(b => !b.HasAttribute("disabled"))) button.Click();
 
         await Assert.That(raised).IsEquivalentTo(isSlow ? ["Stop waiting"] : (string[])[]);
         await Assert.That(cut.Find(".route-edit-bar button").TextContent.Trim()).IsEqualTo("Stop waiting");

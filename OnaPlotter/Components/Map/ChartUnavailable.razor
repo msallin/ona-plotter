@@ -21,10 +21,10 @@
             <p>The server does not answer, so the page was not reloaded. Try again once it does.</p>
         }
         <div class="chart-unavailable-actions">
-            <button type="button" class="btn btn-primary" disabled="@_checking" @onclick="ReloadAsync">Reload</button>
+            <button type="button" class="map-btn map-btn-main" disabled="@_checking" @onclick="ReloadAsync">Reload</button>
             @if (Closable)
             {
-                <button type="button" class="btn btn-secondary" @onclick="() => _closed = true">Close</button>
+                <button type="button" class="map-btn" @onclick="() => _closed = true">Close</button>
             }
         </div>
     </div>

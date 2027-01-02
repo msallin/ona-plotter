@@ -32,7 +32,7 @@
        removing a focused element can fire a focusout that would fold
        the search straight back up. *@
     <button type="button"
-            class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-search-toggle"
+            class="map-btn topbar-icon-btn topbar-search-toggle"
             @onclick="Expand"
             title="Search for a place"
             aria-label="Search for a place"
@@ -55,10 +55,10 @@
     }
     else if (_hasInput)
     {
-        <button type="button" class="topbar-search-clear"
+        <button type="button" class="map-btn map-btn-quiet topbar-search-clear"
                 @onclick="HandleClear"
                 title="Clear search"
-                aria-label="Clear search">&times;</button>
+                aria-label="Clear search">@((MarkupString)OnaPlotter.Utilities.Icons.X)</button>
     }
 
     @if (_open)

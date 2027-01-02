@@ -24,14 +24,14 @@
 
 <SettingsCard Title="Send test log entry">
     <small class="text-muted d-block mb-2">For support. Look for <code>[onaplotter]</code> in the server log.</small>
-    <button class="btn btn-sm btn-outline-secondary" disabled="@_sendingLog" @onclick="SendTestLog">
+    <button class="map-btn" disabled="@_sendingLog" @onclick="SendTestLog">
         @(_sendingLog ? "Sending..." : "Send test log")
     </button>
 </SettingsCard>
 
 <SettingsCard Title="Send test notification">
     <small class="text-muted d-block mb-2">Shows a test warning, with sound, on every plotter on board, until someone dismisses it.</small>
-    <button class="btn btn-sm btn-outline-secondary" disabled="@_sendingNotification" @onclick="SendTestNotification">
+    <button class="map-btn" disabled="@_sendingNotification" @onclick="SendTestNotification">
         @(_sendingNotification ? "Sending..." : "Send test notification")
     </button>
 </SettingsCard>

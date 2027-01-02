@@ -54,8 +54,6 @@ function hasAncestorState(selector) {
 // Later rules that win on purpose or never meet the override's element,
 // as "override selector => later selector", for these properties only.
 const ALLOWED_PAIRS = new Map([
-    // Two cards: the buttons under a route's points are none of the radius chips.
-    ['.route-points-foot .map-btn => .region-radius-chips .map-btn', ['padding']],
     // The confirmation's answers are in no panel of the chart.
     ['.confirm-actions .map-btn => .route-points-foot .map-btn', ['min-height']],
     ['.confirm-actions .map-btn => .route-edit-bar > .map-btn', ['flex']],
@@ -65,8 +63,6 @@ const ALLOWED_PAIRS = new Map([
 // share only a common class with the override's element. An override that
 // names the component itself must still win.
 const COMPONENT_RULES = new Map([
-    ['.history-trip-detail-header .map-btn', 'the one-glyph close button'],
-    ['.anchor-edit-chips > .map-btn', 'a chip row that must fit its panel; the 44 px height stays'],
     ['.polar-plot svg', 'a drawing, not an icon'],
     ['.sailsteer-container svg', 'a drawing, not an icon'],
 ]);
@@ -207,10 +203,10 @@ test('detector: a touch override beaten by a later base rule is one finding', ()
 test('allow: a component rule beats a generic override, not one for the component itself', () => {
     const css = `
 @media (pointer: coarse) {
-    .map-btn { padding: 10px; }
-    .history-trip-detail-header .map-btn { padding: 12px; }
+    .ctrl-btn svg { padding: 10px; }
+    .polar-plot svg { padding: 12px; }
 }
-.history-trip-detail-header .map-btn { padding: 6px; }`;
+.polar-plot svg { padding: 6px; }`;
     assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.override.value), ['12px']);
 });
 
@@ -240,10 +236,10 @@ test('allow: a state class on the element itself is no blanket exemption', () =>
 test('allow: a listed pair is exempt for its properties only', () => {
     const css = `
 @container map (max-width: 719px) {
-    .route-points-foot .map-btn { padding: 0 9px; min-height: 44px; }
+    .confirm-actions .map-btn { padding: 0 9px; min-height: 44px; }
 }
-.region-radius-chips .map-btn { padding: 4px 10px; min-height: 40px; }`;
-    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['min-height']);
+.route-points-foot .map-btn { padding: 4px 10px; min-height: 40px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.property), ['padding']);
 });
 
 test('detector: a size-tier rule for the same state rescues the override', () => {

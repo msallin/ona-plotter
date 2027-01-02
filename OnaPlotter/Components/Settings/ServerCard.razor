@@ -67,7 +67,7 @@
                     Token expires
                     <code>@ExpiryText(expiresAt)</code>.
                 </small>
-                <button class="btn btn-sm btn-outline-secondary" disabled="@_authInFlight" @onclick="SignOut">
+                <button class="map-btn" disabled="@_authInFlight" @onclick="SignOut">
                     Sign out
                 </button>
             }
@@ -104,7 +104,7 @@
                     </div>
                 }
                 <div class="mt-2 d-flex flex-wrap align-items-center" style="gap:8px 16px;">
-                    <button class="btn btn-sm btn-primary" disabled="@(_authInFlight || !CanSignIn)" @onclick="SignIn">
+                    <button class="map-btn map-btn-main" disabled="@(_authInFlight || !CanSignIn)" @onclick="SignIn">
                         @(_signingIn ? "Signing in..." : "Sign in")
                     </button>
                     <label class="form-check check-label">

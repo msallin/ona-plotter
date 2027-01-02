@@ -190,6 +190,8 @@ public class MapPagePinDialogTests
         await Assert.That(page.Cut.FindAll($"{Dialog} .region-radius-chips button").Select(b => b.TextContent))
             .IsEquivalentTo(["100 m", "250 m", "500 m", "1 nm", "2 nm"]);
         await Assert.That(page.Cut.Find($"{Dialog} .region-radius-chips .active").TextContent).IsEqualTo("250 m");
+        await Assert.That(page.Cut.FindAll($"{Dialog} .region-radius-chips [aria-pressed=true]").Select(b => b.TextContent))
+            .IsEquivalentTo(["250 m"]);
         await Assert.That(page.LastCall("SetCirclePreview")![^1]).IsEqualTo(250.0);
     }
 

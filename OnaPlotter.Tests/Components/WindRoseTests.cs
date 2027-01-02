@@ -279,12 +279,12 @@ public sealed class WindRoseTests
         await using var rig = new Rig();
         var page = rig.Open();
         await Assert.That(page.FindAll(".wind-help-panel")).IsEmpty();
-        await Assert.That(page.Find(".wind-help-btn").GetAttribute("aria-pressed")).IsEqualTo("false");
+        await Assert.That(page.Find(".wind-help-btn").GetAttribute("aria-expanded")).IsEqualTo("false");
 
         page.Find(".wind-help-btn").Click();
 
         await Assert.That(page.Find(".wind-help-panel").TextContent).Contains("Apparent vs True");
-        await Assert.That(page.Find(".wind-help-btn").GetAttribute("aria-pressed")).IsEqualTo("true");
+        await Assert.That(page.Find(".wind-help-btn").GetAttribute("aria-expanded")).IsEqualTo("true");
 
         page.Find(".wind-help-btn").Click();
 

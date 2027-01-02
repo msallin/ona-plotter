@@ -53,7 +53,7 @@ public sealed class ServerCardTests
         public AngleSharp.Dom.IElement Url => Card.Find("#standaloneUrlInput");
         public AngleSharp.Dom.IElement Username => Card.Find("#standaloneUsernameInput");
         public AngleSharp.Dom.IElement Password => Card.Find("#standalonePasswordInput");
-        public AngleSharp.Dom.IElement Button => Card.Find("button.btn");
+        public AngleSharp.Dom.IElement Button => Card.Find("button.map-btn:not(.setting-more)");
         public AngleSharp.Dom.IElement Box(string label) => Card.FindAll("label.form-check")
             .Single(l => l.TextContent.Contains(label)).QuerySelector("input")!;
 
@@ -173,7 +173,7 @@ public sealed class ServerCardTests
         await rig.TypeLogin();
 
         var signIn = rig.Button.ClickAsync(new());
-        rig.Card.WaitForElement("button.btn-outline-secondary");
+        rig.Card.WaitForElement("button.map-btn:not(.map-btn-main, .setting-more)");
         await Assert.That(rig.Button.HasAttribute("disabled")).IsTrue();
         await rig.Button.ClickAsync(new());
 
