@@ -152,6 +152,20 @@ public class TargetThreatsTests
     }
 
     [Test]
+    [Arguments("alarm", Cpa.Threat.Warn, null)]
+    [Arguments("emergency", Cpa.Threat.Alarm, AlarmSeverity.Danger)]
+    public async Task ASharedAlarmSnoozedByItsPath_PaintsNoRed(string state, Cpa.Threat chart, AlarmSeverity? banner)
+    {
+        // Snoozed while the boat was not tracked yet.
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Snoozes.Snooze(TargetScene.SharedPath, scene.Now.AddMinutes(10));
+        scene.Shared(state);
+
+        await ShowsAsync(scene, chart);
+        await Assert.That(scene.Banners().SingleOrDefault()?.Severity).IsEqualTo(banner);
+    }
+
+    [Test]
     public async Task SnoozingTheSharedBanner_SnoozesTheBoat()
     {
         var scene = new TargetScene(Cpa.Threat.None);

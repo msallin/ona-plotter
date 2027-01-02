@@ -86,7 +86,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // Another plotter's CPA alarm for a tracked boat is that boat's:
             // one snooze covers it with the other CPA sources.
             var boat = SharedCpaBoat(n.Path, ctx);
-            if (ctx.SnoozeHolds(n, boat?.Context ?? n.Path)) continue;
+            if (ctx.SharedSnoozeHolds(n, boat)) continue;
             // Acknowledged on some plotter at this severity: handled.
             if (n.HiddenByAcknowledge) continue;
             // Skip our own publication echoes. AlarmPublisher POSTs

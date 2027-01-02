@@ -114,6 +114,10 @@ public readonly record struct AlarmEvaluationContext(
     /// <see cref="Settings"/>.</summary>
     public UnitSystem Units { get; init; } = UnitSystem.NauticalMetric;
 
+    /// <summary>Whether a snoozed target's CPA alarm would be shared at a
+    /// path (<see cref="Alarms.SnoozeLedger.SharesSnoozedPath"/>).</summary>
+    public Func<string, bool>? SharesSnoozedPath { get; init; }
+
     /// <summary>The target at <paramref name="context"/>, null when it is not
     /// tracked.</summary>
     public AisVessel? VesselAt(string context)
@@ -130,6 +134,17 @@ public readonly record struct AlarmEvaluationContext(
     /// snoozed at a lower state shows once it becomes one.</summary>
     public bool SnoozeHolds(ServerNotification notification, string targetKey) =>
         !notification.IsEmergency && IsSnoozed(targetKey);
+
+    /// <summary><see cref="SnoozeHolds"/> for a notification that may be
+    /// another plotter's shared CPA alarm: held by a snooze of its path or of
+    /// its boat, so that it stays held when the boat comes to be tracked or is
+    /// lost. Never an emergency.</summary>
+    /// <param name="boat">The tracked boat of a shared CPA alarm; null
+    /// otherwise.</param>
+    public bool SharedSnoozeHolds(ServerNotification notification, AisVessel? boat) =>
+        SnoozeHolds(notification, notification.Path)
+        || boat is not null && SnoozeHolds(notification, boat.Context)
+        || !notification.IsEmergency && SharesSnoozedPath?.Invoke(notification.Path) == true;
 
     /// <summary>Whether a server's CPA notification stays down because its
     /// boat is a buddy, which this plotter's CPA alarm exempts too. Never an

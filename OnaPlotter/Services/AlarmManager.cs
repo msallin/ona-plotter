@@ -278,7 +278,11 @@ public sealed class AlarmManager : IAlarmManager
         _snoozes.Sweep(now);
         _cooldowns.Sweep(now);
 
-        var ctx = new AlarmEvaluationContext(data, vessels, _settings, now, _snoozes.IsSnoozed) { Units = _units.Current };
+        var ctx = new AlarmEvaluationContext(data, vessels, _settings, now, _snoozes.IsSnoozed)
+        {
+            Units = _units.Current,
+            SharesSnoozedPath = _snoozes.SharesSnoozedPath,
+        };
         var disabledRules = _settings.DisabledAlarmRules;
         CollectHits(ctx, disabledRules);
         KeepOneCpaPerTargetWithOtherServer();
