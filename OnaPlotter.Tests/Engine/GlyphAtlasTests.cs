@@ -967,7 +967,8 @@ public class GlyphAtlasTests
             .IsEqualTo(bigType ? (14.0, 1.15, 3.0, 7.0) : (11.0, 1.5, 2.0, 6.0));
         await Assert.That((chip.FontPx, chip.TitlePx, chip.PaddingYPx, chip.PaddingXPx))
             .IsEqualTo(bigType ? (14.0, 15.5, 5.0, 10.0) : (11.0, 11.5, 3.0, 8.0));
-        await Assert.That(name.Fill).IsEqualTo(kind == ChartThemeKind.Light ? "#ffffff" : "rgb(15, 18, 25)");
+        await Assert.That(name.Fill)
+            .IsEqualTo(kind == ChartThemeKind.Light ? "#ffffff" : "var(--map-tag-bg, rgb(15, 18, 25))");
         await Assert.That(chip.Border).StartsWith("var(--sev-warn");
         await Assert.That(LabelLooks.For(kind, bigType)).IsSameReferenceAs(looks);
     }

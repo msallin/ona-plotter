@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using static OnaPlotter.Tests.ColorMath;
 
@@ -252,6 +253,28 @@ public class ThemeContrastTests
         await Assert.That(handle.R > 2 * handle.B).IsTrue();
         await Assert.That(Contrast(line, handle)).IsGreaterThanOrEqualTo(2);
         await Assert.That(Contrast(ring, handle)).IsLessThan(3);
+    }
+
+    // The boxes the chart writes names, measurements and legs into. Night takes
+    // the dark looks, so their colours are the tokens'.
+    [Test]
+    [Arguments(LabelLook.Name)]
+    [Arguments(LabelLook.Vector)]
+    [Arguments(LabelLook.Measure)]
+    [Arguments(LabelLook.RouteLeg)]
+    [Arguments(LabelLook.CpaDanger)]
+    [Arguments(LabelLook.CpaWarn)]
+    public async Task A_Chart_Labels_Box_Is_Red_And_Readable_At_Night(LabelLook look)
+    {
+        var tokens = Tokens("night");
+        var style = LabelLooks.Dark.Of(look);
+        Rgba Resolve(string css) => Regex.Match(css, @"^var\((--[\w-]+),\s*(.+)\)$") is { Success: true } m
+            ? Color(tokens, tokens.GetValueOrDefault(m.Groups[1].Value, m.Groups[2].Value))
+            : Color(tokens, css);
+        var ground = Over(Resolve(style.Fill), style.FillOpacity, Color(tokens, "var(--map-empty)"));
+
+        await Assert.That(ground.R > 2 * ground.B).IsTrue().Because($"ground {ground}");
+        await Assert.That(Contrast(Over(Resolve(style.Text), 1, ground), ground)).IsGreaterThanOrEqualTo(Text);
     }
 
     // The card's own ink, not a fixed one: the same button stops a transmitting radar.

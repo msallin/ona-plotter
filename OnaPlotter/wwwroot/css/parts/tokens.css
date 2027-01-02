@@ -490,6 +490,11 @@
     --map-accent: #60a5fa;
     --map-label-ink: #e2e8f0;
     --map-label-edge: #2e3440;
+    /* The box of a name, a chip or a leg in the dark looks. */
+    --map-tag-bg: rgb(15, 18, 25);
+    --map-tag-ink: #cbd5e1;
+    --map-tag-accent: #93c5fd;
+    --map-tag-edge: rgba(167, 139, 250, 0.35);
     --map-name-ink: #e6dfcb;
     --map-name-water-ink: #9cc3db;
     --map-name-halo: rgba(20, 24, 28, 0.8);
@@ -882,6 +887,10 @@
     --map-accent: #cc4444;
     --map-label-ink: #ffcccc;
     --map-label-edge: #3a1515;
+    --map-tag-bg: #220808;
+    --map-tag-ink: #ffcccc;
+    --map-tag-accent: #ff9a6b;
+    --map-tag-edge: rgba(255, 100, 100, 0.35);
     --map-speed-slow: #6e1e2d;
     --map-speed-mid: #be2d23;
     --map-speed-fast: #eb782d;
