@@ -80,7 +80,7 @@
 .ap-mode-btn.active {
     /* The theme's accent. */
     background: var(--btn-active-bg);
-    border-color: var(--btn-active-border);
+    border-color: var(--sk-accent);
     /* Card ink: the faint fill is nearly white on a light card. */
     color: var(--hud-ink);
     box-shadow: inset 0 0 0 1px rgba(var(--sk-accent-rgb), 0.3);
