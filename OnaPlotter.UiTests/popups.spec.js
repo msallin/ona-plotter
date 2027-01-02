@@ -342,13 +342,18 @@ test.describe('Popups and the HUD\'s emergency controls', () => {
         }, { message: `the ${kind} popup lies across the card` }).toBe(true);
     }
 
-    for (const [width, height, kind] of [
-        [320, 568, POPUP.waypoint], [568, 320, POPUP.waypoint], [844, 390, POPUP.waypoint], [568, 320, POPUP.note],
+    for (const [width, height, kind, state, look] of [
+        [320, 568, POPUP.waypoint, 'auto', 'ap-engaged'],
+        [568, 320, POPUP.waypoint, 'auto', 'ap-engaged'],
+        [844, 390, POPUP.waypoint, 'auto', 'ap-engaged'],
+        [568, 320, POPUP.note, 'auto', 'ap-engaged'],
+        // The server lost the pilot, which may still steer.
+        [320, 568, POPUP.waypoint, 'off-line', 'ap-unconfirmed'],
     ]) {
-        test(`an engaged pilot's buttons take the tap over a ${kind} popup at ${width}x${height}`, async ({ page }) => {
+        test(`the buttons of a pilot in "${state}" take the tap over a ${kind} popup at ${width}x${height}`, async ({ page }) => {
             await page.setViewportSize({ width, height });
-            await openPopupThen(page, kind, [...readings, ...pilot('auto')]);
-            await layPopupOver(page, kind, page.locator('.autopilot-panel.ap-engaged'));
+            await openPopupThen(page, kind, [...readings, ...pilot(state)]);
+            await layPopupOver(page, kind, page.locator(`.autopilot-panel.${look}`));
             await expectInReach(page, '.autopilot-panel button');
         });
     }
