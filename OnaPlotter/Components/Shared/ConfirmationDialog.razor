@@ -153,14 +153,19 @@
     // question is focused here, also one that replaced another in place.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        // Loaded by the time of a question. A failure is told then.
+        if (firstRender) _ = _viewport.GetAsync().ContinueWith(static t => t.Exception, TaskScheduler.Default);
         if (Questions.Pending is not { } question || question == _shown) return;
         _shown = question;
         _shownAt = Time.GetTimestamp();
         try
         {
-            await (question is TextQuestion ? _inputRef : _cancelRef).FocusAsync();
+            // Awaited last: a quick Tab, Tab before the trap is set would leave
+            // the question.
+            var focus = (question is TextQuestion ? _inputRef : _cancelRef).FocusAsync().AsTask();
             var viewport = await _viewport.GetAsync();
             await viewport.InvokeVoidAsync("attachFocusTrap", _panelRef);
+            await focus;
         }
         catch (JSDisconnectedException) { }
         // The dialog left while its script loaded.
