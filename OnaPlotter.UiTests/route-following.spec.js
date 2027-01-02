@@ -11,7 +11,8 @@
 //     npx playwright test route-following.spec.js
 
 import { test, expect } from './fixtures.js';
-import { screenPointOf } from './helpers.js';
+import { answerDialog } from './editScene.js';
+import { screenPointOf, waitForMapReady } from './helpers.js';
 import {
     LEG_START, ROUTE, ROUTE_POPUP, expectActiveRoute, mockRoute, openActiveRoutePopup, openChart, openSavedRoutePopup, viewRoute, waypointAt,
 } from './routeScene.js';
@@ -250,4 +251,37 @@ test.describe('on a phone', () => {
                 }).map(s => s.textContent))).toEqual([]);
         });
     }
+});
+
+test('Navigate on the Resources page opens the chart and sets the course once, not again on a reload', async ({ page }) => {
+    const { courseChanges } = await mockRoute(page, { active: false });
+    await page.goto('resources');
+    await page.getByRole('row', { name: ROUTE.name }).getByRole('button', { name: 'Navigate' }).click();
+
+    await expect.poll(() => courseChanges.map(c => c.path)).toContain('activeRoute');
+    await expectActiveRoute(page);
+    await page.reload();
+    await waitForMapReady(page);
+    await viewRoute(page);
+    await expectActiveRoute(page);
+
+    expect(courseChanges.filter(c => c.path === 'activeRoute').map(c => c.body.href)).toEqual([href(ROUTE.id)]);
+});
+
+test('Navigate on the Resources page asks before it replaces a running course', async ({ page }) => {
+    const { courseChanges, pointIndexPuts, routes } = await mockRoute(page);
+    routes['def-456'] = { ...routes[ROUTE.id], name: 'Harbour run' };
+    await page.goto('resources');
+    await page.getByRole('row', { name: 'Harbour run' }).getByRole('button', { name: 'Navigate' }).click();
+
+    const question = page.locator('.confirm-dialog');
+    await expect(question).toContainText(`Replace active course '${ROUTE.name}' with 'Harbour run'?`);
+    await page.waitForTimeout(1000);
+    await expect(question).toBeVisible();
+    expect(courseChanges).toEqual([]);
+
+    await answerDialog(page, 'Replace');
+
+    await expect.poll(() => courseChanges.map(c => c.body.href)).toEqual([href('def-456')]);
+    expect(pointIndexPuts).toEqual([]);
 });

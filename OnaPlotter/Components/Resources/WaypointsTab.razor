@@ -21,6 +21,7 @@
                    record every plotter correlates with the MOB alarm.
                    Rename refuses for the same reason. *@
                 <ItemActions Of="Waypoint"
+                             OnNavigate="() => NavigateTo(w.Id)"
                              OnShow="() => OpenOnMap(w.Id, edit: false)"
                              OnEdit="@(w.IsMob ? default : EventCallback.Factory.Create(this, () => Rename(w)))"
                              OnShare="() => Share(w)"

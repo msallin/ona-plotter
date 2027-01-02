@@ -19,6 +19,7 @@
             <td>@Format.WithUnit(r.Distance, Units.Distance)</td>
             <td class="text-end">
                 <ItemActions Of="Route"
+                             OnNavigate="() => NavigateTo(r.Id)"
                              OnShow="() => OpenOnMap(r.Id, edit: false)"
                              OnEdit="() => OpenOnMap(r.Id, edit: true)"
                              OnExport="() => Export(r)" ExportTitle="Export as GPX or GeoJSON"
