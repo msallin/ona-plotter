@@ -56,16 +56,19 @@ Work through this list once per boat. Each step says why it matters.
       gets OnaPlotter's own CPA alarm instead
       ([how](collision-detection.md#two-sources-the-server-plugin-first-this-plotter-for-the-rest)).
 - [ ] **"When you are moored at your berth"**: *Alarms as usual*, or
-      *No alarms* with plugin 0.12.0 or later. Choose *Only for boats
-      coming straight at you* only if you run signalk-autostate (below)
-      **and** "moored" on your boat really means lying at a berth:
-      autostate also reports moored on a buoy, at anchor without an anchor
-      position set, and while drifting slowly.
+      *No alarms* with plugin 0.12.0 or later: OnaPlotter's own CPA alarm
+      then judges every boat while it is open. Choose *No alarms* or
+      *Only for boats coming straight at you* only if you run
+      signalk-autostate (below) **and** "moored" on your boat really
+      means lying at a berth: autostate also reports moored on a buoy, at
+      anchor without an anchor position set, and while drifting slowly.
 - [ ] **"When you are at anchor"**: keep *Alarms as usual* unless
-      something else watches your anchorage. With *No alarms* the plugin
-      raises nothing for a boat dragging onto you. OnaPlotter's own CPA
-      alarm (plugin 0.12.0 or later) still judges her, but not while she
-      drags slower than 0.5 kn.
+      something else watches your anchorage. The plugin spots a boat
+      dragging onto you from her positions, even below 0.5 kn; with
+      *No alarms* it raises nothing for her. OnaPlotter's own CPA alarm
+      (plugin 0.12.0 or later, while OnaPlotter is open) still judges her,
+      but not while she reports less than 0.5 kn. If your own boat drags,
+      the plugin notices and alarms again.
 - [ ] **Silent regions** ("When you are inside any of these regions",
       plugin 0.12.0 or later): regions drawn around your marinas may be
       ticked. The plugin is quiet inside them even under way.
@@ -75,8 +78,10 @@ plugin publishes why on `navigation.collisionAlerts.status`: inside a
 silent region, moored, at anchor or paused. OnaPlotter shows the reason on
 a chip on the chart, and its own CPA alarm judges every boat, by its own
 limits, unless you switched that alarm off or Harbour mode mutes it. Other
-displays (Freeboard, KIP) get nothing from the plugin meanwhile. **Harbour
-mode** still pauses the plugin for every display aboard.
+displays (Freeboard, KIP) get nothing from the plugin meanwhile, and with
+no OnaPlotter open nothing alarms. With **Use the server's Collision
+Alerts plugin** on, **Harbour mode** still pauses the plugin for every
+display aboard.
 
 **Before 0.12.0**, don't choose *No alarms* in either setting and leave
 the regions empty; use OnaPlotter's **Harbour mode** when entering a
