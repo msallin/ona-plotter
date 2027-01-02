@@ -12,6 +12,8 @@
      @media (max-width: 600px), (max-height: 500px) and (pointer: coarse)
          compact device: phones in either orientation
      @media (max-width: 1023px)  icon-only topbar chips
+   The tables of Resources and of the trips (.stacked-table), by the room they have:
+     @container cards (max-width: 640px)  each row is a card
    Input, never layout: (any-pointer: coarse) 44 px+ touch targets,
    (hover: hover) hover-only styling.
    Big screen mode (.page-big-type / .map-container.big-type) is on by default on

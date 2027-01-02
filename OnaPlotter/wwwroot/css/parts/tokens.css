@@ -676,7 +676,6 @@
     --sk-accent: #cc4444;
     --sk-accent-dim: rgba(255, 120, 120, 0.85);
     --sk-accent-rgb: 204, 68, 68;
-    /* Darker than the accent: nothing gets brighter under the pointer. */
     /* Dim: a fill in the accent dazzles and reads as danger. Nothing gets
        brighter under the pointer. */
     --btn-main-bg:       #6e1a1a;
