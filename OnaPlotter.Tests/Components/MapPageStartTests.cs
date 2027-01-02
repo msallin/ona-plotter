@@ -632,6 +632,37 @@ public class MapPageStartTests
         return (page, lists);
     }
 
+    // The chart reports its view before the page listens to the settings.
+    [Test]
+    public async Task A_Crows_Nest_Type_Ticked_During_The_Start_Loads_Its_Points()
+    {
+        var engine = new TaskCompletionSource();
+        await using var page = new MapPageFixture { EngineGate = engine.Task };
+        int reads = 0;
+        page.Answer = request =>
+        {
+            string url = request.RequestUri!.ToString();
+            if (url.Contains("bbox") && url.Contains("signalk-crows-nest")) reads++;
+            return url.EndsWith("/notes/_providers", StringComparison.Ordinal)
+                ? Task.FromResult(new HttpResponseMessage { Content = new StringContent("""["signalk-crows-nest"]""") })
+                : null;
+        };
+        page.During("SetHarborMode", () =>
+        {
+            page.Cut.Instance.OnMapBoundsChanged(8, 47, 8.1, 47.1, 47.05, 8.05, 13);
+            _ = page.Settings.SetCrowsNestAsync(CrowsNestType.Marina, true);
+        });
+        await page.OpenAsync();
+        engine.SetResult();
+        await page.ReadyAsync();
+
+        await page.Until(() =>
+        {
+            page.Time.Advance(TimeSpan.FromSeconds(1));
+            return reads > 0;
+        });
+    }
+
     [Test]
     public async Task Routes_That_Come_After_The_Start_Are_Drawn_When_Switched_On_And_Stay_Switched_On()
     {

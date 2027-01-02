@@ -306,6 +306,8 @@ public partial class Map
         ShowForecasts();
         Attempt("Show Harbour mode", () => Layers.Ais.SetHarborMode(Settings.HarborMode));
         Settings.OnSettingsChanged += HandleSettingsChanged;
+        // A type ticked before this was told to nobody.
+        Attempt("Show the Crow's Nest points", live.CrowsNest.OnSettingsChanged);
         // Every other setting the chart shows. Before the first push of the
         // AtoNs, so that hidden ones never flash.
         live.Display.PushAll();
