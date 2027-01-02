@@ -8,7 +8,9 @@
     inset: 0;
     overflow: hidden;
     pointer-events: none;
-    z-index: var(--z-map-layer);
+    /* Over the HUD and the quick chips: a popup with no room between them lies across
+       them, and its buttons and cross must take the tap. Under the controls. */
+    z-index: calc(var(--z-quick-bar) + 1);
     font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
     font-size: var(--text-sm);
     line-height: 1.5;

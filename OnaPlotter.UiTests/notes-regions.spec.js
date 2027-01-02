@@ -11,7 +11,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test notes-regions.spec.js
 
 import { test, expect, popup, POPUP } from './fixtures.js';
-import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn, mockWeatherAbsent, serveResources } from './helpers.js';
+import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn, mockWeatherAbsent, serveResources, expectInReach } from './helpers.js';
 import {
     colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, startAt, withoutChrome,
 } from './chartPixels.js';
@@ -230,10 +230,14 @@ test.describe('Layers panel on a phone', () => {
     });
 });
 
-test.describe('Notes and waypoints on a narrow phone', () => {
-    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
+// Big screen mode's cards leave a popup no room on the smallest phone: it lies
+// across them.
+for (const { mode, height, big } of [{ mode: '', height: 640, big: false }, { mode: ' in Big screen mode', height: 568, big: true }]) {
+test.describe(`Notes and waypoints on a narrow phone${mode}`, () => {
+    test.use({ viewport: { width: 320, height }, hasTouch: true });
 
     test('a row keeps its name and its buttons in the panel, a popup stays on the chart', async ({ page }) => {
+        await page.addInitScript(big => localStorage.setItem('ona.bigType.v1', big), big);
         const name = 'Anchorage north of the island';
         const position = at(BOAT.latitude, BOAT.longitude);
         // Halfway along a route's one leg, clear of the waypoint.
@@ -252,18 +256,31 @@ test.describe('Notes and waypoints on a narrow phone', () => {
             } },
         });
         await mockWeatherAbsent(page);
-        await controllableStream(page, []);
+        const send = await controllableStream(page, []);
         await startAt(page, BOAT, ZOOM);
         await page.goto('map');
         await waitForMapReady(page);
         await centreOn(page, BOAT, ZOOM);
 
         await tapUntilOpen(page, POPUP.waypoint, async () => position);
+        // Readings, so that the HUD's cards are as large as under way. Not
+        // before the tap, which they would take.
+        await send([
+            { path: 'navigation.position', value: BOAT },
+            { path: 'navigation.speedOverGround', value: 3 },
+            { path: 'navigation.headingTrue', value: 1 },
+            { path: 'environment.wind.speedApparent', value: 7 },
+            { path: 'environment.wind.angleApparent', value: 0.7 },
+            { path: 'environment.depth.belowTransducer', value: 7 },
+        ]);
+        await expect(page.locator('.hud-stack-tl .hud-value').first()).toBeVisible();
+        await expectInReach(page, `${popup(POPUP.waypoint)} a, ${popup(POPUP.waypoint)} button`);
         const box = await page.locator(popup(POPUP.waypoint)).boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(320);
         await page.keyboard.press('Escape');
         await tapUntilOpen(page, POPUP.route, async () => onRoute);
+        await expectInReach(page, `${popup(POPUP.route)} a, ${popup(POPUP.route)} button`);
         const route = page.locator(popup(POPUP.route));
         const [shown, title, cross] = await Promise.all([route, route.locator('.route-popup-title'), route.getByRole('button', { name: /close/i })]
             .map(locator => locator.boundingBox()));
@@ -292,3 +309,4 @@ test.describe('Notes and waypoints on a narrow phone', () => {
         }
     });
 });
+}

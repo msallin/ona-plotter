@@ -12,6 +12,7 @@ import { test, expect, popup, POPUP } from './fixtures.js';
 import {
     waitForMapReady, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, centreOn, controllableStream,
     expectTouchTargets, mockWeatherAbsent, serveResources,
+    expectInReach,
 } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import { STREAM } from './serverModes.js';
@@ -122,6 +123,20 @@ test.describe('AIS popup', () => {
             await expect(ais).toHaveCount(0);
         });
 
+    test.describe('on a phone held sideways', () => {
+        test.use({ viewport: { width: 568, height: 320 }, hasTouch: true });
+
+        test('its close cross is in reach', async ({ page }) => {
+            await blockBaseTiles(page);
+            const target = await serveTarget(page, NORTH);
+            await startAt(page, target, ZOOM);
+            await page.goto('map');
+            await waitForMapReady(page);
+            await tapUntilOpen(page, POPUP.ais, () => target, { zoom: ZOOM });
+            await expectInReach(page, `${popup(POPUP.ais)} .ona-popup-close-button`);
+        });
+    });
+
     test.describe('on a touch screen', () => {
         test.use({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 
@@ -230,6 +245,17 @@ test.describe('Popup controls on a touch screen', () => {
         [POPUP.note, { ...noteAt, latitude: noteAt.latitude + 0.0004 }], [POPUP.mob, mobAt],
         [POPUP.waypoint, buoyAt], [POPUP.ownBoat, boat],
     ];
+
+    // The chips stand where the cross would be; the popup lies over them.
+    for (const [kind, onMark] of marks.filter(([kind]) => kind !== POPUP.ownBoat)) {
+        test(`the cross of a ${kind} popup is in reach on a phone held sideways`, async ({ page }) => {
+            await page.setViewportSize({ width: 568, height: 320 });
+            // The mark in the middle, clear of the cards and the control bar.
+            await centreOn(page, onMark, ZOOM);
+            await tapUntilOpen(page, kind, () => onMark);
+            await expectInReach(page, `${popup(kind)} .ona-popup-close-button`);
+        });
+    }
 
     for (const [kind, onMark] of marks) {
         test(`every control of a ${kind} popup takes a finger, the cross beside the content, on a phone too`, async ({ page }) => {
