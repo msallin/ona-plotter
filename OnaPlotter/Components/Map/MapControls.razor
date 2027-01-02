@@ -48,7 +48,7 @@
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Follow)</span>
                     <span>@(Follow ? "Follow" : "Free")</span>
                 </button>
-                @* Centre and Fit Track are left out on a compact map: a pinch,
+                @* Centre and Fit track are left out on a compact map: a pinch,
                    a pan and Follow do their work, and the menu fits a phone
                    without scrolling. *@
                 <button class="ctrl-more-item ctrl-more-overflow ctrl-more-mobile-hide"
@@ -59,34 +59,34 @@
                 </button>
                 <button class="ctrl-more-item ctrl-more-overflow"
                         @onclick="() => Select(OnFabCreateWaypoint)"
-                        title="Add waypoint at map centre">
+                        title="Add waypoint at chart centre">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Plus)</span>
-                    <span>Add Waypoint</span>
+                    <span>Add waypoint</span>
                 </button>
                 <button class="ctrl-more-item ctrl-more-overflow"
                         @onclick="() => Select(OnFabCreateNote)"
-                        title="Add note at map centre">
+                        title="Add note at chart centre">
                     <span class="ctrl-more-ico">&#9783;</span>
-                    <span>Add Note</span>
+                    <span>Add note</span>
                 </button>
                 <button class="ctrl-more-item ctrl-more-overflow"
                         @onclick="() => Select(OnFabCreateRegion)"
-                        title="Add region at map centre">
+                        title="Add region at chart centre">
                     <span class="ctrl-more-ico">&#9711;</span>
-                    <span>Add Region</span>
+                    <span>Add region</span>
                 </button>
                 <button class="ctrl-more-item ctrl-more-overflow @(RouteEditMode ? "active" : "")"
                         @onclick="() => Select(OnStartRouteEdit)"
                         disabled="@RouteEditMode"
                         title="@(RouteEditMode ? "Already editing a route" : "Start a new route")">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Route)</span>
-                    <span>Add Route</span>
+                    <span>Add route</span>
                 </button>
                 <button class="ctrl-more-item ctrl-more-overflow ctrl-more-mobile-hide"
                         @onclick="() => Select(OnZoomToTrack)"
                         title="Fit track">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Fit)</span>
-                    <span>Fit Track</span>
+                    <span>Fit track</span>
                 </button>
                 @* Anchor raise and Stop arm a two-step confirm. The menu
                    stays open while armed so the "Confirm?" state shows
@@ -105,7 +105,7 @@
                             @onclick="() => SelectGuarded(OnStopClicked, _stopGate)"
                             title="@StopTitle">
                         <span class="ctrl-more-ico">@((MarkupString)Icons.X)</span>
-                        <span>@(_stopGate.IsArmed ? "Confirm stop?" : "Stop")</span>
+                        <span>@(_stopGate.IsArmed ? "Confirm stop?" : "Stop navigation")</span>
                     </button>
                 }
                 <button class="ctrl-more-item ctrl-more-overflow @(MeasureActive ? "ctrl-more-active" : "")"
@@ -164,7 +164,7 @@
                    earn a permanent bar slot. *@
                 <button class="ctrl-more-item"
                         @onclick="() => Select(OnCycleOrientation)"
-                        title="Map orientation (O)">
+                        title="Chart orientation (O)">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Compass)</span>
                     <span>Orient (@OrientationLabel)@(ShowKeyboardHints ? " (O)" : "")</span>
                 </button>
@@ -180,7 +180,7 @@
                     @* Help glyph (?-in-circle) NOT Legend so this row
                        doesn't share an icon with the Legend row above. *@
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Help)</span>
-                    <span>Tips / Shortcuts</span>
+                    <span>Tips / shortcuts</span>
                 </button>
             </div>
         }
@@ -225,7 +225,7 @@
                 @onclick="OnStopClicked"
                 title="@StopTitle">
             <span class="ctrl-ico">@((MarkupString)Icons.X)</span>
-            <span class="ctrl-lbl">@(_stopGate.IsArmed ? "Confirm?" : "Stop")</span>
+            <span class="ctrl-lbl">@(_stopGate.IsArmed ? "Confirm?" : "Stop nav")</span>
         </button>
     }
     @* MOB: one-tap DROP (no confirm - every second matters in a real
@@ -254,7 +254,7 @@
        is lit during a route edit, which shows without opening the menu. *@
     <div class="ctrl-more-wrap ctrl-btn-overflow">
         <button class="ctrl-btn @(FabMenuOpen || RouteEditMode ? "active" : "")" @onclick="OnToggleFab"
-                title="@(RouteEditMode ? "Editing a route - see the panel above" : "Add waypoint / note / region / route at map centre")">
+                title="@(RouteEditMode ? "Editing a route - see the panel above" : "Add waypoint / note / region / route at chart centre")">
             <span class="ctrl-ico">@((MarkupString)Icons.Plus)</span>
             <span class="ctrl-lbl">Add</span>
         </button>
@@ -278,11 +278,11 @@
                 <button class="ctrl-more-item @(RouteEditMode ? "active" : "")"
                         @onclick="OnStartRouteEdit"
                         disabled="@RouteEditMode"
-                        title="@(RouteEditMode ? "Already editing a route" : "Start a new route - tap the map to add waypoints")">
+                        title="@(RouteEditMode ? "Already editing a route" : "Start a new route - tap the chart to add waypoints")">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Route)</span>
                     <span>Route</span>
                 </button>
-                <small class="map-fab-hint">target: map centre</small>
+                <small class="map-fab-hint">target: chart centre</small>
             </div>
         }
     </div>
@@ -360,11 +360,11 @@
     private static (string Label, string MenuLabel, string Title) AnchorTexts(AnchorButtonState state) => state switch
     {
         AnchorButtonState.Confirming => ("Confirm?", "Confirm raise?", "Tap again to raise anchor"),
-        AnchorButtonState.NotArmed => ("Not armed", "Raise Anchor (not armed)",
+        AnchorButtonState.NotArmed => ("Not armed", "Raise anchor (not armed)",
             "Anchor dropped, alarm radius NOT set - no drag alarm. Set the radius from the amber HUD card; tap twice here to raise."),
-        AnchorButtonState.Anchored => ("Anchored", "Raise Anchor", "Raise anchor"),
-        AnchorButtonState.Dropping => ("Dropping...", "Dropping Anchor...", "Anchor dropping, waiting for the server"),
-        AnchorButtonState.Idle => ("Anchor", "Drop Anchor", "Drop anchor"),
+        AnchorButtonState.Anchored => ("Anchored", "Raise anchor", "Raise anchor"),
+        AnchorButtonState.Dropping => ("Dropping...", "Dropping anchor...", "Anchor dropping, waiting for the server"),
+        AnchorButtonState.Idle => ("Anchor", "Drop anchor", "Drop anchor"),
     };
 
     private string StopTitle => _stopGate.IsArmed

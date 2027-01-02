@@ -9,7 +9,7 @@
 @inject ILogger<PolarCard> Logger
 
 <SettingsCard Wide="true">
-    <label class="form-label">Boat Polars</label>
+    <label class="form-label">Boat polars</label>
     @if (Polar.HasPolar)
     {
         <p class="polar-status polar-status-ok">
@@ -21,7 +21,7 @@
         {
             @Diagram(plot)
         }
-        <button class="btn btn-sm btn-outline-danger mt-2" @onclick="ClearPolar">Remove Polar</button>
+        <button class="btn btn-sm btn-outline-danger mt-2" @onclick="ClearPolar">Remove polar</button>
     }
     else if (_error is null)
     {
@@ -78,7 +78,7 @@
     </details>
     <div class="mt-2">
         <label class="btn btn-sm btn-outline-secondary" style="cursor:pointer;">
-            Upload Polar CSV
+            Upload polar CSV
             <InputFile OnChange="Upload" accept=".csv,.txt,.pol" style="display:none;" />
         </label>
     </div>

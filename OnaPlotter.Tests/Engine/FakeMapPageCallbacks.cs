@@ -78,16 +78,16 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     public Task OnUnsnoozeVessel(string context, string? name) => Record($"unsnooze {context} {name}");
 
     public Task DeleteWaypoint(string id) => Record($"DeleteWaypoint {id}");
-    public Task WaypointGoTo(string id) => Record($"WaypointGoTo {id}");
+    public Task NavigateToWaypointById(string id) => Record($"NavigateToWaypointById {id}");
     public Task WaypointEdit(string id) => Record($"WaypointEdit {id}");
     public Task WaypointShare(string id) => Record($"WaypointShare {id}");
     public Task DeleteNote(string id) => Record($"DeleteNote {id}");
-    public Task NoteGoTo(string id) => Record($"NoteGoTo {id}");
+    public Task NavigateToNoteById(string id) => Record($"NavigateToNoteById {id}");
     public Task NoteEdit(string id) => Record($"NoteEdit {id}");
     public Task NoteShare(string id) => Record($"NoteShare {id}");
     public Task DeleteRegion(string id) => Record($"DeleteRegion {id}");
     public Task EditRegion(string id) => Record($"EditRegion {id}");
-    public Task ActivateRouteById(string id) => Record($"ActivateRouteById {id}");
+    public Task NavigateRouteById(string id) => Record($"NavigateRouteById {id}");
     public Task StartRouteAt(PressedSavedWaypoint waypoint) => Record($"StartRouteAt {waypoint.Route.Id} {waypoint.Index}");
     /// <summary>Where the boat would join a saved route.</summary>
     public int? Nearest { get; set; }
@@ -103,7 +103,7 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     public Task DeleteRouteById(string id, bool isTemporary) =>
         Record($"DeleteRouteById {id}{(isTemporary ? " temporary" : "")}");
     public Task EditRouteById(string id) => Record($"EditRouteById {id}");
-    public Task DeactivateActiveRoute() => Record("DeactivateActiveRoute");
+    public Task StopRouteNavigation() => Record("StopRouteNavigation");
     public Task JumpToRouteWaypoint(string routeId, int pointIndex) => Record($"JumpToRouteWaypoint {routeId} {pointIndex}");
 
     /// <summary>What the recorded actions wait for; null for nothing.</summary>

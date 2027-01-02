@@ -3,8 +3,8 @@
 // so the spec reads its pixels (chartPixels.js): a region's fill is the empty
 // chart seen through its colour, also over the antimeridian and never in a
 // concave region's notch; a hazard has its red edge and glyph; a note its
-// pin. A tap and the Layers panel's Focus open their popups, a hover the
-// note's tooltip; the Add Region dialog previews its circle until it closes.
+// pin. A tap and the Layers panel's Show open their popups, a hover the
+// note's tooltip; the Add region dialog previews its circle until it closes.
 // All of them are back after a context loss. Chart tiles are refused, so
 // everything else is the empty chart.
 //
@@ -65,7 +65,7 @@ test.describe('Notes and regions on the chart', () => {
         await serveResources(page, {
             regions: { harbour: HARBOUR, cables: CABLES, line: LINE }, notes: { rock: NOTE },
         });
-        // No weather card: it takes room from what a camera fit (Focus, Fit)
+        // No weather card: it takes room from what a camera fit (Show, Fit)
         // has, and so moves the view.
         await mockWeatherAbsent(page);
         await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
@@ -139,12 +139,12 @@ test.describe('Notes and regions on the chart', () => {
         await expect(page.locator(popup(POPUP.note)).locator('.resource-popup-body')).toHaveText('Below LAT');
     });
 
-    test('Focus in the Layers panel shows the note and the region with their popups', async ({ page }) => {
+    test('Show in the Layers panel shows the note and the region with their popups', async ({ page }) => {
         const layers = page.locator('.map-controls .ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'Layers' }) });
-        const focus = async (section, row) => {
+        const show = async (section, row) => {
             await layers.click();
             await page.locator('.chart-panel .section-toggle', { hasText: section }).click();
-            await page.locator('.chart-panel .chart-item', { hasText: row }).locator('.route-action-btn', { hasText: 'Focus' }).click();
+            await page.locator('.chart-panel .chart-item', { hasText: row }).locator('.route-action-btn', { hasText: 'Show' }).click();
         };
         await focus('Regions', 'Harbour limits');
         const harbour = page.locator(`${popup(POPUP.region)}[data-ona-placed]`);
@@ -155,12 +155,12 @@ test.describe('Notes and regions on the chart', () => {
             Math.abs((await pageAt(page, canvas, at(43.2010, -7.60525))).x - (box.x + box.width / 2)),
         { message: 'the region in the middle' }).toBeLessThan(20);
 
-        await focus('Notes', 'Rock');
+        await show('Notes', 'Rock');
         await expect(page.locator(`${popup(POPUP.note)}[data-ona-placed]`).locator('.resource-popup-title')).toHaveText(NOTE.title);
         await expect(harbour).toBeHidden();
     });
 
-    test('the Add Region dialog previews its circle at the picked radius until it closes', async ({ page }) => {
+    test('the Add region dialog previews its circle at the picked radius until it closes', async ({ page }) => {
         const centre = at(43.1965, -7.5990);
         const ring = (metres) => Array.from({ length: 24 }, (_, i) => {
             const b = i * Math.PI / 12;
@@ -177,7 +177,7 @@ test.describe('Notes and regions on the chart', () => {
 
         const press = await screenPointOf(page, centre);
         await page.mouse.click(press.x, press.y, { button: 'right' });
-        await page.locator('.ctx-menu-item', { hasText: 'Add Region' }).click();
+        await page.locator('.ctx-menu-item', { hasText: 'Add region' }).click();
         const chips = page.locator('.region-radius-chips');
         await chips.locator('button', { hasText: '250 m' }).click();
         await expect.poll(() => showing(250), { message: 'the 250 m circle' }).toBeGreaterThanOrEqual(20);
@@ -195,9 +195,10 @@ test.describe('Layers panel on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
     test('a long waypoint list renders only the rows in view and scrolls to its last', async ({ page }) => {
+        // The second is a MOB's, whose row has two buttons and not four.
         const waypoints = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`wp-${i}`, {
             name: `Mark ${i}`,
-            feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [BOAT.longitude, BOAT.latitude] } },
+            feature: { type: 'Feature', properties: { isMob: i === 1 }, geometry: { type: 'Point', coordinates: [BOAT.longitude, BOAT.latitude] } },
         }]));
         await blockBaseTiles(page);
         await serveResources(page, { waypoints });
@@ -213,7 +214,11 @@ test.describe('Layers panel on a phone', () => {
         const rows = panel.locator('.chart-item-virtual');
         await expect(rows.first()).toBeVisible();
         expect(await rows.count()).toBeLessThan(100);
-        expect((await rows.first().boundingBox()).height).toBe(56);
+        // Rows with the same buttons are as tall as each other.
+        const sizes = await rows.evaluateAll(els => els.map(el => [el.querySelectorAll('button').length, el.getBoundingClientRect().height]));
+        expect(new Set(sizes.map(([buttons]) => buttons))).toEqual(new Set([2, 4]));
+        expect(new Set(sizes.filter(([buttons]) => buttons === 4).map(([, height]) => height)).size).toBe(1);
+        expect(Math.min(...sizes.map(([, height]) => height))).toBeGreaterThanOrEqual(56);
 
         const last = panel.locator('.chart-item-virtual', { hasText: 'Mark 299' });
         await expect.poll(async () => {
@@ -222,5 +227,65 @@ test.describe('Layers panel on a phone', () => {
         }, { message: 'the last waypoint' }).toBe(1);
         await last.scrollIntoViewIfNeeded();
         await expect(last).toBeInViewport();
+    });
+});
+
+test.describe('Notes and waypoints on a narrow phone', () => {
+    test.use({ viewport: { width: 320, height: 640 }, hasTouch: true });
+
+    test('a row keeps its name and its buttons in the panel, a popup stays on the chart', async ({ page }) => {
+        const name = 'Anchorage north of the island';
+        const position = at(BOAT.latitude, BOAT.longitude);
+        // Halfway along a route's one leg, clear of the waypoint.
+        const onRoute = at(43.2012, -7.6000);
+        await page.addInitScript(() => localStorage.setItem('ona.enabledRouteIds.v1', 'r'));
+        await blockBaseTiles(page);
+        await serveResources(page, {
+            waypoints: { a: {
+                name,
+                feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [position.longitude, position.latitude] } },
+            } },
+            notes: { n: { title: name, position: at(43.1975, -7.6020) } },
+            routes: { r: {
+                name,
+                feature: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [[-7.6020, 43.2012], [-7.5980, 43.2012]] } },
+            } },
+        });
+        await mockWeatherAbsent(page);
+        await controllableStream(page, []);
+        await startAt(page, BOAT, ZOOM);
+        await page.goto('map');
+        await waitForMapReady(page);
+        await centreOn(page, BOAT, ZOOM);
+
+        await tapUntilOpen(page, POPUP.waypoint, async () => position);
+        const box = await page.locator(popup(POPUP.waypoint)).boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(320);
+        await page.keyboard.press('Escape');
+        await tapUntilOpen(page, POPUP.route, async () => onRoute);
+        const route = page.locator(popup(POPUP.route));
+        const [shown, title, cross] = await Promise.all([route, route.locator('.route-popup-title'), route.getByRole('button', { name: /close/i })]
+            .map(locator => locator.boundingBox()));
+        expect(shown.x + shown.width).toBeLessThanOrEqual(320);
+        expect(title.x + title.width).toBeLessThanOrEqual(cross.x);
+        await page.keyboard.press('Escape');
+
+        await page.locator('.map-controls .ctrl-btn', { hasText: 'Layers' }).click();
+        const panel = page.locator('.chart-panel');
+        for (const section of ['Waypoints', 'Notes']) {
+            const toggle = panel.locator('.section-toggle', { hasText: section });
+            await toggle.click();
+            const row = panel.locator('.chart-item', { hasText: name });
+            await expect(row).toBeVisible();
+            const edge = await panel.boundingBox();
+            expect((await row.locator('.chart-name').boundingBox()).width, `${section} name`).toBeGreaterThanOrEqual(90);
+            for (const button of await row.getByRole('button').all()) {
+                const at = await button.boundingBox();
+                expect(at.x + at.width, `${section} ${await button.textContent()}`).toBeLessThanOrEqual(edge.x + edge.width);
+                expect(at.height).toBeGreaterThanOrEqual(44);
+            }
+            await toggle.click();
+        }
     });
 });

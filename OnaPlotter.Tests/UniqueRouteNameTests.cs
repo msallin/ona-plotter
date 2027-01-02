@@ -3,7 +3,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the route-name disambiguation rule used when the Add Route
+/// Pins the route-name disambiguation rule used when the Add route
 /// flow auto-suggests "Route yyyyMMdd". Helms create a handful of
 /// routes per day; without a suffix the second one silently shares
 /// the first's display name in the routes panel.

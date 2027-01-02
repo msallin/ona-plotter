@@ -1,6 +1,6 @@
-@* A waypoint's popup: name, position, creation, and Go / Edit / Share /
+@* A waypoint's popup: name, position, creation, and Navigate / Edit / Share /
    Delete. A cleared MOB's says so
-   and keeps Go and Share only: the page refuses a MOB's edit and delete
+   and keeps Navigate and Share only: the page refuses a MOB's edit and delete
    anyway, so the popup offers no affordance it cannot use. *@
 @inject TimeProvider Time
 
@@ -15,8 +15,8 @@
         }
     </div>
     <div class="note-popup-actions">
-        <button class="waypoint-go-btn map-btn" type="button" title="Navigate to this waypoint"
-                @onclick="() => Host.Call(p => p.WaypointGoTo(Popup.Id), WhatGo)">Go</button>
+        <button class="waypoint-navigate-btn map-btn" type="button" title="Navigate to this waypoint"
+                @onclick="() => Host.Call(p => p.NavigateToWaypointById(Popup.Id), WhatNavigate)">Navigate</button>
         @if (!Popup.ClearedMob)
         {
             <button class="waypoint-edit-btn map-btn" type="button" title="Edit name, position and description"
@@ -33,7 +33,7 @@
 </div>
 
 @code {
-    private const string WhatGo = "waypoint go", WhatEdit = "waypoint edit", WhatShare = "waypoint share",
+    private const string WhatNavigate = "waypoint navigate", WhatEdit = "waypoint edit", WhatShare = "waypoint share",
         WhatDelete = "waypoint delete";
 
     [Parameter, EditorRequired] public WaypointPopup Popup { get; set; } = null!;

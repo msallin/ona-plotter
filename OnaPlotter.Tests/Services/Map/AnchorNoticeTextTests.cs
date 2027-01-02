@@ -39,9 +39,9 @@ public class AnchorNoticeTextTests
         yield return (new AnchorNotice.DroppedElsewhere(IsCourseActive: true), ToastLevel.Warning,
             "An anchor is down already, dropped elsewhere - panel closed. The course is still active");
         yield return (new AnchorNotice.CourseNotStopped("busy"), ToastLevel.Error,
-            "Stop course failed: busy - still navigating");
+            "Stop navigation failed: busy - still navigating");
         yield return (new AnchorNotice.CourseNotStopped(null), ToastLevel.Error,
-            "Stop course failed: server rejected - still navigating");
+            "Stop navigation failed: server rejected - still navigating");
         yield return (new AnchorNotice.Moved(), ToastLevel.Success, "Anchor moved");
         yield return (new AnchorNotice.Superseded(AnchorSuperseded.SetElsewhere), ToastLevel.Warning,
             "Alarm radius was set elsewhere - panel closed");

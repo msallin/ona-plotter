@@ -23,7 +23,7 @@
 @if (Coords is not { Length: > 0 })
 {
     <div class="route-edit-hint">
-        Tap map to add waypoints. Drag waypoints to reposition.
+        Tap the chart to add waypoints. Drag waypoints to reposition.
     </div>
 }
 
@@ -146,18 +146,18 @@
             Save copy
         </button>
     }
-    @* Save & Go: saves and sets the route as the active course in one
+    @* Save & navigate: saves and sets the route as the active course in one
        tap. *@
     @if (!IsEditingActiveRoute)
     {
-        <button class="map-btn" data-widest="Save &amp; Go" data-idle="Save &amp; Go" @onclick="OnSaveAndGo"
+        <button class="map-btn" data-widest="Save &amp; navigate" data-idle="Save &amp; navigate" @onclick="OnSaveAndNavigate"
                 disabled="@(!canSave)"
                 title="@SaveTitle("Save and start navigating")">
-            <span>@(Saving ? "Starting..." : "Save & Go")</span>
+            <span>@(Saving ? "Starting..." : "Save & navigate")</span>
         </button>
     }
-    @* Save is the primary action in every flow, not Save & Go:
-         (a) editing an active route makes Save and Save & Go the
+    @* Save is the primary action in every flow, not Save & navigate:
+         (a) editing an active route makes Save and Save & navigate the
              *same* operation (the route is already active), and
          (b) on a fresh create the helm reads "Save" as the obvious
              commit verb anyway. Save as primary in both cases
@@ -216,7 +216,7 @@
     /// edited (<c>RoutePointLabels</c>), null for points without one or
     /// added during the edit.</summary>
     [Parameter] public string?[]? PointLabels { get; set; }
-    /// <summary>True while a Save / Save &amp; Go is in flight. Disables the
+    /// <summary>True while a Save / Save &amp; navigate is in flight. Disables the
     /// action buttons so a double-tap can't post two identical routes.
     /// Flips back to false once the REST round-trip + side-effects
     /// complete (success or failure).</summary>
@@ -233,7 +233,7 @@
     /// in the fresh-create flow.</summary>
     [Parameter] public bool IsEditingExisting { get; set; }
     /// <summary>True when the existing route is the currently-active
-    /// course. In that case Save &amp; Go is hidden because saving
+    /// course. In that case Save &amp; navigate is hidden because saving
     /// already keeps the route active - the two operations would be
     /// identical.</summary>
     [Parameter] public bool IsEditingActiveRoute { get; set; }
@@ -243,7 +243,7 @@
     [Parameter] public EventCallback OnReverse { get; set; }
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnSaveAsCopy { get; set; }
-    [Parameter] public EventCallback OnSaveAndGo { get; set; }
+    [Parameter] public EventCallback OnSaveAndNavigate { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
     [Parameter] public EventCallback<int> OnRemoveWaypoint { get; set; }
 

@@ -308,7 +308,7 @@ public class MapPopupHostTests
         await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("abcdef12");
         await Assert.That(rig.Text(".note-popup-meta code")).IsEqualTo("47°30.000'N 008°30.000'E");
         await Assert.That(rig.Cut.Find(".note-popup-meta").TextContent).Contains("Sun 2026-12-20 09:05");
-        rig.Cut.Find(".waypoint-go-btn").Click();
+        rig.Cut.Find(".waypoint-navigate-btn").Click();
         rig.Cut.Find(".waypoint-edit-btn").Click();
         rig.Cut.Find(".waypoint-share-btn").Click();
 
@@ -316,7 +316,7 @@ public class MapPopupHostTests
 
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[]
         {
-            "WaypointGoTo abcdef123456", "WaypointEdit abcdef123456", "WaypointShare abcdef123456",
+            "NavigateToWaypointById abcdef123456", "WaypointEdit abcdef123456", "WaypointShare abcdef123456",
             "DeleteWaypoint abcdef123456",
         }, CollectionOrdering.Matching);
     }
@@ -330,7 +330,7 @@ public class MapPopupHostTests
         await Assert.That(box.TextContent).Contains("cleared MOB");
         await Assert.That(box.TextContent).Contains("Created: --");
         await Assert.That(box.QuerySelectorAll(".note-popup-actions button").Select(b => b.TextContent).ToArray())
-            .IsEquivalentTo(new[] { "Go", "Share" }, CollectionOrdering.Matching);
+            .IsEquivalentTo(new[] { "Navigate", "Share" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -366,8 +366,8 @@ public class MapPopupHostTests
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("route");
         await Assert.That(rig.Text(".route-popup-title")).IsEqualTo("Route abcdef12");
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("5 WP · 12.3 nm");
-        rig.Cut.Find(".route-activate-btn").Click();
-        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "ActivateRouteById abcdef123", "closed 11" }, CollectionOrdering.Matching);
+        rig.Cut.Find(".route-navigate-btn").Click();
+        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "NavigateRouteById abcdef123", "closed 11" }, CollectionOrdering.Matching);
         await Assert.That(rig.Control.Closes).IsEquivalentTo(new[] { 11 }, CollectionOrdering.Matching);
         await Assert.That(rig.Cut.FindAll("[data-ona-popup]")).IsEmpty();
 
@@ -386,8 +386,8 @@ public class MapPopupHostTests
         // The boat sails on.
         rig.Page.Nearest = 3;
 
-        var button = rig.Cut.FindAll(".route-activate-btn")[1];
-        await Assert.That(button.TextContent.Trim()).IsEqualTo("From WP 3");
+        var button = rig.Cut.FindAll(".route-navigate-btn")[1];
+        await Assert.That(button.TextContent.Trim()).IsEqualTo("Navigate from WP 3");
         button.Click();
 
         await Assert.That(rig.Page.Calls).Contains("StartRouteAt r1 2");
@@ -400,11 +400,11 @@ public class MapPopupHostTests
         using var rig = new Rig();
         rig.Show(new RoutePopup("r1", "A", 5, 12, false), 1);
 
-        await Assert.That(rig.Cut.FindAll(".route-activate-btn").Select(b => b.HasAttribute("disabled")))
+        await Assert.That(rig.Cut.FindAll(".route-navigate-btn").Select(b => b.HasAttribute("disabled")))
             .IsEquivalentTo(new[] { false, true }, CollectionOrdering.Matching);
 
         // A tap the browser lets through starts nothing.
-        rig.Cut.FindAll(".route-activate-btn")[1].Click();
+        rig.Cut.FindAll(".route-navigate-btn")[1].Click();
         await Assert.That(rig.Page.Calls).DoesNotContain(c => c.StartsWith("Start"));
     }
 
@@ -429,7 +429,7 @@ public class MapPopupHostTests
         var answer = new TaskCompletionSource();
         rig.Page.Gate = answer.Task;
         rig.Show(new RoutePopup("r1", "A", 2, 1, false), 1);
-        rig.Cut.Find(".route-activate-btn").Click();
+        rig.Cut.Find(".route-navigate-btn").Click();
 
         rig.Show(new RoutePopup("r2", "B", 2, 1, false), 2);
         await rig.Cut.InvokeAsync(answer.SetResult);
@@ -449,15 +449,15 @@ public class MapPopupHostTests
         rig.Page.TemporaryRoutes.Add("r1");
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, true));
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.08 nm · active · temporary");
-        await Assert.That(rig.Cut.FindAll(".route-activate-btn")).IsEmpty();
+        await Assert.That(rig.Cut.FindAll(".route-navigate-btn")).IsEmpty();
         await Assert.That(rig.Cut.FindAll(".route-delete-btn")).IsEmpty();
         await Assert.That(rig.Cut.FindAll(".route-popup-actions button").Select(b => b.TextContent.Trim()))
-            .IsEquivalentTo(new[] { "Deactivate", "Points", "Edit" }, CollectionOrdering.Matching);
-        rig.Cut.Find(".route-deactivate-btn").Click();
+            .IsEquivalentTo(new[] { "Stop navigation", "Points", "Edit" }, CollectionOrdering.Matching);
+        rig.Cut.Find(".route-stop-btn").Click();
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 2_000, false), 8);
         rig.Cut.Find(".route-delete-btn").Click();
 
-        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "closed 7", "DeactivateActiveRoute", "DeleteRouteById r1 temporary" }, CollectionOrdering.Matching);
+        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "closed 7", "StopRouteNavigation", "DeleteRouteById r1 temporary" }, CollectionOrdering.Matching);
         await Assert.That(rig.Control.Closes).IsEquivalentTo(new[] { 7 }, CollectionOrdering.Matching);
     }
 
@@ -473,10 +473,10 @@ public class MapPopupHostTests
         await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled)");
         var body = rig.Cut.Find(".resource-popup-body");
         await Assert.That(body.InnerHtml).IsEqualTo("Holding &lt;b&gt;good&lt;/b&gt;<br>Sand");
-        rig.Cut.Find(".note-go-btn").Click();
+        rig.Cut.Find(".note-navigate-btn").Click();
         rig.Cut.Find(".note-edit-btn").Click();
         rig.Cut.Find(".note-share-btn").Click();
-        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "NoteGoTo n1", "NoteEdit n1", "NoteShare n1" }, CollectionOrdering.Matching);
+        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "NavigateToNoteById n1", "NoteEdit n1", "NoteShare n1" }, CollectionOrdering.Matching);
         rig.Cut.Find(".resource-delete-btn").Click();
         await Assert.That(rig.Page.Calls).Contains("DeleteNote n1");
     }
@@ -965,7 +965,7 @@ public class MapPopupHostTests
         rig.Units.Set(UnitSystem.Metric);
 
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("5 WP · 18.5 km · temporary");
-        await Assert.That(rig.Cut.FindAll(".route-activate-btn")[1].TextContent.Trim()).IsEqualTo("From WP 3");
+        await Assert.That(rig.Cut.FindAll(".route-navigate-btn")[1].TextContent.Trim()).IsEqualTo("Navigate from WP 3");
     }
 
     [Test]

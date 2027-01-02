@@ -163,7 +163,7 @@
                 0 = off.
             </Hint>
         </SettingField>
-        <SettingField Name="In Night Mode" For="deadman-night">
+        <SettingField Name="In Night mode" For="deadman-night">
             <ChildContent>
                 <div class="input-group">
                     <NumberInput Id="deadman-night" Label="Night-mode deadman timer in minutes, 0 uses day value" UnitText="min"
@@ -437,19 +437,19 @@
     </SettingsCard>
 
     <SettingsCard>
-        <SettingSwitch Id="night-mode-switch" Name="Night Mode"
+        <SettingSwitch Id="night-mode-switch" Name="Night mode"
                        Value="AppSettings.NightMode" OnChange="SetNightModeAsync">
             <Hint>
                 Red screen to protect your night vision.
             </Hint>
         </SettingSwitch>
-        <SettingSwitch Id="night-auto-switch" Name="Night Mode at dusk"
+        <SettingSwitch Id="night-auto-switch" Name="Night mode at dusk"
                        Value="AppSettings.NightModeAuto" OnChange="AppSettings.SetNightModeAutoAsync">
             <Hint>
                 Switches at dusk and dawn while the chart is open. Needs sun times from the server.
             </Hint>
             <More>
-                Switching Night Mode yourself holds until the next dusk or dawn. Reads <code>environment.sun</code>, from a solar-position plugin.
+                Switching Night mode yourself holds until the next dusk or dawn. Reads <code>environment.sun</code>, from a solar-position plugin.
             </More>
         </SettingSwitch>
     </SettingsCard>
@@ -502,7 +502,7 @@
                        Label="Show keyboard shortcut hints"
                        Value="AppSettings.ShowKeyboardHints" OnChange="AppSettings.SetShowKeyboardHintsAsync">
             <Hint>
-                For use with a keyboard. Press <kbd>?</kbd> on the map for the list.
+                For use with a keyboard. Press <kbd>?</kbd> on the chart for the list.
             </Hint>
         </SettingSwitch>
         @* Re-open the welcome card via map?welcome=1; the Map
@@ -510,7 +510,7 @@
         <button type="button" class="btn btn-link p-0 mt-2"
                 style="font-size:0.85rem;"
                 @onclick="@(() => Nav.NavigateTo("map?welcome=1"))">
-            Show welcome card again on the Map page
+            Show welcome card again on the Chart page
         </button>
     </SettingsCard>
 
@@ -519,7 +519,7 @@
     </div>
 
     <SettingsCard>
-        <SettingField Name="Sailing Mode">
+        <SettingField Name="Sailing mode">
             <ChildContent>
                 <SegmentedControl Label="Sailing mode" TValue="string" Name="sailing-mode" Class="w-100" Options="s_sailingModes"
                                   Value="AppSettings.SailingMode" ValueChanged="AppSettings.SetSailingModeAsync" />
@@ -738,7 +738,7 @@
     </SettingsCard>
 
     <div class="col-12 mt-3">
-        <h5 class="page-section-header">Map elements</h5>
+        <h5 class="page-section-header">Chart elements</h5>
     </div>
 
     <SettingsCard>
@@ -1052,7 +1052,7 @@
         new(true, "hdg-mag", "Magnetic"),
     ];
 
-    // Through NightToggle: a deliberate switch holds against "Night Mode at
+    // Through NightToggle: a deliberate switch holds against "Night mode at
     // dusk" until the next dusk or dawn, as from the topbar.
     private Task SetNightModeAsync(bool on)
         => on == AppSettings.NightMode

@@ -74,7 +74,7 @@
 @inject WeatherForecastStore WeatherStore
 @inject RainRadarSource RainRadar
 
-<PageTitle>Map</PageTitle>
+<PageTitle>Chart</PageTitle>
 
 @* data-anchor-state: the anchor state of the page's last data-tick
    render (_lastPageSnapshot: none / incomplete / holding / dragging). Nothing styles
@@ -262,7 +262,7 @@
     {
         @* IsEditingActiveRoute: true when the route currently being
            edited is the same one driving the helm's active course.
-           Hides the redundant "Save & Go" button (saving the active
+           Hides the redundant "Save & navigate" button (saving the active
            route IS keeping it active; the two operations are the
            same). *@
         <RouteEditPanel Name="@routeEditName"
@@ -281,7 +281,7 @@
                         OnReverse="ReverseEditRoute"
                         OnSave="SaveRoute"
                         OnSaveAsCopy="SaveRouteAsCopy"
-                        OnSaveAndGo="SaveRouteAndGo"
+                        OnSaveAndNavigate="SaveRouteAndNavigate"
                         OnCancel="CancelOpenEditAsync"
                         OnRemoveWaypoint="RemoveRouteWaypoint" />
     }
@@ -336,19 +336,19 @@
             }
             @if (contextMenuSavedWp is { } start)
             {
-                <button class="ctx-menu-item ctx-menu-primary" @onclick="() => StartRouteFromMenu(start)">Start route here (WP @(start.Index + 1))</button>
+                <button class="ctx-menu-item ctx-menu-primary" @onclick="() => StartRouteFromMenu(start)">Navigate from WP @(start.Index + 1)</button>
             }
-            <button class="ctx-menu-item" @onclick="() => CreateWaypoint(contextMenuLat, contextMenuLon)">Create Waypoint</button>
-            <button class="ctx-menu-item" @onclick="() => CreateNote(contextMenuLat, contextMenuLon)">Add Note</button>
-            <button class="ctx-menu-item" @onclick="() => CreateRegion(contextMenuLat, contextMenuLon)">Add Region</button>
-            @* "Add Route" enters route-edit mode so the helm can plot from
+            <button class="ctx-menu-item" @onclick="() => CreateWaypoint(contextMenuLat, contextMenuLon)">Add waypoint</button>
+            <button class="ctx-menu-item" @onclick="() => CreateNote(contextMenuLat, contextMenuLon)">Add note</button>
+            <button class="ctx-menu-item" @onclick="() => CreateRegion(contextMenuLat, contextMenuLon)">Add region</button>
+            @* "Add route" enters route-edit mode so the helm can plot from
                anywhere on the chart without first hunting for the button
                on the HUD. Seeding the first waypoint at the right-click
                point would be friendly, but a route edit starts from
                fresh state; leaving it to the next tap
                keeps the flow debuggable. *@
-            <button class="ctx-menu-item" @onclick="StartRouteFromContextMenu">Add Route</button>
-            <button class="ctx-menu-item" @onclick="NavigateHere">Navigate Here</button>
+            <button class="ctx-menu-item" @onclick="StartRouteFromContextMenu">Add route</button>
+            <button class="ctx-menu-item" @onclick="NavigateHere">Navigate here</button>
             <button class="ctx-menu-item" @onclick="MeasureFromHere">Measure from here</button>
             <button class="ctx-menu-item" @onclick="MeasureToHere">Measure to here</button>
             @if (WeatherStore.Availability == WeatherAvailability.Available)
@@ -359,7 +359,7 @@
             }
             @if (Data.HasActiveCourse)
             {
-                <button class="ctx-menu-item ctx-menu-danger" @onclick="StopNavigation">Stop Navigation</button>
+                <button class="ctx-menu-item ctx-menu-danger" @onclick="StopNavigation">Stop navigation</button>
             }
         </div>
     }
@@ -781,7 +781,7 @@
     // The Layers panel lists it too: hidden, it would look lost.
     private void TellNoPosition(string name) => Toasts.Warning($"'{name}' has no position");
 
-    /// <summary>Layers-panel "Go" button for notes: PUT the note's
+    /// <summary>Layers-panel "Navigate" button for notes: PUT the note's
     /// lat/lon as the SignalK course destination via the existing
     /// position-destination API. No throwaway waypoint resource is
     /// created - SignalK's course endpoint accepts a bare position
@@ -1714,7 +1714,7 @@
         // Use the direct-position endpoint: SignalK v2 course accepts
         //   PUT /navigation/course/destination { position: {lat, lon} }
         // and skips creating a persistent waypoint resource as a side
-        // effect. Failures surface as toasts so "Navigate Here" never
+        // effect. Failures surface as toasts so "Navigate here" never
         // silently does nothing.
         double lat = contextMenuLat, lon = contextMenuLon;
         await NavigateCourseAsync((course, _) => course.SetDestinationPositionAsync(lat, lon),

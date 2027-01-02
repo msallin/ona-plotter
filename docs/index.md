@@ -49,7 +49,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
   and night mode goes before the choice.
 - **Follow mode** with more chart ahead of the boat than astern, clear of
   the cards at every screen size, and back to the boat by itself after a
-  pan if you want (*Settings*, *Map elements*).
+  pan if you want (*Settings*, *Chart elements*).
 - **AIS** with COG vectors, trails and CPA/TCPA collision alarms with
   COLREGS crossing classification, on their own or with the server's
   Collision Alerts plugin. See [collision detection](collision-detection.md)
@@ -67,7 +67,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
   step.
 - **Passing a place to another boat**: **Share** on a waypoint, MOB or note
   gives a text to send with any messenger. The other plotter takes it in
-  *Create Waypoint*, through **Paste** or a paste into the name or a position
+  *Add waypoint*, through **Paste** or a paste into the name or a position
   field. The waypoint gets the name, description and position, and a line that
   says which vessel sent it and when. A shared MOB arrives as a plain
   waypoint: it raises no alarm.
@@ -145,7 +145,7 @@ an official chart system. To get them, see [Make the charts](#make-the-charts).
   how much, the dot does not say. The shades say how deep it is on the chart, not where
   your boat may go: OnaPlotter does not compare them with your draught.
 - **Legend**: the shades as the chart shows them now, in your depth unit, are
-  under the chart in *Layers* and in *Map Legend*, which also explains the
+  under the chart in *Layers* and in *Legend*, which also explains the
   soundings, the ring of a hazard and the light's flare.
 - **Marks**: buoys, beacons, daymarks and topmarks in their shape and colours,
   lights as a flare in their colour, wrecks, rocks, obstructions and islets.
@@ -260,7 +260,7 @@ The tiles start at zoom 9: further out OnaPlotter says *Zoom in*. They end where
 the cells' scale ends, at zoom 16 for harbour cells; beyond that the chart is
 drawn enlarged and says so.
 
-## Keyboard shortcuts (Map page)
+## Keyboard shortcuts (Chart page)
 
 | Key | Action |
 |---|---|

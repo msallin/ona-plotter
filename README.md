@@ -22,7 +22,7 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
   appears.
 - **Routes, waypoints, notes and regions** as standard SignalK resources,
   with GPX import and export. **Share** hands a waypoint, MOB or note to
-  another boat as text, which its Create Waypoint dialog takes when pasted:
+  another boat as text, which its *Add waypoint* dialog takes when pasted:
   name, description, position, and a line saying which vessel shared it and
   when (also in the GeoJSON export of a waypoint, as `sharedBy` and
   `sharedAt`).

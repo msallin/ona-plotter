@@ -195,8 +195,9 @@ html:fullscreen .chart-panel {
 
 .chart-item:last-child { border-bottom: none; }
 
-/* All rows one height, the section's RowHeight, room for a 44px button. */
-.chart-item.chart-item-virtual { height: 56px; padding-block: 0; }
+/* A windowed list's row: at least room for a 44px button. Rows differ: one whose
+   buttons don't fit beside the name is taller. */
+.chart-item.chart-item-virtual { min-height: 56px; padding-block: 6px; }
 
 @media (any-pointer: coarse) {
     .chart-item { padding: 12px 4px; gap: 14px; min-height: 56px; font-size: 0.9rem; }
@@ -272,8 +273,10 @@ html:fullscreen .chart-panel {
     border: 1px solid var(--panel-border);
 }
 
-/* Buttons go under the name in a narrow panel. */
+/* Buttons go under a name that would get less than 6rem beside them: on a phone,
+   and on a 1024px touchscreen too (a 382px panel). */
 .chart-item:has(> .route-actions) { flex-wrap: wrap; }
+.chart-item:has(> .route-actions) > .chart-item-body { flex-basis: 6rem; }
 .route-actions {
     display: flex;
     gap: 6px;

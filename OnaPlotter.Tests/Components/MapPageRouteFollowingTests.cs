@@ -58,10 +58,10 @@ public class MapPageRouteFollowingTests
     public async Task The_Menu_Starts_The_Route_At_The_Pressed_Waypoint()
     {
         await using var page = await OpenAsync();
-        await Assert.That(await MenuAt(page, 47.05)).DoesNotContain(i => i.StartsWith("Start route"));
+        await Assert.That(await MenuAt(page, 47.05)).DoesNotContain(i => i.StartsWith("Navigate from"));
         await MenuAt(page, 47.2);
 
-        await page.ClickAsync("Start route here (WP 3)");
+        await page.ClickAsync("Navigate from WP 3");
 
         await Assert.That(_course.Changes).IsEquivalentTo(["PUT activeRoute r1 2", "PUT restart"], CollectionOrdering.Matching);
         await Assert.That(page.Told).Contains("Navigating route 'Route r1' from WP 3");
@@ -93,7 +93,7 @@ public class MapPageRouteFollowingTests
         await using var page = await OpenAsync(followed: "r1", index: 1);
         _course.Restart();
         await TellCourseAsync(page);
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.DeactivateActiveRoute());
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StopRouteNavigation());
         await TellCourseAsync(page);
         if (!restarts) _course.Before = name => name == "PUT restart" ? new(System.Net.HttpStatusCode.BadRequest) : null;
 
@@ -138,7 +138,7 @@ public class MapPageRouteFollowingTests
         await using var page = await OpenAsync();
         page.Confirmations.AutoConfirm = false;
 
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.ActivateRouteById("r1"));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.NavigateRouteById("r1"));
 
         await Assert.That(page.Confirmations.LastMessage).IsEqualTo("Replace the active course with 'Route r1'?");
         await Assert.That(_course.Next).IsEqualTo((48.0, 8.0));
@@ -153,7 +153,7 @@ public class MapPageRouteFollowingTests
 
         await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt(new(page.Resources.GetRoute("r1")!, 1)));
 
-        await Assert.That(page.Told).Contains(m => m.StartsWith("Start route failed: the route was changed on another plotter"));
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Navigate failed: the route was changed on another plotter"));
         await Assert.That(_course.ActiveId).IsEqualTo("other");
     }
 
@@ -177,7 +177,7 @@ public class MapPageRouteFollowingTests
 
         await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt(shown));
 
-        await Assert.That(page.Told).Contains("Start route failed: the route was changed on another plotter, choose the waypoint again");
+        await Assert.That(page.Told).Contains("Navigate failed: the route was changed on another plotter, choose the waypoint again");
         await Assert.That(_course.Changes).IsEmpty();
     }
 
@@ -235,9 +235,9 @@ public class MapPageRouteFollowingTests
             page.Signalk.Data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/third");
         };
 
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.ActivateRouteById("r1"));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.NavigateRouteById("r1"));
 
-        await Assert.That(page.Told).Contains("Start route failed: the course has changed, check the next waypoint");
+        await Assert.That(page.Told).Contains("Navigate failed: the course has changed, check the next waypoint");
         await Assert.That(_course.ActiveId).IsEqualTo("third");
     }
 
@@ -326,7 +326,7 @@ public class MapPageRouteFollowingTests
         }
 
         await Assert.That(page.Told).Contains(m => m.EndsWith(
-            $"failed: this shortened route does not go back to WP {to + 1}. Start 'Route r1' at WP {to + 1} instead"));
+            $"failed: this shortened route does not go back to WP {to + 1}. Navigate 'Route r1' from WP {to + 1} instead"));
         await Assert.That(page.Confirmations.LastMessage).IsNull();
         await Assert.That(_course.State).IsEqualTo(before);
     }
@@ -574,10 +574,10 @@ public class MapPageRouteFollowingTests
         await page.Cut.InvokeAsync(() => page.Cut.Instance.ShowRoutePoints("r1"));
         await Assert.That(Rows(page).Select(r => string.Join(' ', r))).IsEquivalentTo(
             ["1 0.00", "2 nearest 6.00", "3 12.0"], CollectionOrdering.Matching);
-        await Assert.That(Foot(page)).Contains("Start at WP 2");
+        await Assert.That(Foot(page)).Contains("Navigate from WP 2");
 
         await ChooseAsync(page, 2);
-        await page.ClickAsync("Start at WP 3", within: ".route-points-foot");
+        await page.ClickAsync("Navigate from WP 3", within: ".route-points-foot");
 
         await Assert.That((_course.ActiveId, _course.Index)).IsEqualTo(("r1", 2));
         await Assert.That(page.Cut.FindAll(".route-points-card")).IsEmpty();
@@ -588,7 +588,7 @@ public class MapPageRouteFollowingTests
     {
         await using var page = await OpenAsync();
 
-        await page.ClickInLayersAsync("Routes", "Route r1", "List the points, and start at any of them");
+        await page.ClickInLayersAsync("Routes", "Route r1", "List the points, and navigate from any of them");
 
         await page.Until(() => page.Cut.FindComponents<OnaPlotter.Components.Map.RoutePointsSheet>().Count == 1);
         await Assert.That(page.Cut.FindComponent<OnaPlotter.Components.Map.RoutePointsSheet>().Instance.Title).IsEqualTo("Route r1");

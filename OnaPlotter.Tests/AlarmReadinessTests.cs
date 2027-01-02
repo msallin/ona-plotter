@@ -62,8 +62,8 @@ public class AlarmReadinessTests
     }
 
     [Test]
-    [Arguments(0.0, 15.0, false, "Off unless Night Mode is on: the day timeout is 0.")]
-    [Arguments(0.0, 15.0, true, "On now. Off when Night Mode is off: the day timeout is 0.")]
+    [Arguments(0.0, 15.0, false, "Off unless Night mode is on: the day timeout is 0.")]
+    [Arguments(0.0, 15.0, true, "On now. Off when Night mode is off: the day timeout is 0.")]
     [Arguments(0.0, 0.0, true, "Off: both timeouts are 0.")]
     [Arguments(20.0, 0.0, true, null)]
     [Arguments(20.0, 15.0, false, null)]

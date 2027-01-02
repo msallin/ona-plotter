@@ -26,7 +26,7 @@ test('a press on a saved waypoint starts the route there, straight from the boat
 
     const { x, y } = await waypointAt(page, 2);
     await page.mouse.click(x, y, { button: 'right' });
-    await page.locator('.ctx-menu-item:has-text("Start route here (WP 2)")').click();
+    await page.locator('.ctx-menu-item:has-text("Navigate from WP 2")').click();
 
     await expect.poll(() => courseChanges.map(c => c.path)).toEqual(['activeRoute', 'restart']);
     expect(courseChanges[0].body).toMatchObject({ href: href(ROUTE.id), pointIndex: 1, reverse: false });
@@ -117,7 +117,7 @@ test.describe('on a phone', () => {
         const wp = await screenPointOf(page, { latitude: 48.06, longitude: 7.85 });
         await page.mouse.click(wp.x, wp.y, { button: 'right' });
         const menu = page.locator('.map-context-menu');
-        await expect(menu.locator('.ctx-menu-item', { hasText: 'Stop Navigation' })).toBeVisible();
+        await expect(menu.locator('.ctx-menu-item', { hasText: 'Stop navigation' })).toBeVisible();
         const box = await menu.boundingBox();
         for (const item of await menu.locator('.ctx-menu-item').all())
             expect(inside(await item.boundingBox(), box), await item.textContent()).toBe(true);

@@ -4,7 +4,7 @@
    is missing. *@
 
 <div class="waypoint-dialog note-dialog">
-    <div class="hud-label" style="margin-bottom:8px;">Add Region</div>
+    <div class="hud-label" style="margin-bottom:8px;">Add region</div>
     <SegmentedControl Label="Region shape" TValue="RegionShape" Name="region-shape" Class="region-mode-toggle w-100" Options="s_shapes"
                       Value="Draft.Shape" ValueChanged="SetShapeAsync" />
     @* Up by the shape: a dialog that scrolls must not hide that a rock is not
@@ -14,8 +14,8 @@
         <input type="checkbox" @bind="Draft.IsHazard" />
         <span>Hazard</span>
     </label>
-    <input type="text" class="route-name-input" aria-label="Region title"
-           placeholder="Title" @bind="Draft.Title" @bind:event="oninput" />
+    <input type="text" class="route-name-input" aria-label="Region name"
+           placeholder="Name" @bind="Draft.Title" @bind:event="oninput" />
     <textarea class="route-name-input note-dialog-body" aria-label="Region description"
               placeholder="Description (optional)" rows="3"
               @bind="Draft.Description" @bind:event="oninput"></textarea>

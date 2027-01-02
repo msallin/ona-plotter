@@ -18,7 +18,7 @@ public class MapPageEscapeTests
     {
         var page = await new MapPageFixture().RenderAsync();
         await page.ClickAsync("Add", ".map-controls");
-        await page.ClickAsync("Start a new route - tap the map to add waypoints");
+        await page.ClickAsync("Start a new route - tap the chart to add waypoints");
         await page.TapChartAsync(300, 300);
         page.PassDataTick();
         await page.Until(() => page.Layers.Edit.GetEditRouteState()!.Coords.Length == 1);
@@ -104,7 +104,7 @@ public class MapPageEscapeTests
     {
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Add region");
         await page.Cut.ChooseAsync("Polygon");
         await page.ClickAsync("Start drawing");
         await page.TapChartAsync(300, 300);
@@ -121,7 +121,7 @@ public class MapPageEscapeTests
     }
 
     [Test]
-    [Arguments("Tips / Shortcuts", ".shortcuts-overlay")]
+    [Arguments("Tips / shortcuts", ".shortcuts-overlay")]
     [Arguments("Legend", ".shortcuts-overlay")]
     [Arguments("COLREGS", ".shortcuts-overlay")]
     [Arguments("Forecast here", ".shortcuts-overlay")]

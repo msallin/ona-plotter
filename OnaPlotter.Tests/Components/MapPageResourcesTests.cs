@@ -279,9 +279,9 @@ public class MapPageResourcesTests
 
         await page.Cut.InvokeAsync(() => what switch
         {
-            "waypoint" => page.Cut.Instance.WaypointGoTo(WaypointId),
-            "note" => page.Cut.Instance.NoteGoTo(NoteId),
-            _ => page.Cut.Instance.ActivateRouteById(RouteId),
+            "waypoint" => page.Cut.Instance.NavigateToWaypointById(WaypointId),
+            "note" => page.Cut.Instance.NavigateToNoteById(NoteId),
+            _ => page.Cut.Instance.NavigateRouteById(RouteId),
         });
 
         await Assert.That(page.Told).Contains(told);
@@ -359,7 +359,7 @@ public class MapPageResourcesTests
         await page.Cut.InvokeAsync(() => page.Cut.Find(".section-header-toggle input").ChangeAsync(new() { Value = false }));
         await Assert.That(await page.Cut.InvokeAsync(Shown)).IsFalse();
 
-        await page.ClickInLayersAsync("Regions", "Reef", "Zoom the map to this region");
+        await page.ClickInLayersAsync("Regions", "Reef", "Zoom the chart to this region");
 
         await Assert.That(page.CallsFor("g1").TakeLast(2)).IsEquivalentTo(["AddRegion", "FocusRegion"]);
         await OpenAsync(page, "Regions");

@@ -175,7 +175,7 @@ async function openMap(page, vp, delta) {
 
 /**
  * Starts drawing a new route, or with `kind` 'Region' a new polygon
- * region (picked in the Add Region dialog).
+ * region (picked in the Add region dialog).
  */
 async function startEdit(page, kind = 'Route') {
     await chooseAdd(page, kind);
@@ -612,7 +612,7 @@ test.describe('Planning on a portrait phone', () => {
         expect(cssAlpha(listBg), `list background ${listBg}`).toBe(1);
         const nameBox = await bar.locator('.route-name-input').boundingBox();
         expect(nameBox.width, 'name input width').toBeGreaterThanOrEqual(160);
-        for (const label of ['Save', 'Save & Go', 'Cancel']) {
+        for (const label of ['Save', 'Save & navigate', 'Cancel']) {
             const box = await bar.getByRole('button', { name: label, exact: true }).boundingBox();
             expect(box.height, `${label} height`).toBeGreaterThanOrEqual(44);
         }
@@ -827,7 +827,7 @@ test.describe('The route edit bar', () => {
                     .map(({ c }) => c.getAttribute('aria-label') ?? c.textContent.trim());
             });
             await expect.poll(outside, { message: `out of the bar or the map at ${name}` }).toEqual([]);
-            for (const label of ['Save', 'Save copy', 'Save & Go', 'Cancel'])
+            for (const label of ['Save', 'Save copy', 'Save & navigate', 'Cancel'])
                 await expectTappable(bar.getByRole('button', { name: label, exact: true }), `${label} at ${name}`);
         }
     });
@@ -1127,7 +1127,7 @@ test.describe('Snooze chips while a chart dialog is open', () => {
 
         const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
         const left = async locator => (await locator.boundingBox()).x;
-        expect(await left(cancel)).toBeCloseTo(await left(dialog.getByLabel('Region title')), 0);
+        expect(await left(cancel)).toBeCloseTo(await left(dialog.getByLabel('Region name')), 0);
 
         await cancel.click();
         await expect(dialog).toHaveCount(0);
@@ -1254,7 +1254,7 @@ test.describe('Toasts below the alarm banner', () => {
         expect(await bannerAtBottom(page, vp), 'banner at the bottom while editing').toBe(false);
 
         await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
-        const stop = page.locator('.ctrl-more-item', { hasText: /^\s*(Stop|Confirm stop\?)\s*$/ });
+        const stop = page.locator('.ctrl-more-item', { hasText: /^\s*(Stop navigation|Confirm stop\?)\s*$/ });
         await stop.click();
         await expect(stop).toContainText('Confirm stop?');
         await stop.click();
@@ -1645,12 +1645,12 @@ test.describe('The control bar in Big screen mode', () => {
         ] }));
         const controls = page.locator('.map-controls');
         const shown = () => controls.locator('.ctrl-btn:visible').locator('.ctrl-lbl').allTextContents();
-        await expect.poll(shown).toContain('Stop');
+        await expect.poll(shown).toContain('Stop nav');
         const label = text => text.replace(/\s*\(\w\)$/, '');
         const all = (await shown()).map(label).filter(l => l !== 'More');
         expect(all).toEqual(expect.arrayContaining(['Free', 'Centre', 'Anchor', 'MOB', 'Fit', 'Add', 'Measure', 'Race', 'Layers']));
         // The names they have in the menu.
-        const inMenu = { Anchor: 'Drop Anchor', Fit: 'Fit Track', Add: 'Add Waypoint' };
+        const inMenu = { Anchor: 'Drop anchor', 'Stop nav': 'Stop navigation', Fit: 'Fit track', Add: 'Add waypoint' };
         const map = page.locator('.map-container');
 
         for (const width of [768, 784, 820, 834, 868, 900, 1024]) {

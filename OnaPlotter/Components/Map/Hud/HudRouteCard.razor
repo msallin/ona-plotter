@@ -35,7 +35,7 @@
                    redundant chrome at landscape-iPad scale. *@
                 @if (BigHud)
                 {
-                    <span class="hud-card-name">@(Snapshot.Name ?? "Active Route")</span>
+                    <span class="hud-card-name">@(Snapshot.Name ?? "Active route")</span>
                 }
                 @if (Snapshot.PointIndex is int idx && Snapshot.PointTotal is int total)
                 {
@@ -65,7 +65,7 @@
             @if (Snapshot.ArrivalRadiusMeters <= 0)
             {
                 <div class="rule-dormant-hint" role="status" aria-live="polite"
-                     title="The SK server has not published navigation.course.arrivalCircle for this leg. Install the course-provider plugin or use a route whose author set an arrival radius.">
+                     title="The Signal K server has not published navigation.course.arrivalCircle for this leg. Install the course-provider plugin or use a route whose author set an arrival radius.">
                     &#9888; No arrival circle published
                 </div>
             }

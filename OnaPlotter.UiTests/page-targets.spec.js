@@ -290,20 +290,20 @@ test('the dialogs, panels and edit bars of the chart are touch-sized', async ({ 
     const dialog = page.locator('.waypoint-dialog');
     const cancel = () => dialog.getByRole('button', { name: 'Cancel' }).click();
 
-    for (const [item, atLeast] of [['Create Waypoint', 10], ['Add Note', 4], ['Add Region', 12]]) {
+    for (const [item, atLeast] of [['Add waypoint', 10], ['Add note', 4], ['Add region', 12]]) {
         await choose(item);
         await expectTargets(page, '.waypoint-dialog', atLeast);
         await cancel();
         await expect(dialog).toHaveCount(0);
     }
 
-    await choose('Add Region');
+    await choose('Add region');
     await dialog.getByText('Polygon', { exact: true }).click();
     await dialog.getByRole('button', { name: 'Start drawing' }).click();
     const bar = page.locator('.route-edit-bar');
     await expectTargets(page, '.route-edit-bar', 5);
     await bar.getByRole('button', { name: 'Cancel' }).click();
 
-    await choose('Add Route');
+    await choose('Add route');
     await expectTargets(page, '.route-edit-bar', 6);
 });

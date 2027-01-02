@@ -43,9 +43,9 @@ test.describe('Waypoints, notes and circles', () => {
         await waitForMapReady(page);
         await centreOn(page, BOAT, ZOOM);
         for (const { item, type, section, place, position } of [
-            { item: 'Create Waypoint', type: 'waypoints', section: 'Waypoints', place: at(48.003, 7.846), position: b => b.feature.geometry.coordinates },
-            { item: 'Add Note', type: 'notes', section: 'Notes', place: at(48.003, 7.852), position: b => [b.position.longitude, b.position.latitude] },
-            { item: 'Add Region', type: 'regions', section: 'Regions', place: at(47.997, 7.846), position: b => [b.centerLon, b.centerLat] },
+            { item: 'Add waypoint', type: 'waypoints', section: 'Waypoints', place: at(48.003, 7.846), position: b => b.feature.geometry.coordinates },
+            { item: 'Add note', type: 'notes', section: 'Notes', place: at(48.003, 7.852), position: b => [b.position.longitude, b.position.latitude] },
+            { item: 'Add region', type: 'regions', section: 'Regions', place: at(47.997, 7.846), position: b => [b.centerLon, b.centerLat] },
         ]) {
             await clickAt(page, place, { button: 'right' });
             await page.locator('.ctx-menu-item', { hasText: item }).click();
@@ -68,7 +68,7 @@ test.describe('Waypoints, notes and circles', () => {
         await waitForMapReady(page);
         await centreOn(page, BOAT, ZOOM);
         await clickAt(page, at(48.003, 7.846), { button: 'right' });
-        await page.locator('.ctx-menu-item', { hasText: 'Create Waypoint' }).click();
+        await page.locator('.ctx-menu-item', { hasText: 'Add waypoint' }).click();
         return page.locator('.waypoint-dialog');
     }
 
@@ -207,7 +207,7 @@ test.describe('Waypoints, notes and circles', () => {
             await waitForMapReady(page);
             await centreOn(page, BOAT, ZOOM);
             await clickAt(page, at(48.003, 7.846), { button: 'right' });
-            await page.locator('.ctx-menu-item', { hasText: 'Add Region' }).click();
+            await page.locator('.ctx-menu-item', { hasText: 'Add region' }).click();
             const dialog = page.locator('.waypoint-dialog');
             for (const viewport of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 320, height: 568 }]) {
                 await page.setViewportSize(viewport);

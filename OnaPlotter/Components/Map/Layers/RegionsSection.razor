@@ -3,7 +3,7 @@
 
 @* Server-stored regions (polygonal areas - anchorages, no-go zones,
    fishing areas). Mirrors RoutesSection: show/hide toggle in the
-   header; per-row Focus / Edit / Delete actions. *@
+   header; per-row Show / Edit / Delete actions. *@
 
 <CrudSection TItem="SignalkRegion"
              Title="Regions"
@@ -13,10 +13,10 @@
              MatchesFilter="MatchesRegion">
     <HeaderExtras>
         <label class="section-header-toggle"
-               title="@(Visible ? "Hide all regions on map" : "Show all regions on map")">
+               title="@(Visible ? "Hide all regions on the chart" : "Show all regions on the chart")">
             <input type="checkbox" checked="@Visible"
                    @onchange="e => OnToggleVisible.InvokeAsync((bool)e.Value!)" />
-            <span>Show</span>
+            <span>On chart</span>
         </label>
     </HeaderExtras>
     <RowTemplate Context="r">
@@ -48,7 +48,7 @@
         </div>
         <button class="map-btn route-action-btn"
                 @onclick="() => OnFocus.InvokeAsync(r)"
-                title="Zoom the map to this region">Focus</button>
+                title="Zoom the chart to this region">Show</button>
         <button class="map-btn route-action-btn"
                 @onclick="() => OnEdit.InvokeAsync(r)"
                 title="Edit region">Edit</button>

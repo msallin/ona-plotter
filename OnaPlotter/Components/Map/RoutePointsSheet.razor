@@ -79,7 +79,7 @@
                     }
                     @if (_shown.Next is null)
                     {
-                        <button class="map-btn active" @onclick="() => OnStart.InvokeAsync((_shown, index))">Start at WP @(index + 1)</button>
+                        <button class="map-btn active" @onclick="() => OnStart.InvokeAsync((_shown, index))">Navigate from WP @(index + 1)</button>
                     }
                     else
                     {

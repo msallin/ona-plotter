@@ -15,7 +15,7 @@ public class AnchorPanelReadoutTests
     [Test]
     [Arguments(AnchorPanelStep.FirstArm, Sum)]
     [Arguments(AnchorPanelStep.Adjust, Sum)]
-    [Arguments(AnchorPanelStep.Drop, "Drop Anchor, let out chain, then set radius.")]
+    [Arguments(AnchorPanelStep.Drop, "Drop anchor, let out chain, then set radius.")]
     public async Task With_An_Auto_Radius(AnchorPanelStep step, string eyebrow) =>
         await Assert.That(AnchorPanelReadout.Of(step, Swing, 5, 6, UnitSystem.NauticalMetric, isAnchorDrawn: true))
             .IsEqualTo(new AnchorPanelReadout(50, Sum, eyebrow, true));

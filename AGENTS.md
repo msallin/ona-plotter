@@ -522,7 +522,7 @@ Known gaps:
   holds back Set nor tells what became of the anchor, and that Set can reach a new
   anchor.
 
-**Stop Navigation has one owner.** Every course clear goes through
+**Stop navigation has one owner.** Every course clear goes through
 `StopNavigationFlow`, and commands that set a course run through its
 `SupersedeWithAsync`. Its Undo brings back the course only while there is no other,
 and only on the route as it was. "A course is active" is

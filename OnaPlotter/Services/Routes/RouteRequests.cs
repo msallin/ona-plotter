@@ -39,9 +39,9 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
     internal const string CopyChanged = "the shortened route was changed on another plotter, try again";
     internal const string Followed = "it is being followed, stop the navigation first";
     internal const string StartReplaced = "The course was changed on another plotter right after the start. Check the next waypoint";
-    internal const string ResumedOther = "another course was set since. Stop that one and start the route again if you want it back";
+    internal const string ResumedOther = "another course was set since. Stop that one and navigate the route again if you want it back";
     internal const string ResumedOtherPoint = "another course was set since. Stop that one and navigate to the point again if you want it back";
-    internal const string ResumedChanged = "the route was changed on another plotter. Start it again at the waypoint you want";
+    internal const string ResumedChanged = "the route was changed on another plotter. Navigate it again from the waypoint you want";
     internal const string Ordinary = "it was kept or changed meanwhile, it is an ordinary route now";
     private static readonly Refusal WhileFollowed = new(RefusalKind.Followed, Followed);
 

@@ -209,7 +209,7 @@ public class HudRouteCardTests
         using var ctx = Context();
         var cut = Render(ctx, Snap());
         await Assert.That(cut.FindAll(".route-stop-btn").Count).IsEqualTo(0);
-        await Assert.That(cut.Markup).DoesNotContain("Stop Navigation");
+        await Assert.That(cut.Markup).DoesNotContain("Stop navigation");
     }
 
     [Test]

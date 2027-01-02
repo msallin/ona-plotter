@@ -52,7 +52,7 @@
                                 <button class="btn btn-sm btn-outline-secondary trip-action-btn"
                                         @onclick="() => OnOpenOnMap.InvokeAsync(index)"
                                         @onclick:stopPropagation="true"
-                                        title="Show this trip on the map">Open</button>
+                                        title="Show this trip on the chart">Show</button>
                                 @* A stay is no trip to sail again or to show around. *@
                                 @if (!s.IsStationary)
                                 {

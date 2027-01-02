@@ -452,11 +452,11 @@ public class ResourcesPageTests
     }
 
     [Test]
-    [Arguments("Routes", "View", "focus=route:r1")]
+    [Arguments("Routes", "Show", "focus=route:r1")]
     [Arguments("Routes", "Edit", "edit=route:r1")]
-    [Arguments("Waypoints", "View", "focus=waypoint:w1")]
-    [Arguments("Notes", "View", "focus=note:n1")]
-    [Arguments("Regions", "View", "focus=region:g1")]
+    [Arguments("Waypoints", "Show", "focus=waypoint:w1")]
+    [Arguments("Notes", "Show", "focus=note:n1")]
+    [Arguments("Regions", "Show", "focus=region:g1")]
     [Arguments("Regions", "Edit", "edit=region:g1")]
     public async Task ARowOpensItsResourceOnTheChart(string tab, string button, string link)
     {

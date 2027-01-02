@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// bUnit tests for WaypointsSection. Like RoutesSection, the row
-/// has Go / Edit / Delete actions; tests pin the wiring. The page asks
+/// has Show / Navigate / Edit / Delete actions; tests pin the wiring. The page asks
 /// before it edits or deletes.
 /// </summary>
 public class WaypointsSectionTests
@@ -74,7 +74,7 @@ public class WaypointsSectionTests
     [Test]
     [Arguments("Navigate to this waypoint", "navigate w1 Harbor")]
     [Arguments("Edit name, position and description", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
-    [Arguments("Center the map on this waypoint", "focus w1 Harbor")]
+    [Arguments("Centre the chart on this waypoint", "focus w1 Harbor")]
     public async Task ActionButtons_FireWithTheSameWaypoint(string title, string expected)
     {
         using var ctx = new Bunit.BunitContext();

@@ -184,18 +184,18 @@ public class MapControlsTests
     [Test]
     [Arguments("Free", "follow")]
     [Arguments("Centre", "centre")]
-    [Arguments("Add Waypoint", "waypoint")]
-    [Arguments("Add Note", "note")]
-    [Arguments("Add Region", "region")]
-    [Arguments("Add Route", "route")]
-    [Arguments("Fit Track", "fit")]
+    [Arguments("Add waypoint", "waypoint")]
+    [Arguments("Add note", "note")]
+    [Arguments("Add region", "region")]
+    [Arguments("Add route", "route")]
+    [Arguments("Fit track", "fit")]
     [Arguments("Measure", "measure")]
     [Arguments("Race", "race")]
     [Arguments("Legend", "legend")]
     [Arguments("Night", "night")]
     [Arguments("Harbor", "harbor")]
     [Arguments("Orient (N\u2191)", "orient")]
-    [Arguments("Tips / Shortcuts", "shortcuts")]
+    [Arguments("Tips / shortcuts", "shortcuts")]
     public async Task A_More_Menu_Row_Does_Its_Action_And_Closes_The_Menu(string row, string action)
     {
         using var ctx = new Bunit.BunitContext();
@@ -377,6 +377,18 @@ public class MapControlsTests
     // --- Stop Navigation two-tap confirm ---
 
     [Test]
+    public async Task Stop_Is_Named_In_Full_In_The_Menu_And_Short_On_The_Bar()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderWithMoreController(ctx, out _, p => p.Add(x => x.RouteNavigating, true));
+
+        cut.Find(".ctrl-more-wrap > button").Click();
+
+        await Assert.That(cut.Find(".ctrl-btn-danger:not(.ctrl-btn-mob) .ctrl-lbl").TextContent).IsEqualTo("Stop nav");
+        await Assert.That(MenuRow(cut, "Stop").QuerySelector("span:last-child")!.TextContent).IsEqualTo("Stop navigation");
+    }
+
+    [Test]
     public async Task Stop_Button_FirstClick_ArmsConfirmState_DoesNotInvoke()
     {
         using var ctx = new Bunit.BunitContext();
@@ -437,12 +449,12 @@ public class MapControlsTests
     }
 
     [Test]
-    [Arguments(false, false, false, "Anchor (A)", "Drop anchor (A)", "Drop Anchor", "Drop anchor")]
-    [Arguments(true, false, false, "Anchored (A)", "Raise anchor (A)", "Raise Anchor", "Raise anchor")]
+    [Arguments(false, false, false, "Anchor (A)", "Drop anchor (A)", "Drop anchor", "Drop anchor")]
+    [Arguments(true, false, false, "Anchored (A)", "Raise anchor (A)", "Raise anchor", "Raise anchor")]
     [Arguments(false, false, true, "Dropping... (A)", "Anchor dropping, waiting for the server",
-        "Dropping Anchor...", "Anchor dropping, waiting for the server")]
+        "Dropping anchor...", "Anchor dropping, waiting for the server")]
     [Arguments(true, true, false, "Not armed (A)", "Anchor dropped, alarm radius NOT set",
-        "Raise Anchor (not armed)", "Anchor dropped, alarm radius NOT set")]
+        "Raise anchor (not armed)", "Anchor dropped, alarm radius NOT set")]
     public async Task The_Bar_And_The_More_Row_Say_What_The_Anchor_Button_Will_Do(
         bool active, bool incomplete, bool dropping, string label, string title, string row, string rowTitle)
     {
@@ -574,7 +586,7 @@ public class MapControlsTests
             .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
         cut.Find(".ctrl-more-wrap > button").Click();
 
-        MenuRow(cut, "Raise Anchor").Click();
+        MenuRow(cut, "Raise anchor").Click();
 
         await Assert.That(toggles).IsEqualTo(0);
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(1);
@@ -598,7 +610,7 @@ public class MapControlsTests
             .Add(x => x.OnToggleAnchor, EventCallback.Factory.Create(this, () => toggles++)));
 
         cut.Find(".ctrl-more-wrap > button").Click();
-        MenuRow(cut, "Drop Anchor").Click();
+        MenuRow(cut, "Drop anchor").Click();
 
         await Assert.That(toggles).IsEqualTo(1);
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
@@ -620,7 +632,7 @@ public class MapControlsTests
         await Assert.That(toggles).IsEqualTo(1);
 
         cut.Find(".ctrl-more-wrap > button").Click();
-        MenuRow(cut, "Dropping Anchor...").Click();
+        MenuRow(cut, "Dropping anchor...").Click();
         await Assert.That(toggles).IsEqualTo(2);
 
         cut.Render(p => p.Add(x => x.AnchorDropping, false));
@@ -655,7 +667,7 @@ public class MapControlsTests
             .Add(x => x.AnchorIncomplete, true));
 
         cut.Find(".ctrl-more-wrap > button").Click();
-        var row = MenuRow(cut, "Raise Anchor (not armed)");
+        var row = MenuRow(cut, "Raise anchor (not armed)");
 
         await Assert.That(row.ClassList).Contains("ctrl-more-warn");
         await Assert.That(row.ClassList).DoesNotContain("ctrl-more-active");

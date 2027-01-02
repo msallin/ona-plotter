@@ -46,7 +46,7 @@ public class RouteEditPanelTests
 
     // In the markup, so Tab goes the same way.
     [Test]
-    [Arguments(false, "Cancel|Undo|Reverse|Save copy|Save & Go|Save")]
+    [Arguments(false, "Cancel|Undo|Reverse|Save copy|Save & navigate|Save")]
     [Arguments(true, "Stop waiting|Undo|Reverse|Save copy|Starting...|Saving...")]
     public async Task Cancel_Comes_First_And_Save_Last(bool saving, string buttons)
     {
@@ -96,7 +96,7 @@ public class RouteEditPanelTests
             .Add(x => x.Coords, ThreeWaypoints[..points]));
 
         var titles = cut.FindAll("button.map-btn")
-            .Where(b => b.TextContent.Trim() is "Save" or "Saving..." or "Save copy" or "Save & Go" or "Starting...")
+            .Where(b => b.TextContent.Trim() is "Save" or "Saving..." or "Save copy" or "Save & navigate" or "Starting...")
             .Select(b => b.GetAttribute("title")!);
         await Assert.That(titles).IsEquivalentTo([why, why, why]);
     }
@@ -124,7 +124,7 @@ public class RouteEditPanelTests
             .Add(x => x.OnSave, EventCallback.Factory.Create(this, () => fires++)));
 
         // Save is the primary action - carries the .active class
-        // (helm-flagged: Save & Go is hidden when editing the active
+        // (helm-flagged: Save & navigate is hidden when editing the active
         // route, and Save is the obvious commit verb in every flow).
         var save = cut.FindAll("button.map-btn")
             .First(b => b.TextContent.Trim() == "Save");
@@ -135,18 +135,18 @@ public class RouteEditPanelTests
     }
 
     [Test]
-    public async Task SaveAndGoButton_Fires_OnSaveAndGo()
+    public async Task SaveAndNavigateButton_Fires_OnSaveAndNavigate()
     {
-        // Save & Go activates the new route immediately after save. Pins
+        // Save & navigate activates the new route immediately after save. Pins
         // that the callback is wired and distinct from plain OnSave.
         using var ctx = NewContext();
         int saveFires = 0, goFires = 0;
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.OnSave,      EventCallback.Factory.Create(this, () => saveFires++))
-            .Add(x => x.OnSaveAndGo, EventCallback.Factory.Create(this, () => goFires++)));
+            .Add(x => x.OnSaveAndNavigate, EventCallback.Factory.Create(this, () => goFires++)));
 
         var btn = cut.FindAll("button.map-btn")
-            .First(b => b.TextContent.Contains("Save & Go") || b.TextContent.Contains("Save & Go"));
+            .First(b => b.TextContent.Contains("Save & navigate") || b.TextContent.Contains("Save & navigate"));
         btn.Click();
 
         await Assert.That(goFires).IsEqualTo(1);
@@ -169,11 +169,11 @@ public class RouteEditPanelTests
     }
 
     [Test]
-    public async Task SaveAndGo_Hidden_When_EditingActiveRoute()
+    public async Task SaveAndNavigate_Hidden_When_EditingActiveRoute()
     {
         // Editing an existing route that is ALSO the currently-active
-        // course: Save and Save & Go would perform identical operations
-        // (the route is already active), so the "& Go" button is
+        // course: Save and Save & navigate would perform identical operations
+        // (the route is already active), so the "& navigate" button is
         // hidden to remove the duplicated verb. Save remains primary.
         using var ctx = NewContext();
         var cut = ctx.Render<RouteEditPanel>(p => p
@@ -181,7 +181,7 @@ public class RouteEditPanelTests
             .Add(x => x.IsEditingActiveRoute, true));
 
         var labels = cut.FindAll("button.map-btn").Select(b => b.TextContent.Trim()).ToList();
-        await Assert.That(labels).DoesNotContain("Save & Go");
+        await Assert.That(labels).DoesNotContain("Save & navigate");
         await Assert.That(labels).Contains("Save");
     }
 

@@ -11,7 +11,7 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// bUnit tests for RoutesSection. The section has four action
-/// buttons (Go, Points, Edit, Delete) so the wiring between the row-local
+/// buttons (Navigate, Points, Edit, Delete) so the wiring between the row-local
 /// callbacks and the parent's OnToggle / OnEdit / OnNavigate /
 /// OnDelete is worth pinning - misrouting any of them silently
 /// activates the wrong flow.

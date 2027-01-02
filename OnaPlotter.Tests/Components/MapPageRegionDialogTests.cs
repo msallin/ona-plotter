@@ -22,8 +22,8 @@ public class MapPageRegionDialogTests
             """{"name":"Reef","feature":{"type":"Feature","properties":{},"geometry":{"type":"Polygon","coordinates":[[[8,47],[8.1,47],[8.1,47.1],[8,47]]]}}}""")!;
         await page.RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
-        await EnterAsync(page, "Region title", title);
+        await page.ClickAsync("Add region");
+        await EnterAsync(page, "Region name", title);
         return (page, page.Kept("regions"));
     }
 
@@ -31,7 +31,7 @@ public class MapPageRegionDialogTests
         page.Cut.InvokeAsync(() => page.Cut.Find($"[aria-label='{label}']").InputAsync(new() { Value = value }));
 
     private static string? Title(MapPageFixture page) =>
-        page.Cut.FindAll($"{Dialog} [aria-label='Region title']").SingleOrDefault()?.GetAttribute("value");
+        page.Cut.FindAll($"{Dialog} [aria-label='Region name']").SingleOrDefault()?.GetAttribute("value");
 
     [Test]
     public async Task Without_A_Title_It_Is_Named_After_The_Time()
@@ -105,7 +105,7 @@ public class MapPageRegionDialogTests
 
         await (changed switch
         {
-            "title" => EnterAsync(page, "Region title", "Wreck"),
+            "title" => EnterAsync(page, "Region name", "Wreck"),
             "description" => EnterAsync(page, "Region description", "Steep"),
             "radius" => page.ClickAsync("500 m", Dialog),
             _ => page.Cut.InvokeAsync(() => page.Cut.Find($"{Dialog} input[type=checkbox]").ChangeAsync(new() { Value = true })),

@@ -319,10 +319,10 @@ public partial class Map
     /// <summary>Takes the last change of the drawing back.</summary>
     private void UndoRouteEdit() => ChangeDrawing(static edit => edit.UndoRouteEdit());
 
-    // Save & Go is a save that starts the navigation afterwards. A copy is a
+    // Save & navigate is a save that starts the navigation afterwards. A copy is a
     // new route: the drawing lands beside the original, which stays as it is.
     private Task SaveRoute() => SaveRouteCore(activate: false);
-    private Task SaveRouteAndGo() => SaveRouteCore(activate: true);
+    private Task SaveRouteAndNavigate() => SaveRouteCore(activate: true);
     private Task SaveRouteAsCopy() => SaveRouteCore(activate: false, asCopy: true);
 
     // The save under way, or the last one, is on the server; for what the
@@ -365,7 +365,7 @@ public partial class Map
 
     // Only a save that succeeded ends the edit: after any other the drawing is
     // still there to correct or to save again, and Cancel is one tap away.
-    /// <returns>The route to start, for Save &amp; Go; null for none.</returns>
+    /// <returns>The route to start, for Save &amp; navigate; null for none.</returns>
     private async Task<SignalkRoute?> SaveRouteCoreInner(bool activate, bool asCopy, CancellationToken ct)
     {
         if (ReadRouteSave(activate, asCopy) is not { } save) return null;
@@ -518,14 +518,14 @@ public partial class Map
         string? goesOn = CloseSavedRouteEdit(edit, ct);
 
         if (save.Activate && !isLate && goesOn is null && !StoredPoints.Same(points, save.Coords))
-            Toasts.Warning("Route saved, but navigation was not started: its waypoints were changed on another plotter. Look at them, and start it in Layers");
+            Toasts.Warning("Route saved, but navigation was not started: its waypoints were changed on another plotter. Look at them, and tap Navigate on it in Layers");
         // Not once the helm went on to something else: left the chart,
         // started another edit, or somebody set another course since the
         // tap.
         else if (save.Activate && (goesOn is not null || ct.IsCancellationRequested || _disposing || ShapeEditing
             || CourseDestination != save.Destination))
             Toasts.Warning(goesOn is null
-                ? "Route saved, but navigation was not started: start it in Layers"
+                ? "Route saved, but navigation was not started: tap Navigate on it in Layers"
                 : $"{goesOn}, and navigation was not started");
         else if (goesOn is not null) Toasts.Warning(goesOn);
         else if (save.Activate) return route;
@@ -601,7 +601,7 @@ public partial class Map
             ? (href, null, null)
             : (null, Data.CourseNextPointLatitude, Data.CourseNextPointLongitude);
 
-    /// <summary>The second half of Save &amp; Go: asks before it replaces
+    /// <summary>The second half of Save &amp; navigate: asks before it replaces
     /// another course, as every start, and starts the saved route.</summary>
     private async Task StartSavedRouteAsync(SignalkRoute route)
     {
@@ -616,7 +616,7 @@ public partial class Map
             var started = await StopFlow.SupersedeWithStartAsync(
                 () => RouteRequests.StartAsync(route.Id, SavedRoutePoints.PointsOf(route), 0, replaced, ct));
             if (!started.Course.Success)
-                Toasts.Error($"Route saved but couldn't start navigation: {started.Course.Error ?? "tap the route in Layers to activate"}");
+                Toasts.Error($"Route saved but couldn't start navigation: {started.Course.Error ?? "tap Navigate on the route in Layers"}");
             // Given up, the helm was told to look whether navigation started.
             else if (!ct.IsCancellationRequested) await AfterRouteStartAsync(started, RouteLabel(route), 0);
         }

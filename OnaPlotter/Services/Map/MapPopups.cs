@@ -66,7 +66,7 @@ public sealed record AisPopup(AisVesselPayload Vessel, AisVesselStatic Static, s
 public sealed record OwnBoatPopup(FramePos Fix, string? Mmsi, string? Callsign, string? SignalKBaseUrl) : MapPopup;
 
 /// <summary>A saved waypoint's popup, or a cleared MOB's
-/// (<paramref name="ClearedMob"/>: Go and Share only).</summary>
+/// (<paramref name="ClearedMob"/>: Navigate and Share only).</summary>
 public sealed record WaypointPopup(string Id, string Name, double Lat, double Lon, string? CreatedAtIso,
     bool ClearedMob) : MapPopup;
 
@@ -75,7 +75,7 @@ public sealed record WaypointPopup(string Id, string Name, double Lat, double Lo
 public sealed record MobPopup(string Id, double Lat, double Lon, DateTimeOffset RaisedAt, string? OwnMmsi) : MapPopup;
 
 /// <summary>A saved route's popup, or the active route's
-/// (<paramref name="Active"/>: Deactivate instead of Activate).</summary>
+/// (<paramref name="Active"/>: Stop navigation instead of Navigate).</summary>
 public sealed record RoutePopup(string Id, string? Name, int WaypointCount, double TotalMeters, bool Active) : MapPopup;
 
 /// <summary>A note's popup.</summary>

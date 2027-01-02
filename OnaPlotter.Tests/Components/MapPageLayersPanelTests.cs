@@ -451,8 +451,8 @@ public class MapPageLayersPanelTests
 
     // The next fix would take the chart back to the boat.
     [Test]
-    [Arguments("Notes", "Shop", "Center the map on this note", "PanTo")]
-    [Arguments("Regions", "Reef", "Zoom the map to this region", "FocusRegion")]
+    [Arguments("Notes", "Shop", "Centre the chart on this note", "PanTo")]
+    [Arguments("Regions", "Reef", "Zoom the chart to this region", "FocusRegion")]
     public async Task What_Is_Focused_From_The_Panel_Is_Left_In_View(string section, string name, string button, string shows)
     {
         await using var page = new MapPageFixture(keepsResources: true);

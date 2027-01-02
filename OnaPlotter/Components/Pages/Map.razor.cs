@@ -49,7 +49,7 @@ public partial class Map
         return true;
     }
 
-    public Task WaypointGoTo(string id) =>
+    public Task NavigateToWaypointById(string id) =>
         WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), NavigateToWaypoint);
 
     public Task WaypointEdit(string id) => WithAsync(ResourceKind.Waypoint, ResourceStore.GetWaypoint(id), wp =>
@@ -72,7 +72,7 @@ public partial class Map
     public Task DeleteNote(string id) => Toasts.ConfirmDeleteAsync(Confirmations, ResourceKind.Note,
         () => ResourceStore.GetNote(id), note => ShortId.NameOr(note.Title, id), () => ResourceStore.DeleteNoteAsync(id));
 
-    public Task NoteGoTo(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), NavigateToNote);
+    public Task NavigateToNoteById(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), NavigateToNote);
 
     public Task NoteEdit(string id) => WithAsync(ResourceKind.Note, ResourceStore.GetNote(id), note =>
     {
@@ -310,13 +310,13 @@ public partial class Map
 
     /// <summary>
     /// Stops the currently-active SignalK course. Called from the
-    /// "Deactivate" button on the active-route popup (tap the polyline
+    /// "Stop navigation" button on the active-route popup (tap the polyline
     /// while a route is active). Mirrors the bottom-bar Stop Navigation
     /// button so the helm has two paths to the same action - the bar
     /// for "fast access while overlooking the chart", the popup for
     /// "I'm already pointing at the route I want to dismiss".
     /// </summary>
-    public Task DeactivateActiveRoute() => StopNavigation();
+    public Task StopRouteNavigation() => StopNavigation();
 
     private async Task FocusRegion(SignalkRegion region)
     {
@@ -326,10 +326,10 @@ public partial class Map
             return;
         }
         chartPanelOpen = false;
-        // If the user hid regions via the Show toggle, clicking Focus
+        // If the user hid regions via the Show toggle, clicking Show
         // on a region row should still land them at it. Un-hide first
         // so the polygon is actually on the map when the bounds-fit
-        // runs; otherwise Focus is a silent no-op which is confusing.
+        // runs; otherwise Show is a silent no-op which is confusing.
         if (!RegionsVisible)
         {
             ToggleRegionsVisible(true);

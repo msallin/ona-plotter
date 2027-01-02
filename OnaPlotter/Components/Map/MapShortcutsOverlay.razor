@@ -5,7 +5,7 @@
 
 <Backdrop Class="shortcuts-overlay" OnTap="OnDismiss">
     <div class="shortcuts-card" @onclick:stopPropagation>
-        <h5>Keyboard Shortcuts</h5>
+        <h5>Keyboard shortcuts</h5>
         <div class="shortcuts-grid">
             @foreach (var s in MapKeyboardShortcuts.All)
             {
@@ -19,7 +19,7 @@
             <span>Pan chart (full viewport)</span>
         </div>
         <div class="shortcuts-hint">
-            Right-click or long-press the chart: context menu (Navigate, Measure to/from here, Add waypoint).<br />
+            Right-click or long-press the chart: context menu (Navigate here, Measure to/from here, Add waypoint).<br />
             Hold the on-screen Danger banner (or hold <kbd>Space</kbd> / <kbd>Enter</kbd> on a focused banner) to dismiss the alarm.
         </div>
     </div>

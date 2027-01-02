@@ -30,14 +30,14 @@ public class MapPageNavigateTests
         if (to == "here")
         {
             await page.OpenContextMenuAsync();
-            await page.ClickAsync("Navigate Here");
+            await page.ClickAsync("Navigate here");
             return;
         }
         await page.Cut.InvokeAsync(() => to switch
         {
-            "waypoint" => page.Cut.Instance.WaypointGoTo("w1"),
-            "note" => page.Cut.Instance.NoteGoTo("n1"),
-            _ => page.Cut.Instance.ActivateRouteById("r1"),
+            "waypoint" => page.Cut.Instance.NavigateToWaypointById("w1"),
+            "note" => page.Cut.Instance.NavigateToNoteById("n1"),
+            _ => page.Cut.Instance.NavigateRouteById("r1"),
         });
     }
 
@@ -45,7 +45,7 @@ public class MapPageNavigateTests
     [Arguments("here", "Navigating to 47°00.000'N 008°00.000'E", "Navigate failed")]
     [Arguments("waypoint", "Navigating to Buoy", "Navigate failed")]
     [Arguments("note", "Navigating to Reef", "Navigate failed")]
-    [Arguments("route", "Navigating route 'Harbour run'", "Start route failed")]
+    [Arguments("route", "Navigating route 'Harbour run'", "Navigate failed")]
     public async Task A_Course_Is_Told_As_Set_Or_As_Refused(string to, string set, string refused)
     {
         await using (var page = await PageAsync(HttpStatusCode.OK))
@@ -66,11 +66,11 @@ public class MapPageNavigateTests
 
     // The Layers panel lists what the server keeps, also what has no place.
     [Test]
-    [Arguments("Waypoints", "Lost buoy", "Center the map on this waypoint")]
-    [Arguments("Waypoints", "Half a place", "Center the map on this waypoint")]
+    [Arguments("Waypoints", "Lost buoy", "Centre the chart on this waypoint")]
+    [Arguments("Waypoints", "Half a place", "Centre the chart on this waypoint")]
     [Arguments("Waypoints", "Lost buoy", "Navigate to this waypoint")]
-    [Arguments("Notes", "Lost reef", "Center the map on this note")]
-    [Arguments("Notes", "Lost reef", @"Set this note\'s position as the navigation destination")]
+    [Arguments("Notes", "Lost reef", "Centre the chart on this note")]
+    [Arguments("Notes", "Lost reef", @"Navigate to this note\'s position")]
     public async Task What_Has_No_Position_Cannot_Be_Gone_To_And_The_Helm_Is_Told(string section, string name, string button)
     {
         List<string> sent = [];

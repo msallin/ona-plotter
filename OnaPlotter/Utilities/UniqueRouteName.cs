@@ -2,7 +2,7 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Picks a route name that doesn't collide with any existing route on
-/// the SignalK server. Used by the "Add Route" flow to keep the
+/// the SignalK server. Used by the "Add route" flow to keep the
 /// auto-suggested date-stamped default ("Route 20260427") unique when
 /// the helm has already created routes that day - without a suffix
 /// the second one silently gets the same display name as the first

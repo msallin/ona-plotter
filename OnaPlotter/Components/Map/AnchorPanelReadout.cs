@@ -31,7 +31,7 @@ public readonly record struct AnchorPanelReadout(int? AutoRadius, string? AutoBr
         // For the radius the same sum as the chip's, and until there is one the
         // rule of thumb for the depth.
         string? eyebrow = step == AnchorPanelStep.Drop
-            ? "Drop Anchor, let out chain, then set radius."
+            ? "Drop anchor, let out chain, then set radius."
             : breakdown ?? AnchorRadiusHeuristic.DescribeDepth(depthMeters, units);
         return new(radius, breakdown, eyebrow, isAnchorDrawn);
     }

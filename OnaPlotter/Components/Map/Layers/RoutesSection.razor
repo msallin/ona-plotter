@@ -1,7 +1,7 @@
 @using OnaPlotter.Models
 
 @* Routes the user (or GPX import) has stored on the SignalK server, with
-   visibility toggles and Go / Points / Edit / Delete per route. Empty guard +
+   visibility toggles and Navigate / Points / Edit / Delete per route. Empty guard +
    header + foreach scaffolding lives in CrudSection<TItem>; this file
    only describes the per-row affordances. *@
 
@@ -24,10 +24,10 @@
         <div class="route-actions">
             <button class="map-btn route-action-btn"
                     @onclick="() => OnNavigate.InvokeAsync(route)"
-                    title="Start navigating this route">Go</button>
+                    title="Navigate this route">Navigate</button>
             <button class="map-btn route-action-btn"
                     @onclick="() => OnPoints.InvokeAsync(route)"
-                    title="List the points, and start at any of them">Points</button>
+                    title="List the points, and navigate from any of them">Points</button>
             <button class="map-btn route-action-btn"
                     @onclick="() => OnEdit.InvokeAsync(route)"
                     title="Edit route">Edit</button>
@@ -46,7 +46,7 @@
     [Parameter] public EventCallback<(SignalkRoute route, bool enabled)> OnToggle { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnEdit { get; set; }
 
-    /// <summary>Fired by the Go button; parent activates the route on the
+    /// <summary>Fired by the Navigate button; parent activates the route on the
     /// SignalK server and starts the leg-by-leg course-delta flow.</summary>
     [Parameter] public EventCallback<SignalkRoute> OnNavigate { get; set; }
 

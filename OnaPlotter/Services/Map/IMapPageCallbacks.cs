@@ -65,14 +65,14 @@ public interface IMapPageCallbacks
     // --- Resource popups: waypoints (the page refuses a MOB's delete and edit) ---
 
     Task DeleteWaypoint(string id);
-    Task WaypointGoTo(string id);
+    Task NavigateToWaypointById(string id);
     Task WaypointEdit(string id);
     Task WaypointShare(string id);
 
     // --- Notes ---
 
     Task DeleteNote(string id);
-    Task NoteGoTo(string id);
+    Task NavigateToNoteById(string id);
     Task NoteEdit(string id);
     Task NoteShare(string id);
 
@@ -83,7 +83,7 @@ public interface IMapPageCallbacks
 
     // --- Routes ---
 
-    Task ActivateRouteById(string id);
+    Task NavigateRouteById(string id);
 
     /// <summary>A saved route is followed from one of its waypoints on.</summary>
     Task StartRouteAt(PressedSavedWaypoint waypoint);
@@ -112,7 +112,7 @@ public interface IMapPageCallbacks
     /// only as long as it is followed; one that is kept by now stays.</param>
     Task DeleteRouteById(string id, bool isTemporary);
     Task EditRouteById(string id);
-    Task DeactivateActiveRoute();
+    Task StopRouteNavigation();
 
     /// <summary>The active route's waypoint <paramref name="pointIndex"/>
     /// becomes the next (with the page's confirm).</summary>

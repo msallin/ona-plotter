@@ -19,7 +19,7 @@
              class="chart-item vessel-row @VesselRowClass(vessel)"
              role="button"
              tabindex="0"
-             aria-label="Focus on vessel @vessel.DisplayName"
+             aria-label="Show vessel @vessel.DisplayName"
              @onclick="() => FocusRow.Tap(OnFocus, vessel.Context)"
              @onkeydown="(e) => FocusRow.Key(e, OnFocus, vessel.Context)">
             <div class="chart-item-body">
