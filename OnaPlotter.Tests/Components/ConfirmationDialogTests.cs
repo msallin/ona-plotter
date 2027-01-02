@@ -266,6 +266,29 @@ public class ConfirmationDialogTests
         await Assert.That(await restored).IsEqualTo("Restore");
     }
 
+    // A quick Tab, Tab would leave a question that has the focus and not yet the
+    // trap.
+    [Test]
+    public async Task The_Focus_Is_Held_From_The_Moment_The_Question_Has_It()
+    {
+        using var rig = new Rig();
+        var focus = rig.Ctx.JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true);
+
+        // The call is still out.
+        _ = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
+
+        await Assert.That(focus.Invocations.Count).IsEqualTo(1);
+        await Assert.That(rig.Module.Invocations["attachFocusTrap"].Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task The_Script_Is_Asked_For_Before_The_First_Question()
+    {
+        using var rig = new Rig();
+
+        await Assert.That(rig.Ctx.JSInterop.Invocations["import"].Count).IsEqualTo(1);
+    }
+
     public static IEnumerable<Func<Exception>> NoTrap() => [() => new JSException("no element"), () => new JSDisconnectedException("gone")];
 
     [Test]

@@ -3,9 +3,7 @@
    room for a few, a phone's for one, so this is the one list of them all. *@
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Alarms
-@inject IJSRuntime JS
 @inject ILogger<AlarmLog> Logger
-@implements IAsyncDisposable
 
 <HoldsChart />
 @* A tap beside the panel closes it. Seen only on a phone, under the sheet. *@
@@ -86,10 +84,10 @@
 
     [Parameter] public EventCallback OnClose { get; set; }
 
-    private ElementReference _panel;
-    private JsModule _viewport = null!;
+    /// <summary>js/platform/viewport.js, loaded long before the dialog opens.</summary>
+    [Parameter, EditorRequired] public JsModule Viewport { get; set; } = null!;
 
-    protected override void OnInitialized() => _viewport = new JsModule(JS, "./js/platform/viewport.js");
+    private ElementReference _panel;
 
     // The focus goes into the dialog as it opens, so that a keyboard's first Tab
     // is not in the chart below, and stays there.
@@ -98,12 +96,15 @@
         if (!firstRender) return;
         try
         {
-            await _panel.FocusAsync(preventScroll: true);
-            var viewport = await _viewport.GetAsync();
+            // Awaited last: a quick Tab, Tab before the trap is set would leave
+            // the dialog.
+            var focus = _panel.FocusAsync(preventScroll: true).AsTask();
+            var viewport = await Viewport.GetAsync();
             await viewport.InvokeVoidAsync("attachFocusTrap", _panel);
+            await focus;
         }
         catch (JSDisconnectedException) { }
-        catch (ObjectDisposedException) { }   // closed while the module loaded
+        catch (ObjectDisposedException) { }   // the app left while the module loaded
         catch (JSException ex) { Logger.LogWarning(ex, "[alarm] the focus may leave the open log"); }
     }
 
@@ -115,6 +116,4 @@
         DismissReason.UserSnoozed => "snoozed",
         DismissReason.AutoCleared => "cleared",
     };
-
-    public ValueTask DisposeAsync() => _viewport.DisposeAsync();
 }

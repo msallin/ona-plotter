@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Layout;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -14,6 +15,9 @@ namespace OnaPlotter.Tests.Components;
 public class AlarmLogTests
 {
     private const string Viewport = "./js/platform/viewport.js";
+
+    /// <summary>As the layout hands it over.</summary>
+    private static JsModule ViewportOf(BunitContext page) => new(page.Services.GetRequiredService<IJSRuntime>(), Viewport);
 
     private static readonly AlarmInfo Danger = AlarmFixture.Alarm(AlarmSeverity.Danger);
 
@@ -28,7 +32,7 @@ public class AlarmLogTests
     public async Task It_Says_What_Is_On_And_What_Was(bool active, bool past, string headings)
     {
         await using var page = new AlarmFixture();
-        var cut = page.Render<AlarmLog>(p => p
+        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page))
             .Add(l => l.Active, active ? [Danger] : [])
             .Add(l => l.History, past ? [Past(DismissReason.AutoCleared)] : []));
 
@@ -46,7 +50,7 @@ public class AlarmLogTests
     {
         await using var page = new AlarmFixture();
 
-        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Active, []).Add(l => l.History, [Past(reason)]));
+        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page)).Add(l => l.Active, []).Add(l => l.History, [Past(reason)]));
 
         await Assert.That(cut.Find(".alarm-log-reason").TextContent).IsEqualTo(text);
         // app.css colours the row by it.
@@ -58,7 +62,7 @@ public class AlarmLogTests
     {
         await using var page = new AlarmFixture();
 
-        var cut = page.Render<AlarmLog>(p => p
+        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page))
             .Add(l => l.Active, [Danger, AlarmFixture.Alarm(AlarmSeverity.Warn, "urn:b") with { Audible = false }])
             .Add(l => l.History, []));
 
@@ -75,7 +79,7 @@ public class AlarmLogTests
     {
         await using var page = new AlarmFixture();
         int closings = 0;
-        var cut = page.Render<AlarmLog>(p => p
+        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page))
             .Add(l => l.Active, []).Add(l => l.History, []).Add(l => l.OnClose, () => closings++));
 
         if (by.StartsWith('.')) await cut.Find(by).ClickAsync(new());
@@ -90,7 +94,7 @@ public class AlarmLogTests
         await using var page = new AlarmFixture();
         var viewport = page.JSInterop.SetupModule(Viewport);
         viewport.Mode = JSRuntimeMode.Loose;
-        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Active, []).Add(l => l.History, []));
+        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page)).Add(l => l.Active, []).Add(l => l.History, []));
 
         // An alarm that comes leaves the focus where the helm put it.
         cut.Render(p => p.Add(l => l.Active, [Danger]));
@@ -100,16 +104,35 @@ public class AlarmLogTests
     }
 
     [Test]
-    public async Task Closing_It_While_The_Script_Loads_Is_No_Fault()
+    public async Task The_Focus_Is_Held_From_The_Moment_The_Dialog_Has_It()
+    {
+        await using var page = new AlarmFixture();
+        var viewport = page.JSInterop.SetupModule(Viewport);
+        viewport.Mode = JSRuntimeMode.Loose;
+        var focus = page.JSInterop.SetupVoid("Blazor._internal.domWrapper.focus", _ => true);
+
+        // The call is still out.
+        page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page)).Add(l => l.Active, []).Add(l => l.History, []));
+
+        await Assert.That(focus.Invocations.Count).IsEqualTo(1);
+        await Assert.That(viewport.Invocations["attachFocusTrap"].Count).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Closing_It_While_The_Script_Loads_Is_No_Fault(bool appLeaves)
     {
         await using var page = new AlarmFixture();
         var log = new RecordingLogger<AlarmLog>();
         page.Services.AddSingleton<ILogger<AlarmLog>>(log);
         var held = new HeldImport(Viewport);
         page.Services.AddSingleton(held.Around(page.JSInterop.JSRuntime));
-        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Active, []).Add(l => l.History, []));
+        var viewport = ViewportOf(page);
+        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Viewport, viewport).Add(l => l.Active, []).Add(l => l.History, []));
 
         await page.DisposeComponentsAsync();
+        if (appLeaves) await viewport.DisposeAsync();
         await cut.InvokeAsync(held.Arrive.SetResult);
 
         await Assert.That(log.Entries).IsEmpty();
@@ -124,7 +147,7 @@ public class AlarmLogTests
         page.Services.AddSingleton<ILogger<AlarmLog>>(log);
         page.JSInterop.SetupModule(Viewport).SetupVoid("attachFocusTrap", _ => true).SetException(new JSException("offline"));
 
-        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Active, [Danger]).Add(l => l.History, []));
+        var cut = page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page)).Add(l => l.Active, [Danger]).Add(l => l.History, []));
 
         await Assert.That(cut.FindAll(".alarm-log-active-item")).Count().IsEqualTo(1);
         await Assert.That(log.Entries.Single().Level).IsEqualTo(LogLevel.Warning);
@@ -138,7 +161,7 @@ public class AlarmLogTests
         page.Services.AddSingleton<ILogger<AlarmLog>>(log);
         page.JSInterop.SetupModule(Viewport).SetupVoid("attachFocusTrap", _ => true).SetException(new JSDisconnectedException("gone"));
 
-        page.Render<AlarmLog>(p => p.Add(l => l.Active, [Danger]).Add(l => l.History, []));
+        page.Render<AlarmLog>(p => p.Add(l => l.Viewport, ViewportOf(page)).Add(l => l.Active, [Danger]).Add(l => l.History, []));
 
         await Assert.That(log.Entries).IsEmpty();
         await Assert.That(page.Renderer.UnhandledException.IsCompleted).IsFalse();
