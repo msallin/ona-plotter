@@ -239,7 +239,7 @@
 
         @if (alarmLogOpen)
         {
-            <AlarmLog Active="Alarms.AllActiveAlarms" History="Alarms.DismissedHistory" OnClose="() => alarmLogOpen = false" />
+            <AlarmLog Viewport="viewportModule" Active="Alarms.AllActiveAlarms" History="Alarms.DismissedHistory" OnClose="() => alarmLogOpen = false" />
         }
 
         <article class="content px-4">
@@ -842,7 +842,7 @@
         }
     }
 
-    // Viewport-shape check at first render.
+    // The screen's shape at first render, and the focus trap of the alarm log.
     private JsModule viewportModule = null!;
 
     private void MaybeShowFirstRunOfflineToast()

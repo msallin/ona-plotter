@@ -153,7 +153,8 @@
     // question is focused here, also one that replaced another in place.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Loaded by the time of a question. A failure is told then.
+        // Early, to be there when a question comes. A failure is logged with the
+        // question.
         if (firstRender) _ = _viewport.GetAsync().ContinueWith(static t => t.Exception, TaskScheduler.Default);
         if (Questions.Pending is not { } question || question == _shown) return;
         _shown = question;

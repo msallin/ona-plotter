@@ -284,9 +284,7 @@ public class ConfirmationDialogTests
     [Test]
     public async Task The_Script_Is_Asked_For_Before_The_First_Question()
     {
-        var held = new HeldImport(Viewport);
-        using var rig = new Rig(held.Around);
-        await rig.Cut.InvokeAsync(held.Arrive.SetResult);
+        using var rig = new Rig();
 
         await Assert.That(rig.Ctx.JSInterop.Invocations["import"].Count).IsEqualTo(1);
     }
