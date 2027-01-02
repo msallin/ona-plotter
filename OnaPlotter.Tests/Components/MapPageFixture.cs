@@ -343,16 +343,20 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <param name="link">What the address asks for, e.g. "focus=route:r1".</param>
     /// <param name="beforeResources">Opens it while the resources are still
     /// being read.</param>
-    public async Task OpenAsync(string? link = null, bool beforeResources = false)
+    /// <param name="state">The history entry state the link comes with.</param>
+    public async Task OpenAsync(string? link = null, bool beforeResources = false, string? state = null)
     {
         Signalk.MarkConnectionOpened();
         // On the page's dispatcher, as in the app: the page reads what this writes.
         var resources = _ctx.Renderer.Dispatcher.InvokeAsync(() => Resources.RefreshAllAsync(cause: "startup"));
         if (!beforeResources) await resources;
         _ctx.Services.GetRequiredService<NavigationManager>()
-            .NavigateTo(link is null ? "map" : "map?" + link);
+            .NavigateTo(link is null ? "map" : "map?" + link, new NavigationOptions { HistoryEntryState = state });
         _cut = _ctx.Render<MapPage>();
     }
+
+    /// <summary>What the page's history entry carries.</summary>
+    public string? HistoryState => _ctx.Services.GetRequiredService<NavigationManager>().HistoryEntryState;
 
     /// <summary>Waits until the start is through and the chart drew.</summary>
     public Task ReadyAsync() => Until(() =>

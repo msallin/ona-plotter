@@ -52,6 +52,11 @@ public static class MapDeepLink
     public static string Href(ResourceKind kind, string id, bool edit)
         => $"map?{(edit ? "edit" : "focus")}={Uri.EscapeDataString($"{kind.Names().Word}:{id}")}";
 
+    /// <summary>The history entry state with which a focus link also asks for
+    /// a course to what it shows. In the state and not in the address: opening
+    /// a link must never set a course.</summary>
+    public const string NavigateState = "navigate";
+
     /// <summary>Whether the query asks for the welcome card again
     /// (<c>?welcome=1</c>, once and with that value).</summary>
     public static bool AsksForWelcome(string? query) =>

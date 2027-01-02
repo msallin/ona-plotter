@@ -605,6 +605,10 @@
     protected override void OnInitialized()
     {
         _welcomeAsked = MapDeepLink.AsksForWelcome(new Uri(Nav.Uri).Query);
+        // Taken from the history at once: a page left or reloaded before its
+        // start is through must not set a course when the helm comes back.
+        _navigateAsked = Nav.HistoryEntryState == MapDeepLink.NavigateState;
+        if (_navigateAsked) Nav.NavigateTo(Nav.Uri, forceLoad: false, replace: true);
         // Asked for now, so the server answers while the chart engine
         // starts; drawn once the chart can take it (DrawFirstChartsAsync).
         // Built before the page's first await, so DisposeAsync always
@@ -639,6 +643,8 @@
     private FirstRunCards _firstRun = null!;
     // Read once: the address loses the query while the card is still up.
     private bool _welcomeAsked;
+    // The link asks for a course to what it shows.
+    private bool _navigateAsked;
 
     private bool measureActive;
     private bool fabMenuOpen;
@@ -1026,7 +1032,9 @@
     private async Task ApplyMapDeepLinkAsync()
     {
         string query = new Uri(Nav.Uri).Query;
-        if (MapDeepLink.Parse(query) is { } target) await ShowLinkTargetAsync(target);
+        var target = MapDeepLink.Parse(query);
+        bool shown = false;
+        if (target is { } asked) shown = await ShowLinkTargetAsync(asked);
         // The welcome card was asked for alone: it is up already.
         else if (!MapDeepLink.AsksForWelcome(query)) return;
 
@@ -1035,9 +1043,11 @@
         // A relative path keeps the SignalK-webapp mount point (e.g.
         // /signalk-onaplotter/); an absolute "/map" jumps off-mount.
         Nav.NavigateTo("map", forceLoad: false, replace: true);
+        // After the address: the question a course can bring stays open.
+        if (shown && _navigateAsked && target is { } to) await NavigateToLinkTargetAsync(to);
     }
 
-    private Task ShowLinkTargetAsync(MapDeepLink.Target target) => target.Kind switch
+    private Task<bool> ShowLinkTargetAsync(MapDeepLink.Target target) => target.Kind switch
     {
         ResourceKind.Route => ShowLinkedAsync(target, _routes, target.IsEdit ? EditRoute : FocusRoute),
         ResourceKind.Waypoint => ShowLinkedAsync(target, _waypoints, FocusWaypoint),
@@ -1045,10 +1055,27 @@
         ResourceKind.Region => ShowLinkedAsync(target, _regions, target.IsEdit ? EditRegion : FocusRegion),
     };
 
-    private async Task ShowLinkedAsync<T>(MapDeepLink.Target target, ResourceMirror<T> mirror, Func<T, Task> show) where T : class
+    // As the Navigate of the item's row in Layers. An area has no point to steer to.
+    private Task NavigateToLinkTargetAsync(MapDeepLink.Target target) => target.Kind switch
     {
-        if (await DrawnAsync(target.Kind, mirror, target.Id) is { } item) await show(item);
-        else NotThere(target.Kind);
+        ResourceKind.Route => NavigateRouteById(target.Id),
+        ResourceKind.Waypoint => NavigateToWaypointById(target.Id),
+        ResourceKind.Note => NavigateToNoteById(target.Id),
+        ResourceKind.Region => Task.CompletedTask,
+    };
+
+    /// <summary>Shows the resource a link names, or says that it is not
+    /// there.</summary>
+    /// <returns>Whether it was shown.</returns>
+    private async Task<bool> ShowLinkedAsync<T>(MapDeepLink.Target target, ResourceMirror<T> mirror, Func<T, Task> show) where T : class
+    {
+        if (await DrawnAsync(target.Kind, mirror, target.Id) is { } item)
+        {
+            await show(item);
+            return true;
+        }
+        NotThere(target.Kind);
+        return false;
     }
 
     /// <summary>The resource with this id, once it is on the chart. Right after
