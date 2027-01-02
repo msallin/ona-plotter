@@ -389,6 +389,20 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
+    public async Task ABuddysHiddenPluginAlarm_DoesNotShadowASharedEmergency()
+    {
+        var store = new ServerNotificationStore(TestClock.New());
+        store.Apply(PluginMmsiPath, "alarm", "m");
+        store.Apply(BridgedMmsiPath, "emergency", "CPA");
+        var buddy = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567").With(v => v.IsBuddy = true);
+
+        var alarm = NewRule(store).CheckMany(CtxWith() with { Vessels = [buddy] }).Single();
+
+        await Assert.That((alarm.TargetKey, alarm.IsLifeSafety, alarm.Audible))
+            .IsEqualTo((BridgedMmsiPath, true, true));
+    }
+
+    [Test]
     public async Task ADerivedDataAlarm_OfAnUntrackedBoat_ShowsThoughAnotherIsABuddy()
     {
         var store = new ServerNotificationStore(TestClock.New());
