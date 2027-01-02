@@ -11,7 +11,8 @@ namespace OnaPlotter.Services.Map;
 /// doubt it shows two marks, and a hazard takes no part: it is never hidden.
 /// <list type="number">
 /// <item>The same OSM object (<c>openseamap-way_456</c> and <c>w456</c>): the
-/// OSM POI is drawn. Both come from the same tags.</item>
+/// point is left out, as both come from the same tags. Its OSM POI still takes
+/// part in the next rule.</item>
 /// <item>The same place from other data, a marina beside a marina or harbour, a
 /// boat ramp beside a slipway: both named, the names equal and at most
 /// <see cref="SameNameMeters"/> apart, or one unnamed and at most
@@ -33,23 +34,22 @@ internal static class CrowsNestMerge
         if (points.Length == 0) return (osm, []);
         if (osm.Length == 0) return (osm, Array.ConvertAll(points, static p => new CrowsNestMark(p, null)));
 
-        var osmById = new Dictionary<string, int>(osm.Length, StringComparer.Ordinal);
-        for (int i = 0; i < osm.Length; i++) osmById[osm[i].Id] = i;
+        var osmIds = new HashSet<string>(osm.Length, StringComparer.Ordinal);
+        foreach (var poi in osm) osmIds.Add(poi.Id);
 
-        // Of the OSM POIs: taken by a point. Of the points: not drawn at all.
-        var taken = new bool[osm.Length];
+        // The points not drawn at all. Their OSM POIs can still be the twin of
+        // another point.
         var dropped = new bool[points.Length];
         for (int i = 0; i < points.Length; i++)
         {
             if (points[i].Type == CrowsNestType.Hazard || OsmIdOf(points[i].Id) is not { } id
-                || !osmById.TryGetValue(id, out int same)) continue;
-            taken[same] = true;
+                || !osmIds.Contains(id)) continue;
             dropped[i] = true;
         }
 
         var twins = new MarinePoiPayload?[points.Length];
         var paired = new bool[osm.Length];
-        foreach (var (point, poi) in Pairs(osm, points, taken, dropped, view))
+        foreach (var (point, poi) in Pairs(osm, points, dropped, view))
         {
             if (twins[point] is not null || paired[poi]) continue;
             twins[point] = osm[poi];
@@ -66,11 +66,11 @@ internal static class CrowsNestMerge
     // Every pair that may be one place, the best first: same name, then the
     // nearest, then by id, so that the result is stable.
     private static IEnumerable<(int Point, int Poi)> Pairs(MarinePoiPayload[] osm, CrowsNestPoint[] points,
-        bool[] taken, bool[] dropped, GeoBounds? view)
+        bool[] dropped, GeoBounds? view)
     {
         var candidates = new List<(double Lat, int Index, string? Name)>();
         for (int i = 0; i < osm.Length; i++)
-            if (!taken[i] && osm[i].Category is MarinePoiCategory.Marina or MarinePoiCategory.Harbour or MarinePoiCategory.Slipway)
+            if (osm[i].Category is MarinePoiCategory.Marina or MarinePoiCategory.Harbour or MarinePoiCategory.Slipway)
                 candidates.Add((osm[i].Lat, i, Normalise(osm[i].Name)));
         candidates.Sort(static (a, b) => a.Lat.CompareTo(b.Lat));
 
