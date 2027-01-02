@@ -37,9 +37,10 @@ Work through this list once per boat. Each step says why it matters.
 
 ## 2. The plugin
 
-- [ ] **Install Collision Alerts** from the App Store (*Appstore →
-      Available*, search for "Collision Alerts") and restart the server.
-      It starts by itself; if its plugin page shows it as off, enable it.
+- [ ] **Install Collision Alerts 0.12.0 or later** from the App Store
+      (*Appstore → Available*, search for "Collision Alerts") and restart
+      the server. It starts by itself; if its plugin page shows it as off,
+      enable it. From 0.12.0 it tells other apps when it is quiet, and why.
 - [ ] **Sailing area: "Along the coast"** for everyday sailing, or the
       area you are in. Keep the plugin's own distances and times. Pick
       the same sailing area in OnaPlotter (Settings > Alarms > CPA
@@ -54,27 +55,35 @@ Work through this list once per boat. Each step says why it matters.
       (default 3) caps the plugin's alarms; a boat left out by the cap
       gets OnaPlotter's own CPA alarm instead
       ([how](collision-detection.md#two-sources-the-server-plugin-first-this-plotter-for-the-rest)).
-- [ ] **"When you are moored at your berth"**: keep *Alarms as usual*.
-      Choose *Only for boats coming straight at you* only if you run
-      signalk-autostate (below) **and** "moored" on your boat really
-      means lying at a berth: autostate also reports moored on a buoy, at
-      anchor without an anchor position set, and while drifting slowly.
-      Don't choose *No alarms* (see below).
-- [ ] **"When you are at anchor"**: keep *Alarms as usual*. With *No
-      alarms*, a boat dragging onto you raises nothing either (see below).
-- [ ] **No silent regions for now.** Leave "When you are inside any of
-      these regions" empty and use OnaPlotter's **Harbour mode** when
-      entering a marina instead.
+- [ ] **"When you are moored at your berth"**: *Alarms as usual*, or
+      *No alarms* with plugin 0.12.0 or later. Choose *Only for boats
+      coming straight at you* only if you run signalk-autostate (below)
+      **and** "moored" on your boat really means lying at a berth:
+      autostate also reports moored on a buoy, at anchor without an anchor
+      position set, and while drifting slowly.
+- [ ] **"When you are at anchor"**: keep *Alarms as usual* unless
+      something else watches your anchorage. With *No alarms* the plugin
+      raises nothing for a boat dragging onto you. OnaPlotter's own CPA
+      alarm (plugin 0.12.0 or later) still judges her, but not while she
+      drags slower than 0.5 kn.
+- [ ] **Silent regions** ("When you are inside any of these regions",
+      plugin 0.12.0 or later): regions drawn around your marinas may be
+      ticked. The plugin is quiet inside them even under way.
 
-**Why the last three, for now.** Released plugin versions (up to 0.11.1)
-do not tell other apps when they are quiet inside a silent region, or
-moored or at anchor with *No alarms*. OnaPlotter would then take that
-silence for "no risk" and stay quiet too. A status heartbeat that says
-why the plugin is quiet is proposed upstream; once a plugin version
-sends it, OnaPlotter raises its own CPA alarm whenever the plugin is
-quiet for any reason, and these settings become safe to use. The pause
-switch (`navigation.collisionAlerts.paused`) is already visible: while
-the plugin is paused, OnaPlotter's own CPA alarm covers every boat.
+**What OnaPlotter does while the plugin is quiet** (0.12.0 or later). The
+plugin publishes why on `navigation.collisionAlerts.status`: inside a
+silent region, moored, at anchor or paused. OnaPlotter shows the reason on
+a chip on the chart, and its own CPA alarm judges every boat, by its own
+limits, unless you switched that alarm off or Harbour mode mutes it. Other
+displays (Freeboard, KIP) get nothing from the plugin meanwhile. **Harbour
+mode** still pauses the plugin for every display aboard.
+
+**Before 0.12.0**, don't choose *No alarms* in either setting and leave
+the regions empty; use OnaPlotter's **Harbour mode** when entering a
+marina instead. Those versions (up to 0.11.1) don't tell other apps when
+they are quiet for one of these reasons, so OnaPlotter takes the silence
+for "no risk" and may stay quiet too. The pause switch
+(`navigation.collisionAlerts.paused`) is visible in every version.
 
 ## 3. Companion plugin
 
@@ -111,17 +120,31 @@ behind charted land); both are optional.
 ## 5. Check it works
 
 - [ ] In the server's *Data Browser*, your own vessel shows
-      `navigation.collisionAlerts.paused` (0), and an AIS target within
-      range that is closing shows `navigation.closestApproach`.
+      `navigation.collisionAlerts.paused` (0) and, from plugin 0.12.0,
+      `navigation.collisionAlerts.status` (with a position and speed:
+      `evaluating` true, `quiet` null while nothing silences it). An AIS
+      target within range that is closing shows
+      `navigation.closestApproach`.
 - [ ] In OnaPlotter, *Settings → Alarms*, the CPA card's line under
-      **Use the server's Collision Alerts plugin** reads *Plugin active*
-      while targets are around (*Plugin found* with no traffic in range,
-      *paused* while the plugin is paused), and no line says *SK Derived
-      Data is also raising CPA alarms*.
+      **Use the server's Collision Alerts plugin** starts with *Plugin
+      active*, and no line says *SK Derived Data is also raising CPA
+      alarms*.
+      - With plugin 0.12.0 or later the line ends with its sailing area
+        (*Sailing area: Along the coast.*), with or without traffic.
+        While quiet it names the reason instead, for example *Collision
+        Alerts plugin quiet while moored*. *Plugin found, but it reported
+        no boat lately* means it is not evaluating (check own position
+        and speed, and the course while moving) or its status stopped
+        arriving.
+      - Before 0.12.0 it reads *Plugin active* only while targets are
+        around (*Plugin found* with no traffic in range, *paused* while
+        the plugin is paused).
 - [ ] OnaPlotter's *Paths* page lists the plugin's paths under
       **Collision alarms (Collision Alerts plugin)**: the pause flag reads
-      *0 (running)*, and `vessels.*.navigation.closestApproach` counts the
-      boats the plugin is reporting.
+      *0 (running)*, the status (0.12.0 or later) for example
+      *evaluating, Along the coast*, and
+      `vessels.*.navigation.closestApproach` counts the boats the plugin
+      is reporting.
 - [ ] Optional: with a boat approaching, the banner reads in OnaPlotter's
       CPA format (`ALPHA: CPA 0.42 nm T -6′`), and acknowledging it on one
       plotter clears it on the others.
