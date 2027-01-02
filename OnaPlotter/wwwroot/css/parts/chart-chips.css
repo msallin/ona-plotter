@@ -38,10 +38,7 @@
     -webkit-touch-callout: none;
 }
 
-@media (hover: hover) { .chart-quick-chip:hover {
-    border-color: var(--chip-hover-border);
-    color: var(--sk-text);
-} }
+@media (hover: hover) { .chart-quick-chip:hover { border-color: var(--chip-hover-border); color: var(--sk-text); } }
 
 /* No dot: it reads poorly at this size. */
 .chart-quick-chip.active {
