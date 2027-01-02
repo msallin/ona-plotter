@@ -277,6 +277,28 @@ public class ThemeContrastTests
         await Assert.That(Contrast(Over(Resolve(style.Text), 1, ground), ground)).IsGreaterThanOrEqualTo(Text);
     }
 
+    // An open row of the raw stream is tinted under its context and source.
+    [Test]
+    [Arguments("dark")]
+    [Arguments("light")]
+    [Arguments("high-contrast")]
+    [Arguments("night")]
+    public async Task An_Open_Raw_Row_Can_Be_Read(string look)
+    {
+        var tokens = Tokens(look);
+        var ground = Over(Color(tokens, Fill(look, ".rawstream-entry.expanded")), 1, Color(tokens, "var(--sk-surface)"));
+        var weak = new List<string>();
+        foreach (string selector in new[] { ".rawstream-context", ".rawstream-source" })
+        {
+            double opacity = double.Parse(Value(look, selector, "opacity") ?? "1", CultureInfo.InvariantCulture);
+            double contrast = Contrast(Over(Color(tokens, Value(look, selector, "color")!), opacity, ground), ground);
+            if (contrast < Text)
+                weak.Add(string.Create(CultureInfo.InvariantCulture, $"{selector}: {contrast:F2}"));
+        }
+
+        await Assert.That(weak).IsEmpty();
+    }
+
     // The card's own ink, not a fixed one: the same button stops a transmitting radar.
     [Test]
     public async Task An_Active_Mode_Button_Takes_The_Cards_Ink() =>
