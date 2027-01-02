@@ -52,7 +52,7 @@ html {
 }
 
 a {
-    color: var(--sk-link);
+    color: var(--sk-accent-ink);
 }
 
 /* FocusOnNavigate focuses the h1 for screen readers; a ring would suggest a

@@ -175,7 +175,7 @@
     border-left-color: var(--sk-accent);
 }
 .forecast-bar-later .forecast-bar-time {
-    color: var(--sk-accent);
+    color: var(--sk-accent-ink);
 }
 .forecast-bar-head {
     display: flex;
@@ -216,7 +216,7 @@
 }
 .forecast-bar-btn.active {
     border-color: var(--sk-accent);
-    color: var(--sk-accent);
+    color: var(--sk-accent-ink);
 }
 .forecast-bar-btn:disabled {
     opacity: 0.4;

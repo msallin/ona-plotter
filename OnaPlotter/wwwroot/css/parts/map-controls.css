@@ -68,7 +68,7 @@
     color: var(--ctrl-active-ink);
     box-shadow: inset 0 0 0 1px var(--ctrl-active-ring);
 }
-.ctrl-btn.active .ctrl-ico { color: var(--sk-accent); opacity: 1; }
+.ctrl-btn.active .ctrl-ico { color: var(--sk-accent-ink); opacity: 1; }
 
 /* Anchor down without a radius: amber, never the lit look (no drag check runs yet). */
 .ctrl-btn.ctrl-btn-warn {
@@ -242,7 +242,7 @@
 .ctrl-more-ico {
     width: 20px;
     height: 20px;
-    color: var(--sk-accent);
+    color: var(--sk-accent-ink);
     display: inline-flex;
     align-items: center;
     justify-content: center;
