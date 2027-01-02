@@ -6,7 +6,7 @@
 {
     double r = i * WindRoseScale.MaxRadius / WindRoseScale.RingCount;
     <circle cx="@WindRoseScale.Center" cy="@WindRoseScale.Center" r="@r" fill="none"
-            style="stroke: var(--sk-border);" stroke-width="0.5" />
+            class="wind-rose-grid" />
 }
 
 @* Compass lines and labels. The cardinals are larger, bold and in the accent
@@ -19,7 +19,7 @@
     var (lx, ly) = WindRoseScale.At(rad, WindRoseScale.MaxRadius + 14);
     bool isCardinal = deg is 0 or 90 or 180 or 270;
     <line x1="@x1" y1="@y1" x2="@x2" y2="@y2"
-          style="stroke: var(--sk-border);" stroke-width="0.5" />
+          class="wind-rose-grid" />
     @((MarkupString)WindRoseScale.Text(lx, ly, CompassLabel(deg),
         isCardinal ? "var(--sk-accent)" : "var(--sk-text-muted)",
         isCardinal ? 14 : 10,

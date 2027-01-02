@@ -248,8 +248,9 @@ kbd {
     box-shadow: inset 0 0 0 2px var(--sk-accent);
     font-weight: 600;
 }
-/* The focused radio is not drawn, so its segment shows the ring. */
-.segmented > input:focus-visible + label {
+/* The focused radio is not drawn, so its segment shows the ring. By :focus, as
+   WebKit matches no :focus-visible after an arrow key. */
+.segmented > input:focus + label {
     outline: 2px solid var(--sk-accent);
     outline-offset: -3px;
 }

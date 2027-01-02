@@ -10,6 +10,10 @@
     --sk-text-muted: #94a3b8;
     --sk-accent: #60a5fa;
     --sk-accent-dim: #3b82f6;
+    /* A link's ink; at night the accent is too dim for it. */
+    --sk-link: var(--sk-accent);
+    /* The wind rose's rings and spokes. */
+    --rose-grid: var(--sk-border);
     /* Ink on a solid accent, and on a solid --sev-danger. */
     --sk-on-accent: #0f172a;
     --sk-on-danger: #0f172a;
@@ -713,6 +717,8 @@
     --sk-text-muted: rgba(255, 130, 130, 0.85);
     --sk-accent: #cc4444;
     --sk-accent-dim: rgba(255, 120, 120, 0.85);
+    --sk-link: var(--sk-accent-dim);
+    --rose-grid: rgba(255, 130, 130, 0.3);
     --sk-accent-rgb: 204, 68, 68;
     /* Dim: a fill in the accent dazzles and reads as danger. Nothing gets
        brighter under the pointer. */

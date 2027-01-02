@@ -215,4 +215,8 @@
     font-size: 12px;
     font-weight: 700;
     fill: var(--sev-warn);
+    /* A ground of its own: it lies over the dial's ring. */
+    paint-order: stroke;
+    stroke: var(--sk-bg);
+    stroke-width: 4px;
 }

@@ -148,6 +148,7 @@
     height: auto;
     max-width: 480px;
 }
+.wind-rose-grid { stroke: var(--rose-grid); stroke-width: 0.5; }
 .wind-legend {
     display: flex;
     flex-direction: column;
