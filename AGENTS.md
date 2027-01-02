@@ -178,9 +178,15 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
 - A field or dropdown takes its look from the one list in `controls.css`
   (`--field-*`), a checkbox and its text are one `.check-label`, and a choice of
   2 to 4 is a `SegmentedControl`.
-- Alarm severity and the accent are tokens (`--sev-ok`, `--sev-warn`,
-  `--sev-danger`, `--sk-accent`; a tint takes the `-rgb` twin), never a hardcoded
-  colour.
+- Colours are written in `tokens.css` only. Alarm severity and the accent are
+  `--sev-ok`, `--sev-warn`, `--sev-danger`, `--sk-accent` (a tint takes the
+  `-rgb` twin), a hairline or a faint fill `--hairline` / `--fill-faint`.
+- Corners are `--radius-control`, `--radius-panel` or `--radius-pill`; type
+  outside the HUD, the instruments and the alarm banner is a `--text-*` or
+  `--figure-*`, also in a `style` attribute (`AppCssTokenTests`).
+- A `:hover` rule stands under `@media (hover: hover)`. What folds shows
+  `Icons.Fold` in a `.fold-arrow`, which turns by `aria-expanded` or
+  `details[open]`.
 - A look sets tokens and leaves the component's rules alone. The control bar,
   `.map-btn` and the chart chips have theirs (`--ctrl-*`, `--btn-*`, `--chip-*`);
   a token the light look sets has a night value too (`AppCssTokenTests`).
