@@ -51,7 +51,7 @@ html {
     overscroll-behavior: none;
 }
 
-a, .btn-link {
+a {
     color: var(--sk-accent);
 }
 
@@ -85,7 +85,7 @@ h2 {
 .form-check-input:focus {
     box-shadow: 0 0 0 0.1rem var(--sk-bg), 0 0 0 0.25rem var(--sk-accent);
 }
-.btn:focus-visible, .map-btn:focus-visible, .ctrl-btn:focus-visible,
+.map-btn:focus-visible, .ctrl-btn:focus-visible,
 .chart-quick-chip:focus-visible,
 .section-toggle:focus-visible, [role="button"]:focus-visible {
     outline: 2px solid var(--sk-accent);

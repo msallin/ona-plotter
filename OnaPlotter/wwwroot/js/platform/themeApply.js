@@ -21,7 +21,7 @@ export function setTheme(theme) {
     for (const t of THEMES) html.classList.remove(themeClass(t));
     const safe = THEMES.includes(theme) ? theme : 'system';
     html.classList.add(themeClass(safe));
-    // Keep Bootstrap's data-bs-theme in lockstep so .form-check / .btn /
+    // Keep Bootstrap's data-bs-theme in lockstep so .form-check /
     // .form-control pick the right token set instead of staying in the
     // index.html bootstrap value while our --sk-* palette flipped. We
     // collapse high-contrast to "light" because Bootstrap only ships

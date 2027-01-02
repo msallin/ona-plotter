@@ -173,8 +173,6 @@
     --btn-hover-ink:     var(--btn-ink);
     --btn-active-bg:     rgba(var(--sk-accent-rgb), 0.25);
     --btn-active-border: rgba(var(--sk-accent-rgb), 0.5);
-    /* Bootstrap's filled button, hovered, pressed or focused. */
-    --btn-primary-hover-bg: var(--sk-accent-dim);
     /* The one filled button, an editor's main action. */
     --btn-main-bg:       var(--sk-accent);
     --btn-main-border:   var(--sk-accent);
@@ -679,7 +677,6 @@
     --sk-accent-dim: rgba(255, 120, 120, 0.85);
     --sk-accent-rgb: 204, 68, 68;
     /* Darker than the accent: nothing gets brighter under the pointer. */
-    --btn-primary-hover-bg: #b33a3a;
     /* Dim: a fill in the accent dazzles and reads as danger. Nothing gets
        brighter under the pointer. */
     --btn-main-bg:       #6e1a1a;

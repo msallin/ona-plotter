@@ -152,7 +152,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
-/* The parent class outranks `a, .btn-link`, which would paint it link blue; so
+/* The parent class outranks `a`, which would paint it link blue; so
    too for the other popup links. */
 .ais-popup-content .ais-popup-buddy {
     font-size: 11px;

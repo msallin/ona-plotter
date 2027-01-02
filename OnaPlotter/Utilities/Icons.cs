@@ -4,8 +4,8 @@ namespace OnaPlotter.Utilities;
 /// Inline-SVG icon library. Each entry is the full <c>&lt;svg&gt;</c>
 /// element ready to drop into a Razor component via
 /// <c>@((MarkupString)Icons.X)</c>. Icons are stroke-based currentColor
-/// glyphs that pick up the parent's CSS colour, so a button styled
-/// <c>btn-outline-secondary</c> renders the icon in the shade of its
+/// glyphs that pick up the parent's CSS colour, so a
+/// <c>map-btn</c> renders the icon in the shade of its
 /// text.
 ///
 /// <para>Two sizes are exposed: 20×20 (default, map controls + Resources

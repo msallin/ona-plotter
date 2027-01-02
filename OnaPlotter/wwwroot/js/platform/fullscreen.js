@@ -72,11 +72,11 @@ function onClick(e) {
 
 // A native listener, not Blazor's @onclick: requestFullscreen needs the
 // call to be synchronous with the user's gesture.
-export function attachTrigger(btn) {
-    if (!btn) return;
+export function attachTrigger(button) {
+    if (!button) return;
     _attachedBtn?.removeEventListener('click', onClick);
-    _attachedBtn = btn;
-    btn.addEventListener('click', onClick);
+    _attachedBtn = button;
+    button.addEventListener('click', onClick);
 }
 
 // Whether tapping the button changes anything: not once installed, and on
