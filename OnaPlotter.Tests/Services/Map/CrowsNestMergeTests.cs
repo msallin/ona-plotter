@@ -34,6 +34,16 @@ public class CrowsNestMergeTests
     }
 
     [Test]
+    public async Task The_Same_Osm_Object_Beside_Another_Sources_Point_Is_One_Mark()
+    {
+        var (kept, marks) = CrowsNestMerge.Merge([PortSolentOsm],
+            [Point("openseamap-relation_65337", "Port Solent", 50.842952, -1.099189), PortSolent]);
+
+        await Assert.That(kept).IsEmpty();
+        await Assert.That(marks).IsEquivalentTo([new CrowsNestMark(PortSolent, PortSolentOsm)]);
+    }
+
+    [Test]
     public async Task A_Hazard_Takes_No_Part()
     {
         var marina = Osm("w1", "Gosport Marina", 50.798302, -1.119162);
