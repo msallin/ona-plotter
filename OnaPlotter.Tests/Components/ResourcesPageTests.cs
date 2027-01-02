@@ -469,11 +469,28 @@ public class ResourcesPageTests
         await Assert.That(Uri.UnescapeDataString(f.Uri)).EndsWith($"/map?{link}");
     }
 
+    // The chart sets the course: the page only says that it was asked for.
+    [Test]
+    [Arguments("Routes", "focus=route:r1")]
+    [Arguments("Waypoints", "focus=waypoint:w1")]
+    [Arguments("Notes", "focus=note:n1")]
+    public async Task ARowsNavigate_OpensTheChartAskingForACourse(string tab, string link)
+    {
+        using var f = OneOfEach();
+        var cut = await f.RenderAsync();
+        OpenTab(cut, tab);
+
+        Click(cut, "Navigate");
+
+        await Assert.That(Uri.UnescapeDataString(f.Uri)).EndsWith($"/map?{link}");
+        await Assert.That(f.HistoryState).IsEqualTo(OnaPlotter.Utilities.MapDeepLink.NavigateState);
+    }
+
     // One order wherever a stored item's actions stand (ItemActions).
     [Test]
-    [Arguments("Routes", "Show|Edit|Export|Delete")]
-    [Arguments("Waypoints", "Show|Edit|Share|Export|Delete")]
-    [Arguments("Notes", "Show|Edit|Share|Export|Delete")]
+    [Arguments("Routes", "Navigate|Show|Edit|Export|Delete")]
+    [Arguments("Waypoints", "Navigate|Show|Edit|Share|Export|Delete")]
+    [Arguments("Notes", "Navigate|Show|Edit|Share|Export|Delete")]
     [Arguments("Regions", "Show|Edit|Export|Delete")]
     public async Task ARowsActionsStandInTheAppsOrder(string tab, string actions)
     {
@@ -1006,6 +1023,8 @@ public class ResourcesPageTests
         public BunitJSModuleInterop Files { get; }
         /// <summary>Where the page is.</summary>
         public string Uri => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
+        /// <summary>What the last navigation left with the history entry.</summary>
+        public string? HistoryState => _ctx.Services.GetRequiredService<NavigationManager>().HistoryEntryState;
         /// <summary>The routes sent as new, unless a test brings its own
         /// server.</summary>
         public List<(string Id, string Name)> CreatedRoutes { get; } = [];

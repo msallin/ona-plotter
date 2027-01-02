@@ -21,6 +21,7 @@
             </td>
             <td class="text-end">
                 <ItemActions Of="Note"
+                             OnNavigate="() => NavigateTo(n.Id)"
                              OnShow="() => OpenOnMap(n.Id, edit: false)"
                              OnEdit="() => Rename(n)"
                              OnShare="() => Share(n)"

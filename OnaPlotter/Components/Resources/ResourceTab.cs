@@ -49,6 +49,11 @@ public abstract class ResourceTab<T> : ComponentBase where T : class
 
     protected void OpenOnMap(string id, bool edit) => Nav.NavigateTo(MapDeepLink.Href(Kind, id, edit));
 
+    /// <summary>The chart shows the resource and sets the course to it: it
+    /// asks before one that runs is replaced.</summary>
+    protected void NavigateTo(string id) => Nav.NavigateTo(MapDeepLink.Href(Kind, id, edit: false),
+        new NavigationOptions { HistoryEntryState = MapDeepLink.NavigateState });
+
     /// <summary>Confirm, delete, toast. The row goes when the store has it
     /// off. The parameters are those of
     /// <see cref="ResourceDeletion.ConfirmDeleteAsync"/>.</summary>
