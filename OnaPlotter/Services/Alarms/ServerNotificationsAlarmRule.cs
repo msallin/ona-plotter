@@ -58,8 +58,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     {
         var active = _store.ActiveView;
         var shadowed = CollisionPathsShadowedByPlugin(active, ctx);
-        // Other plugins' CPA alarms, one per boat (the manager keys alarms
-        // by rule and boat, so a second would overwrite the first).
+        // Other plugins' CPA alarms and the ones other plotters share for a
+        // tracked boat, one per boat (the manager keys alarms by rule and
+        // boat, so a second would overwrite the first).
         Dictionary<string, (AlarmInfo Alarm, string Key)>? otherCpa = null;
         foreach (var n in active)
         {
@@ -72,10 +73,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
                 if (ctx.SnoozeHolds(n, targetKey)) continue;
                 var vessel = ctx.VesselAt(targetKey);
                 if (ctx.BuddyHolds(n, vessel)) continue;
-                var cpa = BuildOtherServerCpa(n, targetKey, vessel, _api, _monitor);
-                otherCpa ??= new Dictionary<string, (AlarmInfo, string)>(StringComparer.Ordinal);
-                if (!otherCpa.TryGetValue(cpa.TargetKey!, out var held) || Outranks(cpa, n.Path, held.Alarm, held.Key))
-                    otherCpa[cpa.TargetKey!] = (cpa, n.Path);
+                KeepWorst(ref otherCpa, BuildOtherServerCpa(n, targetKey, vessel, _api, _monitor), n.Path);
                 continue;
             }
             // Honour the helm's snooze. The TargetKey is the path
@@ -110,14 +108,31 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // The other plotter doesn't know the buddies of this one.
             if (ctx.BuddyHolds(n, boat)) continue;
             var alarm = BuildAlarmInfo(n, _api, _monitor);
-            yield return boat is null ? alarm : alarm with
+            if (boat is null)
             {
+                yield return alarm;
+                continue;
+            }
+            // A tracked boat's is a CPA alarm like any other: one banner,
+            // mute and dismiss for the boat whichever source raised it.
+            KeepWorst(ref otherCpa, alarm with
+            {
+                RuleId = AlarmRuleId.OtherServerCpa,
+                Title = "CPA",
                 TargetKey = boat.Context,
                 TargetLabel = AisVesselPresentation.NameOf(boat) ?? "vessel",
-            };
+            }, n.Path);
         }
         if (otherCpa is null) yield break;
         foreach (var (alarm, _) in otherCpa.Values) yield return alarm;
+    }
+
+    private static void KeepWorst(ref Dictionary<string, (AlarmInfo Alarm, string Key)>? byBoat,
+        AlarmInfo alarm, string storeKey)
+    {
+        byBoat ??= new Dictionary<string, (AlarmInfo, string)>(StringComparer.Ordinal);
+        if (!byBoat.TryGetValue(alarm.TargetKey!, out var held) || Outranks(alarm, storeKey, held.Alarm, held.Key))
+            byBoat[alarm.TargetKey!] = (alarm, storeKey);
     }
 
     /// <summary>The tracked boat whose CPA alarm another plotter shares at
@@ -135,8 +150,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     }
 
     /// <summary>Which of two publishers' CPA alarms on one boat shows: the
-    /// more severe, then an emergency, on a tie the lower store key, so the
-    /// choice does not depend on the order the store lists them in.</summary>
+    /// more severe, then an emergency, on a tie the lower store key (a
+    /// plugin's before a shared one), so the choice does not depend on the
+    /// order the store lists them in.</summary>
     private static bool Outranks(AlarmInfo a, string aKey, AlarmInfo b, string bKey)
         => a.Severity != b.Severity ? a.Severity > b.Severity
             : a.IsLifeSafety != b.IsLifeSafety ? a.IsLifeSafety
@@ -222,8 +238,8 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             n.TargetRef ?? CollisionAlertPaths.TargetRefFromPath(ClosestApproachPublishers.PathOfOtherPublisherKey(n.Path)));
 
     /// <summary>Builds the banner-facing AlarmInfo. The path becomes
-    /// the <see cref="AlarmInfo.TargetKey"/> (but for a shared CPA alarm of a
-    /// tracked boat, see <see cref="CheckMany"/>) so two notifications under
+    /// the <see cref="AlarmInfo.TargetKey"/> (<see cref="CheckMany"/> keys a
+    /// tracked boat's shared CPA alarm by the boat instead) so two notifications under
     /// the same Title (DEPTH at belowTransducer + DEPTH at belowSurface)
     /// dedup as separate entries rather than overwriting each other.
     /// V2 server-side ack flows through here too: when the server

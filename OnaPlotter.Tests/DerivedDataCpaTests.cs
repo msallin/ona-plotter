@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Tests;
@@ -36,6 +37,9 @@ public class DerivedDataCpaTests
         public CollisionAlertSource Source { get; }
         public AlarmManager Manager { get; }
 
+        /// <summary>The acknowledges sent to the server.</summary>
+        public List<string> Acknowledged { get; } = [];
+
         public Rig()
         {
             Own = new NavigationData(Time);
@@ -59,14 +63,18 @@ public class DerivedDataCpaTests
             connection.Connect();
             Source = new CollisionAlertSource(Settings, Own, Ais, Store, connection, Time);
             var monitor = TestNotificationMonitor.Create();
+            var api = new NotificationsApi(ApiTestHelpers.MockClient(request =>
+            {
+                Acknowledged.Add(request.RequestUri!.AbsolutePath);
+                return new HttpResponseMessage(System.Net.HttpStatusCode.OK);
+            }), ApiTestHelpers.FixedBaseUrl(), NullLogger<NotificationsApi>.Instance);
             var tracker = new MooredVesselTracker();
             var evaluator = new CpaThreatEvaluator(tracker);
             IAlarmRule[] rules =
             [
                 TestCpaRule.Create(Source, tracker, evaluator),
-                new CollisionAlertsAlarmRule(Store, NoopNotificationsApi.Instance, monitor, evaluator),
-                new ServerNotificationsAlarmRule(Store, NoopNotificationsApi.Instance,
-                    NoopPublishedAlarmTracker.Instance, monitor),
+                new CollisionAlertsAlarmRule(Store, api, monitor, evaluator),
+                new ServerNotificationsAlarmRule(Store, api, NoopPublishedAlarmTracker.Instance, monitor),
             ];
             Manager = AlarmManagerFactory.Create(rules, Time, Settings);
 
@@ -122,6 +130,13 @@ public class DerivedDataCpaTests
                 {"state":"{{{state}}}","method":["visual","sound"],"message":"Collision risk: ALPHA, CPA 0.00 NM in 2 min",
                  "id":"ca-1","status":{"silenced":false,"acknowledged":false,"canSilence":true,"canAcknowledge":true,"canClear":true},
                  "data":{"targetRef":"{{{Alpha}}}","source":"ais","cpa":2,"tcpa":98}}
+                """, "notificationsApi");
+
+        /// <summary>ALPHA's CPA alarm as another plotter shares it.</summary>
+        public void SharedAlarm(string state = "alarm") =>
+            Send("vessels.self", "notifications.security.collision.urn_mrn_imo_mmsi_211234567", $$$"""
+                {"state":"{{{state}}}","method":["visual","sound"],"message":"ALPHA: CPA 0.10 nm T -2",
+                 "id":"ou-1","status":{"silenced":false,"acknowledged":false,"canSilence":true,"canAcknowledge":true,"canClear":true}}
                 """, "notificationsApi");
 
         public IReadOnlyList<AlarmInfo> Evaluate(TimeSpan? step = null)
@@ -488,5 +503,89 @@ public class DerivedDataCpaTests
         r.ClosestApproach(Alpha, "collision-alerts");
 
         await Assert.That(r.Evaluate().Any(a => a.RuleId == AlarmRuleId.Cpa && a.TargetKey == Alpha)).IsTrue();
+    }
+
+    // --- another plotter's shared alarm --------------------------------
+
+    [Test]
+    [Arguments("warn", AlarmRuleId.Cpa)] // the local alarm is worse
+    [Arguments("alarm", AlarmRuleId.Cpa)] // a tie keeps the banner showing
+    public async Task SharedAlarm_BesideTheLocalOne_IsOneBanner(string state, AlarmRuleId shown)
+    {
+        var r = new Rig();
+        r.Evaluate();
+        r.SharedAlarm(state);
+
+        var alpha = r.Evaluate().Single(a => a.TargetKey == Alpha);
+
+        await Assert.That(alpha.RuleId).IsEqualTo(shown);
+    }
+
+    [Test]
+    public async Task SharedAlarm_MuteHolds_AcrossAChangeOfSource_UntilItGetsWorse()
+    {
+        var r = new Rig();
+        r.PluginStarted();
+        r.PluginAlarm();
+        r.SharedAlarm();
+        var plugin = r.Evaluate().Single(a => a.TargetKey == Alpha);
+        await Assert.That(plugin.RuleId).IsEqualTo(AlarmRuleId.CollisionAlerts);
+        await r.Manager.MuteAsync(plugin);
+
+        r.PluginAlarm("normal");
+        var shared = r.Evaluate().Single(a => a.TargetKey == Alpha);
+        await Assert.That((shared.RuleId, shared.Title, shared.Audible))
+            .IsEqualTo((AlarmRuleId.OtherServerCpa, "CPA", false));
+
+        r.SharedAlarm("emergency");
+        await Assert.That(r.Evaluate().Single(a => a.TargetKey == Alpha).Audible).IsTrue();
+    }
+
+    [Test]
+    public async Task MutedSharedWarning_ALocalAlarmSounds()
+    {
+        var r = new Rig();
+        r.PluginStarted();
+        r.PluginAlarm("warn");
+        r.SharedAlarm("warn");
+        await r.Manager.MuteAsync(r.Evaluate().Single(a => a.TargetKey == Alpha));
+
+        r.PluginAlarm("normal");
+        var alpha = r.Evaluate().Single(a => a.TargetKey == Alpha);
+
+        await Assert.That((alpha.RuleId, alpha.Audible)).IsEqualTo((AlarmRuleId.Cpa, true));
+    }
+
+    [Test]
+    public async Task SharedEmergency_TakesTheBanner_AndCannotBeMuted()
+    {
+        var r = new Rig();
+        var local = r.Evaluate().Single(a => a.TargetKey == Alpha);
+        await r.Manager.MuteAsync(local);
+        r.DerivedDataAlarm();
+        r.SharedAlarm("emergency");
+
+        var alpha = r.Evaluate().Single(a => a.TargetKey == Alpha);
+
+        await Assert.That((alpha.Acknowledger is SignalKNotificationAcknowledger { Id: "ou-1" },
+                alpha.IsLifeSafety, alpha.Audible, alpha.Muteable))
+            .IsEqualTo((true, true, true, false));
+    }
+
+    [Test]
+    public async Task DismissingTheSharedBanner_AcknowledgesItAlone_AndHoldsTheOthersDown()
+    {
+        var r = new Rig();
+        r.SharedAlarm();
+        r.DerivedDataAlarm("warn");
+        var shared = r.Evaluate().Single(a => a.TargetKey == Alpha);
+
+        await r.Manager.DismissAsync(shared);
+
+        await Assert.That(r.Acknowledged.Single()).Contains("ou-1");
+        await Assert.That(r.Evaluate().Where(a => a.TargetKey == Alpha)).IsEmpty();
+        // One that gets worse than what was dismissed breaks through.
+        r.DerivedDataAlarm("emergency");
+        await Assert.That(r.Evaluate().Single(a => a.TargetKey == Alpha).IsLifeSafety).IsTrue();
     }
 }
