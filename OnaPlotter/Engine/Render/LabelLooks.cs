@@ -87,6 +87,10 @@ public sealed class LabelLooks
     private const double BigNameLineHeight = 1.15;
     private const double ChipLineHeight = 1.25;
 
+    // The box the dark looks write into, opaque: each look sets how much of the
+    // chart shows through. Night takes these looks, and reddens them by token.
+    private const string TagBg = "var(--map-tag-bg, rgb(15, 18, 25))";
+
     private const string DarkPanelInk = "var(--map-label-ink, #e2e8f0)";
     private const string DarkInk = "var(--map-name-ink, #e6dfcb)", DarkWaterInk = "var(--map-name-water-ink, #9cc3db)",
         DarkHalo = "var(--map-name-halo, rgba(20, 24, 28, 0.8))";
@@ -109,11 +113,12 @@ public sealed class LabelLooks
 
     private static LabelLookStyle DarkStyle(LabelLook look, bool big) => look switch
     {
-        LabelLook.Name => Name("rgb(15, 18, 25)", "#cbd5e1", big),
-        LabelLook.CpaDanger => Chip("rgba(10, 12, 18, 0.88)", "#fecaca", "var(--sev-danger, #ef4444)", big),
-        LabelLook.CpaWarn => Chip("rgba(10, 12, 18, 0.88)", "#fde68a", "var(--sev-warn, #f59e0b)", big),
-        LabelLook.Measure => MeasurePanel("rgba(30, 34, 44, 0.92)", DarkPanelInk, "rgba(255, 255, 255, 0.12)"),
-        LabelLook.RouteLeg => RouteLegPanel("rgba(15, 17, 22, 0.82)", DarkPanelInk, "rgba(167, 139, 250, 0.35)"),
+        LabelLook.Name => Name(TagBg, "var(--map-tag-ink, #cbd5e1)", big),
+        LabelLook.CpaDanger => Chip(TagBg, "#fecaca", "var(--sev-danger, #ef4444)", big) with { FillOpacity = 0.88 },
+        LabelLook.CpaWarn => Chip(TagBg, "#fde68a", "var(--sev-warn, #f59e0b)", big) with { FillOpacity = 0.88 },
+        LabelLook.Measure => MeasurePanel(TagBg, DarkPanelInk, "rgba(255, 255, 255, 0.12)") with { FillOpacity = 0.92 },
+        LabelLook.RouteLeg => RouteLegPanel(TagBg, DarkPanelInk, "var(--map-tag-edge, rgba(167, 139, 250, 0.35))")
+            with { FillOpacity = 0.82 },
         LabelLook.MapCity => City(DarkInk, DarkHalo, big),
         LabelLook.MapName => PlaceName(DarkInk, DarkHalo, big),
         LabelLook.WaterName => WaterName(DarkWaterInk, DarkHalo, big),
@@ -138,7 +143,10 @@ public sealed class LabelLooks
         LabelLook.Name => Name("#ffffff", "#000000", big) with { BorderPx = 1, Border = HighContrastPanelEdge },
         LabelLook.CpaDanger => Chip("#ffffff", "#7f0012", "var(--sev-danger, #7f0012)", big),
         LabelLook.CpaWarn => Chip("#ffffff", "#5a2e00", "var(--sev-warn, #5a2e00)", big),
-        LabelLook.Vector => CommonStyle(look, big) with { Fill = "#ffffff", Text = "#000000", Border = HighContrastPanelEdge },
+        LabelLook.Vector => CommonStyle(look, big) with
+        {
+            Fill = "#ffffff", FillOpacity = 1, Text = "#000000", Border = HighContrastPanelEdge,
+        },
         LabelLook.Measure => MeasurePanel("#ffffff", HighContrastPanelInk, HighContrastPanelEdge),
         LabelLook.RouteLeg => RouteLegPanel("#ffffff", HighContrastPanelInk, HighContrastPanelEdge),
         LabelLook.MapCity => City(HighContrastInk, HighContrastHalo, big),
@@ -151,7 +159,8 @@ public sealed class LabelLooks
     private static LabelLookStyle CommonStyle(LabelLook look, bool big) => look switch
     {
         LabelLook.Vector =>
-            new(10, 500, 10, 500, NameLineHeight, 6, 2, 1, 4, "rgba(30, 34, 44, 0.85)", "#93c5fd", "rgba(255, 255, 255, 0.08)"),
+            new(10, 500, 10, 500, NameLineHeight, 6, 2, 1, 4, TagBg, "var(--map-tag-accent, #93c5fd)", "rgba(255, 255, 255, 0.08)")
+            { FillOpacity = 0.85 },
         LabelLook.RangeRing => RingLabel(10, 600, 1.2, 0, "var(--map-distance-ring-label, #cbd5e1)"),
         LabelLook.RadarRing => RingLabel(10, 500, 1, 1, "var(--map-radar-ring-label, #94a3b8)"),
         LabelLook.RadarRingActive => RingLabel(11, 700, 1, 1, "var(--map-radar-ring-label-active, #e2e8f0)"),
