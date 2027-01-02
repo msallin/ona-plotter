@@ -62,8 +62,8 @@ public partial class Map
         // The step of the AIS tick, so that the helm is told once of marks that
         // fail in both.
         _dataTick.Run("AtoNs", live, static live => live.Atons.Push());
-        // Whether any category is on; the first OnMapBoundsChanged fetches.
-        Attempt("Show the marine POIs", live.MarinePoi.Init);
+        // Not awaited: it may read the stored POIs.
+        _ = AttemptAsync("Show the marine POIs", live.MarinePoi.OnSettingsChangedAsync);
         await FinishStartAsync(firstCharts);
     }
 
