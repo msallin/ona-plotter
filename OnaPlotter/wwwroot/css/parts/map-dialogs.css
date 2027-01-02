@@ -159,7 +159,7 @@
         min-height: 44px;
         margin-top: 0;
     }
-    .dialog-actions { padding: 6px 0 8px; }
+    .dialog-actions { padding-block: 6px 8px; }
     /* The region's too: shape beside hazard, name beside description. */
     .note-dialog:has(.region-mode-toggle) {
         display: grid;
