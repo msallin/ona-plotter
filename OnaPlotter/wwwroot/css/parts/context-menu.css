@@ -5,7 +5,7 @@
     z-index: var(--z-popup);
     background: var(--panel-bg-strong);
     color: var(--panel-text);
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     border: 1px solid var(--panel-border);
     padding: 4px 0;
     min-width: 160px;

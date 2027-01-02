@@ -36,7 +36,7 @@
     padding: 6px 10px;
     font-size: 0.78rem;
     font-weight: 600;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--hud-btn-border);
     background: var(--hud-btn-bg);
     color: var(--hud-ink);
@@ -61,7 +61,7 @@
     padding: 5px 10px;
     font-size: 0.72rem;
     font-weight: 500;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     border: 1px solid var(--hud-btn-border);
     background: var(--hud-btn-bg);
     color: var(--hud-ink-dim);

@@ -38,7 +38,7 @@
 .toast-item {
     pointer-events: auto;
     padding: 10px 14px;
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     font-size: 0.85rem;
     background: var(--panel-bg-strong);
     border: 1px solid var(--panel-border);

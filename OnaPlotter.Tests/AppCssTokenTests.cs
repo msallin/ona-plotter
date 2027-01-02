@@ -117,6 +117,22 @@ public class AppCssTokenTests
     }
 
     [Test]
+    public async Task Corners_HaveOneOfThreeRadii()
+    {
+        // Besides the tokens: none, a circle, the parent's, the 1-2 px of a
+        // small mark, and the boot screen's picture of the app's icon.
+        var offenders = StylesOutsideTheTokenFile()
+            .SelectMany(s => Regex.Matches(s.Css, @"(?<![\w-])border(?:-[a-z]+)*-radius\s*:\s*(?<value>[^;}]+)")
+                .Where(d => !Regex.Replace(d.Groups["value"].Value, @"calc\(var\(--radius-\w+\) - \dpx\)|var\(--radius-(?:control|panel|pill)\)", "")
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                    .All(part => part is "0" or "50%" or "inherit" or "1px" or "2px" || (part == "18px" && s.File == "boot.css")))
+                .Select(d => $"{s.File}: {d.Value.Trim()}"))
+            .ToList();
+
+        await Assert.That(offenders).IsEmpty();
+    }
+
+    [Test]
     public async Task SafeAreaInsets_AreReadByTheirTokensOnly()
     {
         // --app-height counts on the same tokens: an inset read beside them is a second truth.

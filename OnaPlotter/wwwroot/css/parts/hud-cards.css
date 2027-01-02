@@ -232,7 +232,7 @@
     font-weight: 600;
     color: var(--sev-warn);
     background: var(--sev-warn-bg);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     line-height: 1.3;
 }
 

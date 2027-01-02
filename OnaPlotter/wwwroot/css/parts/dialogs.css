@@ -15,7 +15,7 @@
 .shortcuts-card {
     background: var(--panel-bg-strong);
     border: 1px solid var(--panel-border);
-    border-radius: 12px;
+    border-radius: var(--radius-panel);
     padding: 20px 24px;
     max-width: 420px;
     /* Of the overlay, not the viewport: iOS counts hidden browser chrome in 100vh. */
@@ -49,7 +49,7 @@
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     background: var(--fill-faint);
     border: 1px solid var(--hairline);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     padding: 2px 8px;
     min-width: 28px;
     text-align: center;
@@ -98,7 +98,7 @@
     background: var(--sk-surface);
     color: var(--sk-text);
     border: 1px solid var(--sk-border);
-    border-radius: 12px;
+    border-radius: var(--radius-panel);
     box-shadow: var(--panel-shadow);
     display: flex;
     flex-direction: column;

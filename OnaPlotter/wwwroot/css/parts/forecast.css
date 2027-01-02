@@ -196,7 +196,7 @@
     flex: 0 0 auto;
     padding: 0 8px;
     border: 1px solid var(--hud-btn-border);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     background: var(--hud-btn-bg);
     color: var(--hud-ink);
     font-size: 0.85rem;

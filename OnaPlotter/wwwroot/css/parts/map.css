@@ -115,7 +115,7 @@
     top: 10px;
     left: 10px;
     border: 1px solid var(--btn-border);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     box-shadow: var(--panel-shadow);
     overflow: hidden;
 }
@@ -159,7 +159,7 @@
     font-size: 9px;
     padding: 1px 5px;
     line-height: 1.2;
-    border-radius: 3px 0 0 0;
+    border-radius: var(--radius-control) 0 0 0;
 }
 .ona-map-attribution a {
     color: inherit;
@@ -191,7 +191,7 @@
     box-shadow:
         0 0 0 1px var(--hud-card-stroke-out),
         var(--hud-card-halo);
-    border-radius: var(--hud-card-radius);
+    border-radius: var(--radius-panel);
     color: var(--hud-ink);
     font-family: var(--hud-font);
     font-size: 0.7rem;

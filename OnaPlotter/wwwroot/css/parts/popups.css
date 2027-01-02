@@ -40,7 +40,7 @@
     text-align: left;
     background: var(--panel-bg-strong);
     color: var(--panel-text);
-    border-radius: 10px;
+    border-radius: var(--radius-panel);
     box-shadow: var(--panel-shadow);
 }
 .ona-popup-content {
@@ -109,7 +109,7 @@
     padding: 6px;
     background-color: var(--panel-bg-strong);
     border: 1px solid var(--panel-border);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     color: var(--panel-text);
     white-space: nowrap;
     user-select: none;
@@ -284,7 +284,7 @@
     font-size: 12px;
     font-weight: 500;
     padding: 4px 10px;
-    border-radius: 6px;
+    border-radius: var(--radius-control);
 }
 
 /* Name first, position dimmer; tabular digits keep it from jittering. */
@@ -309,7 +309,7 @@
     font-size: 11px;
     font-weight: 600;
     padding: 2px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     box-shadow: none;
 }
 
@@ -330,7 +330,7 @@
 .mob-popup .ona-popup-content-wrapper {
     background: var(--panel-bg-strong);
     border: 1px solid var(--sev-danger);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
 }
 .mob-popup .ona-popup-content {
     margin: 10px var(--popup-cross) 10px 14px;

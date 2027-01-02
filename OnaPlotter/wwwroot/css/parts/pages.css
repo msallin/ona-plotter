@@ -95,7 +95,7 @@
     text-align: center;
     color: var(--sk-text-muted);
     border: 1px dashed var(--hairline);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     background: var(--fill-faint);
 }
 .empty-state-compact {
@@ -157,7 +157,7 @@
     background: var(--panel-bg);
     color: var(--panel-text-muted);
     border: 1px solid var(--panel-border);
-    border-radius: 10px;
+    border-radius: var(--radius-panel);
     text-align: center;
     font-size: 0.9rem;
     box-shadow: var(--panel-shadow);

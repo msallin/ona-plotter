@@ -9,7 +9,7 @@
     background: transparent;
     border: 1px solid var(--sk-border);
     color: var(--sk-text);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     padding: 0 6px;
     margin: 0 2px;
     line-height: 1;

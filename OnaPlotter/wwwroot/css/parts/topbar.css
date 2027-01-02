@@ -23,7 +23,7 @@
     font-size: 0.8rem;
     color: var(--sk-top-row-text);
     padding: 3px 10px;
-    border-radius: 12px;
+    border-radius: var(--radius-pill);
     transition: color 0.3s ease, background-color 0.3s ease;
 }
 
@@ -84,7 +84,7 @@
     padding: 4px 12px;
     font-size: 0.75rem;
     font-weight: 600;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     margin-left: 8px;
 }
@@ -201,7 +201,7 @@
     list-style: none;
     background: var(--hud-card-bg);
     border: 1px solid var(--hud-card-stroke-in);
-    border-radius: var(--hud-card-radius);
+    border-radius: var(--radius-panel);
     /* Stroke for the silhouette over the chart, halo to lift it off the topbar. */
     box-shadow:
         0 0 0 1px var(--hud-card-stroke-out),
@@ -395,7 +395,7 @@
         min-width: 16px;
         height: 16px;
         padding: 0 3px;
-        border-radius: 8px;
+        border-radius: var(--radius-pill);
         background: var(--alarm-warn-bg);
         color: var(--alarm-warn-fg);
         /* Bright round a fill that is dim at night. */

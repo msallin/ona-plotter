@@ -24,7 +24,7 @@
     z-index: calc(var(--z-alarm) + 1);
     background: var(--panel-bg-strong);
     border: 1px solid var(--panel-border);
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     color: var(--panel-text);
     box-shadow: var(--panel-shadow);
     display: flex;
@@ -121,7 +121,7 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
     background: var(--fill-faint);
-    border-radius: 3px;
+    border-radius: var(--radius-pill);
     padding: 1px 5px;
     margin-left: 2px;
 }

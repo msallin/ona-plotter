@@ -25,7 +25,7 @@
     .hud-threshold.threshold-active {
         outline: 2px solid var(--sev-danger);
         outline-offset: 1px;
-        border-radius: 3px;
+        border-radius: var(--radius-control);
     }
     .ctrl-btn.ctrl-btn-danger.active,
     .ctrl-btn.ctrl-btn-confirming {

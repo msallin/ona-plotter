@@ -17,7 +17,7 @@
        the chart every frame. */
     background: var(--ctrl-bg);
     border: 1px solid var(--ctrl-border);
-    border-radius: 14px;
+    border-radius: var(--radius-panel);
     padding: 4px;
     /* A small blur: cheap to raster on a Pi 5. */
     box-shadow: var(--ctrl-shadow);
@@ -36,7 +36,7 @@
     gap: 2px;
     background: transparent;
     border: none;
-    border-radius: 10px;
+    border-radius: var(--radius-control);
     color: var(--ctrl-ink);
     padding: 6px 6px;
     min-width: 46px;
@@ -198,7 +198,7 @@
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border: 1px solid rgba(var(--sk-accent-rgb), 0.35);
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     box-shadow: var(--panel-shadow);
     z-index: var(--z-controls);
     animation: ctrl-menu-pop 0.16s ease-out;
@@ -217,7 +217,7 @@
     background: transparent;
     color: var(--panel-text);
     border: none;
-    border-radius: 5px;
+    border-radius: var(--radius-control);
     font-size: 0.85rem;
     text-align: left;
     cursor: pointer;

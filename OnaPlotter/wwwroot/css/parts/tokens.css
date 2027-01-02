@@ -127,6 +127,12 @@
     --panel-gap: 4px;
     --panel-bottom: calc(var(--ctrl-bar-height) + var(--ctrl-bar-offset) + var(--panel-gap));
 
+    /* Three corners: what is tapped, typed in or a small mark inside a card;
+       what holds other things; and a capsule at any height. */
+    --radius-control: 6px;
+    --radius-panel:   8px;
+    --radius-pill:    999px;
+
     /* HUD tokens: HUD rules take padding, radius and colour from these. */
 
     --hud-edge: 12px;
@@ -141,7 +147,6 @@
     --hud-card-bg:         #0E1117;
     --hud-card-stroke-in:  rgba(255, 255, 255, 0.06);
     --hud-card-stroke-out: rgba(0, 0, 0, 0.5);
-    --hud-card-radius: 8px;
     --hud-card-pad-x: 14px;
     --hud-card-pad-y: 8px;
     --hud-card-halo: 0 0 16px rgba(0, 0, 0, 0.4);
@@ -222,7 +227,6 @@
     --field-bg:     var(--sk-surface);
     --field-ink:    var(--sk-text);
     --field-border: #6b7588;
-    --field-radius: 6px;
     --field-min-h:  31px;
     /* The text of a segmented control's chosen segment. */
     --segment-on-ink: var(--btn-active-ink);
