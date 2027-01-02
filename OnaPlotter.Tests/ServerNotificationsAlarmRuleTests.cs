@@ -420,6 +420,39 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
+    [Arguments(false)] // snoozed by its path, then tracked
+    [Arguments(true)] // snoozed by its boat, then lost
+    public async Task ASnoozedSharedAlarm_StaysHeld_WhenTrackingChanges(bool trackedFirst)
+    {
+        var time = TestClock.New();
+        var store = new ServerNotificationStore(time);
+        var manager = AlarmManagerFactory.Create([NewRule(store)], time);
+        var own = new NavigationData(time);
+        AisVessel[] tracked = [TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567")];
+        var (first, then) = trackedFirst ? (tracked, Array.Empty<AisVessel>()) : ([], tracked);
+        IReadOnlyList<AlarmInfo> After(TimeSpan wait, AisVessel[] vessels)
+        {
+            time.Advance(wait);
+            manager.Evaluate(own, vessels);
+            return manager.AllActiveAlarms;
+        }
+        var second = TimeSpan.FromSeconds(1);
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await manager.SnoozeAsync(After(second, first).Single());
+
+        await Assert.That(After(second, then)).IsEmpty();
+
+        // An emergency ignores the snooze, tracked or not.
+        store.Apply(BridgedMmsiPath, "emergency", "CPA");
+        await Assert.That(After(second, then).Single().IsLifeSafety).IsTrue();
+        await Assert.That(After(second, first).Single().IsLifeSafety).IsTrue();
+
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        await Assert.That(After(second, then)).IsEmpty();
+        await Assert.That(After(TimeSpan.FromMinutes(AlarmManager.SnoozeMinutes), then).Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task ADerivedDataAlarm_OfAnUntrackedBoat_ShowsThoughAnotherIsABuddy()
     {
         var store = new ServerNotificationStore(TestClock.New());

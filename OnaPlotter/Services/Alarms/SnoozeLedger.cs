@@ -39,6 +39,23 @@ public sealed class SnoozeLedger(IKeyValueStore storage, TimeProvider time, ILog
         return false;
     }
 
+    /// <summary>True while a snoozed target's CPA alarm would be shared at
+    /// <paramref name="path"/> (<see cref="CpaAlarmRule.PublishPathFor"/>).
+    /// A path does not name its target back, so the snoozes are asked: they
+    /// hold also while the boat is not tracked.</summary>
+    public bool SharesSnoozedPath(string path)
+    {
+        if (_snoozed.Count == 0 || !path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal))
+            return false;
+        var published = path.AsSpan(CpaAlarmRule.PublishPrefix.Length);
+        var now = time.GetUtcNow().UtcDateTime;
+        foreach (var (key, snooze) in _snoozed)
+        {
+            if (now < snooze.ExpiresAt && CpaAlarmRule.IsPublishSuffixOf(published, key)) return true;
+        }
+        return false;
+    }
+
     /// <inheritdoc/>
     public DateTime? SnoozedUntil(string targetKey)
         => IsSnoozed(targetKey) ? _snoozed[targetKey].ExpiresAt : null;

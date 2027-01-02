@@ -124,9 +124,13 @@ public sealed class TargetThreats
                 n.Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Cpa.Threat.Warn, n.IsEmergency);
             if (n.Path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal))
             {
-                // Our own publication is the local judgement's echo. A snooze
-                // of the banner is the boat's, and taken as one below.
-                if (!_published.IsOwnedPath(n.Path)) _sharedAlarms.Add((n.Path, alarm));
+                // Our own publication is the local judgement's echo.
+                if (_published.IsOwnedPath(n.Path)) continue;
+                // A snooze of the path holds this alarm's banner, not the
+                // boat's others: it counts as a warning. A snooze of the boat
+                // is taken below, as for every source.
+                if (!n.IsEmergency && _snoozes.IsSnoozed(n.Path)) alarm = alarm with { Band = Cpa.Threat.Warn };
+                _sharedAlarms.Add((n.Path, alarm));
                 continue;
             }
             string key;
