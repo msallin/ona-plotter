@@ -56,6 +56,7 @@ public class ThemeContrastTests
         (".alarm-readiness-blocked", null, "--sk-surface", Text),
         ("a", null, "--sk-bg", Text),
         ("a", null, "--sk-surface", Text),
+        (".ona-popup-host a", null, "--panel-bg-strong", Text),
         (".paths-plugin code", null, "--sk-surface", Text),
         (".paths-row.paths-row-missing > *", null, "--sk-surface", Text),
         (".section-count", null, "--panel-bg", Text),
