@@ -34,6 +34,8 @@ public readonly record struct TargetThreat(
 /// judgement: Collision Alerts, or another publisher of CPA alarms (SK Derived
 /// Data).</description></item>
 /// </list>
+/// A buddy's server alarms count only in an emergency, as in the banner
+/// (<see cref="AlarmEvaluationContext.BuddyHolds"/>).
 /// A target the helm snoozed raises no banner. It stays visible as a warning,
 /// since the geometry has not changed, but shows no red. Only an emergency of
 /// the server comes through a snooze, here as in the banner.
@@ -58,7 +60,7 @@ public sealed class TargetThreats
         _collisionSource = collisionSource;
         _notifications = notifications;
         _snoozes = snoozes;
-        _hasServerAlarm = v => _serverAlarms.ContainsKey(v.Context);
+        _hasServerAlarm = v => ServerAlarmOf(v).Band != Cpa.Threat.None;
     }
 
     /// <summary>What the ratings depend on besides the targets, the time and
@@ -128,6 +130,11 @@ public sealed class TargetThreats
         }
     }
 
+    /// <summary>The server's alarms on <paramref name="v"/> as the banner
+    /// shows them: a buddy's only in an emergency.</summary>
+    private ServerAlarm ServerAlarmOf(AisVessel v) =>
+        _serverAlarms.TryGetValue(v.Context, out var alarm) && (!v.IsBuddy || alarm.Emergency) ? alarm : default;
+
     private static Cpa.Threat Higher(Cpa.Threat a, Cpa.Threat b) => a > b ? a : b;
 
     /// <summary>The ratings of one instant (<see cref="Begin"/>).</summary>
@@ -166,7 +173,7 @@ public sealed class TargetThreats
             // A buddy never raises a local alarm, so there is nothing of it
             // to snooze.
             DateTime? snoozedUntil = v.IsBuddy ? null : _threats._snoozes.SnoozedUntil(v.Context);
-            _threats._serverAlarms.TryGetValue(v.Context, out var server);
+            var server = _threats.ServerAlarmOf(v);
             var band = Higher(local.Threat, server.Band);
             if (band == Cpa.Threat.Alarm && !Alarms(v, server, snoozedUntil is not null))
                 band = Cpa.Threat.Warn;

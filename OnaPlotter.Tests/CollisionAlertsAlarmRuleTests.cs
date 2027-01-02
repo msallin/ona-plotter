@@ -108,6 +108,36 @@ public class CollisionAlertsAlarmRuleTests
     }
 
     [Test]
+    [Arguments("warn", false)]
+    [Arguments("alarm", false)]
+    [Arguments("emergency", true)]
+    public async Task ABuddy_RaisesOnlyAnEmergency(string state, bool shows)
+    {
+        var r = new Rig();
+        r.Store.Apply(PluginPath, state, "m", collision: Data());
+        var buddy = TestAis.Vessel(Context).With(v => v.IsBuddy = true);
+
+        await Assert.That(r.Check(null, buddy).Count).IsEqualTo(shows ? 1 : 0);
+    }
+
+    [Test]
+    public async Task OnlyAKnownBuddyIsLeftOut()
+    {
+        // The alarm's boat is not tracked: that another boat is a buddy says
+        // nothing of it. And one taken off the list alarms at the next check.
+        var r = new Rig();
+        r.Store.Apply(PluginPath, "alarm", "m", collision: Data());
+        var other = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:999999999").With(v => v.IsBuddy = true);
+        await Assert.That(r.Check(null, other).Count).IsEqualTo(1);
+
+        var buddy = TestAis.Vessel(Context).With(v => v.IsBuddy = true);
+        await Assert.That(r.Check(null, buddy)).IsEmpty();
+
+        buddy.IsBuddy = false;
+        await Assert.That(r.Check(null, buddy).Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task TimeToCpa_CountsDownBetweenRefreshes_AndStopsAtZero()
     {
         var r = new Rig();

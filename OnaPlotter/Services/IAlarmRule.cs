@@ -130,4 +130,11 @@ public readonly record struct AlarmEvaluationContext(
     /// snoozed at a lower state shows once it becomes one.</summary>
     public bool SnoozeHolds(ServerNotification notification, string targetKey) =>
         !notification.IsEmergency && IsSnoozed(targetKey);
+
+    /// <summary>Whether a server's CPA notification stays down because its
+    /// boat is a buddy, which this plotter's CPA alarm exempts too. Never an
+    /// emergency, and never a target that is not tracked: only a boat known
+    /// to be a buddy is left out.</summary>
+    public bool BuddyHolds(ServerNotification notification, AisVessel? vessel) =>
+        !notification.IsEmergency && vessel is { IsBuddy: true };
 }

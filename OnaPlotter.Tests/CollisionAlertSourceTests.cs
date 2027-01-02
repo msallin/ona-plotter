@@ -239,6 +239,20 @@ public class CollisionAlertSourceTests
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
     }
 
+    [Test]
+    public async Task ABuddysPluginAlarm_StillHoldsBackBareCoverage()
+    {
+        // The banner leaves a buddy's alarm out, but she takes one of the
+        // plugin's few slots all the same.
+        var r = new Rig();
+        var v = r.Target(reportedAt: r.Now);
+        r.Ais.SetBuddy("vessels.urn:mrn:imo:mmsi:999999999", true);
+        r.Target("vessels.urn:mrn:imo:mmsi:999999999");
+        r.Store.Apply(CollisionAlertPaths.Prefix + "urn:mrn:imo:mmsi:999999999", "alarm", "m");
+
+        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
+    }
+
     // --- only the plugin's own data, once it showed itself -------------
 
     [Test]

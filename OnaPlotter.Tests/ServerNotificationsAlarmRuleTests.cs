@@ -371,6 +371,36 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
+    [Arguments(false, "warn", false)]
+    [Arguments(false, "alarm", false)]
+    [Arguments(false, "emergency", true)]
+    [Arguments(true, "alarm", false)]
+    [Arguments(true, "emergency", true)]
+    public async Task ABuddysCpaAlarm_FromAnotherPublisherOrPlotter_ShowsOnlyAsAnEmergency(
+        bool bridged, string state, bool shows)
+    {
+        var store = new ServerNotificationStore(TestClock.New());
+        store.Apply(bridged ? BridgedMmsiPath : DerivedDataKey, state, "CPA");
+        var buddy = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567").With(v => v.IsBuddy = true);
+
+        var alarms = NewRule(store).CheckMany(CtxWith() with { Vessels = [buddy] }).ToList();
+
+        await Assert.That(alarms.Count).IsEqualTo(shows ? 1 : 0);
+    }
+
+    [Test]
+    public async Task ADerivedDataAlarm_OfAnUntrackedBoat_ShowsThoughAnotherIsABuddy()
+    {
+        var store = new ServerNotificationStore(TestClock.New());
+        store.Apply(DerivedDataKey, "alarm", "CPA");
+        var other = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:999999999").With(v => v.IsBuddy = true);
+
+        var alarms = NewRule(store).CheckMany(CtxWith() with { Vessels = [other] }).ToList();
+
+        await Assert.That(alarms.Single().RuleId).IsEqualTo(AlarmRuleId.OtherServerCpa);
+    }
+
+    [Test]
     public async Task BridgedCollision_OtherTarget_StillShows()
     {
         var store = new ServerNotificationStore(TestClock.New());

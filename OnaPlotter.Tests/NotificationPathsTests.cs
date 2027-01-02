@@ -25,4 +25,16 @@ public class NotificationPathsTests
         await Assert.That(NotificationPaths.ForTarget("p", new string('.', length)))
             .IsEqualTo("p." + new string('_', length));
     }
+
+    [Test]
+    [Arguments("p.urn_1", true)]
+    [Arguments("p.urn_2", false)]
+    [Arguments("p.urn_11", false)]
+    [Arguments("p.urn_", false)]
+    [Arguments("p_urn_1", false)]
+    [Arguments("q.urn_1", false)]
+    public async Task IsForTarget_MatchesWhatForTargetMakes(string path, bool matches)
+    {
+        await Assert.That(NotificationPaths.IsForTarget(path, "p", "urn:1")).IsEqualTo(matches);
+    }
 }

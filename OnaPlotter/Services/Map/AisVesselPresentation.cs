@@ -76,14 +76,14 @@ public static class AisVesselPresentation
         return beam is not null ? $"B {length.Text(beam)} {length.Symbol}" : null;
     }
 
-    /// <summary>Marker colour role. Radar targets keep the radar tone
-    /// unless in CPA alarm; buddies always win over the alarm (friendly
-    /// boats, no red overlay even when close); then alarm; then the
-    /// ship-type palette.</summary>
+    /// <summary>Marker colour role. A CPA alarm wins over everything: a
+    /// buddy is in that band only for a server's emergency
+    /// (<see cref="TargetThreats"/>). Without one, radar, then buddy, then
+    /// the ship-type palette.</summary>
     public static AisTone MarkerTone(bool radar, bool buddy, bool alarm) =>
-        radar ? (alarm ? AisTone.Danger : AisTone.Radar)
+        alarm ? AisTone.Danger
+        : radar ? AisTone.Radar
         : buddy ? AisTone.Buddy
-        : alarm ? AisTone.Danger
         : AisTone.Ship;
 
     /// <summary>COG-vector colour role: the vessel's identity colour,

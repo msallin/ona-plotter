@@ -32,6 +32,11 @@ public sealed class CpaAlarmRule : IAlarmRule
         return PublishPathFor(alarm.TargetKey);
     }
 
+    private const string PublishRoot = "notifications.security.collision";
+
+    /// <summary>What every path of <see cref="PublishPathFor"/> starts with.</summary>
+    internal const string PublishPrefix = PublishRoot + ".";
+
     /// <summary>The path this rule publishes for a target, also what
     /// <see cref="ServerNotificationsAlarmRule"/> recognises another
     /// plotter's publication by. A vessel goes without its <c>vessels.</c>:
@@ -39,13 +44,20 @@ public sealed class CpaAlarmRule : IAlarmRule
     /// vessels.urn:mrn:imo:mmsi:211234567 -> notifications.security.collision.urn_mrn_imo_mmsi_211234567
     /// radar.nav1034A.17                  -> notifications.security.collision.radar_nav1034A_17
     /// </code></summary>
-    internal static string PublishPathFor(string targetKey)
+    internal static string PublishPathFor(string targetKey) =>
+        NotificationPaths.ForTarget(PublishRoot, PublishSuffix(targetKey));
+
+    /// <summary>Whether <paramref name="path"/> is the
+    /// <see cref="PublishPathFor"/> of the target, without building it.</summary>
+    internal static bool IsPublishPathFor(string path, string targetKey) =>
+        NotificationPaths.IsForTarget(path, PublishRoot, PublishSuffix(targetKey));
+
+    private static ReadOnlySpan<char> PublishSuffix(string targetKey)
     {
         const string vesselsPrefix = "vessels.";
-        return NotificationPaths.ForTarget("notifications.security.collision",
-            targetKey.StartsWith(vesselsPrefix, StringComparison.Ordinal)
-                ? targetKey.AsSpan(vesselsPrefix.Length)
-                : targetKey);
+        return targetKey.StartsWith(vesselsPrefix, StringComparison.Ordinal)
+            ? targetKey.AsSpan(vesselsPrefix.Length)
+            : targetKey;
     }
 
     // Shared moored-vessel tracker. Registered as a singleton so the

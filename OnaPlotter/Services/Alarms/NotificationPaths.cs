@@ -18,10 +18,25 @@ internal static class NotificationPaths
     {
         Span<char> safe = suffix.Length <= 128 ? stackalloc char[suffix.Length] : new char[suffix.Length];
         for (int i = 0; i < suffix.Length; i++)
-        {
-            char c = suffix[i];
-            safe[i] = char.IsAsciiLetterOrDigit(c) || c is '_' or '-' ? c : '_';
-        }
+            safe[i] = Safe(suffix[i]);
         return string.Concat(prefix, ".", safe);
     }
+
+    /// <summary>Whether <paramref name="path"/> is what <see cref="ForTarget"/>
+    /// makes of the two, without building it: for a match on every alarm
+    /// tick.</summary>
+    public static bool IsForTarget(string path, string prefix, ReadOnlySpan<char> suffix)
+    {
+        if (path.Length != prefix.Length + 1 + suffix.Length
+            || !path.StartsWith(prefix, StringComparison.Ordinal)
+            || path[prefix.Length] != '.') return false;
+        var tail = path.AsSpan(prefix.Length + 1);
+        for (int i = 0; i < suffix.Length; i++)
+        {
+            if (tail[i] != Safe(suffix[i])) return false;
+        }
+        return true;
+    }
+
+    private static char Safe(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '-' ? c : '_';
 }

@@ -68,8 +68,11 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             if (ClosestApproachPublishers.IsOtherPublisherKey(n.Path))
             {
                 if (n.HiddenByAcknowledge) continue;
-                var cpa = BuildOtherServerCpa(n, ctx, _api, _monitor);
-                if (ctx.SnoozeHolds(n, cpa.TargetKey!)) continue;
+                string targetKey = OtherServerCpaTargetKey(n);
+                if (ctx.SnoozeHolds(n, targetKey)) continue;
+                var vessel = ctx.VesselAt(targetKey);
+                if (ctx.BuddyHolds(n, vessel)) continue;
+                var cpa = BuildOtherServerCpa(n, targetKey, vessel, _api, _monitor);
                 otherCpa ??= new Dictionary<string, (AlarmInfo, string)>(StringComparer.Ordinal);
                 if (!otherCpa.TryGetValue(cpa.TargetKey!, out var held) || Outranks(cpa, n.Path, held.Alarm, held.Key))
                     otherCpa[cpa.TargetKey!] = (cpa, n.Path);
@@ -98,10 +101,25 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // Another plotter's own CPA alarm for a boat the plugin is
             // alarming on right here: the same boat twice.
             if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin) && plugin >= n.Severity) continue;
+            if (!n.IsEmergency && IsSharedCpaOfBuddy(n.Path, ctx)) continue;
             yield return BuildAlarmInfo(n, _api, _monitor);
         }
         if (otherCpa is null) yield break;
         foreach (var (alarm, _) in otherCpa.Values) yield return alarm;
+    }
+
+    /// <summary>Whether <paramref name="path"/> is where another plotter
+    /// shares its own CPA alarm for a boat that is a buddy here
+    /// (<see cref="CpaAlarmRule.PublishPathFor"/>): it may not know the
+    /// buddy yet.</summary>
+    private static bool IsSharedCpaOfBuddy(string path, AlarmEvaluationContext ctx)
+    {
+        if (!path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal)) return false;
+        foreach (var v in ctx.Vessels)
+        {
+            if (v.IsBuddy && CpaAlarmRule.IsPublishPathFor(path, v.Context)) return true;
+        }
+        return false;
     }
 
     /// <summary>Which of two publishers' CPA alarms on one boat shows: the
@@ -157,11 +175,9 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// covers a target: the local rule keeps judging the boat, and
     /// <c>AlarmManager</c> shows one CPA banner per boat.
     /// </summary>
-    internal static AlarmInfo BuildOtherServerCpa(ServerNotification n, AlarmEvaluationContext ctx,
-        INotificationsApi api, NotificationActionMonitor monitor)
+    internal static AlarmInfo BuildOtherServerCpa(ServerNotification n, string targetKey,
+        AisVessel? vessel, INotificationsApi api, NotificationActionMonitor monitor)
     {
-        string targetKey = OtherServerCpaTargetKey(n);
-        var vessel = ctx.VesselAt(targetKey);
         string name = AisVesselPresentation.NameOf(vessel)
             ?? (Mmsi.Of(targetKey) is { } mmsi ? $"MMSI {mmsi}" : null)
             ?? "vessel";

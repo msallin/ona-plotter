@@ -17,8 +17,9 @@ namespace OnaPlotter.Services.Alarms;
 /// <para>
 /// Acknowledge, silence and the audible flag follow the server exactly as
 /// for any other server notification (<see cref="ServerNotificationsAlarmRule"/>,
-/// which skips these paths). No publish path: the server already holds the
-/// alarm, every plotter sees it.
+/// which skips these paths). A buddy's alarm stays down but for an emergency
+/// (<see cref="AlarmEvaluationContext.BuddyHolds"/>). No publish path: the
+/// server already holds the alarm, every plotter sees it.
 /// </para>
 /// </summary>
 public sealed class CollisionAlertsAlarmRule : IAlarmRule
@@ -60,13 +61,15 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
             if (n.HiddenByAcknowledge) continue;
             string targetKey = CollisionAlertPaths.TargetKeyOf(n);
             if (ctx.SnoozeHolds(n, targetKey)) continue;
-            yield return Build(n, targetKey, ctx);
+            var vessel = ctx.VesselAt(targetKey);
+            if (ctx.BuddyHolds(n, vessel)) continue;
+            yield return Build(n, targetKey, vessel, ctx);
         }
     }
 
-    private AlarmInfo Build(ServerNotification n, string targetKey, AlarmEvaluationContext ctx)
+    private AlarmInfo Build(ServerNotification n, string targetKey, AisVessel? vessel,
+        AlarmEvaluationContext ctx)
     {
-        var vessel = ctx.VesselAt(targetKey);
         string name = AisVesselPresentation.NameOf(vessel)
             ?? (NameFromMessage(n.Message) is { } fromMessage
                 ? NotificationText.SanitiseUrnMmsi(fromMessage)

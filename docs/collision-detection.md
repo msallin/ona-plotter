@@ -147,8 +147,9 @@ boat comes from one of two places:
 The split is per boat and fails open: OnaPlotter never switches its own
 alarm off just because the plugin exists. The status heartbeat
 (`navigation.collisionAlerts.status`) is a proposed upstream addition;
-plugin 0.10.1 doesn't send it, so its silent regions and "No alarms"
-moored / at-anchor settings are not visible to OnaPlotter yet. See the
+released plugin versions (up to 0.11.1) don't send it, so their silent
+regions and "No alarms" moored / at-anchor settings are not visible to
+OnaPlotter yet. See the
 [setup checklist](signalk-collision-alerts.md) for what to set meanwhile.
 
 When the plugin raises no alarms (paused, or, with the status
@@ -215,6 +216,25 @@ that boat shows here at the same or a higher level, this plotter hides
 the shared one (it is the same boat twice); when the plugin only warns
 and the shared one is an alarm, or the plugin's alarm is acknowledged,
 snoozed or switched off, the shared one shows.
+
+### Buddies
+
+A buddy (a boat on the list of
+[signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin))
+raises no CPA alarm on OnaPlotter: not from its own rule, not from the
+Collision Alerts plugin, not from SK Derived Data, and not one another
+plotter shares. **An alarm the server raises to `emergency` always shows
+and sounds**, and only then do the chart and the vessel list show a red
+alarm on her.
+
+This applies on OnaPlotter only. The server's plugins don't read the buddy
+list here, so they still judge the boat, and Freeboard, KIP and other
+displays still alarm. A buddy still counts towards the plugin's limit of
+boats alarming at once. With more buddies alarming than that limit, the
+plugin may not raise another boat; OnaPlotter then judges her with its own
+CPA alarm, which is silent in Harbour mode or with the CPA alarm switched
+off. A server alarm OnaPlotter can't match to a boat it tracks as a buddy
+shows. Taking a boat off the list brings her alarm back.
 
 ### Harbour mode and the plugin
 
