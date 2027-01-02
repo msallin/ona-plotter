@@ -131,7 +131,7 @@
     text-decoration: none;
     text-indent: 1px;
 }
-.ona-map-zoom a:focus { background-color: var(--btn-hover-bg); }
+.ona-map-zoom a:focus-visible { background-color: var(--btn-hover-bg); }
 @media (hover: hover) { .ona-map-zoom a:hover { background-color: var(--btn-hover-bg); } }
 .ona-map-zoom a:last-child { border-bottom: none; }
 .ona-map-zoom a[aria-disabled="true"] {
