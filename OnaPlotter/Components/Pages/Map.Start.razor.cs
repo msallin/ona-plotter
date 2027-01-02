@@ -17,9 +17,11 @@ public partial class Map
 {
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // MainLayout chrome (the alarm banner) makes room for the bottom
-        // edit panels (route, region, anchor) and the anchor alarm card.
-        MapChrome.Set(ShapeEditing || AnchorPanelOpen, AnchorDragging);
+        // MainLayout chrome (the alarm banner) makes room for the bottom edit
+        // panels (route, region, anchor), the chart's dialogs, whose buttons are
+        // at their foot, and the anchor alarm card.
+        MapChrome.Set(ShapeEditing || AnchorPanelOpen || _pinDraft is not null || _regionDraft is not null,
+            AnchorDragging);
         // An edit ends with a render: a reinit it held runs now.
         PollDeferredReinit();
         if (!firstRender) return;

@@ -57,8 +57,9 @@
     visibility: hidden;      /* without the animation, every tap counts */
     animation: alarm-settle 0.5s;
 }
-/* The same by other names, one for each of the six places (AlarmManager): a banner
-   that moves gets another, so it starts anew. */
+/* The same by other names, one for each of the six places (AlarmManager) and one
+   for a compact screen's move under the topbar: a banner that moves gets another,
+   so it starts anew. */
 .alarm-banner:nth-child(2)::before { animation-name: alarm-settle-2; }
 .alarm-banner:nth-child(3)::before { animation-name: alarm-settle-3; }
 .alarm-banner:nth-child(4)::before { animation-name: alarm-settle-4; }
@@ -70,6 +71,7 @@
 @keyframes alarm-settle-4 { from, to { visibility: visible; } }
 @keyframes alarm-settle-5 { from, to { visibility: visible; } }
 @keyframes alarm-settle-6 { from, to { visibility: visible; } }
+@keyframes alarm-settle-7 { from, to { visibility: visible; } }
 /* A hold under way goes on while the pointer is still on the alarm. */
 .alarm-banner:has(.alarm-holding)::before { pointer-events: none; }
 
@@ -91,15 +93,23 @@
     .page-map .alarm-banner-stack {
         bottom: calc(var(--safe-bottom) + var(--ctrl-bar-height-compact) + var(--ctrl-bar-offset) + 8px);
     }
-    /* While bottom panels, lifted safety cards or the anchor drag card are up, the
-       banner goes back under the topbar, so every alarm and bottom control stays
-       tappable. */
+    /* While bottom panels or chart dialogs, lifted safety cards or the anchor drag
+       card are up, the banner goes back under the topbar, so every alarm and
+       bottom control stays tappable. */
     .page-map.page-map-bottom-panel .alarm-banner-stack,
     .page-map.page-map-anchor-dragging .alarm-banner-stack {
         top: var(--below-topbar);
         bottom: auto;
     }
-    .alarm-banner-stack > .alarm-banner { border-radius: 8px; }
+    /* The jump takes the banner to where the helm did not see it, and back to
+       where a button was: either way it takes no taps for a moment. */
+    .page-map.page-map-bottom-panel .alarm-banner:first-child::before,
+    .page-map.page-map-anchor-dragging .alarm-banner:first-child::before {
+        animation-name: alarm-settle-7;
+    }
+    /* Not squeezed under its text (Big screen mode gives it a min-height it would
+       shrink to): the stack scrolls. */
+    .alarm-banner-stack > .alarm-banner { border-radius: 8px; flex-shrink: 0; }
     .alarm-banner-stack > .alarm-banner:not(:first-child),
     .alarm-banner-stack > .alarm-overflow-wide { display: none; }
     .alarm-banner-stack > .alarm-overflow-compact {

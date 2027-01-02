@@ -17,7 +17,7 @@
 
 import { test, expect } from './fixtures.js';
 import { answerDialog } from './editScene.js';
-import { expectTouchTargets, atEachViewport, resizeTo, seedMapView, twoFrames } from './helpers.js';
+import { expectTouchTargets, atEachViewport, fulfillJson, resizeTo, seedMapView, twoFrames } from './helpers.js';
 
 // Canned SignalK delta. Values picked so every HUD card has something to
 // show - and shows the *interesting* state that takes the most space /
@@ -178,6 +178,16 @@ async function openMap(page, vp, delta) {
  * region (picked in the Add Region dialog).
  */
 async function startEdit(page, kind = 'Route') {
+    await chooseAdd(page, kind);
+    if (kind === 'Region') {
+        await page.locator('.region-mode-toggle').getByText('Polygon').click();
+        await page.locator('.map-btn', { hasText: 'Start drawing' }).click();
+    }
+    await expect(page.locator('.route-edit-bar')).toBeVisible();
+}
+
+/** Picks `kind` from the control bar's Add menu. */
+async function chooseAdd(page, kind) {
     const barButton = label =>
         page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: label }) });
     const add = barButton('Add');
@@ -190,11 +200,6 @@ async function startEdit(page, kind = 'Route') {
         await barButton('More').click();
         await page.locator('.ctrl-more-item', { hasText: `Add ${kind}` }).click();
     }
-    if (kind === 'Region') {
-        await page.locator('.region-mode-toggle').getByText('Polygon').click();
-        await page.locator('.map-btn', { hasText: 'Start drawing' }).click();
-    }
-    await expect(page.locator('.route-edit-bar')).toBeVisible();
 }
 
 /**
@@ -1016,6 +1021,70 @@ test.describe('Alarm banner while editing a route or region', () => {
             });
         });
     }
+});
+
+// A chart dialog has its buttons at its foot, where a phone keeps the banner:
+// the banner goes under the topbar and the dialog keeps below it. A banner
+// that jumps takes no taps for a moment, which its ::before shows.
+test.describe('Alarm banner while a chart dialog is open', () => {
+    const viewports = [
+        { name: 'phone-portrait', width: 375, height: 667 },
+        { name: 'phone-landscape', width: 667, height: 375 },
+    ];
+    const [{ width, height }] = viewports;
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
+
+    test('two alarms: Hazard, Save and the banner take a tap, and a refused save is told in view', async ({ page, pageErrors }) => {
+        pageErrors.allow(/status of 500 .*\/resources\/regions/);
+        await page.route(/\/signalk\/v2\/api\/resources\/regions(\/[^?]*)?$/, route =>
+            route.request().method() === 'GET' ? fulfillJson(route, 200, {}) : fulfillJson(route, 500, { message: 'disk full' }));
+        // The guard's animations as they start, by name: it lasts half a second,
+        // too short to be caught by looking.
+        await page.addInitScript(() => {
+            window.guards = [];
+            document.addEventListener('animationstart', e => {
+                if (e.pseudoElement === '::before' && e.animationName.startsWith('alarm-settle')) window.guards.push(e.animationName);
+            });
+        });
+        await openMap(page, viewports[0], buildDelta({
+            depth: 1.5,
+            extra: [{ path: 'notifications.environment.wind', value: { state: 'alarm', method: ['visual'], message: 'Gale' } }],
+        }));
+
+        await atEachViewport(page, viewports, async () => {
+            const stack = page.locator('.alarm-banner-stack');
+            await expect(stack.locator('.alarm-banner')).toHaveCount(2);
+            // By where it starts: the two rows of a landscape phone begin above the middle.
+            const underTopbar = async () => (await stack.boundingBox()).y < 60;
+            expect(await underTopbar(), 'banner under the topbar before the dialog').toBe(false);
+
+            await page.evaluate(() => { window.guards.length = 0; });
+            await chooseAdd(page, 'Region');
+            const dialog = page.locator('.waypoint-dialog');
+            await expect(dialog).toBeVisible();
+            await expect.poll(() => page.evaluate(() => window.guards), { message: 'guard after opening' }).toContain('alarm-settle-7');
+            expect(await underTopbar(), 'banner under the topbar with the dialog up').toBe(true);
+
+            const save = dialog.getByRole('button', { name: 'Save', exact: true });
+            await expectTappable(dialog.locator('.route-edit-hazard'), 'Hazard');
+            await expectTappable(save, 'Save');
+            await expectBannerTappable(page);
+
+            await save.click();
+            const toast = page.locator('.toast-item', { hasText: 'disk full' });
+            await expect(toast).toBeVisible();
+            await expect.poll(async () => overlaps(await toast.boundingBox(), await stack.boundingBox()),
+                { message: 'toast under the banner' }).toBe(false);
+            await toast.click();
+            await expect(toast).toHaveCount(0);
+
+            await page.evaluate(() => { window.guards.length = 0; });
+            await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+            await expect(dialog).toHaveCount(0);
+            await expect.poll(() => page.evaluate(() => window.guards), { message: 'guard after closing' }).toContain('alarm-settle');
+            expect(await underTopbar(), 'banner under the topbar after the dialog').toBe(false);
+        });
+    });
 });
 
 // During an anchor-drag alarm a phone's banner would sit on the bottom

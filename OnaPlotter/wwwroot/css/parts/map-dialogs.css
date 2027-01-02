@@ -22,6 +22,16 @@
     box-shadow: var(--panel-shadow);
 }
 
+/* Compact: an alarm moves under the topbar while a chart dialog is open
+   (alarm-banner.css), and the dialog keeps to the room below it, so that all of
+   it is in reach. */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .page-map.page-map-bottom-panel .waypoint-dialog {
+        top: calc(50% + var(--alarm-banner-h, 0px) / 2);
+        max-height: calc(100cqb - 2 * var(--hud-edge) - var(--alarm-banner-h, 0px));
+    }
+}
+
 /* Wider, for the description. */
 .note-dialog { min-width: 300px; max-width: min(92vw, 460px); }
 .note-dialog-body {
@@ -172,6 +182,17 @@
 }
 
 /* ===== Region ===== */
+
+/* Held sideways with an alarm up there is room for one row over the buttons:
+   the shape and Hazard have it, not the heading. */
+@container map (max-height: 280px) and (min-width: 560px) {
+    /* Emptied, not dropped: a free first row would take the radius heading. */
+    .note-dialog:has(.region-mode-toggle) > .hud-label:first-child {
+        height: 0;
+        margin: 0 !important;
+        overflow: hidden;
+    }
+}
 
 .waypoint-dialog .route-edit-hazard { margin-bottom: 8px; }
 
