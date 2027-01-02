@@ -46,7 +46,7 @@
                 }
                 <div class="radar-controls" @onclick:stopPropagation @onclick:preventDefault>
                     <button type="button"
-                            class="map-btn radar-power-btn"
+                            class="map-btn map-btn-sm radar-power-btn"
                             title="@(transmitting ? "Stop transmitting" : "Start transmitting")"
                             @onclick="() => OnSetPower.InvokeAsync((r, transmitting ? RadarPower.Standby : RadarPower.Transmit))">
                         @(transmitting ? "Standby" : "Transmit")

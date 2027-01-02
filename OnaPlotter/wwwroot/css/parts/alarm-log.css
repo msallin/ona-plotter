@@ -73,18 +73,6 @@
     border-bottom: 1px solid var(--panel-border);
     flex-shrink: 0;
 }
-.alarm-log-close {
-    background: none;
-    border: none;
-    color: var(--panel-text-muted);
-    font-size: 1rem;
-    cursor: pointer;
-    padding: 2px 8px;
-}
-.alarm-log-close:hover { color: var(--panel-text); }
-@media (any-pointer: coarse) {
-    .alarm-log-close { min-height: 44px; min-width: 44px; font-size: 1.2rem; }
-}
 .alarm-log-empty { padding: 20px; color: var(--panel-text-muted); text-align: center; font-size: 0.85rem; }
 .alarm-log-list {
     list-style: none;

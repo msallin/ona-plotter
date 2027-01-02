@@ -25,7 +25,8 @@
         <div class="region-radius-chips">
             @foreach (double meters in RegionDraft.RadiusPresets)
             {
-                <button class="map-btn @(Draft.RadiusMeters == meters ? "active" : "")"
+                <button class="map-btn map-btn-sm @(Draft.RadiusMeters == meters ? "active" : "")"
+                        aria-pressed="@(Draft.RadiusMeters == meters ? "true" : "false")"
                         @onclick="() => SetRadiusAsync(meters)" type="button">@RadiusLabel(meters)</button>
             }
         </div>

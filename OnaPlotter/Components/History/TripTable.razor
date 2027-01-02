@@ -48,26 +48,26 @@
                         <td class="text-end" data-label="TWS avg">@Format.WithUnit(s.WindSpeedAvgMs, Units.Speed)</td>
                         <td data-label="Type">@(s.IsStationary ? "Stationary" : "Moving")</td>
                         <td class="text-end history-trip-actions">
-                            <div class="d-inline-flex gap-1 flex-nowrap">
-                                <button class="btn btn-sm btn-outline-secondary trip-action-btn"
+                            <div class="item-actions d-inline-flex flex-nowrap">
+                                <button class="map-btn map-btn-sm"
                                         @onclick="() => OnOpenOnMap.InvokeAsync(index)"
                                         @onclick:stopPropagation="true"
                                         title="Show this trip on the chart">Show</button>
                                 @* A stay is no trip to sail again or to show around. *@
                                 @if (!s.IsStationary)
                                 {
-                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
+                                    <button class="map-btn map-btn-sm"
                                             @onclick="() => OnSave.InvokeAsync(s)"
                                             @onclick:stopPropagation="true"
                                             title="Save this trip as a route on the Signal K server">Save</button>
-                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
-                                            @onclick="() => OnExport.InvokeAsync(s)"
-                                            @onclick:stopPropagation="true"
-                                            title="Download this trip as GPX or GeoJSON">Export</button>
-                                    <button class="btn btn-sm btn-outline-secondary trip-action-btn"
+                                    <button class="map-btn map-btn-sm"
                                             @onclick="() => OnShare.InvokeAsync(s)"
                                             @onclick:stopPropagation="true"
                                             title="Share this trip via system share sheet or clipboard">Share</button>
+                                    <button class="map-btn map-btn-sm"
+                                            @onclick="() => OnExport.InvokeAsync(s)"
+                                            @onclick:stopPropagation="true"
+                                            title="Download this trip as GPX or GeoJSON">Export</button>
                                 }
                             </div>
                         </td>

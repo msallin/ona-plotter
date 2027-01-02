@@ -77,12 +77,10 @@
                                 <span class="route-edit-wp-label" title="@label">@label</span>
                             </span>
                         }
-                        <button class="route-edit-wp-remove"
+                        <button class="map-btn map-btn-quiet route-edit-wp-remove"
                                 title="Remove waypoint @(idx + 1)"
                                 aria-label="Remove waypoint @(idx + 1)"
-                                @onclick="() => OnRemoveWaypoint.InvokeAsync(idx)">
-                            ×
-                        </button>
+                                @onclick="() => OnRemoveWaypoint.InvokeAsync(idx)">@((MarkupString)OnaPlotter.Utilities.Icons.X)</button>
                     </li>
                 </Virtualize>
             </ol>

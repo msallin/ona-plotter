@@ -131,22 +131,10 @@ html:fullscreen .chart-panel {
 .chart-reorder-btn {
     width: 22px;
     height: 22px;
+    min-width: 0;
+    min-height: 0;
     padding: 0;
-    background: transparent;
-    color: var(--panel-text);
-    border: 1px solid var(--panel-border);
-    border-radius: 3px;
     font-size: 0.65rem;
-    line-height: 1;
-    cursor: pointer;
-}
-.chart-reorder-btn:hover:not(:disabled) {
-    background: var(--sk-surface-hover);
-    border-color: var(--sk-text-muted);
-}
-.chart-reorder-btn:disabled {
-    opacity: 0.3;
-    cursor: not-allowed;
 }
 @media (any-pointer: coarse) {
     /* 44px for a finger. */
@@ -265,11 +253,6 @@ html:fullscreen .chart-panel {
     gap: 6px;
     margin-top: 6px;
 }
-.radar-power-btn {
-    font-size: 0.7rem;
-    padding: 3px 10px;
-    min-height: 26px;
-}
 .radar-range-label {
     font-size: 0.7rem;
     color: var(--panel-text-muted);
@@ -281,7 +264,6 @@ html:fullscreen .chart-panel {
     min-height: 26px;
 }
 @media (any-pointer: coarse) {
-    .radar-power-btn,
     .radar-range-select { min-height: var(--hud-touch-min); }
 }
 
@@ -416,27 +398,6 @@ html:fullscreen .chart-panel {
     color: var(--sk-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.04em;
-}
-.chart-filter-reset {
-    background: transparent;
-    border: 1px solid var(--sk-border);
-    color: var(--sk-text-muted);
-    border-radius: 3px;
-    padding: 1px 8px;
-    font-size: 0.7rem;
-    cursor: pointer;
-}
-.chart-filter-reset:hover:not(:disabled) {
-    color: var(--sk-text);
-    border-color: var(--sk-text-muted);
-}
-/* Disabled: every channel at its default. */
-.chart-filter-reset:disabled {
-    opacity: 0.4;
-    cursor: default;
-}
-@media (any-pointer: coarse) {
-    .chart-filter-reset { min-height: var(--hud-touch-min); }
 }
 .chart-filter-row { padding: 0.2rem 0; }
 .chart-filter-row .slider-row-label { flex-basis: 5rem; }

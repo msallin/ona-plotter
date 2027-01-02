@@ -507,8 +507,7 @@
         </SettingSwitch>
         @* Re-open the welcome card via map?welcome=1; the Map
            page consumes the query and strips it on apply. *@
-        <button type="button" class="btn btn-link p-0 mt-2"
-                style="font-size:0.85rem;"
+        <button type="button" class="map-btn map-btn-quiet settings-welcome mt-2"
                 @onclick="@(() => Nav.NavigateTo("map?welcome=1"))">
             Show welcome card again on the Chart page
         </button>
@@ -637,7 +636,7 @@
         {
             <SettingField Name="Stored chart tiles">
                 <ChildContent>
-                    <button type="button" class="btn btn-sm btn-outline-danger"
+                    <button type="button" class="map-btn map-btn-danger"
                             @onclick="ClearStoredTiles">Clear stored chart tiles</button>
                 </ChildContent>
                 <Hint>
@@ -968,8 +967,7 @@
        default for "I'm only here to tune one thing"). *@
     <div class="col-12 mt-3">
         <button type="button"
-                class="btn btn-link text-decoration-none p-0 d-flex align-items-center"
-                style="gap:6px;"
+                class="map-btn map-btn-quiet"
                 aria-expanded="@(advancedOpen ? "true" : "false")"
                 @onclick="() => advancedOpen = !advancedOpen">
             <span style="font-size:0.8rem;" aria-hidden="true">@(advancedOpen ? "▼" : "▶")</span>

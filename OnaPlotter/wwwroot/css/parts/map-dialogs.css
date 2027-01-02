@@ -204,18 +204,5 @@
     gap: 4px;
     margin-top: 6px;
 }
-.region-radius-chips .map-btn {
-    font-size: 0.75rem;
-    padding: 4px 10px;
-    min-width: 0;
-}
-@media (any-pointer: coarse) {
-    .region-radius-chips .map-btn {
-        font-size: 0.78rem;
-        padding: 10px 14px;
-        min-height: 44px;
-        min-width: 44px;
-    }
-}
 
 .region-mode-toggle { margin-bottom: 10px; }

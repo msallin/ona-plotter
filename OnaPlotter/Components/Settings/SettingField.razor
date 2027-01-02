@@ -30,7 +30,7 @@
         </div>
         @if (More is not null)
         {
-            <button type="button" class="setting-more" aria-label="@($"{Verb} about {Name}")"
+            <button type="button" class="map-btn map-btn-quiet setting-more" aria-label="@($"{Verb} about {Name}")"
                     aria-expanded="@(_open ? "true" : "false")" aria-controls="@_moreId"
                     @onclick="() => _open = !_open">@Verb</button>
         }

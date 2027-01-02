@@ -53,24 +53,6 @@
 
 .toast-item .toast-message { flex: 1; }
 
-.toast-action {
-    background: var(--sk-surface-hover);
-    border: 1px solid var(--panel-border);
-    color: var(--sk-accent);
-    padding: 4px 10px;
-    border-radius: 4px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    cursor: pointer;
-    white-space: nowrap;
-}
-.toast-action:hover { background: var(--sk-surface-hover); border-color: var(--sk-accent); }
-@media (any-pointer: coarse) {
-    .toast-action { min-height: var(--hud-touch-min); min-width: var(--hud-touch-min); padding: 6px 12px; }
-}
-
 @media (hover: hover) { .toast-item:hover { background: var(--sk-surface-hover); } }
 
 .toast-success { border-left: 3px solid var(--sk-green); }

@@ -18,7 +18,7 @@
     @if (Step != AnchorPanelStep.Drop)
     {
         <div class="anchor-edit-chips" role="radiogroup" aria-label="Swing radius">
-            <button class="map-btn anchor-edit-auto @(IsAutoActive ? "active" : "")"
+            <button class="map-btn map-btn-sm anchor-edit-auto @(IsAutoActive ? "active" : "")"
                     type="button" role="radio"
                     aria-checked="@(IsAutoActive ? "true" : "false")"
                     @onclick="OnPickAuto"
@@ -36,7 +36,7 @@
             @foreach (double chip in Chips())
             {
                 double p = chip;
-                <button class="map-btn @(IsNumericActive(p) ? "active" : "")"
+                <button class="map-btn map-btn-sm @(IsNumericActive(p) ? "active" : "")"
                         type="button" role="radio"
                         aria-checked="@(IsNumericActive(p) ? "true" : "false")"
                         @onclick="() => OnPickNumeric(p)"
@@ -58,14 +58,14 @@
            look like a normal way out. *@
         @if (ShowCloseButton)
         {
-            <button class="map-btn" type="button"
+            <button class="map-btn map-btn-sm" type="button"
                     @onclick="OnCancelClicked" disabled="@Busy"
                     title="Close without changing the alarm radius">Close</button>
         }
 
         @if (CanMove)
         {
-            <button class="map-btn anchor-edit-move @(MoveActive ? "active" : "")"
+            <button class="map-btn map-btn-sm anchor-edit-move @(MoveActive ? "active" : "")"
                     type="button"
                     aria-pressed="@(MoveActive ? "true" : "false")"
                     @onclick="OnMoveClicked"
@@ -75,7 +75,7 @@
             </button>
         }
 
-        <button class="map-btn map-btn-main anchor-edit-set"
+        <button class="map-btn map-btn-sm map-btn-main anchor-edit-set"
                 type="button"
                 @onclick="OnSetClicked"
                 disabled="@(Busy || EffectiveRadius is null)"

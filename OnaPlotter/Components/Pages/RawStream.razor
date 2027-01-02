@@ -30,15 +30,15 @@
                 <input type="checkbox" @bind="followTail" />
                 <span>Follow</span>
             </label>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="TogglePause"
+            <button class="map-btn map-btn-sm" @onclick="TogglePause"
                     title="Pause / resume the delta stream">
                 @(paused ? "Resume" : "Pause")
             </button>
-            <button class="btn btn-sm btn-outline-secondary" @onclick="ToggleExpandAll"
+            <button class="map-btn map-btn-sm" @onclick="ToggleExpandAll"
                     title="Expand / collapse every row">
                 @(allExpanded ? "Collapse all" : "Expand all")
             </button>
-            <button class="btn btn-sm btn-outline-danger" @onclick="Clear"
+            <button class="map-btn map-btn-sm map-btn-danger" @onclick="Clear"
                     title="Clear the visible buffer">Clear</button>
         </div>
     </div>
@@ -56,9 +56,9 @@
         {
             <div class="rawstream-filter-body">
                 <div class="rawstream-filter-actions">
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="SelectDefaults">Defaults</button>
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="SelectAll">All</button>
-                    <button class="btn btn-sm btn-outline-secondary" @onclick="SelectNone">None</button>
+                    <button class="map-btn map-btn-sm" @onclick="SelectDefaults">Defaults</button>
+                    <button class="map-btn map-btn-sm" @onclick="SelectAll">All</button>
+                    <button class="map-btn map-btn-sm" @onclick="SelectNone">None</button>
                     <input type="search" class="form-control form-control-sm rawstream-pathfilter"
                            placeholder="Filter path list..."
                            aria-label="Filter path list"

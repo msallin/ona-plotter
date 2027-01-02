@@ -58,7 +58,7 @@ public class UnitsCardTests
 
         await Assert.That(settings.Units).IsEqualTo(UnitChoice.ImperialUk);
         await Assert.That(card.FindAll(".units-server")).IsEmpty();
-        await Assert.That(card.FindAll("button.btn")).IsEmpty();
+        await Assert.That(card.FindAll("button:not(.setting-more)")).IsEmpty();
     }
 
     [Test]
@@ -69,7 +69,7 @@ public class UnitsCardTests
         units.Server = new ServerUnits(UnitSystem.Metric, "Metric System", false, "");
         units.State = ServerUnitsState.Offered;
 
-        await card.Find("button.btn").ClickAsync(new());
+        await card.Find(".units-server ~ button").ClickAsync(new());
 
         await Assert.That(units.Refreshes).IsEqualTo(1);
         await Assert.That(ServerLine(card)).StartsWith("Metric System, for everybody.");
@@ -84,13 +84,13 @@ public class UnitsCardTests
         ctx.Services.AddSingleton<IUnitPreferences>(units);
         var card = ctx.Render<UnitsCard>();
 
-        var asking = card.Find("button.btn").ClickAsync(new());
-        await Assert.That(card.Find("button.btn").TextContent).IsEqualTo("Asking...");
-        await Assert.That(card.Find("button.btn").HasAttribute("disabled")).IsTrue();
+        var asking = card.Find(".units-server ~ button").ClickAsync(new());
+        await Assert.That(card.Find(".units-server ~ button").TextContent).IsEqualTo("Asking...");
+        await Assert.That(card.Find(".units-server ~ button").HasAttribute("disabled")).IsTrue();
 
         units.Answer.SetResult();
         await asking;
-        await Assert.That(card.Find("button.btn").HasAttribute("disabled")).IsFalse();
+        await Assert.That(card.Find(".units-server ~ button").HasAttribute("disabled")).IsFalse();
     }
 
     private sealed class SlowServer : IUnitPreferences

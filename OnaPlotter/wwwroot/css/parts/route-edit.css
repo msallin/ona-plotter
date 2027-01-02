@@ -213,21 +213,9 @@
     flex: 0 0 auto;
     width: 22px;
     height: 22px;
-    border-radius: 4px;
-    background: transparent;
-    /* Theme tokens: white alpha vanishes on the light panel. */
-    color: var(--panel-text-muted);
-    border: 1px solid var(--panel-border);
-    font-size: 0.95rem;
-    line-height: 1;
-    cursor: pointer;
-}
-.route-edit-wp-remove:hover,
-.route-edit-wp-remove:focus {
-    background: var(--sev-danger-bg);
-    color: var(--sev-danger);
-    border-color: rgba(var(--sev-danger-rgb), 0.4);
-    outline: none;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
 }
 
 /* The remove button stays 44px. */
