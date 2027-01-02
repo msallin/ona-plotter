@@ -320,24 +320,11 @@ button.hud-card-progress {
     }
 }
 
-/* Popups lie over the HUD (popups.css), but not over Stby while the pilot steers or may,
-   nor over a dragging anchor's card. */
-/* The right stack stops being a stacking context, so the autopilot card rises alone; its
-   width stays the 0px that container-type gave it. Editing and an expanded card keep
-   the stack's own level. */
-.map-container:not(.editing) > .hud-stack-br:has(> .autopilot-panel.ap-engaged, > .autopilot-panel.ap-unconfirmed):not(:has(> .hud-panel-expanded)) {
-    z-index: auto;
-    container-type: normal;
-    width: 0;
-}
-.map-container:not(.editing) > .hud-stack-br:has(> .autopilot-panel.ap-engaged, > .autopilot-panel.ap-unconfirmed):not(:has(> .hud-panel-expanded)) > * {
-    z-index: var(--z-hud);
-}
-.map-container:not(.editing) > .hud-stack-br:not(:has(> .hud-panel-expanded)) > :is(.autopilot-panel.ap-engaged, .autopilot-panel.ap-unconfirmed) {
-    z-index: calc(var(--z-quick-bar) + 2);
-}
-/* The centre stack's transform makes it a stacking context: it rises whole. */
-.map-container > .hud-stack-bc:has(> .anchor-alarm) {
+/* Popups lie over the HUD (popups.css), but not over Stby while the pilot steers or
+   may, nor over a dragging anchor's card. :where() lets an expanded card and editing
+   win. */
+.hud-stack-br:where(:has(> .ap-engaged, > .ap-unconfirmed)),
+.hud-stack-bc:where(:has(> .anchor-alarm)) {
     z-index: calc(var(--z-quick-bar) + 2);
 }
 
