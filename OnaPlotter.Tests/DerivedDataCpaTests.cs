@@ -573,6 +573,27 @@ public class DerivedDataCpaTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)] // the store lists them in this order
+    public async Task SharedAndDerivedDataAtOneLevel_DerivedDatasShows(bool sharedFirst)
+    {
+        var r = new Rig();
+        if (sharedFirst) r.SharedAlarm();
+        else r.DerivedDataAlarm();
+        var first = r.Evaluate().Single(a => a.TargetKey == Alpha);
+        await r.Manager.MuteAsync(first);
+
+        if (sharedFirst) r.DerivedDataAlarm();
+        else r.SharedAlarm();
+        var alpha = r.Evaluate().Single(a => a.TargetKey == Alpha);
+
+        // The same banner, updated in place: still muted.
+        await Assert.That((alpha.Acknowledger is SignalKNotificationAcknowledger { Id: "dd-1" },
+                alpha.Key, alpha.Audible))
+            .IsEqualTo((true, first.Key, false));
+    }
+
+    [Test]
     public async Task DismissingTheSharedBanner_AcknowledgesItAlone_AndHoldsTheOthersDown()
     {
         var r = new Rig();

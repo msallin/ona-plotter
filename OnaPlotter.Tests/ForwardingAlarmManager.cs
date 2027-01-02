@@ -14,6 +14,8 @@ internal abstract class ForwardingAlarmManager(IAlarmManager inner) : IAlarmMana
     public int HiddenAlarmsCount => inner.HiddenAlarmsCount;
     public IReadOnlyList<SnoozedTarget> SnoozedTargets => inner.SnoozedTargets;
     public int SnoozeVersion => inner.SnoozeVersion;
+    public int DismissVersion => inner.DismissVersion;
+    public bool IsCpaDismissed(string targetKey) => inner.IsCpaDismissed(targetKey);
     public DateTime? SnoozedUntil(string targetKey) => inner.SnoozedUntil(targetKey);
     public bool IsSnoozed(string targetKey) => inner.IsSnoozed(targetKey);
     public bool IsWaitingToRearm(AlarmRuleId id) => inner.IsWaitingToRearm(id);

@@ -25,6 +25,9 @@ public sealed class TargetScene
     internal FakeCollisionAlertSource Source { get; } = new();
     internal FakeSnoozeLedger Snoozes { get; } = new();
     internal PublishedAlarmTracker Published { get; }
+    /// <summary>The alarms as the banner has them, once
+    /// <see cref="Evaluate"/> ran.</summary>
+    internal AlarmManager Manager { get; }
     internal FakeUnitPreferences Units { get; } = new();
     internal TargetThreats Threats { get; }
     internal FakeAisLayer Layer { get; } = new();
@@ -49,8 +52,17 @@ public sealed class TargetScene
         Ais = TestAis.Store(Time);
         Notifications = new ServerNotificationStore(Time);
         Published = new PublishedAlarmTracker(Time);
+        var monitor = TestNotificationMonitor.Create();
+        var tracker = new MooredVesselTracker();
+        var evaluator = new CpaThreatEvaluator(tracker);
+        Manager = AlarmManagerFactory.Create(
+        [
+            TestCpaRule.Create(Source, tracker, evaluator),
+            new CollisionAlertsAlarmRule(Notifications, NoopNotificationsApi.Instance, monitor, evaluator),
+            new ServerNotificationsAlarmRule(Notifications, NoopNotificationsApi.Instance, Published, monitor),
+        ], Time, Settings);
         Threats = TestTargetThreats.Create(source: Source, notifications: Notifications, snoozes: Snoozes,
-            published: Published);
+            published: Published, dismissals: Manager);
         Chart = new AisLayerController(Layer.Chart, Ais, new MooredVesselTracker(), Threats, Settings, Units,
             Time, NullLogger<AisLayerController>.Instance);
         List = new VesselListBuilder(Threats);
@@ -114,6 +126,15 @@ public sealed class TargetScene
             new CpaThreatEvaluator(new MooredVesselTracker()));
         var bridge = new ServerNotificationsAlarmRule(Notifications, NoopNotificationsApi.Instance, Published, monitor);
         return [.. plugin.CheckMany(ctx), .. bridge.CheckMany(ctx)];
+    }
+
+    /// <summary>The banner's alarms after one more evaluation, a second on:
+    /// the manager evaluates no faster.</summary>
+    internal IReadOnlyList<AlarmInfo> Evaluate()
+    {
+        Pass(1);
+        Manager.Evaluate(Own, Ais.GetVessels());
+        return Manager.AllActiveAlarms;
     }
 
     public void SwitchOff(AlarmRuleId rule) => Settings.DisabledAlarmRulesSet.Add(rule.PersistedKey()!);
