@@ -145,15 +145,15 @@ boat comes from one of two places:
   (also when SK Derived Data publishes on the same paths, below).
 
 The split is per boat and fails open: OnaPlotter never switches its own
-alarm off just because the plugin exists. The status heartbeat
-(`navigation.collisionAlerts.status`) is a proposed upstream addition;
-released plugin versions (up to 0.11.1) don't send it, so their silent
-regions and "No alarms" moored / at-anchor settings are not visible to
-OnaPlotter yet. See the
-[setup checklist](signalk-collision-alerts.md) for what to set meanwhile.
+alarm off just because the plugin exists. Plugin 0.12.0 or later sends the
+status heartbeat (`navigation.collisionAlerts.status`): whether it is
+evaluating, its sailing area and why it is quiet. Earlier versions (up to
+0.11.1) don't, so their silent regions and "No alarms" moored / at-anchor
+settings are not visible to OnaPlotter. See the
+[setup checklist](signalk-collision-alerts.md) for what to set with them.
 
-When the plugin raises no alarms (paused, or, with the status
-heartbeat, inside a silent region or quiet while moored or at anchor), a
+When the plugin raises no alarms (paused, or, with plugin 0.12.0 or
+later, inside a silent region or quiet while moored or at anchor), a
 chip at the top of the chart says so and why: *Server collision alarms
 off: paused* (or *inside a silent region*, *moored*, *at anchor*), with
 what OnaPlotter's own CPA alarm does meanwhile: *active* (it judges every
@@ -347,8 +347,8 @@ Settings → Alarms, the **CPA alarm** card:
 The presets are the Collision Alerts plugin's; the plugin's own limits are
 set in its settings on the server. The **CPA** switch on the card hides
 both sources; the "All client alarms" master switch leaves the plugin's
-server alarms on. When the plugin's status heartbeat reports it, the line
-under the plugin switch ends with the plugin's sailing area.
+server alarms on. With plugin 0.12.0 or later, the line under the plugin
+switch ends with the plugin's sailing area.
 
 The settings are kept on the device and take effect live. Without a
 stored sailing area the limits are *Along the coast*.

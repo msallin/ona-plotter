@@ -123,7 +123,7 @@ public sealed class CollisionAlertsPauseService
     /// show: the plugin is alarming as usual (or isn't installed), the
     /// helm switched its use off in Settings, or the connection is down
     /// (what the plugin does then is unknown, and the connection chip
-    /// says so). On plugin 0.10.1, which sends no status heartbeat, only
+    /// says so). Plugin versions before 0.12.0 send no status heartbeat: only
     /// a pause is visible.</summary>
     public CollisionAlertsQuiet ShownQuiet
         => _source.Enabled && _client.IsConnected ? _source.Quiet : CollisionAlertsQuiet.None;
