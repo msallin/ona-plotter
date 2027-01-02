@@ -1,20 +1,20 @@
 # OnaPlotter
 
-A touch-first chartplotter webapp for [SignalK](https://signalk.org/).
+A touch-first chartplotter webapp for [Signal K](https://signalk.org/).
 One app for a helm touchscreen with keyboard and mouse, a tablet in the
 cockpit, or a phone in a jacket pocket: same data, responsive layout,
 large tap targets.
 
 ## Features
 
-- **Charts**: raster charts from your SignalK server, OpenStreetMap (raster
+- **Charts**: raster charts from your Signal K server, OpenStreetMap (raster
   or vector base map), OpenSeaMap seamarks and rain radar.
 - **AIS and collision alarms** based on CPA/TCPA with COLREGS crossing
   classification ([how it works](https://msallin.github.io/ona-plotter/collision-detection.html)).
 - **Anchor watch** with drag and tide-aware grounding alarms.
 - **MOB** in one tap, and an alarm when an AIS SART, MOB or EPIRB beacon
   appears.
-- **Routes, waypoints, notes and regions** as standard SignalK resources,
+- **Routes, waypoints, notes and regions** as standard Signal K resources,
   with GPX import and export.
 - **Weather** forecasts at any position and along the active route, and the
   forecast wind on the chart up to 48 hours ahead.
@@ -27,7 +27,7 @@ the full list.
 
 ## Install
 
-Install **OnaPlotter** from the App Store in the SignalK server admin UI,
+Install **OnaPlotter** from the App Store in the Signal K server admin UI,
 or from the server's directory:
 
 ```sh

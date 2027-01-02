@@ -13,13 +13,13 @@ else if (Failure.StatusCode == NoProvider)
 {
     <EmptyState Compact="true"
                 Title="The server has no history provider"
-                Message="Tracks come from a SignalK History provider plugin (signalk-parquet, signalk-to-influxdb2). Check that one is installed and active on the server." />
+                Message="Tracks come from a Signal K History provider plugin (signalk-parquet, signalk-to-influxdb2). Check that one is installed and active on the server." />
 }
 else
 {
     <EmptyState Compact="true"
                 Title="Couldn't load the track"
-                Message="@($"The SignalK server did not answer or refused: {Failure.Error ?? "no reason given"}. Check the connection and try again.")" />
+                Message="@($"The Signal K server did not answer or refused: {Failure.Error ?? "no reason given"}. Check the connection and try again.")" />
 }
 
 @code {

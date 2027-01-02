@@ -278,7 +278,7 @@ public class MapPageAnchorTests
         await await RaiseAsync(page);
 
         var toast = page.Toasts.Active.Single();
-        await Assert.That(toast.Message).IsEqualTo("Raise failed: permission denied - check your SignalK login role");
+        await Assert.That(toast.Message).IsEqualTo("Raise failed: permission denied - check your Signal K login role");
         await Assert.That(toast.ExpiresAt - page.Time.GetUtcNow().UtcDateTime).IsEqualTo(TimeSpan.FromSeconds(6));
     }
 

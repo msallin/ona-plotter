@@ -75,8 +75,8 @@ public static class AnchorNoticeText
         };
         return failed.Result.StatusCode switch
         {
-            401 or 403 => $"{verb} failed: permission denied - check your SignalK login role",
-            404 or 405 => $"{verb} failed: anchor plugin v2.0.0+ required (open SignalK admin -> App Store -> Anchor Alarm)",
+            401 or 403 => $"{verb} failed: permission denied - check your Signal K login role",
+            404 or 405 => $"{verb} failed: anchor plugin v2.0.0+ required (open Signal K admin -> App Store -> Anchor Alarm)",
             _ => $"{verb} failed: {failed.Result.Error ?? "see browser console"}",
         };
     }

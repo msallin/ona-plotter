@@ -310,7 +310,7 @@
     private string? AnchorTideDormantReason() =>
         AnchorTideAlarmRule.MissingInput(Data, Time.GetUtcNow().UtcDateTime) switch
         {
-            AnchorTideInput.TideHeight => "No tide data (install a SignalK tide plugin)",
+            AnchorTideInput.TideHeight => "No tide data (install a Signal K tide plugin)",
             AnchorTideInput.LowWater => "No low water ahead from the tide plugin",
             AnchorTideInput.Depth => "No depth on Signal K",
             AnchorTideInput.Draft => "No boat draught on Signal K (set design.draft.current in vessel.json)",

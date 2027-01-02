@@ -10,9 +10,9 @@ namespace OnaPlotter.Tests.Components;
 public class InstrumentEmptyStateTests
 {
     [Test]
-    [Arguments(false, false, "No SignalK feed")]
-    [Arguments(false, true, "No SignalK feed")]
-    [Arguments(true, true, "SignalK feed stale")]
+    [Arguments(false, false, "No Signal K feed")]
+    [Arguments(false, true, "No Signal K feed")]
+    [Arguments(true, true, "Signal K feed stale")]
     [Arguments(true, false, "Awaiting wind sensor")]
     public async Task Names_The_Missing_Layer(bool connected, bool stale, string title)
     {

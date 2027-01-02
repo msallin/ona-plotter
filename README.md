@@ -1,8 +1,8 @@
 # OnaPlotter
 
-A touch-first chartplotter for sailors on a [SignalK](https://signalk.org/)
+A touch-first chartplotter for sailors on a [Signal K](https://signalk.org/)
 boat. One app for the helm touchscreen, an iPad in the cockpit, or a phone in
-a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
+a jacket pocket. It runs as a Signal K webapp or standalone in any browser.
 
 **[Documentation](https://msallin.github.io/ona-plotter/)** ·
 **[Try it in the browser](https://msallin.github.io/ona-plotter/#try-it-in-the-browser)**
@@ -11,7 +11,7 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
 
 - **Charts**: raster charts and S-57 vector charts (depth areas, land, buoys,
   beacons, lights, hazards and soundings so far; tap a mark for what the chart
-  says of it) from your SignalK server, OpenStreetMap (raster or vector base map),
+  says of it) from your Signal K server, OpenStreetMap (raster or vector base map),
   OpenSeaMap seamarks and rain radar.
 - **Follow mode** with more chart ahead of the boat than astern, clear of
   the cards.
@@ -20,7 +20,7 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
 - **Anchor watch** with drag and tide-aware grounding alarms.
 - **MOB** in one tap, and an alarm when an AIS SART, MOB or EPIRB beacon
   appears.
-- **Routes, waypoints, notes and regions** as standard SignalK resources,
+- **Routes, waypoints, notes and regions** as standard Signal K resources,
   with GPX import and export. **Share** hands a waypoint, MOB or note to
   another boat as text, which its *Add waypoint* dialog takes when pasted:
   name, description, position, and a line saying which vessel shared it and
@@ -33,7 +33,7 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
 - **Tidal currents** on the chart with their set and drift, for the same hours.
 - **Radar overlay** and radar targets from Mayara.
 - **Instruments**, **alarms** and **night modes**.
-- **Units** as your SignalK server is set to, or a set of your own on each
+- **Units** as your Signal K server is set to, or a set of your own on each
   device.
 
 The [documentation](https://msallin.github.io/ona-plotter/#features) has
@@ -41,7 +41,7 @@ the full list.
 
 ## Install
 
-Install **OnaPlotter** from the App Store in the SignalK server admin UI
+Install **OnaPlotter** from the App Store in the Signal K server admin UI
 (npm package [`signalk-onaplotter`](https://www.npmjs.com/package/signalk-onaplotter)),
 restart the server, and open it from the *Webapps* page.
 

@@ -8,8 +8,8 @@ namespace OnaPlotter.Tests.Services.Map;
 /// <summary>What the helm reads of the anchor.</summary>
 public class AnchorNoticeTextTests
 {
-    private const string NoLogin = "permission denied - check your SignalK login role";
-    private const string NoPlugin = "anchor plugin v2.0.0+ required (open SignalK admin -> App Store -> Anchor Alarm)";
+    private const string NoLogin = "permission denied - check your Signal K login role";
+    private const string NoPlugin = "anchor plugin v2.0.0+ required (open Signal K admin -> App Store -> Anchor Alarm)";
     private const string Stopped = ". It stopped a change of the anchor's radius or position - check that and set it again";
 
     public static IEnumerable<(AnchorNotice Notice, ToastLevel Level, string Text)> Notices()

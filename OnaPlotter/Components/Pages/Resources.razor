@@ -24,7 +24,7 @@
         <div>
             <h1>Resources</h1>
             <p class="app-page-subtitle">
-                Everything stored on this SignalK server that OnaPlotter can render:
+                Everything stored on this Signal K server that OnaPlotter can render:
                 routes, waypoints, notes, regions. Useful for house-keeping when the
                 Layers panel is full or when a past plotter left orphans behind.
             </p>
@@ -264,7 +264,7 @@
 
     private string EmptyMessage() =>
         RowCount > 0 ? $"No {ListName} match the filter."
-        : IsLoadFailed ? $"Couldn't reach the server - {ListName} couldn't be loaded. Check the SignalK connection."
+        : IsLoadFailed ? $"Couldn't reach the server - {ListName} couldn't be loaded. Check the Signal K connection."
         : $"No {ListName} on the server.";
 
     private void SetTab(ResourceKind kind)

@@ -455,9 +455,9 @@
             || Data.CourseOverGroundTrue is not null;
         if (hasNonWindNav)
             return ("No wind / heading sensor",
-                    "SignalK is feeding, but environment.wind.* and navigation.headingTrue paths haven't arrived. Check the wind / compass instrument is powered and reporting.");
+                    "Signal K is feeding, but environment.wind.* and navigation.headingTrue paths haven't arrived. Check the wind / compass instrument is powered and reporting.");
         return ("Awaiting first sample",
-                "Connected. Waiting for SignalK to deliver environment.wind.* and navigation.headingTrue.");
+                "Connected. Waiting for Signal K to deliver environment.wind.* and navigation.headingTrue.");
     }
 
     private static string F(double v) => v.ToString("F1");
