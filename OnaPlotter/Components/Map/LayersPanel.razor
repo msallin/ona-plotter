@@ -62,6 +62,7 @@
                    OnToggle="OnToggleRoute"
                    OnEdit="OnEditRoute"
                    OnNavigate="OnNavigateRoute"
+                   OnFocus="OnFocusRoute"
                    OnPoints="OnRoutePoints"
                    OnDelete="OnDeleteRoute" />
 
@@ -69,12 +70,14 @@
                       OnFocus="OnFocusWaypoint"
                       OnNavigate="OnNavigateToWaypoint"
                       OnEdit="OnEditWaypoint"
+                      OnShare="OnShareWaypoint"
                       OnDelete="OnDeleteWaypoint" />
 
     <NotesSection Notes="FilteredNotes"
                   OnFocus="OnFocusNote"
                   OnNavigate="OnNavigateToNote"
                   OnEdit="OnEditNote"
+                  OnShare="OnShareNote"
                   OnDelete="OnDeleteNote" />
 
     <RegionsSection Regions="LoadedRegions"
@@ -214,6 +217,7 @@
     [Parameter] public EventCallback<(SignalkRoute route, bool enabled)> OnToggleRoute { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnEditRoute { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnNavigateRoute { get; set; }
+    [Parameter] public EventCallback<SignalkRoute> OnFocusRoute { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnRoutePoints { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnDeleteRoute { get; set; }
     [Parameter] public EventCallback<SignalkWaypoint> OnFocusWaypoint { get; set; }
@@ -222,12 +226,14 @@
     /// the same dialog used for Create, pre-filled.</summary>
     [Parameter] public EventCallback<SignalkWaypoint> OnEditWaypoint { get; set; }
     [Parameter] public EventCallback<SignalkWaypoint> OnDeleteWaypoint { get; set; }
+    [Parameter] public EventCallback<SignalkWaypoint> OnShareWaypoint { get; set; }
     [Parameter] public EventCallback<SignalkNote> OnFocusNote { get; set; }
     [Parameter] public EventCallback<SignalkNote> OnNavigateToNote { get; set; }
     /// <summary>Helm tapped Edit on a note row. Parent opens the
     /// same dialog used for Add note, pre-filled.</summary>
     [Parameter] public EventCallback<SignalkNote> OnEditNote { get; set; }
     [Parameter] public EventCallback<SignalkNote> OnDeleteNote { get; set; }
+    [Parameter] public EventCallback<SignalkNote> OnShareNote { get; set; }
     [Parameter] public EventCallback<SignalkRegion> OnFocusRegion { get; set; }
     [Parameter] public EventCallback<SignalkRegion> OnEditRegion { get; set; }
     [Parameter] public EventCallback<SignalkRegion> OnDeleteRegion { get; set; }

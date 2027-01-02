@@ -493,6 +493,7 @@ public class MapPageLayersPanelTests
     [Test]
     [Arguments("Notes", "Shop", "Show", "PanTo")]
     [Arguments("Regions", "Reef", "Show", "FocusRegion")]
+    [Arguments("Routes", "Harbour", "Show", "FitBounds")]
     public async Task What_Is_Focused_From_The_Panel_Is_Left_In_View(string section, string name, string button, string shows)
     {
         await using var page = new MapPageFixture(keepsResources: true);
@@ -500,6 +501,10 @@ public class MapPageLayersPanelTests
         page.Kept("regions").Server["g1"] = JsonNode.Parse("""
             {"name":"Reef","feature":{"type":"Feature","properties":{},"geometry":{"type":"Polygon",
              "coordinates":[[[8.0,47.0],[8.1,47.0],[8.1,47.1],[8.0,47.0]]]}}}
+            """)!;
+        page.Kept("routes").Server["r1"] = JsonNode.Parse("""
+            {"name":"Harbour","feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString",
+             "coordinates":[[8.0,47.0],[8.1,47.1]]}}}
             """)!;
         await page.RenderAsync();
         await Assert.That(page.Cut.FindAll(".map-controls button[title^='Follow boat'].active")).Count().IsEqualTo(1);

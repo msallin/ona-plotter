@@ -95,15 +95,17 @@ public class NotesSectionTests
             .Add(x => x.Notes, new[] { Note("n1", "Kelp") })
             .Add(x => x.OnFocus, As("focus"))
             .Add(x => x.OnNavigate, As("go"))
-            .Add(x => x.OnEdit, As("edit")));
+            .Add(x => x.OnEdit, As("edit"))
+            .Add(x => x.OnShare, As("share")));
         Expand(cut);
 
         void Press(string text) => cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == text).Click();
         Press("Show");
         Press("Navigate");
         Press("Edit");
+        Press("Share");
 
-        await Assert.That(string.Join(",", reported)).IsEqualTo("focus n1 Kelp,go n1 Kelp,edit n1 Kelp");
+        await Assert.That(string.Join(",", reported)).IsEqualTo("focus n1 Kelp,go n1 Kelp,edit n1 Kelp,share n1 Kelp");
     }
 
     // The page asks, for its popups as well.

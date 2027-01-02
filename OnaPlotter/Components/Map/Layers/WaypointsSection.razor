@@ -13,11 +13,12 @@
             <div class="chart-name">@wp.DisplayName</div>
         </div>
         @* A MOB's pin is persistent history: pruning one is done on Resources,
-           so neither Edit nor Delete here. The page refuses both as well. *@
+           so neither Edit nor Delete here, only what leaves it as it is. The page refuses both as well. *@
         <ItemActions Of="Waypoint"
                      OnNavigate="() => OnNavigate.InvokeAsync(wp)"
                      OnShow="() => OnFocus.InvokeAsync(wp)"
                      OnEdit="@(wp.IsMob ? default : EventCallback.Factory.Create(this, () => OnEdit.InvokeAsync(wp)))"
+                     OnShare="() => OnShare.InvokeAsync(wp)"
                      OnDelete="@(wp.IsMob ? default : EventCallback.Factory.Create(this, () => OnDelete.InvokeAsync(wp)))" />
     </RowTemplate>
 </CrudSection>
@@ -41,6 +42,10 @@
     /// than a single-field JS prompt so the helm can edit the
     /// description in the same surface.</summary>
     [Parameter] public EventCallback<SignalkWaypoint> OnEdit { get; set; }
+
+    /// <summary>Hands the waypoint to another plotter. Called in the tap: the
+    /// browser's share sheet asks for the helm's gesture.</summary>
+    [Parameter] public EventCallback<SignalkWaypoint> OnShare { get; set; }
 
     /// <summary>Fired by Delete; the parent asks first.</summary>
     [Parameter] public EventCallback<SignalkWaypoint> OnDelete { get; set; }
