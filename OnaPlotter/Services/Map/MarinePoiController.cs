@@ -165,33 +165,42 @@ public sealed class MarinePoiController : IAsyncDisposable
         _north = north;
         _zoom = zoom;
         _hasViewport = true;
-        await RenderFromCacheAsync();
-        ScheduleFetch();
+        await ShowAsync();
     }
 
     // The categories the chart shows. OnSettingsChanged fires for ANY
     // setting (font size, night mode, ...); re-rendering, cancelling the
     // in-flight fetch and re-scheduling on every fire would be wasted work
     // when no category changed. Null after a push failed: the next change
-    // then pushes whatever it is.
+    // or view then pushes whatever it is.
     private IReadOnlySet<MarinePoiCategory>? _onChart;
 
     /// <summary>
     /// Settings changed. Re-render the cache + schedule fetch ONLY
     /// when the enabled categories actually changed; an unrelated
     /// setting flip (font size, harbour mode, night mode, ...) is a
-    /// no-op here. Called from <see cref="IAppSettings.OnSettingsChanged"/>.
+    /// no-op here. Called from <see cref="IAppSettings.OnSettingsChanged"/>,
+    /// and once by the page's start, for the saved categories and any ticked
+    /// before the page listened.
     /// </summary>
     public async Task OnSettingsChangedAsync()
     {
-        if (!_hasViewport) return;
+        if (!ReferenceEquals(_settings.EnabledMarinePois, _onChart)) await ShowAsync();
+    }
+
+    /// <summary>Draws the ticked categories in the view and fetches what is
+    /// missing.</summary>
+    private async Task ShowAsync()
+    {
         var current = _settings.EnabledMarinePois;
-        if (ReferenceEquals(current, _onChart)) return;
+        bool isChange = !ReferenceEquals(current, _onChart);
         // Before the push, for a change that arrives during it.
         _onChart = current;
         try
         {
-            _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
+            if (isChange) _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
+            // The first view renders and fetches by itself.
+            if (!_hasViewport) return;
             await RenderFromCacheAsync();
         }
         catch
@@ -200,19 +209,6 @@ public sealed class MarinePoiController : IAsyncDisposable
             throw;
         }
         ScheduleFetch();
-    }
-
-    /// <summary>
-    /// Once-on-init: push the persisted visibility flag so the
-    /// layer's master gate is in sync from first paint, and note what is on
-    /// the chart so the first change of another setting after init doesn't
-    /// re-render.
-    /// </summary>
-    public void Init()
-    {
-        var current = _settings.EnabledMarinePois;
-        _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
-        _onChart = current;
     }
 
     /// <summary>Cancel any in-flight debounce / HTTP and tear down.</summary>

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Bunit;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Pois;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
@@ -651,6 +652,34 @@ public class MapPageStartTests
         {
             page.Cut.Instance.OnMapBoundsChanged(8, 47, 8.1, 47.1, 47.05, 8.05, 13);
             _ = page.Settings.SetCrowsNestAsync(CrowsNestType.Marina, true);
+        });
+        await page.OpenAsync();
+        engine.SetResult();
+        await page.ReadyAsync();
+
+        await page.Until(() =>
+        {
+            page.Time.Advance(TimeSpan.FromSeconds(1));
+            return reads > 0;
+        });
+    }
+
+    // The same for the marine services.
+    [Test]
+    public async Task A_Marine_Service_Ticked_During_The_Start_Loads_Its_Points()
+    {
+        var engine = new TaskCompletionSource();
+        await using var page = new MapPageFixture { EngineGate = engine.Task };
+        int reads = 0;
+        page.Answer = request =>
+        {
+            if (request.RequestUri!.ToString() == OverpassPoiService.DefaultEndpoint) reads++;
+            return null;
+        };
+        page.During("SetHarborMode", () =>
+        {
+            page.Cut.Instance.OnMapBoundsChanged(8, 47, 8.1, 47.1, 47.05, 8.05, 13);
+            _ = page.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
         });
         await page.OpenAsync();
         engine.SetResult();

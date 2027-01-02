@@ -1099,7 +1099,7 @@
         // OnSettingsChangedAsync); calling unconditionally here is
         // cheap because the controller skips the re-render+fetch when
         // no category changed.
-        _ = _live.MarinePoi.OnSettingsChangedAsync();
+        _ = AttemptAsync("Show the marine POIs", _live.MarinePoi.OnSettingsChangedAsync);
         Attempt("Show the Crow's Nest points", _live.CrowsNest.OnSettingsChanged);
     }
 

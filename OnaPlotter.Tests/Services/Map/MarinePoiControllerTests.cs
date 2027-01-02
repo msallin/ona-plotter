@@ -80,20 +80,6 @@ public class MarinePoiControllerTests
     }
 
     [Test]
-    public async Task SettingsChange_BeforeViewport_NoOp()
-    {
-        // OnSettingsChangedAsync must not fire a fetch / render when
-        // the map hasn't reported its first viewport yet (fresh page
-        // mount, helm flips a category before the map settles).
-        var ctx = NewContext();
-        await ctx.Settings.SetMarinePoiAsync(MarinePoiCategory.Marina, true);
-        await ctx.Controller.OnSettingsChangedAsync();
-
-        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(0);
-        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task SettingsChange_AfterViewport_PushesVisibilityFlag()
     {
         // Toggle a category after the viewport is known: the
@@ -120,7 +106,7 @@ public class MarinePoiControllerTests
     public async Task ACategoryWhosePushFailed_IsPushedOnTheNextSettingsChange(bool failsOnTheSet)
     {
         var ctx = NewContext();
-        ctx.Controller.Init();
+        await ctx.Controller.OnSettingsChangedAsync();
         await ctx.CacheAsync(Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina));
         await ctx.ShowAsync(west: -75);
 
@@ -147,7 +133,7 @@ public class MarinePoiControllerTests
     {
         var storage = new HeldKv();
         var ctx = NewContext(storage);
-        ctx.Controller.Init();
+        await ctx.Controller.OnSettingsChangedAsync();
         await ctx.ShowAsync(west: -75);
 
         // Waits for the stored POIs.
@@ -440,13 +426,31 @@ public class MarinePoiControllerTests
     [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task TheLayer_IsShownFromTheStart_IfACategoryIsTicked(bool ticked)
+    public async Task BeforeTheFirstView_TheLayerIsShownIfACategoryIsTicked_AndNothingIsFetched(bool ticked)
     {
         var ctx = ticked ? WithMarinas() : NewContext();
 
-        ctx.Controller.Init();
+        await ctx.Controller.OnSettingsChangedAsync();
 
         await Assert.That(ctx.Layer.VisibilityCalls).IsEquivalentTo([ticked]);
+        await Assert.That(ctx.Layer.PushedSets).IsEmpty();
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task AViewReportedBeforeTheStartAsks_IsDrawnAndFetchedOnce()
+    {
+        var ctx = WithMarinas();
+        ctx.Service.Answer = Task.FromResult<MarinePoiAnswer?>(null);
+        await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
+
+        await ctx.Controller.OnSettingsChangedAsync();
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+        ctx.Clock.Advance(MarinePoiController.FetchDebounce);
+
+        await Assert.That(ctx.Layer.VisibilityCalls).IsEquivalentTo([true]);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(1);
+        await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(1);
     }
 
     [Test]
