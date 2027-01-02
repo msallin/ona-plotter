@@ -51,6 +51,8 @@ public class ThemeContrastTests
         (".anchor-edit-sub.anchor-edit-moving", null, "--panel-bg-strong", Text),
         (".ctx-menu-danger", null, "--panel-bg-strong", Text),
         (".rawstream-source", null, "--sk-surface", Text),
+        (".rawstream-context", null, "--sk-surface", Text),
+        (".alarm-readiness-blocked", null, "--sk-surface", Text),
         ("a", null, "--sk-bg", Text),
         ("a", null, "--sk-surface", Text),
         (".paths-plugin code", null, "--sk-surface", Text),
@@ -114,6 +116,32 @@ public class ThemeContrastTests
             double contrast = Contrast(ink, ground);
             if (contrast < minimum)
                 weak.Add(string.Create(CultureInfo.InvariantCulture, $"{inkRule} on {surface}: {contrast:F2}"));
+        }
+
+        await Assert.That(weak).IsEmpty();
+    }
+
+    // A banner's buttons lie on its fill with its ink; Mute and Snooze have a
+    // fill of their own, which must not move towards that ink.
+    [Test]
+    [Arguments("dark")]
+    [Arguments("light")]
+    [Arguments("high-contrast")]
+    [Arguments("night")]
+    public async Task A_Warning_Banners_Buttons_Can_Be_Read_At_Rest_And_Hovered(string look)
+    {
+        var tokens = Tokens(look);
+        foreach (var (name, value) in AppCss.Declarations(".alarm-banner-warn"))
+            if (name.StartsWith("--", StringComparison.Ordinal))
+                tokens[name] = value;
+        var banner = Color(tokens, "var(--alarm-warn-bg)");
+        var weak = new List<string>();
+        foreach (string fill in new[] { "--alarm-action-bg", "--alarm-action-hover-bg" })
+        {
+            var ground = Over(Color(tokens, $"var({fill})"), 1, banner);
+            double contrast = Contrast(Over(Color(tokens, "var(--alarm-warn-fg)"), 1, ground), ground);
+            if (contrast < Text)
+                weak.Add(string.Create(CultureInfo.InvariantCulture, $"{fill}: {contrast:F2}"));
         }
 
         await Assert.That(weak).IsEmpty();
