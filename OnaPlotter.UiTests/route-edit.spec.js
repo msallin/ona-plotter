@@ -178,7 +178,7 @@ test.describe('Editing on the chart', () => {
         for (const focusTheQuestion of [false, true]) {
             await page.keyboard.press('Escape');
             await expect(question).toContainText('Discard route');
-            if (focusTheQuestion) await question.locator('.confirm-btn-cancel').focus();
+            if (focusTheQuestion) await question.getByRole('button', { name: 'Keep editing' }).focus();
             await page.keyboard.press('Escape');
 
             await expect(question).toHaveCount(0);

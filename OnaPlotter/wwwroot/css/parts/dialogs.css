@@ -141,42 +141,10 @@
     gap: 8px;
     justify-content: flex-end;
 }
-.confirm-btn {
-    min-height: 40px;
-    min-width: 88px;
-    padding: 8px 16px;
-    border-radius: 8px;
-    font-weight: 600;
-    cursor: pointer;
-    border: 1px solid transparent;
-}
-.confirm-btn-cancel {
-    background: transparent;
-    color: var(--sk-text);
-    border-color: var(--sk-border);
-}
-.confirm-btn-cancel:hover {
-    background: rgba(255, 255, 255, 0.05);
-}
-.confirm-btn-primary {
-    background: var(--sk-accent);
-    color: var(--sk-on-accent);
-    border-color: var(--sk-accent);
-}
-.confirm-btn-primary:hover {
-    filter: brightness(1.1);
-}
-.confirm-btn-danger {
-    background: var(--sev-danger);
-    color: var(--sk-on-danger);
-    border-color: var(--sev-danger);
-}
-.confirm-btn-danger:hover {
-    filter: brightness(1.1);
-}
+.confirm-actions .map-btn { min-width: 88px; font-weight: 600; }
 @media (any-pointer: coarse) {
     /* Share the row; three wrap on a phone. */
-    .confirm-btn { min-height: 48px; min-width: 110px; padding: 12px 18px; flex: 1 1 110px; }
+    .confirm-actions .map-btn { min-height: 48px; min-width: 110px; flex: 1 1 110px; }
     .confirm-dialog { padding: 22px 24px 20px; }
     .confirm-msg { font-size: 1rem; }
 }

@@ -37,8 +37,6 @@ public class ThemeContrastTests
         (".hud-position", null, "--hud-card-bg", Text),
         (".hud-stale-badge", ".hud-stale-badge", "--hud-card-bg", Text),
         (".hud-dead-badge", ".hud-dead-badge", "--hud-card-bg", Text),
-        (".confirm-btn-primary", ".confirm-btn-primary", "--sk-surface", Text),
-        (".confirm-btn-danger", ".confirm-btn-danger", "--sk-surface", Text),
         (".btn-primary", ".btn-primary", "--sk-surface", Text),
         (".btn-outline-danger:hover", ".btn-outline-danger:hover", "--sk-surface", Text),
         (".update-available-chip", ".update-available-chip", "--sk-top-row-bg", Text),

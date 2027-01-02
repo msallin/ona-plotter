@@ -56,6 +56,9 @@ function hasAncestorState(selector) {
 const ALLOWED_PAIRS = new Map([
     // Two cards: the buttons under a route's points are none of the radius chips.
     ['.route-points-foot .map-btn => .region-radius-chips .map-btn', ['padding']],
+    // The confirmation's answers are in no panel of the chart.
+    ['.confirm-actions .map-btn => .route-points-foot .map-btn', ['min-height']],
+    ['.confirm-actions .map-btn => .route-edit-bar > .map-btn', ['flex']],
 ]);
 
 // Later rules for one component that keep their own size on purpose, or

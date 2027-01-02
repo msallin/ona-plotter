@@ -85,9 +85,9 @@ public class ConfirmationDialogTests
         var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete waypoint 'A'?", "Delete"));
 
         // The browser turns Enter on a button into the key press, then the click.
-        await rig.PressAsync(".confirm-btn-cancel", "Enter");
+        await rig.PressAsync(".confirm-actions .map-btn:not(.map-btn-main)", "Enter");
         await Assert.That(asked.IsCompleted).IsFalse();
-        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-cancel").ClickAsync(new()));
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-actions .map-btn:not(.map-btn-main)").ClickAsync(new()));
 
         await Assert.That(await asked).IsFalse();
     }
@@ -98,9 +98,9 @@ public class ConfirmationDialogTests
         using var rig = new Rig();
         var asked = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed"], ["Speed"], "Export"));
 
-        await rig.PressAsync(".confirm-btn-cancel", "Enter");
+        await rig.PressAsync(".confirm-actions .map-btn:not(.map-btn-main)", "Enter");
         await Assert.That(asked.IsCompleted).IsFalse();
-        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-cancel").ClickAsync(new()));
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-actions .map-btn:not(.map-btn-main)").ClickAsync(new()));
 
         await Assert.That(await asked).IsNull();
     }
@@ -174,13 +174,13 @@ public class ConfirmationDialogTests
     {
         using var rig = new Rig();
         var yes = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
-        await Assert.That(rig.Cut.Find(".confirm-btn-danger").TextContent.Trim()).IsEqualTo("Delete");
+        await Assert.That(rig.Cut.Find(".confirm-actions .map-btn-danger").TextContent.Trim()).IsEqualTo("Delete");
         rig.Time.Advance(TimeSpan.FromSeconds(1));
-        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-danger").ClickAsync(new()));
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-actions .map-btn-danger").ClickAsync(new()));
         await Assert.That(await yes).IsTrue();
 
         var picked = await rig.AskAsync(c => c.ChooseAsync("Export as:", ["GPX", "GeoJSON"]));
-        await rig.Cut.InvokeAsync(() => rig.Cut.FindAll(".confirm-btn-primary")[1].ClickAsync(new()));
+        await rig.Cut.InvokeAsync(() => rig.Cut.FindAll(".confirm-actions .map-btn-main:not(.map-btn-danger)")[1].ClickAsync(new()));
         await Assert.That(await picked).IsEqualTo("GeoJSON");
 
         var fields = await rig.AskAsync(c => c.MultiChooseAsync("Export with:", ["Speed", "Depth"], ["Speed"], "Export"));
@@ -188,7 +188,7 @@ public class ConfirmationDialogTests
         await Assert.That(rig.Cut.Find($"#{group.GetAttribute("aria-labelledby")}").TextContent).IsEqualTo("Export with:");
         await rig.Cut.InvokeAsync(() => rig.Cut.FindAll("input[type=checkbox]")[0].ChangeAsync(new() { Value = false }));
         await rig.Cut.InvokeAsync(() => rig.Cut.FindAll("input[type=checkbox]")[1].ChangeAsync(new() { Value = true }));
-        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-btn-primary").ClickAsync(new()));
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".confirm-actions .map-btn-main:not(.map-btn-danger)").ClickAsync(new()));
         await Assert.That(await fields).IsEquivalentTo(["Depth"]);
         await Assert.That(rig.Cut.FindAll(".confirm-dialog")).IsEmpty();
     }
@@ -200,13 +200,13 @@ public class ConfirmationDialogTests
         using var rig = new Rig();
         var asked = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
 
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
         rig.Time.Advance(TimeSpan.FromMilliseconds(499));
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
         await Assert.That(asked.IsCompleted).IsFalse();
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
         await Assert.That(await asked).IsTrue();
     }
 
@@ -218,7 +218,7 @@ public class ConfirmationDialogTests
         rig.Time.Advance(TimeSpan.FromSeconds(1));
 
         var second = await rig.AskAsync(c => c.ConfirmAsync("Delete B?", "Delete"));
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
 
         await Assert.That(second.IsCompleted).IsFalse();
     }
@@ -229,19 +229,19 @@ public class ConfirmationDialogTests
     {
         using var rig = new Rig();
         var first = await rig.AskAsync(c => c.ChooseAsync("Restore A?", ["Discard", "Restore"], destructive: "Discard"));
-        await Assert.That(rig.Cut.Find(".confirm-btn-danger").TextContent.Trim()).IsEqualTo("Discard");
+        await Assert.That(rig.Cut.Find(".confirm-actions .map-btn-danger").TextContent.Trim()).IsEqualTo("Discard");
         rig.Time.Advance(TimeSpan.FromSeconds(1));
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
         await Assert.That(await first).IsEqualTo("Discard");
 
         var second = await rig.AskAsync(c => c.ChooseAsync("Restore B?", ["Discard", "Restore"], destructive: "Discard"));
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
         rig.Time.Advance(TimeSpan.FromMilliseconds(499));
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
         await Assert.That(second.IsCompleted).IsFalse();
 
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
-        await rig.ClickAsync(".confirm-btn-danger");
+        await rig.ClickAsync(".confirm-actions .map-btn-danger");
         await Assert.That(await second).IsEqualTo("Discard");
     }
 
@@ -250,7 +250,7 @@ public class ConfirmationDialogTests
     {
         using var rig = new Rig();
         var cancelled = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
-        await rig.ClickAsync(".confirm-btn-cancel");
+        await rig.ClickAsync(".confirm-actions .map-btn:not(.map-btn-main)");
         await Assert.That(await cancelled).IsFalse();
 
         var escaped = await rig.AskAsync(c => c.ConfirmAsync("Delete?", "Delete"));
@@ -258,11 +258,11 @@ public class ConfirmationDialogTests
         await Assert.That(await escaped).IsFalse();
 
         var resumed = await rig.AskAsync(c => c.ConfirmAsync("Resume?", "Resume", destructive: false));
-        await rig.ClickAsync(".confirm-btn-primary");
+        await rig.ClickAsync(".confirm-actions .map-btn-main:not(.map-btn-danger)");
         await Assert.That(await resumed).IsTrue();
 
         var restored = await rig.AskAsync(c => c.ChooseAsync("Restore?", ["Discard", "Restore"], destructive: "Discard"));
-        await rig.ClickAsync(".confirm-btn-primary");
+        await rig.ClickAsync(".confirm-actions .map-btn-main:not(.map-btn-danger)");
         await Assert.That(await restored).IsEqualTo("Restore");
     }
 
