@@ -57,7 +57,7 @@ test('settings page persists the depth-alarm threshold across reload', async ({ 
     await page.goto('settings');
     await waitForMapReady(page);
 
-    const depthInput = page.getByLabel('Depth alarm threshold in meters');
+    const depthInput = page.getByLabel('Depth alarm threshold in metres');
     await depthInput.fill('4.5');
     await depthInput.blur();
 

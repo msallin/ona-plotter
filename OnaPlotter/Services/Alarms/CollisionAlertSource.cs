@@ -280,7 +280,7 @@ public sealed class CollisionAlertSource : ICollisionAlertSource
 
     private bool HasRecentApproach(DateTime now)
     {
-        // Asked on every frame while Harbor mode waits for a plugin, and
+        // Asked on every frame while Harbour mode waits for a plugin, and
         // without one there is nothing to walk the targets for.
         if (!_data.CollisionAlertsSeen) return false;
         foreach (var v in _ais.GetVessels())

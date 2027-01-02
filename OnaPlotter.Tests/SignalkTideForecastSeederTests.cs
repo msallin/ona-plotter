@@ -16,7 +16,7 @@ public class SignalkTideForecastSeederTests
 {
     // Shape from the signalk-tides README (also served by signalk-tides-api).
     private const string ReadmeBody = """
-        {"datum": "MLLW", "units": "meters",
+        {"datum": "MLLW", "units": "metres",
          "station": {"id": "noaa/9414290", "name": "San Francisco", "latitude": 37.806, "longitude": -122.465},
          "extremes": [
            {"time": "2025-03-29T00:45:00.000Z", "level": 0.025, "high": false, "low": true, "label": "Low"},

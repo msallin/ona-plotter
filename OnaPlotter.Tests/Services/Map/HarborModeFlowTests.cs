@@ -76,7 +76,7 @@ public class HarborModeFlowTests
         }
     }
 
-    /// <summary>A chart that refuses the first Harbor switches.</summary>
+    /// <summary>A chart that refuses the first Harbour switches.</summary>
     private sealed class Chart
     {
         public List<bool> Told { get; } = [];

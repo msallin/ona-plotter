@@ -15,7 +15,7 @@ internal static class EncounterColregs
     /// lost, own ship counts as stopped or lies at anchor, the target is
     /// stopped, moored, at anchor or aground, or no rule fits.</summary>
     /// <param name="evaluator">Knows the encounter under way. Where nothing
-    /// judges the target (Harbor mode, the CPA alarm switched off), or it sees
+    /// judges the target (Harbour mode, the CPA alarm switched off), or it sees
     /// no risk in it, the geometry of the moment stands.</param>
     /// <param name="own">Own ship.</param>
     /// <param name="settings">The helm's settings, for the own vessel type.</param>

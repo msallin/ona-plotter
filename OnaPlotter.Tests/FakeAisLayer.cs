@@ -17,7 +17,7 @@ internal sealed class FakeAisLayer : IAisLayer
     /// <see cref="Answer"/> says.</summary>
     public int Refusals { get; set; }
 
-    /// <summary>Runs on every Harbor switch.</summary>
+    /// <summary>Runs on every Harbour switch.</summary>
     public Action<bool> HarborSwitch { get; set; } = _ => { };
 
     public IMapLayerSource Chart { get; }

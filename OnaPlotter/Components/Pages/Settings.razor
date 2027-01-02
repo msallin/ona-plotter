@@ -347,7 +347,7 @@
                 Warns when low tide will leave too little water under the keel.
             </Hint>
             <More>
-                <p>Needs tide data (signalk-tides or signalk-tides-api plugin) and a depth. A depth below the keel is enough by itself; a depth below the sensor also needs the boat's draft, <code>design.draft</code> in the server's vessel settings.</p>
+                <p>Needs tide data (signalk-tides or signalk-tides-api plugin) and a depth. A depth below the keel is enough by itself; a depth below the sensor also needs the boat's draught, <code>design.draft</code> in the server's vessel settings.</p>
             </More>
         </SettingField>
         <SettingField Name="Water under the keel at low tide" For="anchor-tide-margin">
@@ -401,7 +401,7 @@
     </SettingsCard>
 
     <SettingsCard>
-        <SettingField Name="@($"Extra {(Units.Length == Unit.Meters ? "metres" : Units.Length.Name)} on the Auto circle")" For="anchor-auto-margin">
+        <SettingField Name="@($"Extra {Units.Length.Name} on the Auto circle")" For="anchor-auto-margin">
             <ChildContent>
                 <div class="input-group">
                     <UnitInput Id="anchor-auto-margin" Label="Anchor auto radius safety margin"

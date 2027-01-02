@@ -4,7 +4,7 @@ namespace OnaPlotter.Services;
 
 /// <summary>
 /// Whether an AIS vessel is moored. One instance serves the CPA judgement
-/// and the Harbor-mode filter, so both see the same vessel moored from the
+/// and the Harbour-mode filter, so both see the same vessel moored from the
 /// same moment.
 /// </summary>
 public interface IMooredVesselTracker

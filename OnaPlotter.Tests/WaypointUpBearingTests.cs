@@ -13,7 +13,7 @@ public class WaypointUpBearingTests
 
     private readonly WaypointUpBearing _up = new();
 
-    /// <summary>The fix <paramref name="meters"/> from the mark from which it
+    /// <summary>The fix <paramref name="metres"/> from the mark from which it
     /// bears <paramref name="bearingDeg"/>.</summary>
     private static (double Lat, double Lon) Seeing(double bearingDeg, double meters, (double Lat, double Lon)? mark = null)
     {

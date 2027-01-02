@@ -113,7 +113,7 @@ public static class AlarmReadiness
         if (data.DepthBelowKeelLastKnown is null)
         {
             if (data.DepthLastKnown is null) missing.Add("no depth");
-            else if (data.DraftFromSignalK is not > 0) missing.Add("no boat draft");
+            else if (data.DraftFromSignalK is not > 0) missing.Add("no boat draught");
         }
         if (missing.Count > 0) return Blocked($"Not working: {string.Join(", ", missing)}.");
         return TidePrediction.LowWatersAhead(data.TideHeightLow, data.TideTimeLow, data.TideForecast,

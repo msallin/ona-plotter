@@ -146,7 +146,7 @@ test.describe('Notes and regions on the chart', () => {
             await page.locator('.chart-panel .section-toggle', { hasText: section }).click();
             await page.locator('.chart-panel .chart-item', { hasText: row }).locator('.route-action-btn', { hasText: 'Show' }).click();
         };
-        await focus('Regions', 'Harbour limits');
+        await show('Regions', 'Harbour limits');
         const harbour = page.locator(`${popup(POPUP.region)}[data-ona-placed]`);
         await expect(harbour.locator('.resource-popup-title')).toHaveText('Harbour limits');
         // The view eases there.

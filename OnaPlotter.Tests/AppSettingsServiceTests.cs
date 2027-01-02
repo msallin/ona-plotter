@@ -885,10 +885,10 @@ public class AppSettingsServiceTests
     [Test]
     public async Task SetHarborMode_NotPersisted_FreshLoadResets()
     {
-        // Documented invariant: Harbor mode is in-memory only because
-        // a forgotten Harbor mode silently riding into open water
+        // Documented invariant: Harbour mode is in-memory only because
+        // a forgotten Harbour mode silently riding into open water
         // would silence collision alarms on the next session. Pin it
-        // so a "make Harbor mode persistent like everything else"
+        // so a "make Harbour mode persistent like everything else"
         // refactor breaks here loudly, prompting the auditor to
         // re-justify the change.
         var kv = new InMemoryKv();
@@ -909,7 +909,7 @@ public class AppSettingsServiceTests
     [Test]
     public async Task SetHarborMode_Unchanged_DoesNotFire()
     {
-        // Idempotency on the no-op path: setting Harbor mode to its
+        // Idempotency on the no-op path: setting Harbour mode to its
         // current value must not fire OnSettingsChanged. Without the
         // early-return guard, every NoOp tap would cascade through
         // every settings subscriber for nothing.

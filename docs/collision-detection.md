@@ -47,7 +47,7 @@ warning band get amber lines, and their chip shows while you hover or
 after you tap the lines or crosses, until you tap elsewhere. A snoozed
 boat's alarm is capped at amber, unless the server raises it to
 `emergency`, and its popup says *Snoozed until hh:mm* with **Unsnooze**.
-While OnaPlotter's own CPA alarm raises nothing (Harbor mode, the CPA
+While OnaPlotter's own CPA alarm raises nothing (Harbour mode, the CPA
 switch off, own position lost for 30 s) its own judgement paints nothing
 on the chip or in the vessel list either (a server plugin's alarm still
 does). The CPA figures stay, except while own position or motion is lost.
@@ -106,7 +106,7 @@ to. It changes when the two come to meet head-on, when the boat turns back from
 the other side, or when you come up on her from abaft her beam, as after she
 turned onto your course ahead of you: then you overtake her and keep clear.
 
-Where OnaPlotter's own CPA judgement sees no risk (Harbor mode, its CPA alarm
+Where OnaPlotter's own CPA judgement sees no risk (Harbour mode, its CPA alarm
 switched off, a boat that passes well clear or that only the plugin warns of),
 the hint otherwise goes by the bearing of the moment. There is no hint while
 either boat is stopped or moored, while own position or motion is lost, or where
@@ -156,7 +156,7 @@ heartbeat, inside a silent region or quiet while moored or at anchor), a
 chip at the top of the chart says so and why: *Server collision alarms
 off: paused* (or *inside a silent region*, *moored*, *at anchor*), with
 what OnaPlotter's own CPA alarm does meanwhile: *active* (it judges every
-boat while the plugin is quiet), *muted (Harbor mode)* or *switched off*.
+boat while the plugin is quiet), *muted (Harbour mode)* or *switched off*.
 Tapping the chip of a paused plugin offers **Resume**, which unpauses it
 for every plotter aboard. When the reason comes from a status heartbeat
 that has stopped arriving, the chip adds *(last reported)*. The chip is
@@ -216,31 +216,31 @@ the shared one (it is the same boat twice); when the plugin only warns
 and the shared one is an alarm, or the plugin's alarm is acknowledged,
 snoozed or switched off, the shared one shows.
 
-### Harbor mode and the plugin
+### Harbour mode and the plugin
 
-Harbor mode (More → Harbor) mutes OnaPlotter's CPA alarm and hides
+Harbour mode (More → Harbour) mutes OnaPlotter's CPA alarm and hides
 moored boats (except one the plugin is alarming on, so the boat in the
 banner is always on the chart; a vessel not under command or restricted in
 its ability to manoeuvre never counts as moored). When the plugin is in use and active,
-turning Harbor mode on also pauses the plugin (`PUT
+turning Harbour mode on also pauses the plugin (`PUT
 navigation.collisionAlerts.paused 1`), and turning it off resumes it, so
 it doesn't alarm on every hull in the marina either. If the plugin
-becomes active only later (no traffic in range when Harbor mode
-started), it is paused then, once. **The pause is the server's: Harbor
+becomes active only later (no traffic in range when Harbour mode
+started), it is paused then, once. **The pause is the server's: Harbour
 mode on one plotter silences the plugin on every display aboard (other
 OnaPlotters, KIP, Freeboard, phones) until it is turned off or the
 pause runs out.** This needs a login with write access; if the server
 refuses, a toast says so and the server's alarms stay on. If it doesn't
-answer they may be paused: a toast says so, and turning Harbor mode off
+answer they may be paused: a toast says so, and turning Harbour mode off
 resumes them. OnaPlotter only
-resumes a pause it set, or may have set, itself: a pause found after a reload (Harbor mode
+resumes a pause it set, or may have set, itself: a pause found after a reload (Harbour mode
 always starts off) or set from another app stays, and the More menu's
-Harbor row reads *Harbor (server alarms paused)* while it lasts. While
-the plugin is paused every boat is OnaPlotter's again, which Harbor mode
-mutes; when Harbor mode is off, OnaPlotter's own CPA alarm covers every
+Harbour row reads *Harbour (server alarms paused)* while it lasts. While
+the plugin is paused every boat is OnaPlotter's again, which Harbour mode
+mutes; when Harbour mode is off, OnaPlotter's own CPA alarm covers every
 boat until the plugin resumes. When the plugin's pause runs out while
-Harbor mode is still on, a toast says its alarms are back. Plugin alarms
-already showing are never hidden by Harbor mode.
+Harbour mode is still on, a toast says its alarms are back. Plugin alarms
+already showing are never hidden by Harbour mode.
 
 An alarm acknowledged on any plotter stays down while it holds the same
 level; if it gets worse, it comes back and sounds, also on Signal K
@@ -360,7 +360,7 @@ When a target moves to other limits (overtaking begins, both slow under
 3 kn) a band already raised holds until it would be released on the old
 limits too, so a set switch never drops an alarm in one report.
 
-A band not judged for 30 s (Harbor mode, the CPA alarm switched off)
+A band not judged for 30 s (Harbour mode, the CPA alarm switched off)
 starts fresh.
 
 ### Harbour limits by themselves
@@ -461,8 +461,8 @@ table is where to start.
 | Band shown on chart and list   | `OnaPlotter/Services/Map/TargetThreats.cs`                |
 | Chart chip                     | `OnaPlotter/Services/Map/AisPayloadBuilder.cs` (sent by `AisLayerController.cs`) |
 | Vessel list                    | `OnaPlotter/Services/Map/VesselListBuilder.cs`            |
-| Harbor mode switch, ends off when the chart refuses it | `OnaPlotter/Services/Map/HarborModeFlow.cs` |
-| Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
+| Harbour mode switch, ends off when the chart refuses it | `OnaPlotter/Services/Map/HarborModeFlow.cs` |
+| Harbour mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
 | Quiet chip on the map          | `OnaPlotter/Components/Map/CollisionAlertsQuietChip.razor` |
 | Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
 | Chip rendering + CPA lines     | `OnaPlotter/Engine/Layers/Ais/AisLayer.cs` (draws what `AisLayerController` pushes; judges nothing) |

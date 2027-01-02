@@ -6,7 +6,7 @@ namespace OnaPlotter.Services.Settings;
 /// Narrow surface for "what's drawn on the map" toggles. Excludes
 /// chart selection (lives in <see cref="IChartSettings"/>) and
 /// alarm thresholds (<see cref="IAlarmThresholds"/>) on purpose -
-/// this is overlay visibility + opacity + harbor mode + display
+/// this is overlay visibility + opacity + harbour mode + display
 /// density flags.
 ///
 /// <para>Narrow slice of <see cref="IAppSettings"/>.
@@ -145,7 +145,7 @@ public interface IMapDisplaySettings
     /// night mode wins over. Default: <see cref="SettingDefaults.ChartTheme"/>.</summary>
     ChartThemeChoice ChartTheme { get; }
 
-    /// <summary>Harbor mode: bundled AIS + collision suppressions.
+    /// <summary>Harbour mode: bundled AIS + collision suppressions.
     /// In-memory only - never persisted (see settings rationale).</summary>
     bool HarborMode { get; }
 

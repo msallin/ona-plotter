@@ -53,7 +53,7 @@ public static class ChartMarkText
     private static readonly string?[] Statuses =
     [
         null, "permanent", "occasional", "recommended", "not in use", "periodic", "reserved", "temporary", "private", "mandatory",
-        null, "extinguished", "illuminated", "historic", "public", "synchronized", "watched", "unwatched", "existence doubtful",
+        null, "extinguished", "illuminated", "historic", "public", "synchronised", "watched", "unwatched", "existence doubtful",
     ];
 
     private static readonly string?[] WaterLevels =

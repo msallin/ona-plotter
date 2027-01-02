@@ -188,8 +188,8 @@ test.describe('An S-57 chart', () => {
         await page.route(/\/signalk\/v1\/unitpreferences\/active$/, route => fulfillJson(route, 200, preference));
         await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
         const credit = page.locator('[data-ona-attribution]');
-        await expect(credit, 'the credit in meters')
-            .toContainText('S-57 depths in meters, at chart datum; not an official chart');
+        await expect(credit, 'the credit in metres')
+            .toContainText('S-57 depths in metres, at chart datum; not an official chart');
 
         // The pixels of a figure's box on a position, and how many are ink on a ground.
         const box = at => Array.from({ length: 19 * 11 }, (_, i) => beside(at, i % 19 - 9, Math.floor(i / 19) - 5));

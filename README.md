@@ -70,6 +70,6 @@ one installed, make the one that holds your trips the default.
 
 See [`AGENTS.md`](AGENTS.md) for the architecture, tests and development setup.
 
-## License
+## Licence
 
 [MIT](LICENSE)

@@ -183,7 +183,7 @@ public interface ITrackLayer
     void ClearServerTrack();
 }
 
-/// <summary>AIS targets, their labels, harbor mode and their popups'
+/// <summary>AIS targets, their labels, harbour mode and their popups'
 /// flag images.</summary>
 public interface IAisLayer
 {
@@ -195,12 +195,12 @@ public interface IAisLayer
     bool UpdateAisTargets(AisUpdatePayload update);
 
     /// <summary>Shows or hides the AIS vessel name labels, the helm's
-    /// lasting preference. Harbor mode hides labels on its own; a label
+    /// lasting preference. Harbour mode hides labels on its own; a label
     /// shows when both let it.</summary>
     void SetAisLabelsVisible(bool visible);
 
     /// <summary>Hides the name labels that yield to the declutter while
-    /// Harbor mode is on (the AtoN and marine POI names too); labels that
+    /// Harbour mode is on (the AtoN and marine POI names too); labels that
     /// always show stay. Moored vessels and the local CPA band are left out
     /// of <see cref="UpdateAisTargets"/>'s payload, not by this call.</summary>
     void SetHarborMode(bool enabled);

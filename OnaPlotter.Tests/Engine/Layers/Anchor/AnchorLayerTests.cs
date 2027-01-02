@@ -88,7 +88,7 @@ public class AnchorLayerTests
             Layer.SetBoatPosition(lat, lon);
         }
 
-        /// <summary>The radius on screen of <paramref name="meters"/> at the
+        /// <summary>The radius on screen of <paramref name="metres"/> at the
         /// anchor.</summary>
         public double Px(double meters) => CircleFigure.RadiusWorld(meters, Layer.Position.Lat) * Host.Camera.Scale;
 

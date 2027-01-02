@@ -186,7 +186,7 @@ public sealed class TargetThreats
             server.Emergency
             || !snoozed && (server.Band == Cpa.Threat.Alarm || !_threats._collisionSource.CoversTarget(v, _now));
 
-        /// <summary>The local judgement: without a band in Harbor mode or with
+        /// <summary>The local judgement: without a band in Harbour mode or with
         /// the CPA switch off, where the figures stay, and none at all without
         /// <see cref="Own"/>.</summary>
         private CpaAssessment Local(AisVessel v) =>

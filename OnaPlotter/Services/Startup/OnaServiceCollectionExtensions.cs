@@ -179,7 +179,7 @@ public static class OnaServiceCollectionExtensions
         // observes the client itself, so a disabled rule doesn't lose the clock).
         services.AddSingleton<AnchorIncompleteTracker>();
         services.AddSingleton<IAlarmRule, AnchorIncompleteAlarmRule>();
-        // One moored-vessel classifier shared by the CPA classifier and the Harbor-mode filter.
+        // One moored-vessel classifier shared by the CPA classifier and the Harbour-mode filter.
         services.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
         // The one CPA classifier, shared by CpaAlarmRule, the chart chip and the
         // vessel list: it holds each target's band for the hysteresis, and which
@@ -188,7 +188,7 @@ public static class OnaServiceCollectionExtensions
         // Which targets the server's Collision Alerts plugin judges: CpaAlarmRule
         // leaves those to the plugin's alarms (CollisionAlertsAlarmRule).
         services.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
-        // Pauses the plugin with Harbor mode and reports its pause to the map.
+        // Pauses the plugin with Harbour mode and reports its pause to the map.
         services.AddSingleton<CollisionAlertsPauseService>();
         services.AddSingleton<IAlarmRule, CpaAlarmRule>();
         services.AddSingleton<IAlarmRule, HazardousRegionAlarmRule>();

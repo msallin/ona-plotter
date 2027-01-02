@@ -7,9 +7,9 @@ using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Components;
 
-/// <summary>The Harbor switch of the chart's menu: the setting that mutes the
+/// <summary>The Harbour switch of the chart's menu: the setting that mutes the
 /// CPA alarm, the chart and the server's collision alarms change together. A
-/// switch the chart refuses ends with Harbor mode off.</summary>
+/// switch the chart refuses ends with Harbour mode off.</summary>
 public class MapPageHarborModeTests
 {
     private const string Self = "vessels.self";
@@ -81,7 +81,7 @@ public class MapPageHarborModeTests
         await Assert.That(page.Settings.HarborMode).IsFalse();
         await Assert.That(paused).IsEmpty();
         await Assert.That(page.Toasts.Active.Select(t => (t.Message, t.Level)))
-            .IsEquivalentTo([("The chart did not follow the Harbor switch. Harbor mode is off.", ToastLevel.Error)]);
+            .IsEquivalentTo([("The chart did not follow the Harbour switch. Harbour mode is off.", ToastLevel.Error)]);
     }
 
     // Paused on another plotter.

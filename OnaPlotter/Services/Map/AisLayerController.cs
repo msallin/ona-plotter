@@ -14,7 +14,7 @@ namespace OnaPlotter.Services.Map;
 /// them.</description></item>
 /// <item><description>What a target looks like and what its popup says
 /// (<see cref="AisPayloadBuilder"/>).</description></item>
-/// <item><description>Harbor-mode + position filter via
+/// <item><description>Harbour-mode + position filter via
 /// <c>HarborAisFilter.Apply</c>.</description></item>
 /// </list>
 ///
@@ -214,10 +214,10 @@ public sealed class AisLayerController
         var tick = AisPayloadBuilder.Tick.Of(ownship, threats.Own, _settings, _units.Current, nowUtc);
         var all = _aisStore.GetVessels();
         _threats.Cleanup(all);
-        // Harbor mode hides moored boats, but never a distress beacon
+        // Harbour mode hides moored boats, but never a distress beacon
         // (HarborAisFilter keeps those) nor one a server plugin is alarming on:
         // the banner would sound for a hull not drawn. (The local CPA rule
-        // raises nothing in Harbor mode.)
+        // raises nothing in Harbour mode.)
         var visible = HarborAisFilter.Apply(all, _mooredTracker, _settings.HarborMode, nowUtc,
             threats.HasServerAlarm);
 

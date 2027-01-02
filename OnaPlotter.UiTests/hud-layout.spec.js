@@ -563,7 +563,7 @@ test.describe('Planning on a portrait phone', () => {
         isMobile: true,
     });
 
-    test('new route: chips step aside, hint until the first waypoint, chart stays clear, also with Harbor mode', async ({ page }) => {
+    test('new route: chips step aside, hint until the first waypoint, chart stays clear, also with Harbour mode', async ({ page }) => {
         await seedQuickBarCharts(page);
         await openMap(page, PLANNING_PHONE, buildDelta({ depth: 6.4 }));
         await expectQuickChips(page);
@@ -627,7 +627,7 @@ test.describe('Planning on a portrait phone', () => {
         await discardEdit(page);
         await expect(chips.first()).toBeVisible();
 
-        await test.step('Harbor mode: its chip stays, the edit overlay below it', async () => {
+        await test.step('Harbour mode: its chip stays, the edit overlay below it', async () => {
             await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
             await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
             const harbor = page.locator('.chart-quick-bar > .harbor-chip');
@@ -638,22 +638,22 @@ test.describe('Planning on a portrait phone', () => {
             await expect(page.locator('.chart-quick-chip').first()).toBeHidden();
             const harborBox = await harbor.boundingBox();
             const hintBox = await page.locator('.route-edit-hint').boundingBox();
-            expect(hintBox.y, 'hint below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
+            expect(hintBox.y, 'hint below the Harbour chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
 
             const free = await freeChartPoint(page);
             expect(free, 'an open chart point to add a waypoint').not.toBeNull();
             await page.mouse.click(free.x, free.y);
             await expect(page.locator('.route-edit-list-count')).toHaveText('1');
             const listBox = await page.locator('.route-edit-list').boundingBox();
-            expect(listBox.y, 'list below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
+            expect(listBox.y, 'list below the Harbour chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
             await expectNoOverlaps(page, PLANNING_OVERLAYS);
         });
     });
 
-    // A landscape phone has the least height: with a Harbor chip up the open
+    // A landscape phone has the least height: with a Harbour chip up the open
     // waypoint list still stops above the edit bar, so Save and Cancel take
     // a tap.
-    test('stored route: a sheet of touch-sized rows, and on its side with Harbor mode it stops above the bar', async ({ page }) => {
+    test('stored route: a sheet of touch-sized rows, and on its side with Harbour mode it stops above the bar', async ({ page }) => {
         await seedQuickBarCharts(page);
         await stubSignalk(page, buildDelta({ depth: 6.4 }));
         await stubStoredRoute(page);
@@ -686,7 +686,7 @@ test.describe('Planning on a portrait phone', () => {
         await page.locator('.route-edit-list-header').click();
         await expect(rows).toHaveCount(0);
 
-        await test.step('on its side, with Harbor mode', async () => {
+        await test.step('on its side, with Harbour mode', async () => {
             await cancelEmptyEdit(page);
             await resizeTo(page, { width: PLANNING_PHONE.height, height: PLANNING_PHONE.width });
             await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();

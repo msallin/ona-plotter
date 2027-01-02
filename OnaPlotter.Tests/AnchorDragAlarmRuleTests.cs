@@ -188,7 +188,7 @@ public class AnchorDragAlarmRuleTests
             Nav.Apply("navigation.anchor.maxRadius", 30.0);
         }
 
-        /// <summary>The boat lies <paramref name="meters"/> off for so long;
+        /// <summary>The boat lies <paramref name="metres"/> off for so long;
         /// <paramref name="plugin"/>: the plugin says so too.</summary>
         public void Lie(double meters, int seconds, bool plugin = false, bool gps = true)
         {

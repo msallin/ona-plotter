@@ -655,7 +655,7 @@ public class CpaScenarioTests
             .Because("own position is 31 s old: no local judgement on where the boat was");
     }
 
-    // --- snooze, plugin cover, Harbor mode --------------------------------------
+    // --- snooze, plugin cover, Harbour mode --------------------------------------
 
     [Test]
     public async Task Snooze_DropsBannerAndCapsChip_SurvivesReload_FiresAfterExpiry()
