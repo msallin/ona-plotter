@@ -73,9 +73,10 @@
         box-shadow: 0 -6px 8px -4px transparent;
     }
 }
-/* A browser without scroll timelines shows the edge at all times. */
+/* A browser without scroll timelines shows the edge at all times. The animation
+   would run off at once there and leave the edge transparent. */
 @supports not (animation-timeline: scroll()) {
-    .dialog-actions { border-top-color: var(--panel-border); }
+    .dialog-actions { animation: none; border-top-color: var(--panel-border); }
 }
 
 /* Dialog fields stack; the edit bar's fixed width would share a row. */
