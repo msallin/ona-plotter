@@ -10,7 +10,7 @@
     <div class="ais-popup-title"><PopupFlag BaseUrl="@Popup.SignalKBaseUrl" Mmsi="@mmsi" Cache="Host.Flags" />&#9733; Own boat</div>
     <table class="popup-table">
         <tbody>
-            <tr><td>Pos</td><td>@OnaPlotter.Utilities.CoordinateText.Position(fix.Lat, fix.Lon, Host.PositionFormat)@if (fix.PositionStale)
+            <tr><td>Position</td><td>@OnaPlotter.Utilities.CoordinateText.Position(fix.Lat, fix.Lon, Host.PositionFormat)@if (fix.PositionStale)
                 {
                     @(" ")<span class="popup-stale">(last fix, not live)</span>
                 }</td></tr>

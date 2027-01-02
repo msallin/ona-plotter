@@ -285,14 +285,14 @@ public class MapPopupHostTests
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[]
         {
-            "Pos47°30.000'N 008°15.000'W (last fix, not live)", "SOG4.9 kn", "COG095°T", "HDG100°M", "MMSI230000000", "CallOH1234",
+            "Position47°30.000'N 008°15.000'W (last fix, not live)", "SOG4.9 kn", "COG095°T", "HDG100°M", "MMSI230000000", "CallOH1234",
         }, CollectionOrdering.Matching);
         await Assert.That(box.QuerySelector(".ais-popup-flag")!.GetAttribute("src"))
             .IsEqualTo("http://sk:3000/signalk/v2/api/resources/flags/mmsi/230000000");
 
         var bare = rig.Show(new OwnBoatPopup(new FramePos(1, 2, null, null, null, null, default), null, null, null), id: 8);
         var bareRows = bare.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
-        await Assert.That(bareRows).IsEquivalentTo(new[] { "Pos01°00.000'N 002°00.000'E", "SOG-- kn", "COG--°", "HDG--°" }, CollectionOrdering.Matching);
+        await Assert.That(bareRows).IsEquivalentTo(new[] { "Position01°00.000'N 002°00.000'E", "SOG-- kn", "COG--°", "HDG--°" }, CollectionOrdering.Matching);
     }
 
     // --- Waypoints and MOBs ---------------------------------------------------------------------
@@ -518,7 +518,7 @@ public class MapPopupHostTests
         var meta = box.QuerySelectorAll(".region-popup-meta").Select(m => m.TextContent.Trim()).ToArray();
         await Assert.That(meta).IsEquivalentTo(new[]
         {
-            "⚠ Hazard area", "Area: 2.4 ha", "Coords: 47°24.000'N 008°33.000'E, r 250 m", "Created: Wed 2026-04-01 16:32",
+            "⚠ Hazard area", "Area: 2.4 ha", "Position: 47°24.000'N 008°33.000'E, r 250 m", "Created: Wed 2026-04-01 16:32",
         }, CollectionOrdering.Matching);
 
         rig.Cut.Find(".region-edit-btn").Click();
@@ -527,7 +527,7 @@ public class MapPopupHostTests
 
         var polygon = rig.Show(new RegionPopup("g2", null, "Keep out", false, 500.5, null, null, null, 47.4, 8.55, 5, null), 9);
         await Assert.That(polygon.QuerySelectorAll(".region-popup-meta").Select(m => m.TextContent.Trim()).ToArray())
-            .IsEquivalentTo(new[] { "Area: 501 m²", "Coords: 47°24.000'N 008°33.000'E, 5 vertices" }, CollectionOrdering.Matching);
+            .IsEquivalentTo(new[] { "Area: 501 m²", "Position: 47°24.000'N 008°33.000'E, 5 vertices" }, CollectionOrdering.Matching);
         await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled)");
         polygon.QuerySelector(".resource-delete-btn")!.Click();
         await Assert.That(rig.Page.Calls.Last()).IsEqualTo("DeleteRegion g2");
