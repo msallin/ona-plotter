@@ -549,3 +549,16 @@ export async function mockActiveRoute(page, { extraValues = [], omitPaths = [] }
     });
     return { nextDelta: () => new Promise(resolve => { waiting.push(resolve); }) };
 }
+
+/** A tap on the middle of each element of `selector` lands on it: nothing lies
+ * over it. */
+export async function expectInReach(page, selector) {
+    await expect(page.locator(selector).first()).toBeVisible();
+    const covered = await page.locator(selector).evaluateAll(controls => controls.flatMap(control => {
+        control.scrollIntoView({ block: 'nearest' });
+        const r = control.getBoundingClientRect();
+        const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        return control.contains(at) ? [] : [`${control.getAttribute('aria-label') ?? control.textContent.trim()} under ${at?.className}`];
+    }));
+    expect(covered, selector).toEqual([]);
+}
