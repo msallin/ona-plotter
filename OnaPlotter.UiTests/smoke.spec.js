@@ -57,6 +57,8 @@ test('every page shows the boat it is given', async ({ page, pageErrors }) => {
     await page.route(/\/signalk\/v2\/api\/history\/values/, route => fulfillJson(route, 200, passage()));
     const network = watchNetwork(page);
     const seen = [];
+    // The size of each page's title, of those that have one.
+    const titles = {};
 
     /** A deep link, once the page before has nothing under way. */
     const load = async (route) => {
@@ -70,6 +72,8 @@ test('every page shows the boat it is given', async ({ page, pageErrors }) => {
         await landmark();
         await expect(notFound, `route '${route}' has no matching @page`).toHaveCount(0);
         await pageErrors.expectNone(`on '${route}'`);
+        const title = page.locator('main h1');
+        if (await title.count() > 0) titles[route] = await title.evaluate(h => getComputedStyle(h).fontSize);
         seen.push(route);
     };
 
@@ -136,6 +140,9 @@ test('every page shows the boat it is given', async ({ page, pageErrors }) => {
     await shows('help/colregs', () => expect(page.getByRole('heading', { level: 1, name: /COLREGS/ })).toBeVisible());
 
     expect(seen.sort()).toEqual([...ROUTES].sort());
+    // One size; History, SailSteer, the Dashboard and the chart show no title.
+    expect(titles).toEqual(Object.fromEntries(
+        ['wind', 'stats', 'resources', 'paths', 'raw', 'settings', 'help/colregs'].map(route => [route, '24px'])));
 });
 
 test('every button of the chart\'s bar does its work', async ({ page, pageErrors }) => {
