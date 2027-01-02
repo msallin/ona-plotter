@@ -6,11 +6,35 @@
     flex-wrap: nowrap;
 }
 
+/* A description takes what the other columns leave, and is cut off there. */
 .resource-text-cell {
-    max-width: 360px;
+    width: 100%;
+    max-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Too narrow for the actions on one line: they stand in rows. */
+@media (max-width: 1023px) {
+    .resources-body .item-actions {
+        flex-wrap: wrap;
+        min-width: 11rem;
+    }
+}
+
+/* A resource's card: its name, what is known of it, its actions below over
+   the full width. The tier of .stacked-table (pages.css). */
+@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+    .resources-body .stacked-table tbody tr > td { color: var(--sk-text-muted); justify-content: flex-start; }
+    .resources-body .stacked-table tbody tr > td:first-child { color: var(--sk-text); font-weight: 600; overflow-wrap: anywhere; }
+    /* One line, cut off with an ellipsis: a flex box does not draw one. */
+    .resources-body .stacked-table tbody tr > td.resource-text-cell { display: block; max-width: none; }
+    .resources-body .stacked-table .item-actions {
+        flex: 1 1 auto;
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
 }
 
 /* Routes stored only while followed, folded under the helm's own. */

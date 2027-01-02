@@ -307,3 +307,36 @@ test('the dialogs, panels and edit bars of the chart are touch-sized', async ({ 
     await choose('Add route');
     await expectTargets(page, '.route-edit-bar', 6);
 });
+
+test('every action of a resource is in reach on a phone and a tablet', async ({ page }) => {
+    const name = 'Anchorage north of the island with the long name';
+    const description = 'Good holding in sand, open to the north west. '.repeat(4).trim();
+    await serveResources(page, {
+        routes: { r1: { name, feature: { type: 'Feature', properties: {}, geometry: line } } },
+        waypoints: { w1: { name, feature: { type: 'Feature', properties: {}, geometry: point } } },
+        notes: { n1: { title: name, description, position: BOAT } },
+        regions: { g1: { name, description, feature: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[10.1, 54.3], [10.2, 54.3], [10.2, 54.4], [10.1, 54.3]]] } } } },
+    });
+    await page.goto('resources');
+    // And either side of where a table's rows become cards.
+    const tablets = [
+        { name: '601 px', width: 601, height: 900 }, { name: '768 px', width: 768, height: 1024 },
+        { name: 'iPad held sideways', width: 1024, height: 768 },
+    ];
+    for (const viewport of [...VIEWPORTS, ...tablets]) {
+        await resizeTo(page, viewport);
+        for (const tab of ['Routes', 'Waypoints', 'Notes', 'Regions']) {
+            await page.locator('.resources-tabs .nav-link', { hasText: tab }).click();
+            const table = page.locator('.resources-body .table-responsive').first();
+            const buttons = table.locator('tbody button');
+            await expect(table.getByRole('button', { name: 'Delete' })).toHaveCount(1);
+            await buttons.last().scrollIntoViewIfNeeded();
+            const at = `${tab} at ${viewport.name}`;
+            expect.soft(await table.evaluate(el => el.scrollWidth - el.clientWidth), `${at}: the table scrolls sideways by px`).toBe(0);
+            const outside = await buttons.evaluateAll((all, width) => all.map(b => [b.textContent.trim(), b.getBoundingClientRect()])
+                .filter(([, r]) => r.left < 0 || r.right > width)
+                .map(([text, r]) => `${text} at ${Math.round(r.left)}..${Math.round(r.right)} px`), viewport.width);
+            expect.soft(outside, `${at}: actions off the screen`).toEqual([]);
+        }
+    }
+});

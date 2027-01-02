@@ -15,7 +15,7 @@
     {
         <tr>
             <td>@ShortId.NameOr(r.Name, r.Id)</td>
-            <td>@CountWaypoints(r)</td>
+            <td data-label="Waypoints">@CountWaypoints(r)</td>
             <td>@Format.WithUnit(r.Distance, Units.Distance)</td>
             <td class="text-end">
                 <ItemActions Of="Route"
