@@ -14,8 +14,9 @@ public sealed class DismissCooldowns
 
     private readonly Dictionary<AlarmKey, Cooldown> _cooldowns = [];
 
-    /// <summary>Changes whenever a cooldown starts or ends.</summary>
-    public int Version { get; private set; }
+    /// <summary>Changes whenever a CPA cooldown starts, ends or moves: only
+    /// those show on the chart, which rebuilds on a change.</summary>
+    public int CpaVersion { get; private set; }
 
     /// <summary>Starts the cooldown of a dismissed alarm. For a CPA alarm it
     /// covers every CPA source: they judge the same boat, which would come
@@ -25,8 +26,8 @@ public sealed class DismissCooldowns
         var id = dismissed.RuleId;
         int seconds = id.IsCpa() ? AlarmManager.CpaDismissCooldownSeconds : AlarmManager.DismissCooldownSeconds;
         var cooldown = new Cooldown(now.AddSeconds(seconds), dismissed.Severity, dismissed.IsLifeSafety);
-        Version++;
         _cooldowns[dismissed.Key] = cooldown;
+        Changed(id);
         foreach (var sibling in id.CooldownFamily())
             _cooldowns[new AlarmKey(sibling, dismissed.TargetKey)] = cooldown;
     }
@@ -49,7 +50,7 @@ public sealed class DismissCooldowns
     {
         foreach (var key in _cooldowns.Keys)
         {
-            if (key.TargetKey == targetKey && _cooldowns.Remove(key)) Version++;
+            if (key.TargetKey == targetKey && _cooldowns.Remove(key)) Changed(key.RuleId);
         }
     }
 
@@ -58,7 +59,7 @@ public sealed class DismissCooldowns
     {
         foreach (var (key, cooldown) in _cooldowns)
         {
-            if (now >= cooldown.Until && _cooldowns.Remove(key)) Version++;
+            if (now >= cooldown.Until && _cooldowns.Remove(key)) Changed(key.RuleId);
         }
     }
 
@@ -68,6 +69,14 @@ public sealed class DismissCooldowns
     public void MoveBy(TimeSpan step)
     {
         foreach (var (key, cooldown) in _cooldowns.ToArray())
+        {
             _cooldowns[key] = cooldown with { Until = cooldown.Until + step };
+            Changed(key.RuleId);
+        }
+    }
+
+    private void Changed(AlarmRuleId id)
+    {
+        if (id.IsCpa()) CpaVersion++;
     }
 }

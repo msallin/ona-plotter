@@ -7,8 +7,8 @@ namespace OnaPlotter.Services;
 /// </summary>
 public interface ICpaDismissals
 {
-    /// <summary>Changes whenever a dismissal starts or ends, so a view that
-    /// caches its output can tell it is stale.</summary>
+    /// <summary>Changes whenever a CPA dismissal starts, ends or moves, so
+    /// a view that caches its output can tell it is stale.</summary>
     int DismissVersion { get; }
 
     /// <summary>True while a dismiss keeps a CPA alarm of the alarm level for

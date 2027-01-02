@@ -200,7 +200,7 @@ public sealed class AlarmManager : IAlarmManager
     public IReadOnlyList<SnoozedTarget> SnoozedTargets => _snoozes.SnoozedTargets;
 
     /// <inheritdoc/>
-    public int DismissVersion => _cooldowns.Version;
+    public int DismissVersion => _cooldowns.CpaVersion;
 
     /// <inheritdoc/>
     public bool IsCpaDismissed(string targetKey)
