@@ -66,15 +66,15 @@ Work through this list once per boat. Each step says why it matters.
       these regions" empty and use OnaPlotter's **Harbour mode** when
       entering a marina instead.
 
-**Why the last three, for now.** The plugin (version 0.10.1) does not yet
-tell other apps when it is quiet inside a silent region, or moored or at
-anchor with *No alarms*. OnaPlotter would then take that silence for "no
-risk" and stay quiet too. A status heartbeat that says why the plugin is
-quiet is proposed upstream; once a plugin version sends it, OnaPlotter
-raises its own CPA alarm whenever the plugin is quiet for any reason, and
-these settings become safe to use. The pause switch
-(`navigation.collisionAlerts.paused`) is already visible: while the
-plugin is paused, OnaPlotter's own CPA alarm covers every boat.
+**Why the last three, for now.** Released plugin versions (up to 0.11.1)
+do not tell other apps when they are quiet inside a silent region, or
+moored or at anchor with *No alarms*. OnaPlotter would then take that
+silence for "no risk" and stay quiet too. A status heartbeat that says
+why the plugin is quiet is proposed upstream; once a plugin version
+sends it, OnaPlotter raises its own CPA alarm whenever the plugin is
+quiet for any reason, and these settings become safe to use. The pause
+switch (`navigation.collisionAlerts.paused`) is already visible: while
+the plugin is paused, OnaPlotter's own CPA alarm covers every boat.
 
 ## 3. Companion plugin
 
@@ -130,8 +130,9 @@ behind charted land); both are optional.
 
 The plugin's alarms show in OnaPlotter's usual CPA format, with an amber
 warning before the alarm, and OnaPlotter keeps judging every boat the
-plugin doesn't cover. [Collision detection](collision-detection.md)
-explains:
+plugin doesn't cover. One exception: a buddy's alarms don't show on
+OnaPlotter (see Buddies below).
+[Collision detection](collision-detection.md) explains:
 
 - [which boats are the plugin's and which OnaPlotter's](collision-detection.md#two-sources-the-server-plugin-first-this-plotter-for-the-rest),
   and the chip that says when the plugin is quiet;
@@ -144,3 +145,11 @@ explains:
 - [the CPA card in Settings](collision-detection.md#tuning), with the
   switch that hides both sources and the one that stops using the plugin;
 - [Mayara radar targets](collision-detection.md#limitations).
+
+## Buddies
+
+OnaPlotter shows no collision alarm for a boat on your buddy list
+([signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin)),
+except an `emergency`. This is OnaPlotter's own filter: the plugin still
+alarms on that boat, and so do Freeboard, KIP and other displays. See
+[Buddies](collision-detection.md#buddies).

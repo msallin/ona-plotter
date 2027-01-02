@@ -98,6 +98,8 @@ public sealed class TargetScene
 
     public void SwitchOff(AlarmRuleId rule) => Settings.DisabledAlarmRulesSet.Add(rule.PersistedKey()!);
 
+    public void Buddy(bool isBuddy = true) => Ais.SetBuddy(Target, isBuddy);
+
     public void Snooze() => Snoozes.Snooze(Target, Now.AddMinutes(10));
 
     /// <summary>The target as the chart gets it and as the list shows it.</summary>

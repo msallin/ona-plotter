@@ -461,6 +461,9 @@ GPS fix; the chart and the lists read `GetVessels()`. AIS base stations go to
 - `TargetThreats` alone turns that band and the server's alarms into the one the
   chart and the vessel list show. It mirrors `CpaAlarmRule`'s split with the
   plugin: they change together.
+- A buddy raises no CPA alarm on this plotter, from any source, but a server's
+  emergency. Banner (`AlarmEvaluationContext.BuddyHolds`) and chip
+  (`TargetThreats`) change together.
 - Acknowledged notifications stay in `ServerNotificationStore`; consumers must
   skip them.
 - Harbour mode is switched only through `HarborModeFlow`. It never filters

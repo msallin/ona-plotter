@@ -82,11 +82,11 @@ public class AisVesselPresentationTests
     [Arguments(false, false, false, AisTone.Ship)]
     [Arguments(false, false, true, AisTone.Danger)]
     [Arguments(false, true, false, AisTone.Buddy)]
-    [Arguments(false, true, true, AisTone.Buddy)]
+    [Arguments(false, true, true, AisTone.Danger)]
     [Arguments(true, false, false, AisTone.Radar)]
     [Arguments(true, false, true, AisTone.Danger)]
     [Arguments(true, true, false, AisTone.Radar)]
-    public async Task MarkerTone_RadarThenBuddyThenAlarmThenShip(bool radar, bool buddy, bool alarm, AisTone expected)
+    public async Task MarkerTone_AlarmThenRadarThenBuddyThenShip(bool radar, bool buddy, bool alarm, AisTone expected)
     {
         await Assert.That(AisVesselPresentation.MarkerTone(radar, buddy, alarm)).IsEqualTo(expected);
     }

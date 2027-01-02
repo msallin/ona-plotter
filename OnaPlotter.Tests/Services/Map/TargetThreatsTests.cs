@@ -69,6 +69,55 @@ public class TargetThreatsTests
     }
 
     [Test]
+    [Arguments(false, "warn", Cpa.Threat.None)]
+    [Arguments(false, "alarm", Cpa.Threat.None)]
+    [Arguments(false, "emergency", Cpa.Threat.Alarm)]
+    [Arguments(true, "alarm", Cpa.Threat.None)]
+    [Arguments(true, "emergency", Cpa.Threat.Alarm)]
+    public async Task ABuddy_IsPaintedByAServerAlarm_OnlyInAnEmergency(
+        bool derivedData, string state, Cpa.Threat expected)
+    {
+        var scene = new TargetScene(Cpa.Threat.Alarm);
+        scene.Buddy();
+        if (derivedData) scene.DerivedData(state);
+        else scene.Plugin(state);
+
+        await ShowsAsync(scene, expected);
+        // Her hull too: in an emergency she looks like one, friend or not.
+        await Assert.That(scene.Show().Chip.MarkerTone)
+            .IsEqualTo(expected == Cpa.Threat.Alarm ? AisTone.Danger : AisTone.Buddy);
+    }
+
+    [Test]
+    [Arguments("alarm", false)]
+    [Arguments("emergency", true)]
+    public async Task ABuddysServerAlarm_KeepsHerOnTheHarbourChart_OnlyAsAnEmergency(string state, bool kept)
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Buddy();
+        scene.Plugin(state);
+
+        var tick = scene.Threats.Begin(scene.Own, scene.Settings, scene.Now);
+
+        await Assert.That(tick.HasServerAlarm!(scene.Ais.GetVessels().Single())).IsEqualTo(kept);
+    }
+
+    [Test]
+    public async Task AServerAlarm_ShowsOnceTheBoatIsNoBuddy()
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Buddy();
+        scene.Plugin("alarm");
+        await ShowsAsync(scene, Cpa.Threat.None);
+
+        scene.Buddy(false);
+        // The vessel list is rebuilt on its 3 s bucket, not on a store change.
+        scene.Pass(3);
+
+        await ShowsAsync(scene, Cpa.Threat.Alarm);
+    }
+
+    [Test]
     public async Task AcknowledgedServerAlarms_ShowNothing()
     {
         var scene = new TargetScene(Cpa.Threat.None);
@@ -207,18 +256,6 @@ public class TargetThreatsTests
 
         (chip, row) = scene.Show();
         await Assert.That((chip.ColregsRole, row.ColregsRole)).IsEqualTo(("Give way", Colregs.Role.GiveWay));
-    }
-
-    [Test]
-    public async Task Buddy_HasNoLocalBand_ButAServerAlarmShowsWhateverIsSnoozed()
-    {
-        var scene = new TargetScene(Cpa.Threat.Alarm);
-        scene.Ais.UpdateBuddies([scene.Target]);
-        await ShowsAsync(scene, Cpa.Threat.None);
-
-        scene.Plugin("alarm");
-        scene.Snooze();
-        await ShowsAsync(scene, Cpa.Threat.Alarm);
     }
 
     [Test]
