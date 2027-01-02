@@ -1,5 +1,5 @@
 // The crosshair cursor over the chart while measuring (C#
-// GlEditCursor; app.css .ona-gl-measuring).
+// GlEditCursor; map.css .ona-gl-measuring).
 //
 // Imported by C# on its own (not part of the glInterop bundle). Keeps no
 // state.

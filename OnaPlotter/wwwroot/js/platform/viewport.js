@@ -2,7 +2,7 @@
 // read once at first render, and the alarm-log dialog's focus trap.
 
 /**
- * True up to 600 px wide: the width half of app.css's compact-device
+ * True up to 600 px wide: the width half of the stylesheet's compact-device
  * query, `@media (max-width: 600px), (max-height: 500px) and (pointer:
  * coarse)`. A phone in landscape matches only the other half, so it is
  * not "mobile" here.

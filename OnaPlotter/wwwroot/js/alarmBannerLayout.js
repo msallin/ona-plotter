@@ -7,7 +7,7 @@
 // Big screen mode), so this module publishes the stack's live height as
 // --alarm-banner-h on the document root, writing only when the whole-px
 // height changes. AlarmBanner.razor keeps the (possibly empty) stack in the DOM
-// and attaches once. Every layout decision stays in app.css.
+// and attaches once. Every layout decision stays in the CSS.
 
 const PROP = '--alarm-banner-h';
 

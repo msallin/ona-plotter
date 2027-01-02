@@ -1,4 +1,4 @@
-// Tests for gl/glEditCursor.js: the class app.css draws the crosshair by goes
+// Tests for gl/glEditCursor.js: the class map.css draws the crosshair by goes
 // on and off the map's element.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glEditCursor.test.mjs
 
