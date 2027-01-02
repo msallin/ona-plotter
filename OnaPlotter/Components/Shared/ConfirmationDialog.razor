@@ -78,7 +78,7 @@
         }
         <div class="confirm-actions">
             <button type="button"
-                    class="btn confirm-btn confirm-btn-cancel"
+                    class="map-btn"
                     @ref="_cancelRef"
                     @onclick="OnCancel">
                 @question.CancelLabel
@@ -90,7 +90,7 @@
                 @foreach (var opt in choice.Options)
                 {
                     <button type="button"
-                            class="btn confirm-btn @(opt == choice.Destructive ? "confirm-btn-danger" : "confirm-btn-primary")"
+                            class="map-btn map-btn-main @(opt == choice.Destructive ? "map-btn-danger" : "")"
                             @onclick="() => OnPick(opt)">
                         @opt
                     </button>
@@ -99,7 +99,7 @@
             else if (question is OkQuestion ok)
             {
                 <button type="button"
-                        class="btn confirm-btn @(ok.Destructive ? "confirm-btn-danger" : "confirm-btn-primary")"
+                        class="map-btn map-btn-main @(ok.Destructive ? "map-btn-danger" : "")"
                         @onclick="OnOk">
                     @ok.ConfirmLabel
                 </button>
