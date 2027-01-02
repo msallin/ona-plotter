@@ -30,7 +30,7 @@ internal sealed class PolygonEditTool : EditTool
     private int _cornerCount;
 
     public PolygonEditTool(GlEngineHost host, GlyphAtlas glyphs, PolygonEditSession polygon, int order)
-        : base(host, glyphs, polygon, SceneSlot.EditHandles, order, EditLook.HandleToken)
+        : base(host, glyphs, polygon, SceneSlot.EditHandles, order, EditLook.HandleToken, EditLook.HandleRingToken)
     {
         _polygon = polygon;
         _handles = new HandleSprites(host);
@@ -83,7 +83,7 @@ internal sealed class PolygonEditTool : EditTool
 
     protected override void DrawHandle(RecordBuffer records, int index, WorldPoint at) => _handles.Draw(records, at);
 
-    protected override void AskSprites() => _handles.Ask(Colors[0]);
+    protected override void AskSprites() => _handles.Ask(Colors[0], Colors[1]);
 
     public override void Dispose()
     {

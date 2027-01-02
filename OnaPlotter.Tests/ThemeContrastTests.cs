@@ -195,6 +195,37 @@ public class ThemeContrastTests
         await Assert.That(destroying).IsGreaterThan(main * 2);
     }
 
+    // The points of a route under edit: numbered dots on the chart, beside the
+    // edit's own line (--map-current).
+    [Test]
+    [Arguments("dark")]
+    [Arguments("light")]
+    [Arguments("high-contrast")]
+    [Arguments("night")]
+    public async Task A_Route_Points_Handle_Carries_Its_Number(string look)
+    {
+        var tokens = Tokens(look);
+        var handle = Color(tokens, "var(--map-edit)");
+
+        await Assert.That(Contrast(Color(tokens, "var(--map-on-edit)"), handle)).IsGreaterThanOrEqualTo(Text);
+        await Assert.That(Contrast(handle, Color(tokens, "var(--map-empty)"))).IsGreaterThanOrEqualTo(Graphic);
+    }
+
+    // Red light only, and no light ring: a point is not to dazzle, nor to be
+    // taken for the line it lies on.
+    [Test]
+    public async Task A_Route_Points_Handle_Is_Dim_And_Red_At_Night()
+    {
+        var tokens = Tokens("night");
+        var handle = Color(tokens, "var(--map-edit)");
+        var ring = Color(tokens, "var(--map-edit-ring)");
+        var line = Color(tokens, "var(--map-current)");
+
+        await Assert.That(handle.R > 2 * handle.B).IsTrue();
+        await Assert.That(Contrast(line, handle)).IsGreaterThanOrEqualTo(2);
+        await Assert.That(Contrast(ring, handle)).IsLessThan(3);
+    }
+
     // The card's own ink, not a fixed one: the same button stops a transmitting radar.
     [Test]
     public async Task An_Active_Mode_Button_Takes_The_Cards_Ink() =>
