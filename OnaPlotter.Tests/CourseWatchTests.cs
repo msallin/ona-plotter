@@ -259,6 +259,38 @@ public class CourseWatchTests
         await Assert.That((await GoToAsync(ona, seen, FarNorth)).Refusal?.Kind).IsEqualTo(RefusalKind.CourseChanged);
     }
 
+    // The Stop cleared the course, though its answer says nothing of it.
+    [Test]
+    public async Task A_Stop_Whose_Answer_Is_Lost_Ends_The_Memory()
+    {
+        var (ona, _, seen) = await BehindOnAPointAsync();
+        using var __ = ona;
+        await StartAsync(ona, seen, "r1");
+        _server.Unanswered.Add("DELETE");
+        await Assert.That((await ona.Queue.StopAsync()).IsOutcomeUnknown).IsTrue();
+        _server.Unanswered.Clear();
+        _server.Follow("r1", 0);
+
+        await Assert.That((await GoToAsync(ona, seen, FarNorth)).Refusal?.Kind).IsEqualTo(RefusalKind.CourseChanged);
+        await Assert.That(_server.ActiveId).IsEqualTo("r1");
+    }
+
+    [Test]
+    public async Task A_Stop_Answered_Late_Keeps_What_Was_Sent_After_It()
+    {
+        var (ona, _, seen) = await BehindOnAPointAsync();
+        using var __ = ona;
+        var answered = new TaskCompletionSource();
+        _server.HoldAnswer = name => name == "DELETE course" ? answered.Task : Task.CompletedTask;
+        var stop = ona.Queue.StopAsync();
+        await GoToAsync(ona, seen, North);
+        answered.SetResult();
+        await Assert.That((await stop).Success).IsTrue();
+
+        await Assert.That((await GoToAsync(ona, seen, FarNorth)).Success).IsTrue();
+        await Assert.That(_server.Next).IsEqualTo(FarNorth);
+    }
+
     [Test]
     public async Task A_Go_To_Whose_Answer_Was_Lost_Counts_When_The_Server_Heads_There()
     {
