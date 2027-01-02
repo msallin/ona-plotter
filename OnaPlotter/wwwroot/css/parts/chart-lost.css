@@ -28,7 +28,7 @@
     top: 64px;
     max-width: calc(100% - 24px);
     padding: 4px 10px;
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     background: var(--hud-card-bg);
     color: var(--hud-ink);
     font-family: var(--hud-font);
@@ -83,7 +83,7 @@
     overflow-y: auto;
     padding: 1rem;
     border: 1px solid var(--hud-card-stroke-in);
-    border-radius: var(--hud-card-radius);
+    border-radius: var(--radius-panel);
     background: var(--hud-card-bg);
     color: var(--hud-ink);
 }

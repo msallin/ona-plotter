@@ -68,7 +68,7 @@
 .route-point-mark {
     padding: 1px 6px;
     border: 1px solid currentColor;
-    border-radius: 8px;
+    border-radius: var(--radius-pill);
     font-size: 0.7rem;
 }
 .route-point-leg { color: var(--panel-text-muted); }

@@ -63,7 +63,7 @@
     margin-bottom: 0.85rem;
     border: 1px solid rgba(var(--sk-accent-rgb), 0.30);
     border-left: 3px solid rgba(var(--sk-accent-rgb), 0.85);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     background: rgba(var(--sk-accent-rgb), 0.06);
     font-size: 0.85rem;
     flex-wrap: wrap;
@@ -118,7 +118,7 @@
     line-height: 1.4;
     color: var(--sk-text-muted);
     background: rgba(var(--sk-accent-rgb), 0.10);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     font-variant-numeric: tabular-nums;
 }
 .resources-tabs .nav-link.active .resources-tab-count {

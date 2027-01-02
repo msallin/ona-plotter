@@ -59,7 +59,7 @@
     color: var(--panel-text);
     border: 1px solid var(--panel-border);
     /* No backdrop-filter: it took scroll frames to 40-80 ms on a Raspberry Pi. */
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     padding: 10px 14px;
     min-width: var(--layers-min-w);
     /* Long content scrolls inside, not onto the bottom-right cards. */
@@ -226,7 +226,7 @@ html:fullscreen .chart-panel {
     font-size: 0.6rem;
     font-weight: 600;
     padding: 1px 6px;
-    border-radius: 8px;
+    border-radius: var(--radius-pill);
     margin-left: 6px;
     vertical-align: 2px;
     letter-spacing: 0.05em;

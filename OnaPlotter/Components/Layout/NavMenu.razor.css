@@ -35,7 +35,7 @@
 
 ::deep .nav-link {
     color: var(--sk-sidebar-text);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     /* A tall target for iPad touch. */
     min-height: 3rem;
     display: flex;

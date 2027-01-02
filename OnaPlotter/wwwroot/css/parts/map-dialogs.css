@@ -8,7 +8,7 @@
     z-index: var(--z-popup);
     background: var(--panel-bg-strong);
     color: var(--panel-text);
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     border: 1px solid var(--panel-border);
     /* None below: the buttons' row ends the dialog. */
     padding: 16px 20px 0;

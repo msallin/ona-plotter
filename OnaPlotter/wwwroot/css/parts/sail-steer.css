@@ -42,7 +42,7 @@
     width: 100%;
     height: 6px;
     background: var(--fill-faint);
-    border-radius: 3px;
+    border-radius: var(--radius-pill);
     overflow: hidden;
 }
 /* Scaled by an inline scaleX(ratio), so a tick lays nothing out. */
@@ -142,7 +142,7 @@
     padding: 0.75rem 1rem;
     background: var(--sk-surface);
     border: 1px solid var(--sk-border);
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     color: var(--sk-text);
     font-size: 0.85rem;
     line-height: 1.45;
@@ -159,7 +159,7 @@
     flex: 0 0 auto;
     width: 18px;
     height: 18px;
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     margin-top: 0.15rem;
     box-shadow: 0 0 0 1px var(--hairline) inset;
 }

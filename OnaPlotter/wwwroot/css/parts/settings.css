@@ -94,7 +94,7 @@
     margin: 0 0 8px 0;
     padding: 8px 12px;
     font-size: 0.8rem;
-    border-radius: 5px;
+    border-radius: var(--radius-control);
     border: 1px solid transparent;
 }
 .polar-status-icon {
@@ -128,7 +128,7 @@
     height: auto;
     max-width: 320px;
     background: var(--fill-faint);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     border: 1px solid var(--hairline);
 }
 .polar-plot-legend {
@@ -156,7 +156,7 @@
 .polar-sample {
     margin-top: 4px;
     padding: 6px 8px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: var(--fill-faint);
     font-size: 0.75rem;
     overflow-x: auto;

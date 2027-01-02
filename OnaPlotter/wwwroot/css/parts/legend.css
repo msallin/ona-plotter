@@ -29,7 +29,7 @@
 .legend-swatch {
     width: 22px;
     height: 22px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     background: transparent;
     display: inline-block;
     flex-shrink: 0;

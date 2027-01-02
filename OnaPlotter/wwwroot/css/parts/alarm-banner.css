@@ -16,7 +16,7 @@
     align-items: stretch;
 }
 .alarm-banner-stack > .alarm-banner {
-    border-radius: 0 0 8px 8px;
+    border-radius: 0 0 var(--radius-panel) var(--radius-panel);
 }
 .alarm-banner-stack > .alarm-banner:first-child {
     box-shadow: var(--panel-shadow);
@@ -109,14 +109,14 @@
     }
     /* Not squeezed under its text (Big screen mode gives it a min-height it would
        shrink to): the stack scrolls. */
-    .alarm-banner-stack > .alarm-banner { border-radius: 8px; flex-shrink: 0; }
+    .alarm-banner-stack > .alarm-banner { border-radius: var(--radius-panel); flex-shrink: 0; }
     .alarm-banner-stack > .alarm-banner:not(:first-child),
     .alarm-banner-stack > .alarm-overflow-wide { display: none; }
     .alarm-banner-stack > .alarm-overflow-compact {
         display: block;
         min-height: 44px;
         border-style: solid;
-        border-radius: 8px;
+        border-radius: var(--radius-panel);
         margin-top: 4px;
     }
     /* A zero-basis message beside grown buttons squeezed to one word a line. */
@@ -155,7 +155,7 @@
     margin-left: 0.4em;
     padding: 0 0.35em;
     border: 1px solid currentColor;
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     font-size: 0.75em;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -192,7 +192,7 @@
     color: inherit;
     padding: 4px 12px;
     font-size: 0.75rem;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     white-space: nowrap;
 }
@@ -217,7 +217,7 @@
     color: var(--panel-text);
     padding: 6px 12px;
     font-size: 0.75rem;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     cursor: pointer;
     text-align: center;
     margin-top: 2px;
@@ -269,7 +269,7 @@
     align-items: center;
     gap: 6px;
     padding: 3px 10px;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     /* A panel over the chart, opaque enough for any tile. */
     background: var(--panel-bg-strong);
     border: 1px solid var(--panel-border);

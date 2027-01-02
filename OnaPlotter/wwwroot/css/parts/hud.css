@@ -8,7 +8,7 @@
     border: 1px solid var(--hud-card-stroke-in);
     /* Outer stroke only: contain:paint would clip a halo. */
     box-shadow: 0 0 0 1px var(--hud-card-stroke-out);
-    border-radius: var(--hud-card-radius);
+    border-radius: var(--radius-panel);
     padding: var(--hud-card-pad-y) var(--hud-card-pad-x);
     color: var(--hud-ink);
     font-family: var(--hud-font);
@@ -134,7 +134,7 @@
     font-weight: 600;
     letter-spacing: 0.04em;
     padding: 1px 5px;
-    border-radius: 8px;
+    border-radius: var(--radius-panel);
     color: var(--sev-warn);
     background: var(--sev-warn-bg);
     border: 1px solid rgba(var(--sev-warn-rgb), 0.45);
@@ -204,7 +204,7 @@ button.hud-card-progress {
     color: var(--sev-warn);
     background: var(--sev-warn-bg);
     border-left: 3px solid var(--sev-warn);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     line-height: 1.3;
 }
 

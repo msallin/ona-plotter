@@ -23,7 +23,7 @@
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border: 1px solid rgba(var(--ann-route-rgb), 0.5);
-    border-radius: 10px;
+    border-radius: var(--radius-panel);
     padding: 22px 26px;
     box-shadow: var(--panel-shadow);
     animation: welcome-pop 0.22s ease-out;
@@ -48,7 +48,7 @@
     padding: 1px 6px;
     background: rgba(var(--ann-route-rgb), 0.18);
     border: 1px solid rgba(var(--ann-route-rgb), 0.5);
-    border-radius: 3px;
+    border-radius: var(--radius-control);
     color: var(--panel-text);
     font-family: var(--bs-font-monospace, monospace);
     font-size: 0.82em;
@@ -78,7 +78,7 @@
     background: var(--sk-surface);
     color: var(--sk-text);
     font-size: 0.85rem;
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     border: 1px solid var(--sk-border);
     box-shadow: var(--panel-shadow);
     cursor: pointer;

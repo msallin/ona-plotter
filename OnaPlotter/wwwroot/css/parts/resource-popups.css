@@ -5,7 +5,7 @@
 .resource-popup { --popup-accent: var(--ann-note); }
 .region-popup { --popup-accent: var(--ann-region); }
 .resource-popup .ona-popup-content-wrapper {
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     border: 1px solid var(--popup-accent);
 }
 .resource-popup-inner { padding: 2px 4px; min-width: 180px; }
@@ -60,7 +60,7 @@
     background: var(--sev-danger-bg);
     border: 1px solid rgba(var(--sev-danger-rgb), 0.45);
     padding: 1px 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.04em;
@@ -77,7 +77,7 @@
 .route-popup .ona-popup-content-wrapper {
     background: var(--route-popup-bg);
     color: var(--route-popup-fg);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     border: 1px solid var(--route-popup-border);
 }
 .route-popup .ona-popup-tip { background: var(--route-popup-bg); }

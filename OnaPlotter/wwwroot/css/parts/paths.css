@@ -7,7 +7,7 @@
     grid-template-columns: 40px minmax(220px, 1.2fr) minmax(130px, 0.9fr) minmax(180px, 1.2fr) minmax(180px, 1.3fr);
     gap: 0;
     border: 1px solid var(--sk-border);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     overflow: hidden;
     margin-bottom: 8px;
     /* Rows are display:contents, so the group's table is what skips (.rawstream-entry). */

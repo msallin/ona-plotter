@@ -48,7 +48,7 @@
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border: 1px solid var(--panel-border);
-    border-radius: 10px;
+    border-radius: var(--radius-panel);
     box-shadow: var(--panel-shadow);
 }
 
@@ -61,7 +61,7 @@
     z-index: var(--z-history-controls);
     background: var(--panel-bg-strong);
     color: var(--panel-text);
-    border-radius: 10px;
+    border-radius: var(--radius-panel);
     padding: 12px 16px;
     border: 1px solid var(--panel-border);
     min-width: min(320px, calc(100% - 24px));
@@ -127,7 +127,7 @@
     flex: 1;
     overflow-y: auto;
     border: 1px solid var(--sk-border);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     background: var(--sk-surface);
 }
 .history-trip-table {
@@ -215,7 +215,7 @@
     background: var(--panel-bg-strong);
     color: var(--panel-text);
     border: 1px solid var(--panel-border);
-    border-radius: 10px;
+    border-radius: var(--radius-panel);
     padding: 14px 18px;
     overflow-y: auto;
     z-index: var(--z-history-detail);

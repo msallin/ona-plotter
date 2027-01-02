@@ -116,7 +116,7 @@ code {
     background: var(--sk-surface);
     color: var(--sk-text);
     border: 2px solid var(--sk-accent);
-    border-radius: 6px;
+    border-radius: var(--radius-control);
     font-weight: 600;
     text-decoration: none;
 }

@@ -31,12 +31,12 @@
     color: var(--sk-text-muted);
     padding: 4px 10px;
     border: 1px solid var(--sk-border);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
 }
 .rawstream-filter {
     background: var(--sk-surface);
     border: 1px solid var(--sk-border);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
 }
 .rawstream-filter > summary {
     padding: 8px 12px;
@@ -87,7 +87,7 @@
     overflow-x: hidden;
     background: var(--sk-surface);
     border: 1px solid var(--sk-border);
-    border-radius: 6px;
+    border-radius: var(--radius-panel);
     padding: 4px 0;
     font-family: var(--bs-font-monospace, monospace);
     font-size: 0.78rem;
@@ -195,7 +195,7 @@
     cursor: pointer;
     font-size: 0.75rem;
     padding: 2px 8px;
-    border-radius: 12px;
+    border-radius: var(--radius-pill);
     border: 1px solid var(--sk-border);
     background: transparent;
     color: var(--sk-text-muted);

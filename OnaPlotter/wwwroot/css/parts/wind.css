@@ -57,7 +57,7 @@
     background: var(--fill-faint);
     font-size: 0.85rem;
     color: var(--sk-text-muted);
-    border-radius: 4px;
+    border-radius: var(--radius-control);
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -115,7 +115,7 @@
     background: rgba(var(--sk-accent-rgb), 0.12);
     color: var(--sk-text);
     border: 1px solid rgba(var(--sk-accent-rgb), 0.35);
-    border-radius: 10px;
+    border-radius: var(--radius-pill);
     font-size: 0.78rem;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
