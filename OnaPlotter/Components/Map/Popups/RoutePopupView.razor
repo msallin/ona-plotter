@@ -1,6 +1,6 @@
-@* A route's popup: a saved route's (Activate from its first waypoint, or
+@* A route's popup: a saved route's (Navigate from its first waypoint, or
    from the one where the boat would join it, closing once the server has the
-   course) or the active one's (Deactivate, closing first). Edit and Points
+   course) or the active one's (Stop navigation, closing first). Edit and Points
    close first (they take the chart); Delete asks first (the page does),
    and is a saved route's only: one that is followed is not deleted. No
    ETA: the route card and the list of the points show it. *@
@@ -11,16 +11,17 @@
     <div class="route-popup-actions">
         @if (Popup.Active)
         {
-            <button class="route-deactivate-btn" type="button" @onclick="Deactivate">Deactivate</button>
+            <button class="route-stop-btn" type="button" @onclick="Stop">Stop navigation</button>
         }
         else
         {
-            <button class="route-activate-btn" type="button" @onclick="Activate">Activate</button>
+            <button class="route-navigate-btn" type="button" title="Navigate this route from WP 1"
+                    @onclick="Navigate">Navigate</button>
             @* It says where: near a crossing or on the way back of a round trip
                the nearest leg need not be the one the helm means. *@
-            <button class="route-activate-btn" type="button" @onclick="StartNearest" disabled="@(_nearest is null)"
-                    title="@(_nearest is null ? "No position" : "Start at the nearest leg's waypoint, straight from the boat")">
-                @(_nearest is { } at ? $"From WP {at.Index + 1}" : "From nearest")
+            <button class="route-navigate-btn" type="button" @onclick="NavigateFromNearest" disabled="@(_nearest is null)"
+                    title="@(_nearest is null ? "No position" : "Navigate from the nearest leg's waypoint, straight from the boat")">
+                @(_nearest is { } at ? $"Navigate from WP {at.Index + 1}" : "Navigate from nearest")
             </button>
         }
         <button class="route-points-btn" type="button" @onclick="ShowPoints">Points</button>
@@ -57,23 +58,23 @@
         _isTemporary = Host.Callbacks.IsTemporaryRoute(Popup.Id);
     }
 
-    private Task Activate() => Start(p => p.ActivateRouteById(Popup.Id));
+    private Task Navigate() => Start(p => p.NavigateRouteById(Popup.Id));
 
-    private Task StartNearest() =>
+    private Task NavigateFromNearest() =>
         _nearest is { } at ? Start(p => p.StartRouteAt(at)) : Task.CompletedTask;
 
     private async Task Start(Func<IMapPageCallbacks, Task> start)
     {
         // The helm may have opened another popup by the time it answers.
         var shown = Host.PopupId;
-        await Host.Call(start, "route activate");
+        await Host.Call(start, "route navigate");
         Host.ClosePopup(shown);
     }
 
-    private Task Deactivate()
+    private Task Stop()
     {
         Host.ClosePopup();
-        return Host.Call(p => p.DeactivateActiveRoute(), "route deactivate");
+        return Host.Call(p => p.StopRouteNavigation(), "route stop");
     }
 
     private void ShowPoints()

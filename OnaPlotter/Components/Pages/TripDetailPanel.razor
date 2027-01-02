@@ -31,9 +31,9 @@
             <TripStat Label="Avg AWS" Si="Segment.WindSpeedApparentAvgMs" Unit="Units.Speed" />
             <TripStat Label="Max AWS" Si="Segment.WindSpeedApparentMaxMs" Unit="Units.Speed" />
             @* The shallowest is what the helm looks for. *@
-            <TripStat Label="Avg Depth" Si="Segment.DepthAvgM" Unit="Units.Depth" />
-            <TripStat Label="Min Depth" Si="Segment.DepthMinM" Unit="Units.Depth" />
-            <TripStat Label="Max Depth" Si="Segment.DepthMaxM" Unit="Units.Depth" />
+            <TripStat Label="Avg depth" Si="Segment.DepthAvgM" Unit="Units.Depth" />
+            <TripStat Label="Min depth" Si="Segment.DepthMinM" Unit="Units.Depth" />
+            <TripStat Label="Max depth" Si="Segment.DepthMaxM" Unit="Units.Depth" />
             <TripStat Label="Points" Text="@Segment.PointCount.ToString(CultureInfo.InvariantCulture)" />
             <TripStat Label="Type" Text="@(Segment.IsStationary ? "Stationary" : "Moving")" />
         </div>
@@ -100,7 +100,7 @@
 
     <div class="history-trip-detail-actions">
         <button class="map-btn" @onclick="OnOpenOnMap"
-                title="Show this trip on the map">Open on map</button>
+                title="Show this trip on the chart">Show on chart</button>
         @if (!Segment.IsStationary)
         {
             <button class="map-btn" @onclick="OnSave"

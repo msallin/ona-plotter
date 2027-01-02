@@ -9,7 +9,7 @@ namespace OnaPlotter.Components.Pages;
 
 /// <summary>
 /// Map-page partial: following a route. It starts at its first waypoint
-/// (Activate, Go) or at any other: the one pressed on the chart, the one where
+/// (Navigate) or at any other: the one pressed on the chart, the one where
 /// the boat would join it, or one from the list of its points
 /// (<see cref="RoutePointsSheet"/>), which for the active route tells how far
 /// and how long it is to each. The active one can end early at a waypoint ahead
@@ -21,7 +21,7 @@ public partial class Map
     // none, or when it was one of the active route.
     private PressedSavedWaypoint? contextMenuSavedWp;
 
-    public Task ActivateRouteById(string id)
+    public Task NavigateRouteById(string id)
     {
         if (_routes.Find(id) is { } route) return StartRouteAt(new(route, 0));
         Toasts.Error("Route not found");
@@ -201,7 +201,7 @@ public partial class Map
     private async Task NavigateRouteAsync(string id, string label, RoutePoints? seen, int pointIndex, SeenLeg replaced)
     {
         RouteStartResult started = default;
-        bool isTaken = await Toasts.CommandAsync("Start route", async () =>
+        bool isTaken = await Toasts.CommandAsync("Navigate", async () =>
         {
             started = await StopFlow.SupersedeWithStartAsync(() => RouteRequests.StartAsync(id, seen, pointIndex, replaced));
             return started.Course;
@@ -228,6 +228,6 @@ public partial class Map
         // is there, its start draws the route.
         if (_live is not { } live) return;
         try { await live.ActiveRoute.SyncAsync(Data, EnabledRoutes, _routes.Items); }
-        catch (Exception ex) { Toasts.LogException(ex, "Start route"); }
+        catch (Exception ex) { Toasts.LogException(ex, "Navigate"); }
     }
 }

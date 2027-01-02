@@ -13,7 +13,7 @@ namespace OnaPlotter.Tests.Services.Routes;
 /// MapPageRouteFollowingTests.</summary>
 public class RouteStepBackTests
 {
-    private const string Advice = ". Start 'Day sail' at WP 2 instead";
+    private const string Advice = ". Navigate 'Day sail' from WP 2 instead";
 
     private readonly Dictionary<string, SignalkRoute> _stored = [];
 
@@ -45,8 +45,8 @@ public class RouteStepBackTests
     }
 
     [Test]
-    [Arguments(0, "this shortened route does not go back to WP 1. Start 'Day sail' at WP 1 instead")]
-    [Arguments(2, "this shortened route does not go back to WP 3. Start 'Day sail' at WP 3 instead")]
+    [Arguments(0, "this shortened route does not go back to WP 1. Navigate 'Day sail' from WP 1 instead")]
+    [Arguments(2, "this shortened route does not go back to WP 3. Navigate 'Day sail' from WP 3 instead")]
     [Arguments(3, null)]
     [Arguments(4, null)]
     public async Task It_Goes_Back_No_Further_Than_Where_The_Leg_Began(int to, string? refusal) =>
@@ -66,8 +66,8 @@ public class RouteStepBackTests
     [Arguments("changed", "")]
     [Arguments("shorter", "")]
     [Arguments("turned round", "")]
-    [Arguments("renamed", ". Start 'Evening sail' at WP 2 instead")]
-    [Arguments("without a name", ". Start the stored route at WP 2 instead")]
+    [Arguments("renamed", ". Navigate 'Evening sail' from WP 2 instead")]
+    [Arguments("without a name", ". Navigate the stored route from WP 2 instead")]
     [Arguments("goes on", Advice)]
     [Arguments("ends where the copy does", Advice)]
     [Arguments("shortened twice", Advice)]

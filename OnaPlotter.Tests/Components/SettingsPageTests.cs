@@ -28,7 +28,7 @@ public sealed class SettingsPageTests
     {
         await using var ctx = new BunitContext();
         var settings = AddServices(ctx);
-        var toggle = SwitchNamed(ctx.Render<Settings>(), "Night Mode");
+        var toggle = SwitchNamed(ctx.Render<Settings>(), "Night mode");
 
         await toggle.ChangeAsync(new() { Value = true });
         await Assert.That(settings.NightMode).IsTrue();
@@ -67,7 +67,7 @@ public sealed class SettingsPageTests
             ("Show tide", () => settings.TideVisible),
             ("Expand all HUD panels", () => settings.ExpandAllHud),
             ("Zoom past the chart's detail (upscale)", () => settings.ChartUpscaleEnabled),
-            ("Night Mode at dusk", () => settings.NightModeAuto),
+            ("Night mode at dusk", () => settings.NightModeAuto),
             ("Distance rings around your boat", () => settings.DistanceRingsEnabled),
             ("Radar range rings", () => settings.RadarRangeRingsEnabled),
             ("Hide weak radar returns", () => settings.RadarClutterFilter),
@@ -143,7 +143,7 @@ public sealed class SettingsPageTests
         AddServices(ctx);
         var page = ctx.Render<Settings>();
 
-        await Button(page, "Show welcome card again on the Map page").ClickAsync(new());
+        await Button(page, "Show welcome card again on the Chart page").ClickAsync(new());
 
         await Assert.That(ctx.Services.GetRequiredService<NavigationManager>().Uri).EndsWith("/map?welcome=1");
     }
@@ -207,7 +207,7 @@ public sealed class SettingsPageTests
         var page = ctx.Render<Settings>();
         await page.InvokeAsync(() => settings.SetNightModeAsync(true));
 
-        await SwitchNamed(page, "Night Mode").ChangeAsync(new() { Value = true });
+        await SwitchNamed(page, "Night mode").ChangeAsync(new() { Value = true });
 
         await Assert.That(settings.LastManualNightOverrideSunCluster).IsNull();
     }
@@ -220,7 +220,7 @@ public sealed class SettingsPageTests
         AddServices(ctx);
         var page = ctx.Render<Settings>();
 
-        foreach (var name in new[] { "Night Mode", "Night Mode at dusk" })
+        foreach (var name in new[] { "Night mode", "Night mode at dusk" })
             await Assert.That(SwitchNamed(page, name).GetAttribute("role")).IsEqualTo("switch");
     }
 
@@ -269,7 +269,7 @@ public sealed class SettingsPageTests
         await Assert.That(settings.FollowResumeSeconds).IsEqualTo(30);
     }
 
-    // Without the override, "Night Mode at dusk" would undo the helm's choice.
+    // Without the override, "Night mode at dusk" would undo the helm's choice.
     [Test]
     public async Task NightModeSwitch_CountsAsAManualChoice()
     {
@@ -278,7 +278,7 @@ public sealed class SettingsPageTests
         ctx.Services.GetRequiredService<NavigationData>().ApplyString("environment.sun", "day");
         var page = ctx.Render<Settings>();
 
-        await SwitchNamed(page, "Night Mode").ChangeAsync(new() { Value = true });
+        await SwitchNamed(page, "Night mode").ChangeAsync(new() { Value = true });
 
         await Assert.That(settings.LastManualNightOverrideSunCluster).IsEqualTo("day");
     }
@@ -330,14 +330,14 @@ public sealed class SettingsPageTests
         await Assert.That(settings.DisabledAlarmRules).IsEmpty();
     }
 
-    // The top bar and "Night Mode at dusk" change it while the page is open.
+    // The top bar and "Night mode at dusk" change it while the page is open.
     [Test]
     public async Task NightModeSetElsewhere_MovesTheSwitch_AndOneTapSetsItBack()
     {
         await using var ctx = new BunitContext();
         var settings = AddServices(ctx);
         var page = ctx.Render<Settings>();
-        AngleSharp.Dom.IElement Switch() => SwitchNamed(page, "Night Mode");
+        AngleSharp.Dom.IElement Switch() => SwitchNamed(page, "Night mode");
 
         await page.InvokeAsync(() => settings.SetNightModeAsync(true));
         await Assert.That(Switch().HasAttribute("checked")).IsTrue();
@@ -580,7 +580,7 @@ public sealed class SettingsPageTests
         var page = ctx.Render<Settings>();
         await page.WaitForAssertionAsync(async () => await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty());
 
-        await page.FindAll("button").Single(b => b.TextContent.Contains("Remove Polar")).ClickAsync(new());
+        await page.FindAll("button").Single(b => b.TextContent.Contains("Remove polar")).ClickAsync(new());
 
         await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty();
         await Assert.That(toasts.Shown.Select(t => t.Message)).Contains("Remove polar failed");
@@ -656,7 +656,7 @@ public sealed class SettingsPageTests
         page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(PolarCsv, "good.csv"));
         await page.WaitForAssertionAsync(async () => await Assert.That(page.FindAll(".polar-plot polyline").Count).IsEqualTo(4));
 
-        await page.FindAll("button").Single(b => b.TextContent.Contains("Remove Polar")).ClickAsync(new());
+        await page.FindAll("button").Single(b => b.TextContent.Contains("Remove polar")).ClickAsync(new());
 
         await Assert.That(page.FindAll(".polar-plot")).IsEmpty();
         await Assert.That(page.FindAll(".polar-status-ok")).IsEmpty();
@@ -673,7 +673,7 @@ public sealed class SettingsPageTests
         page.FindComponent<InputFile>().UploadFiles(InputFileContent.CreateFromText(PolarCsv, "good.csv"));
         await page.WaitForAssertionAsync(async () => await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty());
 
-        await Button(page, "Remove Polar").ClickAsync(new());
+        await Button(page, "Remove polar").ClickAsync(new());
 
         await Assert.That(page.FindAll(".polar-status-ok")).IsNotEmpty();
     }

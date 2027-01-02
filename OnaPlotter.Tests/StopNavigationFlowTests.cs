@@ -10,7 +10,7 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Pins <see cref="StopNavigationFlow"/>, the app's one owner of a Stop
 /// Navigation from the tap to its end: the request guard, the course it
-/// clears (route or Navigate Here), the settle window, the watchdog and
+/// clears (route or Navigate here), the settle window, the watchdog and
 /// its warnings, reconnects, cancel and Undo. It follows the live
 /// connection itself, so every test drives a <see cref="FakeSignalkClient"/>:
 /// a course change is a data change on the client, a reconnect its edge.
@@ -81,7 +81,7 @@ public class StopNavigationFlowTests
             Client.RaiseDataChanged();
         }
 
-        /// <summary>The server reports a Navigate Here course.</summary>
+        /// <summary>The server reports a Navigate here course.</summary>
         public void Point(double lat, double lon)
         {
             Data.ClearCourse();
@@ -722,7 +722,7 @@ public class StopNavigationFlowTests
     [Test]
     public async Task Stop_Superseded_By_A_Refused_Command_Is_Put_Back()
     {
-        // The helm's Navigate Here is refused by the server: nothing
+        // The helm's Navigate here is refused by the server: nothing
         // replaced the stopped course, so the stop waits on, dimmed, and
         // the watchdog still covers it.
         using var rig = await StoppedPointAsync();

@@ -37,9 +37,9 @@ public class MapPageBeforeChartTests
     [Test]
     [Arguments("Centre on boat (one-shot; doesn't engage Follow)")]
     [Arguments("Fit track (T)")]
-    [Arguments("Add waypoint at map centre")]
-    [Arguments("Add note at map centre")]
-    [Arguments("Add region at map centre")]
+    [Arguments("Add waypoint at chart centre")]
+    [Arguments("Add note at chart centre")]
+    [Arguments("Add region at chart centre")]
     [Arguments("a waypoint of the Layers panel")]
     [Arguments("a note of the Layers panel")]
     [Arguments("a vessel of the Layers panel")]
@@ -54,10 +54,10 @@ public class MapPageBeforeChartTests
         switch (what)
         {
             case "a waypoint of the Layers panel":
-                await page.ClickInLayersAsync("Waypoints", "Buoy", "Center the map on this waypoint");
+                await page.ClickInLayersAsync("Waypoints", "Buoy", "Centre the chart on this waypoint");
                 break;
             case "a note of the Layers panel":
-                await page.ClickInLayersAsync("Notes", "Reef", "Center the map on this note");
+                await page.ClickInLayersAsync("Notes", "Reef", "Centre the chart on this note");
                 break;
             case "a vessel of the Layers panel":
                 await page.ClickAsync("Layers panel");
@@ -149,7 +149,7 @@ public class MapPageBeforeChartTests
         course.Store("r1", 47.0, 47.1);
         await using var page = await OpenAsync(engine, course);
 
-        await page.ClickInLayersAsync("Routes", "Route r1", "Start navigating this route");
+        await page.ClickInLayersAsync("Routes", "Route r1", "Navigate this route");
 
         await Assert.That(course.ActiveId).IsEqualTo("r1");
         await Assert.That(page.Told).IsEquivalentTo(["Navigating route 'Route r1'"]);

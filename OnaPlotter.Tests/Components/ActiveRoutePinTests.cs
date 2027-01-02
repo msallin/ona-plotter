@@ -32,7 +32,7 @@ public sealed class ActiveRoutePinTests
         await Assert.That(rig.Cut.Find(".active-route-pin-name").TextContent).IsEqualTo("Solent");
         await Assert.That(rig.Cut.Find(".active-route-pin-progress").TextContent).IsEqualTo("WP 3 of 8");
 
-        rig.Button("View on map").Click();
+        rig.Button("Show on chart").Click();
         await Assert.That(rig.Uri).EndsWith("/map?focus=route%3Aabc");
 
         rig.Client.Data.ClearCourse();
@@ -49,15 +49,15 @@ public sealed class ActiveRoutePinTests
         rig.Client.RaiseDataChanged();
         await Assert.That(rig.Cut.Find(".active-route-pin-name").TextContent).IsEqualTo("Active route");
 
-        rig.Button("Stop").Click();
+        rig.Button("Stop navigation").Click();
 
         await Assert.That(rig.Course.Calls).IsEquivalentTo(["clear"]);
         await Assert.That(rig.Button("Stopping...").HasAttribute("disabled")).IsTrue();
     }
 
     [Test]
-    [Arguments("course is locked", "Stop failed: course is locked")]
-    [Arguments(null, "Stop failed: server rejected")]
+    [Arguments("course is locked", "Stop navigation failed: course is locked")]
+    [Arguments(null, "Stop navigation failed: server rejected")]
     public async Task ARefusedStop_SaysWhy(string? error, string told)
     {
         using var rig = new Rig();
@@ -66,10 +66,10 @@ public sealed class ActiveRoutePinTests
         rig.Client.Data.ApplyCourseNextPointPosition(50.7, -1.3);
         rig.Client.RaiseDataChanged();
 
-        rig.Button("Stop").Click();
+        rig.Button("Stop navigation").Click();
 
         await Assert.That(rig.Toasts.Shown).IsEquivalentTo([(ToastLevel.Error, told)]);
-        await Assert.That(rig.Button("Stop").HasAttribute("disabled")).IsFalse();
+        await Assert.That(rig.Button("Stop navigation").HasAttribute("disabled")).IsFalse();
     }
 
     // A second tap can land before the button is repainted as pending.
@@ -81,7 +81,7 @@ public sealed class ActiveRoutePinTests
         rig.Client.Data.ApplyCourseNextPointPosition(50.7, -1.3);
         rig.Client.RaiseDataChanged();
 
-        rig.Button("Stop").Click();
+        rig.Button("Stop navigation").Click();
         rig.Button("Stopping...").Click();
 
         await Assert.That(rig.Course.Calls).IsEquivalentTo(["clear"]);
@@ -96,7 +96,7 @@ public sealed class ActiveRoutePinTests
         rig.Client.Data.ApplyCourseNextPointPosition(50.7, -1.3);
         rig.Client.RaiseDataChanged();
 
-        await Assert.That(rig.Cut.FindAll("button").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Stop"]);
+        await Assert.That(rig.Cut.FindAll("button").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Stop navigation"]);
     }
 
     [Test]

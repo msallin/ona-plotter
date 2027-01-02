@@ -59,7 +59,7 @@ public class MapPageRouteListTests
     {
         await using var page = await NewPage().RenderAsync();
 
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.ActivateRouteById("gone"));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.NavigateRouteById("gone"));
         await Assert.That(page.Told).Contains("Route not found");
         await Assert.That(page.Cut.Instance.IsTemporaryRoute("gone")).IsFalse();
 
@@ -167,9 +167,9 @@ public class MapPageRouteListTests
         };
         page.Fail("SetActiveRoute");
 
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.ActivateRouteById("r1"));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.NavigateRouteById("r1"));
 
-        await Assert.That(string.Join('|', page.Told)).Contains("Start route failed");
+        await Assert.That(string.Join('|', page.Told)).Contains("Navigate failed");
     }
 
     [Test]

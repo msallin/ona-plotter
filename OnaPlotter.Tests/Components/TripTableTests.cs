@@ -46,7 +46,7 @@ public sealed class TripTableTests : IDisposable
         await Assert.That(Types()).IsEquivalentTo(["Stationary", "Moving", "Stationary"]);
         await Assert.That(cut.Find(".history-muted-sm").TextContent.Trim()).IsEqualTo("3 of 3 segments");
         await Assert.That(cut.FindAll("tbody tr").Select(row => string.Join(",", row.QuerySelectorAll("button").Select(b => b.TextContent))))
-            .IsEquivalentTo(["Open", "Open,Save,Export,Share", "Open"]);
+            .IsEquivalentTo(["Show", "Show,Save,Export,Share", "Show"]);
     }
 
     [Test]

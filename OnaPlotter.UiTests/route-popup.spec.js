@@ -55,7 +55,7 @@ test.describe('Route popups', () => {
         await openChart(page);
         await expectActiveRoute(page);
         const stop = async () => {
-            await (await openActiveRoutePopup(page)).locator('.route-deactivate-btn').click();
+            await (await openActiveRoutePopup(page)).locator('.route-stop-btn').click();
             const answer = await nextDelete();
             await expect(page.locator(ROUTE_POPUP)).toHaveCount(0);
             await expectActiveRouteDimmed(page);

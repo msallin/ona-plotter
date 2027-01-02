@@ -483,7 +483,7 @@ public class HistoryMapLifecycleTests
             var detail = cut.FindComponent<Stub<TripDetailPanel>>().Instance.Parameters;
             await cut.InvokeAsync(() => detail.Get(p => p.OnOpenOnMap).InvokeAsync());
         }
-        else await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Open").ClickAsync(new()));
+        else await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Show").ClickAsync(new()));
 
         await Assert.That(cut.FindAll(".history-table-view")).IsEmpty();
         await Assert.That(cut.FindComponents<Stub<TripDetailPanel>>()).IsEmpty();
@@ -724,7 +724,7 @@ public class HistoryMapLifecycleTests
         await TapAsync(cut, "Boat");
         await cut.InvokeAsync(() => cut.Find(".history-scrub").InputAsync(new() { Value = "5" }));
         await cut.ChooseAsync("Table");
-        await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Open").ClickAsync(new()));
+        await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Last(b => b.TextContent == "Show").ClickAsync(new()));
 
         var gl = new FakeGlBridge();
         load.SetResult(gl);

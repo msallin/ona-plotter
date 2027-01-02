@@ -133,8 +133,7 @@
     border: 1px solid var(--route-popup-border);
 }
 .route-popup .ona-popup-tip { background: var(--route-popup-bg); }
-/* Two rows of buttons at touch size; narrower breaks "Deactivate". */
-.route-popup-body { padding: 2px 4px; min-width: 260px; }
+.route-popup-body { padding: 2px 4px; }
 .route-popup-title { font-weight: 600; color: var(--route-popup-title); margin-bottom: 2px; }
 .route-popup-meta {
     color: var(--panel-text-muted);
@@ -143,8 +142,8 @@
     font-variant-numeric: tabular-nums;
 }
 .route-popup-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.route-activate-btn,
-.route-deactivate-btn,
+.route-navigate-btn,
+.route-stop-btn,
 .route-points-btn,
 .route-edit-btn,
 .route-delete-btn {
@@ -159,14 +158,14 @@
     border: 1px solid rgba(148, 163, 184, 0.35);
 }
 /* Sized alike, so the buttons are one height. */
-.route-activate-btn,
-.route-deactivate-btn {
+.route-navigate-btn,
+.route-stop-btn {
     /* The popup's own ink: amber on cream is not read in sunlight. */
     color: var(--route-popup-title);
     border-color: rgba(var(--ann-route-rgb), 0.55);
 }
-.route-activate-btn:hover,
-.route-deactivate-btn:hover {
+.route-navigate-btn:hover,
+.route-stop-btn:hover {
     background: rgba(var(--ann-route-rgb), 0.18);
     color: var(--route-popup-fg);
     border-color: var(--ann-route);
@@ -186,8 +185,8 @@
     border-color: var(--sev-danger);
 }
 @media (any-pointer: coarse) {
-    .route-activate-btn,
-    .route-deactivate-btn,
+    .route-navigate-btn,
+    .route-stop-btn,
     .route-points-btn,
     .route-edit-btn,
     .route-delete-btn { min-height: 44px; padding: 11px 16px; font-size: 0.85rem; }

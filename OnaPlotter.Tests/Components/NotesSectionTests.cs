@@ -98,8 +98,8 @@ public class NotesSectionTests
             .Add(x => x.OnEdit, As("edit")));
         Expand(cut);
 
-        cut.Find("button[title^='Center the map']").Click();
-        cut.Find("button[title^='Set this note']").Click();
+        cut.Find("button[title^='Centre the chart']").Click();
+        cut.Find("button[title^='Navigate to this note']").Click();
         cut.Find("button[title^='Edit title']").Click();
 
         await Assert.That(string.Join(",", reported)).IsEqualTo("focus n1 Kelp,go n1 Kelp,edit n1 Kelp");

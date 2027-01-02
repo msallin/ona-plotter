@@ -469,7 +469,7 @@ public sealed class DashboardTests
 
         await page.InvokeAsync(() => rig.Receive("navigation.course.nextPoint.position", """{"latitude":54,"longitude":11}"""));
 
-        await Assert.That(Has(page, "Active Route", "DTG")).IsTrue();
+        await Assert.That(Has(page, "Active route", "DTG")).IsTrue();
     }
 
     [Test]

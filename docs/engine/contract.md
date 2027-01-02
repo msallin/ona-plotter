@@ -1552,7 +1552,7 @@ the same for the data and the link, once per waking.
   (name, hazard flag, shape each on its own), so another client's change to
   the rest stands. The server has no conditional write: a change that
   reaches it between that read and the write is overwritten. Region saves:
-  `RegionEditSession`; route saves, copies and Save & Go: `RouteEdit` and
+  `RegionEditSession`; route saves, copies and Save & navigate: `RouteEdit` and
   `Map.RouteEditing.razor.cs`; deletes whose answer is lost:
   `ResourceDeletion`.
 - **Not over another client's shape.** A route's points and name, and a

@@ -35,7 +35,7 @@ public readonly record struct StopNavigationResult(
 
 /// <summary>
 /// What a Stop Navigation cleared, for the Undo: a route with its
-/// direction and leg, or a course to a point (Navigate Here). The server
+/// direction and leg, or a course to a point (Navigate here). The server
 /// counts <see cref="PointIndex"/> in the route's travel direction, so the
 /// pair with <see cref="Reverse"/> restores the same leg.
 /// </summary>
@@ -133,7 +133,7 @@ public sealed class StopNavigationFlow : IDisposable
     public const string StopReplacedWarning = "Course changed while stopping - navigating to the new destination";
 
     /// <summary>Toast for a Stop tapped while one is already out.</summary>
-    public const string StopAlreadyInProgress = "Stop already in progress";
+    public const string StopAlreadyInProgress = "Stop navigation already in progress";
 
     private readonly CourseQueue _queue;
     private readonly RouteRequests _requests;
@@ -274,7 +274,7 @@ public sealed class StopNavigationFlow : IDisposable
     }
 
     /// <summary>
-    /// Runs a course command of the helm's own (Undo, Navigate Here, a
+    /// Runs a course command of the helm's own (Undo, Navigate here, a
     /// go-to, a route activation). It supersedes a pending stop before
     /// the request, because the server's delta can land before its
     /// answer: the course it sets is neither dimmed nor called a
@@ -440,7 +440,7 @@ public sealed class StopNavigationFlow : IDisposable
 
 /// <summary>
 /// Identity of the course a Stop Navigation is clearing: the route it
-/// follows, or the point a course to a point (Navigate Here) heads for.
+/// follows, or the point a course to a point (Navigate here) heads for.
 /// A leg advance moves a route's next point, not its href, so it stays
 /// the same course; a course to another point is a different one.
 /// </summary>

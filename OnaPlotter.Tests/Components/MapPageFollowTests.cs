@@ -22,16 +22,16 @@ public class MapPageFollowTests
 
     [Test]
     [Arguments("the context menu")]
-    [Arguments("Create Waypoint")]
-    [Arguments("Add Region")]
-    [Arguments("Add Route")]
+    [Arguments("Add waypoint")]
+    [Arguments("Add region")]
+    [Arguments("Add route")]
     [Arguments("Measure from here")]
     [Arguments("Forecast here")]
     [Arguments("Layers panel")]
     [Arguments("Add")]
     [Arguments("More")]
     [Arguments("Legend")]
-    [Arguments("Tips / Shortcuts")]
+    [Arguments("Tips / shortcuts")]
     [Arguments("the COLREGS help")]
     [Arguments("the anchor panel")]
     public async Task The_Chart_Hears_While_The_Helm_Is_At_Something(string what)
@@ -45,7 +45,7 @@ public class MapPageFollowTests
         switch (what)
         {
             case "Layers panel" or "Add" or "More": await Bar(what.Split(' ')[0]); break;
-            case "Legend" or "Tips / Shortcuts":
+            case "Legend" or "Tips / shortcuts":
                 await Bar("More");
                 await page.ClickAsync(what, ".ctrl-more-menu");
                 // The menu has closed: it is the overlay that holds.
@@ -138,7 +138,7 @@ public class MapPageFollowTests
         page.Settings.FollowBoat = false;
         page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Waypoints", "Buoy", "Center the map on this waypoint");
+        await page.ClickInLayersAsync("Waypoints", "Buoy", "Centre the chart on this waypoint");
 
         await Assert.That(page.Calls[nameof(ViewLayer.LetGoOfBoat)]).IsEqualTo(1);
     }

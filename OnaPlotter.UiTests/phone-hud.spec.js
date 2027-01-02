@@ -404,7 +404,7 @@ async function expectMapReadsRight(page, c) {
     }
     if (compact) {
         const harbor = chips.find(x => x.cls.split(' ').includes('harbor-chip') && !x.cls.includes('collision-quiet-chip'));
-        expect(harbor.spans[0].whole, 'HARBOR label whole').toBe(true);
+        expect(harbor.spans[0].whole, 'HARBOUR label whole').toBe(true);
         for (const s of harbor.spans.filter(s => s.shown && !s.whole)) {
             expect(s.textOverflow, `${s.text} ends in an ellipsis`).toBe('ellipsis');
         }

@@ -234,7 +234,7 @@
 @* === Active Route (conditional) === *@
 @if (Data.HasActiveCourse)
 {
-    <DashboardSection Section="DashboardSectionId.Route" Title="@(Data.ActiveRouteName ?? "Active Route")"
+    <DashboardSection Section="DashboardSectionId.Route" Title="@(Data.ActiveRouteName ?? "Active route")"
                       Open="IsOpen(DashboardSectionId.Route)" OnToggle="Toggle">
         <div class="row g-3 mb-4 mt-2">
             <MetricCard Label="DTG">

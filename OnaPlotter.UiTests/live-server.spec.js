@@ -133,7 +133,7 @@ test.describe('without a session', () => {
             await goTo('map');
             await waitForMapReady(page);
             await clickAt(page, PLACE, { button: 'right' });
-            await page.locator('.ctx-menu-item', { hasText: 'Create Waypoint' }).click();
+            await page.locator('.ctx-menu-item', { hasText: 'Add waypoint' }).click();
             await page.getByLabel('Waypoint name').fill(name);
             await page.locator('.waypoint-dialog').getByRole('button', { name: 'Save', exact: true }).click();
         };

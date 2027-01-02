@@ -28,7 +28,7 @@ public class MapPagePinDialogTests
             return ResourceWriteResult<SignalkWaypoint>.Stored(new() { Id = wp.Id, Name = wp.Name, Latitude = wp.Latitude, Longitude = wp.Longitude });
         };
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
 
         await page.Cut.Find("[aria-label='Waypoint name']").InputAsync(new() { Value = "Hanko" });
         await page.Cut.Find("[aria-label='Waypoint description']").InputAsync(new() { Value = "Fuel berth" });
@@ -44,7 +44,7 @@ public class MapPagePinDialogTests
         await using var page = await new MapPageFixture().RenderAsync();
         page.Waypoints.CreateHook = _ => ResourceWriteResult<SignalkWaypoint>.Refused("read only");
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
         await page.Cut.Find("[aria-label='Waypoint name']").InputAsync(new() { Value = "Hanko" });
 
         await page.ClickAsync("Save", Dialog);
@@ -57,9 +57,9 @@ public class MapPagePinDialogTests
 
     // The phone's alarm banner makes room for a dialog as for a bottom panel.
     [Test]
-    [Arguments("Create Waypoint")]
-    [Arguments("Add Note")]
-    [Arguments("Add Region")]
+    [Arguments("Add waypoint")]
+    [Arguments("Add note")]
+    [Arguments("Add region")]
     public async Task An_Open_Dialog_Counts_As_A_Bottom_Panel(string item)
     {
         await using var page = await new MapPageFixture().RenderAsync();
@@ -75,7 +75,7 @@ public class MapPagePinDialogTests
     // Picks an entry of the bar's Add menu.
     private static async Task AddAsync(MapPageFixture page, string what)
     {
-        await page.ClickAsync("Add waypoint / note / region / route at map centre");
+        await page.ClickAsync("Add waypoint / note / region / route at chart centre");
         await page.Cut.InvokeAsync(() => page.Cut.FindAll(".ctrl-btn-overflow .ctrl-more-item")
             .Single(b => b.TextContent.Contains(what)).ClickAsync(new()));
     }
@@ -102,8 +102,8 @@ public class MapPagePinDialogTests
     }
 
     [Test]
-    [Arguments("Create Waypoint")]
-    [Arguments("Add Note")]
+    [Arguments("Add waypoint")]
+    [Arguments("Add note")]
     public async Task The_Dialogs_Buttons_Are_Cancel_And_Then_Save(string menu)
     {
         await using var page = await new MapPageFixture().RenderAsync();
@@ -121,9 +121,9 @@ public class MapPagePinDialogTests
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
 
-        await page.ClickAsync("Add Note");
+        await page.ClickAsync("Add note");
 
-        await Assert.That(page.Cut.Find($"{Dialog} .hud-label").TextContent).IsEqualTo("Add Note");
+        await Assert.That(page.Cut.Find($"{Dialog} .hud-label").TextContent).IsEqualTo("Add note");
         await Assert.That(page.Cut.FindAll("[aria-label='Note title'], [aria-label='Note description']")).Count().IsEqualTo(2);
     }
 
@@ -134,9 +134,9 @@ public class MapPagePinDialogTests
         page.Cut.Find($"[aria-label='{label}']").GetAttribute("value");
 
     [Test]
-    [Arguments("Create Waypoint", "Waypoint name", "waypoints")]
-    [Arguments("Add Note", "Note title", "notes")]
-    [Arguments("Add Region", "Region title", "regions")]
+    [Arguments("Add waypoint", "Waypoint name", "waypoints")]
+    [Arguments("Add note", "Note title", "notes")]
+    [Arguments("Add region", "Region name", "regions")]
     public async Task A_Lost_Answer_Keeps_The_Dialog_And_Its_Place_And_The_Next_Save_Writes_Over_It(
         string item, string label, string type)
     {
@@ -168,24 +168,24 @@ public class MapPagePinDialogTests
     {
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
-        await EnterAsync(page, "Region title", "Rock");
+        await page.ClickAsync("Add region");
+        await EnterAsync(page, "Region name", "Rock");
         await EnterAsync(page, "Region description", "Steep");
         await page.ClickAsync("500 m", Dialog);
         await page.Cut.InvokeAsync(() => page.Cut.Find($"{Dialog} input[type=checkbox]").ChangeAsync(new() { Value = true }));
 
         await page.Cut.ChooseAsync("Polygon", Dialog);
 
-        await Assert.That(Entered(page, "Region title")).IsEqualTo("Rock");
+        await Assert.That(Entered(page, "Region name")).IsEqualTo("Rock");
         await Assert.That(page.Cut.Find($"{Dialog} input[type=checkbox]").HasAttribute("checked")).IsTrue();
         await Assert.That(page.Log.Last(c => c.Function.EndsWith("CirclePreview")).Function).IsEqualTo("ClearCirclePreview");
         await page.ClickAsync("Cancel", Dialog);
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Add region");
 
         await Assert.That(page.Cut.Segments(Dialog).Single(s => s.Chosen).Label).IsEqualTo("Polygon");
         await page.Cut.ChooseAsync("Circle", Dialog);
-        await Assert.That((Entered(page, "Region title"), Entered(page, "Region description"))).IsEqualTo(("", ""));
+        await Assert.That((Entered(page, "Region name"), Entered(page, "Region description"))).IsEqualTo(("", ""));
         await Assert.That(page.Cut.Find($"{Dialog} input[type=checkbox]").HasAttribute("checked")).IsFalse();
         await Assert.That(page.Cut.FindAll($"{Dialog} .region-radius-chips button").Select(b => b.TextContent))
             .IsEquivalentTo(["100 m", "250 m", "500 m", "1 nm", "2 nm"]);
@@ -201,20 +201,20 @@ public class MapPagePinDialogTests
         var answer = new TaskCompletionSource();
         regions.Gate = answer.Task;
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
-        await EnterAsync(page, "Region title", "Rock");
+        await page.ClickAsync("Add region");
+        await EnterAsync(page, "Region name", "Rock");
         var save = page.ClickAsync("Save", Dialog);
         await page.Until(() => regions.Writes == 1);
         await page.ClickAsync("Cancel", Dialog);
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
-        await EnterAsync(page, "Region title", "Wreck");
+        await page.ClickAsync("Add region");
+        await EnterAsync(page, "Region name", "Wreck");
 
         answer.SetResult();
         await save;
 
         await Assert.That(page.Told).Contains("Saved region 'Rock'");
-        await Assert.That(Entered(page, "Region title")).IsEqualTo("Wreck");
+        await Assert.That(Entered(page, "Region name")).IsEqualTo("Wreck");
         await page.ClickAsync("Save", Dialog);
         await Assert.That(page.Cut.FindAll(Dialog)).IsEmpty();
         await Assert.That(regions.Server.Values.Select(r => r["name"]!.GetValue<string>())).IsEquivalentTo(["Rock", "Wreck"]);
@@ -223,7 +223,7 @@ public class MapPagePinDialogTests
     [Test]
     [Arguments("waypoints", "Waypoints", "name", "Edit name, position and description", "Waypoint description",
         """{"name":"Dock","description":"Shallow","feature":{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[8,47]}}}""")]
-    [Arguments("notes", "Notes", "title", "Edit title + description", "Note description",
+    [Arguments("notes", "Notes", "title", "Edit title and description", "Note description",
         """{"title":"Dock","description":"Shallow","position":{"latitude":47,"longitude":8}}""")]
     public async Task An_Edit_Writes_Only_What_Was_Changed(
         string type, string section, string nameField, string edit, string label, string stored)
@@ -274,7 +274,7 @@ public class MapPagePinDialogTests
             return ResourceWriteResult<SignalkWaypoint>.Stored(new() { Id = wp.Id, Name = wp.Name, Latitude = wp.Latitude, Longitude = wp.Longitude });
         };
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
 
         await TypeAsync(page, "Latitude", "50 45.5 N");
         await TypeAsync(page, "Longitude", "1 17,25 W");
@@ -540,7 +540,7 @@ public class MapPagePinDialogTests
         var read = clipboard.Setup<string>("readText");
         await page.RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
         await page.Until(() => page.Cut.FindAll(".position-paste").Count == 1);
         return (page, clipboard, read);
     }
@@ -604,7 +604,7 @@ public class MapPagePinDialogTests
         };
         await page.RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
 
         if (into == "the Paste button") await page.ClickAsync("Paste", Dialog);
         else
@@ -654,7 +654,7 @@ public class MapPagePinDialogTests
     {
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Note");
+        await page.ClickAsync("Add note");
         await Assert.That(page.Cut.FindAll(".position-entry")).IsEmpty();
     }
 
@@ -666,7 +666,7 @@ public class MapPagePinDialogTests
         notes.Server["n1"] = JsonNode.Parse(
             """{"title":"Dock","description":"Shallow","position":{"latitude":47.5,"longitude":8.5},"mimeType":"text/plain"}""")!;
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Notes", "Dock", "Edit title + description");
+        await page.ClickInLayersAsync("Notes", "Dock", "Edit title and description");
         notes.Server.Remove("n1");
         await EnterAsync(page, "Note title", "Pier");
 
@@ -709,7 +709,7 @@ public class MapPagePinDialogTests
         await Assert.That(waypoints.Writes).IsEqualTo(0);
         // Its row stays, without the buttons for either.
         await page.Until(() => page.Cut.FindAll("button[title='Edit name, position and description'], button[title='Delete waypoint']").Count == 0);
-        await Assert.That(page.Cut.FindAll("button[title='Center the map on this waypoint']")).Count().IsEqualTo(1);
+        await Assert.That(page.Cut.FindAll("button[title='Centre the chart on this waypoint']")).Count().IsEqualTo(1);
     }
 
     [Test]
@@ -775,7 +775,7 @@ public class MapPagePinDialogTests
         await using var page = await new MapPageFixture().RenderAsync();
         page.Waypoints.CreateHook = _ => throw new NotSupportedException("no such thing");
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
         await EnterAsync(page, "Waypoint name", "Hanko");
 
         await page.ClickAsync("Save", Dialog);
@@ -817,7 +817,7 @@ public class MapPagePinDialogTests
             return ResourceWriteResult<SignalkWaypoint>.Stored(new() { Id = wp.Id, Name = wp.Name, Latitude = wp.Latitude, Longitude = wp.Longitude });
         };
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
         await EnterAsync(page, "Waypoint name", "Pier");
 
         await page.ClickAsync("Save", Dialog);
@@ -870,7 +870,7 @@ public class MapPagePinDialogTests
         await using var page = await new MapPageFixture(keepsResources: true).RenderAsync();
         var server = page.Kept("waypoints");
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Create Waypoint");
+        await page.ClickAsync("Add waypoint");
         await EnterAsync(page, "Waypoint name", "Wreck");
         server.BeforeAnswer = () => throw new HttpRequestException("connection lost");
         await page.ClickAsync("Save", Dialog);
@@ -941,7 +941,7 @@ public class MapPagePinDialogTests
         await page.Until(() => server.Writes == 1);
         await page.ClickAsync("Cancel", Dialog);
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Note");
+        await page.ClickAsync("Add note");
 
         answer.SetResult();
         await save;
@@ -1017,7 +1017,7 @@ public class MapPagePinDialogTests
         await Assert.That(page.Cut.Find("#position-reading").TextContent).StartsWith("Read as latitude: ");
         await page.ClickAsync("Cancel", Dialog);
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Note");
+        await page.ClickAsync("Add note");
 
         await page.Cut.InvokeAsync(() =>
         {
@@ -1029,9 +1029,9 @@ public class MapPagePinDialogTests
     }
 
     [Test]
-    [Arguments("Create Waypoint")]
-    [Arguments("Add Note")]
-    [Arguments("Add Region")]
+    [Arguments("Add waypoint")]
+    [Arguments("Add note")]
+    [Arguments("Add region")]
     public async Task What_Is_Chosen_From_The_Chart_Menu_Closes_It(string item)
     {
         await using var page = await new MapPageFixture().RenderAsync();
@@ -1058,8 +1058,8 @@ public class MapPagePinDialogTests
     }
 
     [Test]
-    [Arguments("Create Waypoint", "waypoints", "name", "WPT")]
-    [Arguments("Add Note", "notes", "title", "Note")]
+    [Arguments("Add waypoint", "waypoints", "name", "WPT")]
+    [Arguments("Add note", "notes", "title", "Note")]
     public async Task What_Gets_No_Name_Is_Named_For_The_Time(string item, string type, string field, string word)
     {
         await using var page = await new MapPageFixture(keepsResources: true).RenderAsync();
@@ -1141,7 +1141,7 @@ public class MapPagePinDialogTests
     {
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Add region");
 
         await page.ClickAsync("Cancel", Dialog);
 
@@ -1153,7 +1153,7 @@ public class MapPagePinDialogTests
     {
         await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
-        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Add region");
         await page.Cut.ChooseAsync("Polygon", Dialog);
         await AddAsync(page, "Route");
         await page.TapChartAsync(200, 200);

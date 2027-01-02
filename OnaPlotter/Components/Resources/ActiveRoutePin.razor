@@ -1,4 +1,4 @@
-@* The course being steered, with "View on map" and "Stop": a route
+@* The course being steered, with "Show on chart" and "Stop navigation": a route
    activated yesterday on another plotter shows here without a search
    through the Routes tab. A component of its own because the distance
    ticks every few seconds under way, and the page around it holds a
@@ -31,14 +31,14 @@
             {
                 <button class="btn btn-sm btn-outline-secondary"
                         @onclick='() => Nav.NavigateTo(MapDeepLink.Href(ResourceKind.Route, routeId, edit: false))'>
-                    View on map
+                    Show on chart
                 </button>
             }
             <button class="btn btn-sm btn-outline-danger"
                     @onclick="StopActiveRoute"
                     disabled="@StopFlow.StopInProgress"
-                    title="Clear the active route on the SignalK server">
-                @(StopFlow.StopInProgress ? "Stopping..." : "Stop")
+                    title="Clear the active route on the Signal K server">
+                @(StopFlow.StopInProgress ? "Stopping..." : "Stop navigation")
             </button>
         </div>
     </div>
@@ -103,7 +103,7 @@
         if (result.Outcome == StopNavigationOutcome.AlreadyPending)
             Toasts.Info(StopNavigationFlow.StopAlreadyInProgress);
         else if (result.Outcome == StopNavigationOutcome.Failed)
-            Toasts.Error($"Stop failed: {result.ErrorMessage ?? "server rejected"}");
+            Toasts.Error($"Stop navigation failed: {result.ErrorMessage ?? "server rejected"}");
     }
 
     public void Dispose()

@@ -37,11 +37,11 @@ public class MapPagePopupActionTests
         return action switch
         {
             "delete waypoint" => popup.DeleteWaypoint("x1"),
-            "go to waypoint" => popup.WaypointGoTo("x1"),
+            "go to waypoint" => popup.NavigateToWaypointById("x1"),
             "edit waypoint" => popup.WaypointEdit("x1"),
             "share waypoint" => popup.WaypointShare("x1"),
             "delete note" => popup.DeleteNote("x1"),
-            "go to note" => popup.NoteGoTo("x1"),
+            "go to note" => popup.NavigateToNoteById("x1"),
             "edit note" => popup.NoteEdit("x1"),
             "share note" => popup.NoteShare("x1"),
             "delete region" => popup.DeleteRegion("x1"),

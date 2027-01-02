@@ -44,7 +44,7 @@ public class MapPageStopTests
         await using var page = await UnderWayAsync();
         await page.OpenContextMenuAsync();
 
-        await page.ClickAsync("Stop Navigation", ".map-context-menu");
+        await page.ClickAsync("Stop navigation", ".map-context-menu");
 
         await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
         await Assert.That(_course.Next).IsNull();
@@ -83,7 +83,7 @@ public class MapPageStopTests
 
         await StopAsync(page);
 
-        await Assert.That(page.Told).IsEquivalentTo(["Stop already in progress"]);
+        await Assert.That(page.Told).IsEquivalentTo(["Stop navigation already in progress"]);
         answered.SetResult();
         await first;
         await Assert.That(_course.Changes).IsEquivalentTo(["DELETE course"]);

@@ -178,7 +178,7 @@ test.describe('Saving a route', () => {
         await answerDialog(page, 'Restore');
         await expect(nameInput(page)).toHaveValue('Night run');
         answers = true;
-        await press(page, 'Save & Go');
+        await press(page, 'Save & navigate');
 
         await expect(toast(page, 'Navigating route')).toBeVisible();
         expect(writes.map(w => w.id)).toEqual([NEW_ID, NEW_ID]);

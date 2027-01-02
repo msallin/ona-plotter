@@ -97,9 +97,9 @@ public static class AlarmReadiness
     {
         if (settings.DeadmanTimeoutMinutes > 0) return null;
         if (DeadmanAlarmRule.ActiveTimeoutMinutes(settings) > 0)
-            return new("On now. Off when Night Mode is off: the day timeout is 0.", Blocked: false);
+            return new("On now. Off when Night mode is off: the day timeout is 0.", Blocked: false);
         return settings.DeadmanNightMinutes > 0
-            ? Blocked("Off unless Night Mode is on: the day timeout is 0.")
+            ? Blocked("Off unless Night mode is on: the day timeout is 0.")
             : Blocked("Off: both timeouts are 0.");
     }
 

@@ -112,10 +112,10 @@
 
     private string Header => (Draft.IsWaypoint, Draft.IsEdit) switch
     {
-        (true, false) => "Create Waypoint",
-        (true, true) => "Edit Waypoint",
-        (false, false) => "Add Note",
-        (false, true) => "Edit Note",
+        (true, false) => "Add waypoint",
+        (true, true) => "Edit waypoint",
+        (false, false) => "Add note",
+        (false, true) => "Edit note",
     };
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

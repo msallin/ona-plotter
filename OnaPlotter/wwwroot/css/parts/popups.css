@@ -27,6 +27,8 @@
     will-change: transform;
 }
 .ona-popup-host [data-ona-anchor]:not([data-ona-placed]) { visibility: hidden; }
+/* Keeps the 8 px PopupPlacement.PadPx off both sides of a narrow chart. */
+.ona-popup { max-width: calc(100% - 16px); }
 /* The close cross's size, and the column every popup's content leaves it. */
 .ona-popup-host { --popup-cross: 24px; }
 /* Panel tokens, so it follows the theme. No backdrop-filter: opaque is readable,

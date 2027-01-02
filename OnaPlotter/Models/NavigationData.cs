@@ -647,7 +647,7 @@ public sealed class NavigationData
     public double? CoursePreviousPointLongitude => _course.PreviousPoint?.Lon;
 
     /// <summary>True while a course is active, a route or a course to a
-    /// point (Navigate Here): the server reports a next point. The one
+    /// point (Navigate here): the server reports a next point. The one
     /// definition of "a course is active". An active route always
     /// carries a next point, and no next point clears the whole course,
     /// route included (a null <c>nextPoint</c> in <c>SelfDeltaHandler</c>,

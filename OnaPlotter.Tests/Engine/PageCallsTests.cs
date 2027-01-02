@@ -52,16 +52,16 @@ public class PageCallsTests
         public Task OnSnoozeVessel(string context, string? name) => Task.CompletedTask;
         public Task OnUnsnoozeVessel(string context, string? name) => Task.CompletedTask;
         public Task DeleteWaypoint(string id) => Task.CompletedTask;
-        public Task WaypointGoTo(string id) => Task.CompletedTask;
+        public Task NavigateToWaypointById(string id) => Task.CompletedTask;
         public Task WaypointEdit(string id) => Task.CompletedTask;
         public Task WaypointShare(string id) => Task.CompletedTask;
         public Task DeleteNote(string id) => Task.CompletedTask;
-        public Task NoteGoTo(string id) => Task.CompletedTask;
+        public Task NavigateToNoteById(string id) => Task.CompletedTask;
         public Task NoteEdit(string id) => Task.CompletedTask;
         public Task NoteShare(string id) => Task.CompletedTask;
         public Task DeleteRegion(string id) => Task.CompletedTask;
         public Task EditRegion(string id) => Task.CompletedTask;
-        public Task ActivateRouteById(string id) => Task.CompletedTask;
+        public Task NavigateRouteById(string id) => Task.CompletedTask;
         public Task StartRouteAt(PressedSavedWaypoint waypoint) => Task.CompletedTask;
         public PressedSavedWaypoint? NearestRouteWaypoint(string id) => null;
         public bool IsTemporaryRoute(string id) => false;
@@ -69,7 +69,7 @@ public class PageCallsTests
         public PointProgress ProgressTo(string routeId, int pointIndex) => default;
         public Task DeleteRouteById(string id, bool isTemporary) => Task.CompletedTask;
         public Task EditRouteById(string id) => Task.CompletedTask;
-        public Task DeactivateActiveRoute() => Task.CompletedTask;
+        public Task StopRouteNavigation() => Task.CompletedTask;
         public Task JumpToRouteWaypoint(string routeId, int pointIndex) => Task.CompletedTask;
 
         /// <summary>Set once <see cref="Expected"/> calls have started.</summary>

@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests.Components;
 /// bUnit coverage for the Regions section in the Layers panel. Mirrors
 /// NotesSectionTests since the two components share a shape. Pins
 /// specifically on the behaviour users will notice if it breaks:
-/// Focus button reaches C#, Show toggle reaches C#, Delete goes
+/// Show button reaches C#, On chart toggle reaches C#, Delete goes
 /// through the page, which asks first.
 /// </summary>
 public class RegionsSectionTests
@@ -90,8 +90,8 @@ public class RegionsSectionTests
                     this, r => focused = r)));
             Expand(cut);
 
-            // First action button in the row is Focus (rendered order:
-            // Focus, Edit, Delete).
+            // First action button in the row is Show (rendered order:
+            // Show, Edit, Delete).
             cut.FindAll("button.route-action-btn")[0].Click();
 
             await Assert.That(focused).IsNotNull();

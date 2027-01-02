@@ -35,7 +35,7 @@ public sealed class DeadmanAlarmRule : SingleAlarmRule
     public override string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.helm.deadman";
 
-    /// <summary>The timeout in force: the night one while Night Mode is on
+    /// <summary>The timeout in force: the night one while Night mode is on
     /// and it is set, else the day one. 0 or less is off.</summary>
     public static double ActiveTimeoutMinutes(IAppSettings settings) =>
         settings.NightMode && settings.DeadmanNightMinutes > 0

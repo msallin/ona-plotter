@@ -28,7 +28,7 @@ internal static class RouteStepBack
         if (to > start) return null;
         string refusal = $"this shortened route does not go back to WP {to + 1}";
         return !leg.Reverse && TemporaryRoute.SourceIdOf(route) is { } id && find(id) is { } source && LeadsThere(source, route, to)
-            ? $"{refusal}. Start {(string.IsNullOrWhiteSpace(source.Name) ? "the stored route" : $"'{source.Name}'")} at WP {to + 1} instead"
+            ? $"{refusal}. Navigate {(string.IsNullOrWhiteSpace(source.Name) ? "the stored route" : $"'{source.Name}'")} from WP {to + 1} instead"
             : refusal;
     }
 

@@ -35,7 +35,7 @@ public static class AnchorNoticeText
         AnchorNotice.DroppedElsewhere d => (ToastLevel.Warning,
             "An anchor is down already, dropped elsewhere - panel closed" + CourseNote(d.IsCourseActive)),
         AnchorNotice.CourseNotStopped c =>
-            (ToastLevel.Error, $"Stop course failed: {c.Error ?? "server rejected"} - still navigating"),
+            (ToastLevel.Error, $"Stop navigation failed: {c.Error ?? "server rejected"} - still navigating"),
         AnchorNotice.Moved => (ToastLevel.Success, "Anchor moved"),
         AnchorNotice.Superseded s => (ToastLevel.Warning, Describe(s)),
         AnchorNotice.AnchorGone =>

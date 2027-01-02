@@ -102,7 +102,7 @@ test('the bottom-bar menus open above the edit strip', async ({ page }) => {
             await page.locator('.ctrl-more-menu .ctrl-more-item', { hasText: /^\s*\S*\s*Route\s*$/ }).click();
         } else {
             await page.getByRole('button', { name: 'More', exact: true }).click();
-            await page.locator('.ctrl-more-menu .ctrl-more-item', { hasText: 'Add Route' }).click();
+            await page.locator('.ctrl-more-menu .ctrl-more-item', { hasText: 'Add route' }).click();
         }
         // The route edit takes the strip from the anchor panel.
         await expect(page.locator('.route-edit-bar:not(.anchor-edit-bar)')).toBeVisible();

@@ -8,7 +8,7 @@
 @if (Coords is not { Length: > 0 })
 {
     <div class="route-edit-hint">
-        Tap map to add polygon vertices. Drag to reposition. Needs at least 3.
+        Tap the chart to add polygon vertices. Drag to reposition. Needs at least 3.
     </div>
 }
 
@@ -42,7 +42,7 @@
 
 <div class="route-edit-bar">
     <input type="text" class="route-name-input" aria-label="Region name"
-           placeholder="Region name" @bind:get="Name" @bind:set="NameChanged.InvokeAsync" @bind:event="oninput" />
+           placeholder="Name" @bind:get="Name" @bind:set="NameChanged.InvokeAsync" @bind:event="oninput" />
     @* Hazard toggle. When set, HazardousRegionAlarmRule fires a Danger
        banner whenever own-ship enters this polygon. Living next to the
        name input keeps the safety-affecting flag in the helm's eye
