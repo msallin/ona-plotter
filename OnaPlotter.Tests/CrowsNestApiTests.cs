@@ -135,6 +135,7 @@ public class CrowsNestApiTests
               {"label": "Odd", "value": "x", "kind": "colour"},
               {"label": "List", "value": [1]},
               {"label": "Nothing", "value": null},
+              {"label": "Blank", "value": " "},
               {"value": 1}]},
             {"id": "empty", "title": "Empty", "items": []}]}}}
         """;

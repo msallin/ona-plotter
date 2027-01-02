@@ -184,7 +184,7 @@ public sealed class CrowsNestApi : ICrowsNestApi
     {
         if (Cut(item.TextOf("label")) is not { Length: > 0 } label || !item.TryGetField("value", out var value))
             return null;
-        string? text = Cut(value.TextOrNull());
+        string? text = value.TextOrNull() is { } read && !string.IsNullOrWhiteSpace(read) ? Cut(read) : null;
         double? number = item.NumberOf("value");
         bool? flag = value.ValueKind switch { JsonValueKind.True => true, JsonValueKind.False => false, _ => null };
         if (text is null && number is null && flag is null) return null;
