@@ -32,7 +32,7 @@
     background: var(--hud-card-bg);
     color: var(--hud-ink);
     font-family: var(--hud-font);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     line-height: 1.35;
     text-align: center;
     /* LegendPlan folds and tightens first, keeping MOB and beacon lines. */
@@ -40,11 +40,11 @@
     overflow: hidden;
 }
 .relative-plot-legend.relative-plot-dense {
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     line-height: 1.25;
 }
 .relative-plot-legend.relative-plot-denser {
-    font-size: 0.6rem;
+    font-size: var(--text-xs);
     line-height: 1.2;
 }
 .relative-plot-more {
@@ -89,7 +89,7 @@
 }
 .chart-unavailable-title {
     margin: 0 0 0.5rem;
-    font-size: 1.1rem;
+    font-size: var(--text-lg);
 }
 .chart-unavailable p {
     margin: 0 0 0.75rem;

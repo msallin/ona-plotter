@@ -27,7 +27,7 @@
     min-width: 140px;
 }
 .rawstream-toggle {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     padding: 4px 10px;
     border: 1px solid var(--sk-border);
@@ -45,7 +45,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -54,7 +54,7 @@
     color: var(--sk-text);
     text-transform: none;
     letter-spacing: 0;
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
 }
 .rawstream-filter-body {
     padding: 8px 12px 12px;
@@ -90,7 +90,7 @@
     border-radius: var(--radius-panel);
     padding: 4px 0;
     font-family: var(--bs-font-monospace, monospace);
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     line-height: 1.35;
 }
 /* Off-screen rows skip layout and paint; `auto` keeps each row's last height, so
@@ -121,18 +121,18 @@
     font: inherit;
     text-align: left;
 }
-.rawstream-time   { color: var(--sk-text-muted); font-size: 0.72rem; }
+.rawstream-time   { color: var(--sk-text-muted); font-size: var(--text-xs); }
 .rawstream-chev   { color: var(--sk-text-muted); align-self: center; }
 .rawstream-context{
     color: var(--sk-accent);
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
 }
 .rawstream-source {
     color: var(--sk-purple);
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -153,14 +153,14 @@
 .rawstream-json {
     margin: 0;
     padding: 6px 14px 10px 96px;
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     color: var(--sk-text-muted);
     background: transparent;
     white-space: pre-wrap;
     word-break: break-word;
 }
 .rawstream-footer {
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     padding: 0 2px;
 }
@@ -193,7 +193,7 @@
 
 .path-chip {
     cursor: pointer;
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     padding: 2px 8px;
     border-radius: var(--radius-pill);
     border: 1px solid var(--sk-border);
@@ -209,7 +209,7 @@
     }
 }
 @media (any-pointer: coarse) {
-    .path-chip { min-height: 44px; padding: 8px 14px; font-size: 0.8rem; }
+    .path-chip { min-height: 44px; padding: 8px 14px; font-size: var(--text-sm); }
 }
 .path-chip.active {
     background: rgba(var(--sk-accent-rgb), 0.2);

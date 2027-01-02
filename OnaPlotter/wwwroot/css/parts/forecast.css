@@ -11,7 +11,7 @@
     overflow-wrap: anywhere;
 }
 .wx-message {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     margin-bottom: 4px;
 }
@@ -34,7 +34,7 @@
     white-space: nowrap;
 }
 .wx-head > span {
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--sk-text-muted);
@@ -58,12 +58,12 @@
 .wx-gale   { color: var(--sev-danger); font-weight: 700; }
 .wx-footer {
     margin-top: 6px;
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
 }
 .wx-card-compact .wx-table {
     column-gap: 8px;
-    font-size: 0.85rem;
+    font-size: var(--text-md);
 }
 /* Only the table scrolls sideways; title and footer stay. */
 .dash-weather .wx-table,
@@ -83,7 +83,7 @@
     margin-left: auto;
 }
 .hud-wx-summary {
-    font-size: 0.9rem;
+    font-size: var(--text-md);
     white-space: nowrap;
 }
 @media (any-pointer: coarse) {
@@ -102,7 +102,7 @@
    compact map drops the latter. */
 .route-wx-row {
     margin-top: 4px;
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     color: var(--hud-ink-dim);
     white-space: nowrap;
 }
@@ -112,10 +112,10 @@
     .route-wx-label { display: none; }
     /* Fits a 360px phone unscrolled. */
     .wx-here-card { width: calc(100% - 32px); padding: 16px 12px; }
-    .wx-here-card .wx-table { column-gap: 6px; font-size: 0.85rem; }
+    .wx-here-card .wx-table { column-gap: 6px; font-size: var(--text-md); }
 
     .map-container:not(.big-type) .hud-wx-summary {
-        font-size: 0.8rem;
+        font-size: var(--text-sm);
     }
     /* Keeps its 44px with smaller type. */
     .hud-wx-card:not(.hud-panel-expanded) {
@@ -180,11 +180,11 @@
 }
 .forecast-bar-time {
     margin-left: auto;
-    font-size: 0.95rem;
+    font-size: var(--text-md);
     font-weight: 600;
 }
 .forecast-bar-loading {
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     color: var(--hud-ink-dim);
 }
 .forecast-bar-controls {
@@ -199,7 +199,7 @@
     border-radius: var(--radius-control);
     background: var(--hud-btn-bg);
     color: var(--hud-ink);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     white-space: nowrap;
     touch-action: manipulation;
 }
@@ -224,7 +224,7 @@
 }
 .forecast-bar-problem,
 .forecast-bar-brief {
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--sev-warn);
 }
@@ -313,7 +313,7 @@
         display: block;
         order: -1;
         white-space: nowrap;
-        font-size: 0.7rem;
+        font-size: var(--text-xs);
         line-height: 1.15;
     }
     .map-container.editing > .hud-stack-bc .forecast-bar-problem {
@@ -327,5 +327,5 @@
 }
 /* The narrowest: two-digit hours still fit. */
 @container map (max-height: 440px) and (min-width: 560px) and (max-width: 639px) {
-    .map-container.editing > .hud-stack-bc .forecast-bar-time { font-size: 0.85rem; }
+    .map-container.editing > .hud-stack-bc .forecast-bar-time { font-size: var(--text-md); }
 }

@@ -27,7 +27,7 @@
     background: none;
     border: none;
     color: var(--sk-text);
-    font-size: 0.82rem;
+    font-size: var(--text-sm);
     text-align: left;
     cursor: pointer;
     /* iOS applies this per element, so the buttons need it too. */
@@ -39,7 +39,7 @@
     .ctx-menu-item:hover { background: var(--sk-surface-hover); }
 }
 @media (any-pointer: coarse) {
-    .ctx-menu-item { min-height: 44px; padding: 12px 16px; font-size: 0.9rem; }
+    .ctx-menu-item { min-height: 44px; padding: 12px 16px; font-size: var(--text-md); }
 }
 .ctx-menu-danger { color: var(--sk-red); }
 .ctx-menu-primary { font-weight: 600; }

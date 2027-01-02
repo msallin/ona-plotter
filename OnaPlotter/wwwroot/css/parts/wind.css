@@ -55,7 +55,7 @@
     padding: 0.75rem 1rem;
     border-left: 3px solid var(--sk-accent);
     background: var(--fill-faint);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     color: var(--sk-text-muted);
     border-radius: var(--radius-control);
     display: flex;
@@ -79,7 +79,7 @@
     gap: 0.5rem;
     margin-top: 0.6rem;
     padding: 0.35rem 0.5rem;
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     flex-wrap: wrap;
 }
@@ -116,7 +116,7 @@
     color: var(--sk-text);
     border: 1px solid rgba(var(--sk-accent-rgb), 0.35);
     border-radius: var(--radius-pill);
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     line-height: 1.2;
@@ -124,7 +124,7 @@
 .instrument-badge-label {
     color: var(--sk-text-muted);
     text-transform: uppercase;
-    font-size: 0.68rem;
+    font-size: var(--text-xs);
     letter-spacing: 0.05em;
 }
 
@@ -156,7 +156,7 @@
     flex-shrink: 0;
 }
 .wind-legend-label {
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     font-weight: 500;
     color: var(--sk-text-muted);
     text-transform: uppercase;
@@ -179,7 +179,7 @@
     flex-wrap: wrap;
 }
 .wind-hero-eyebrow {
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--sk-text-muted);
     text-transform: uppercase;
@@ -198,7 +198,7 @@
     gap: 0.4rem;
 }
 .wind-hero-value {
-    font-size: 2.5rem;
+    font-size: var(--figure-lg);
     font-weight: 600;
     line-height: 1;
     color: var(--sk-text);
@@ -206,7 +206,7 @@
 }
 .wind-hero-angle {
     /* Half the value's size. */
-    font-size: 1.25rem;
+    font-size: var(--text-xl);
     font-weight: 500;
     line-height: 1;
     color: var(--sk-text);
@@ -214,7 +214,7 @@
     opacity: 0.85;
 }
 .wind-hero-unit {
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.06em;
@@ -240,7 +240,7 @@
 }
 .wind-shift-value {
     /* Below the chart in weight: it only sums it up. */
-    font-size: 1.25rem;
+    font-size: var(--text-xl);
     font-weight: 600;
     color: var(--sk-text);
     line-height: 1.1;
@@ -249,14 +249,14 @@
 .wind-shift-value.wind-shift-mid    { color: var(--sk-text); }
 .wind-shift-value.wind-shift-weak   { color: var(--sk-text); opacity: 0.7; }
 .wind-shift-label {
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     text-transform: uppercase;
     letter-spacing: 0.06em;
     font-weight: 500;
 }
 .wind-shift-empty {
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     color: var(--sk-text-muted);
     font-style: italic;
 }
@@ -279,7 +279,7 @@
     padding: 1rem 0;
     text-align: center;
     color: var(--sk-text-muted);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     font-style: italic;
 }
 

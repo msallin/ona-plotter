@@ -22,14 +22,14 @@
     padding: 8px 12px;
     border-bottom: 1px solid var(--sk-border);
     background: var(--sk-surface);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     line-height: 1.35;
 }
 .paths-row:last-child > * { border-bottom: none; }
 .paths-row-header > span {
     background: var(--sk-surface-hover);
     color: var(--sk-text-muted);
-    font-size: 0.72rem;
+    font-size: var(--text-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
     font-weight: 600;
@@ -44,18 +44,18 @@
 .paths-path {
     font-family: var(--bs-font-monospace, monospace);
     color: var(--sk-text);
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     word-break: break-all;
 }
 .paths-plugin code {
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     color: var(--sk-accent);
     background: transparent;
     padding: 0;
 }
 .paths-value {
     font-family: var(--bs-font-monospace, monospace);
-    font-size: 0.78rem;
+    font-size: var(--text-sm);
     color: var(--sev-ok);
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -85,5 +85,5 @@
     .paths-row .paths-path { grid-area: path; }
     .paths-row .paths-value { grid-area: value; }
     .paths-row .paths-use { grid-area: use; color: var(--sk-text-muted); }
-    .paths-row .paths-plugin { grid-area: plugin; font-size: 0.75rem; }
+    .paths-row .paths-plugin { grid-area: plugin; font-size: var(--text-sm); }
 }

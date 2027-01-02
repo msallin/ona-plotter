@@ -29,7 +29,7 @@
     border-top: 1px solid var(--panel-border);
     background: transparent;
     color: var(--panel-text);
-    font-size: 0.9rem;
+    font-size: var(--text-md);
     text-align: right;
     touch-action: manipulation;
 }
@@ -46,7 +46,7 @@
     min-height: 0;
     border-top: 0;
     padding-bottom: 4px;
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
     text-transform: uppercase;
     color: var(--panel-text-muted);
     flex-shrink: 0;
@@ -69,7 +69,7 @@
     padding: 1px 6px;
     border: 1px solid currentColor;
     border-radius: var(--radius-pill);
-    font-size: 0.7rem;
+    font-size: var(--text-xs);
 }
 .route-point-leg { color: var(--panel-text-muted); }
 .route-point-passed { color: var(--panel-text-muted); }
@@ -93,16 +93,16 @@
 .route-points-chosen {
     flex-basis: 100%;
     color: var(--panel-text);
-    font-size: 0.85rem;
+    font-size: var(--text-md);
     overflow-wrap: anywhere;
 }
-.route-points-none { margin: 8px 0 0; font-size: 0.85rem; flex-shrink: 0; }
-.route-points-hint { color: var(--panel-text-muted); font-size: 0.85rem; }
+.route-points-none { margin: 8px 0 0; font-size: var(--text-md); flex-shrink: 0; }
+.route-points-hint { color: var(--panel-text-muted); font-size: var(--text-md); }
 @container map (max-width: 719px) or (max-height: 440px) {
     .route-points-card { padding: 12px; }
     .route-point-row {
         grid-template-columns: minmax(0, 1fr) 2.8rem 2.9rem 3rem;
-        font-size: 0.85rem;
+        font-size: var(--text-md);
     }
     /* Only a passage needs this room from the names. */
     .route-points-long .route-point-row { grid-template-columns: minmax(0, 1fr) 3.5rem 3.9rem 3rem; }

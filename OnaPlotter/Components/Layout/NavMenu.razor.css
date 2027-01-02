@@ -19,7 +19,7 @@
 
 ::deep .nav-label {
     display: inline;
-    font-size: 0.9rem;
+    font-size: var(--text-md);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -136,7 +136,7 @@
         height: 1.2rem;
     }
     ::deep .nav-label {
-        font-size: 0.85rem;
+        font-size: var(--text-md);
     }
     .nav-scrollable ::deep .nav-link,
     .page.sidebar-collapsed .nav-scrollable ::deep .nav-link {

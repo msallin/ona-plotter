@@ -32,7 +32,7 @@
 
 .shortcuts-card h5 {
     margin: 0 0 14px;
-    font-size: 1rem;
+    font-size: var(--text-lg);
     color: var(--panel-text);
     letter-spacing: 0.02em;
 }
@@ -42,7 +42,7 @@
     grid-template-columns: auto 1fr;
     gap: 8px 14px;
     align-items: center;
-    font-size: 0.85rem;
+    font-size: var(--text-md);
 }
 
 .shortcuts-grid kbd {
@@ -54,7 +54,7 @@
     min-width: 28px;
     text-align: center;
     color: var(--sk-accent);
-    font-size: 0.8rem;
+    font-size: var(--text-sm);
     font-weight: 600;
 }
 
@@ -70,7 +70,7 @@
     margin-top: 16px;
     padding-top: 12px;
     border-top: 1px solid var(--hairline);
-    font-size: 0.75rem;
+    font-size: var(--text-sm);
     color: var(--sk-text-muted);
     line-height: 1.5;
 }
@@ -110,7 +110,7 @@
     to   { transform: translate(-50%, -50%) scale(1);    opacity: 1; }
 }
 .confirm-msg {
-    font-size: 0.95rem;
+    font-size: var(--text-lg);
     line-height: 1.4;
     color: var(--sk-text);
 }
@@ -133,7 +133,7 @@
 .confirm-multichoice-item {
     gap: 10px;
     color: var(--sk-text);
-    font-size: 0.95rem;
+    font-size: var(--text-lg);
 }
 .confirm-actions {
     display: flex;
@@ -146,5 +146,5 @@
     /* Share the row; three wrap on a phone. */
     .confirm-actions .map-btn { min-height: 48px; min-width: 110px; flex: 1 1 110px; }
     .confirm-dialog { padding: 22px 24px 20px; }
-    .confirm-msg { font-size: 1rem; }
+    .confirm-msg { font-size: var(--text-lg); }
 }
