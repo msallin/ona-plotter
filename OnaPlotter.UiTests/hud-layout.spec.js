@@ -1357,6 +1357,9 @@ test.describe('Anchor drag beside the autopilot card', () => {
             if (vp.expandDepth) {
                 await depth.click();
                 await expect(depth).toHaveClass(/\bhud-panel-expanded\b/);
+                // The anchor card moves clear of the wider card shortly after.
+                await twoFrames(page);
+                await twoFrames(page);
             }
 
             const map = await page.locator('.map-container').boundingBox();
