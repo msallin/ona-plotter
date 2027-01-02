@@ -353,3 +353,14 @@ for (const sidebar of ['folded', 'open']) test(`every action of a resource is in
         }
     }
 });
+
+test('the Dashboard shows a position whole beside the menu of a tablet', async ({ page }) => {
+    await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
+    await resizeTo(page, { width: 820, height: 1180 });
+    await page.goto('');
+    const lines = page.locator('.dash-position');
+    await expect(lines.first()).toContainText('54');
+    const cut = await lines.evaluateAll(els => els.map(e => e.scrollWidth - e.closest('.card-body').clientWidth)
+        .filter(px => px > 0));
+    expect(cut, 'position wider than its card by px').toEqual([]);
+});
