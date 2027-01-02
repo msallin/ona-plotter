@@ -86,6 +86,9 @@
     font-size: var(--text-md);
     white-space: nowrap;
 }
+.map-container.big-type .hud-wx-summary {
+    font-size: var(--text-lg);
+}
 @media (any-pointer: coarse) {
     .hud-wx-card { min-height: 44px; }
 }
@@ -147,6 +150,8 @@
         max-width: 10.5rem;
     }
     .hud-wx-card:not(.hud-panel-expanded) .hud-wx-summary { white-space: normal; }
+    /* The larger Big screen size is cut off between these corners. */
+    .map-container.big-type .hud-wx-summary { font-size: var(--text-md); }
     .hud-wx-card .hud-card-name { flex-shrink: 0; }
     /* "offline" takes its own line. */
     .hud-wx-card:not(.hud-panel-expanded) .hud-wx-title:has(> .hud-wx-offline) {
@@ -180,7 +185,7 @@
 }
 .forecast-bar-time {
     margin-left: auto;
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     font-weight: 600;
 }
 .forecast-bar-loading {

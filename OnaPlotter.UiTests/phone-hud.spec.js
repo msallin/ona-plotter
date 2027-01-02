@@ -50,7 +50,7 @@ const PHONE = {
 const SIZES = {
     phone: PHONE,
     big: {
-        value: '35.2px', primary: '54.4px', label: '16px', unit: '12px', pad: '10px 16px', wx: '13.6px',
+        value: '35.2px', primary: '54.4px', label: '16px', unit: '12px', pad: '10px 16px', wx: '16px',
         route: '17.6px', routeLabel: '16px', routeUnit: '12px', total: '12px', totalLabel: '10.4px',
     },
     ipad: {
@@ -413,12 +413,12 @@ async function expectMapReadsRight(page, c) {
         for (const ch of chips) expect(ch.height, `${ch.text} chip 44 px tall`).toBeGreaterThanOrEqual(44);
     }
     // Chips scale down with the phone HUD type; Big type keeps its
-    // own (chart chips 0.85rem, the Harbour chip the coarse 0.8rem).
+    // own (chart chips 1rem, the Harbour chip the coarse 0.8rem).
     if (compact) {
         for (const ch of chips) {
             const harborFrame = ch.cls.split(' ').includes('harbor-chip');
             const [font, padding] = !c.big ? ['12.8px', '10px']
-                : harborFrame ? ['12.8px', '10px 14px'] : ['13.6px', '6px 14px'];
+                : harborFrame ? ['12.8px', '10px 14px'] : ['16px', '6px 14px'];
             expect(ch.font, `${ch.text} chip type`).toBe(font);
             expect(ch.padding, `${ch.text} chip padding`).toBe(padding);
         }

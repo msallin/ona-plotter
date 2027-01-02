@@ -176,7 +176,7 @@ div.chart-notice-chip { cursor: default; }
 
 /* Chips bigger than the touch size, to read from the helm. */
 .page.page-big-type .chart-quick-chip {
-    font-size: var(--text-md);
+    font-size: var(--text-lg);
     padding: 6px 14px;
     border-radius: var(--radius-pill);
 }
