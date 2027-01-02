@@ -43,7 +43,6 @@
     /* The picker's size. */
     font-size: 0.75rem;
     font-weight: 400;
-    font-variant-numeric: tabular-nums;
     color: var(--sk-text);
     min-width: 60px;
 }

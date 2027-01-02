@@ -52,7 +52,6 @@
     flex-direction: column;
     gap: 3px;
     font-size: 0.78rem;
-    font-variant-numeric: tabular-nums;
 }
 .hud-extra-row {
     display: flex;
