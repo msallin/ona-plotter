@@ -532,7 +532,7 @@
                     CollisionAlertsPlugin + " (PUT 0 / 1)",
                     GetValue: d => PausedValue(d.CollisionAlertsPaused)),
                 new(SkPaths.Navigation.CollisionAlerts.Status,
-                    "Heartbeat: evaluating, sailing area, why quiet (proposed; plugin 0.10.1 doesn't send it)",
+                    "Heartbeat: evaluating, sailing area, why quiet (Collision Alerts 0.12.0 or later)",
                     CollisionAlertsPlugin,
                     GetValue: d => StatusValue(d.CollisionAlertsStatus)),
                 new("vessels.*." + SkPaths.Navigation.ClosestApproach,
