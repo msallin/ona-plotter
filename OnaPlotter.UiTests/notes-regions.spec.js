@@ -265,15 +265,20 @@ test.describe(`Notes and waypoints on a narrow phone${mode}`, () => {
         await tapUntilOpen(page, POPUP.waypoint, async () => position);
         // Readings, so that the HUD's cards are as large as under way. Not
         // before the tap, which they would take.
-        await send([
+        const readings = [
             { path: 'navigation.position', value: BOAT },
             { path: 'navigation.speedOverGround', value: 3 },
             { path: 'navigation.headingTrue', value: 1 },
             { path: 'environment.wind.speedApparent', value: 7 },
             { path: 'environment.wind.angleApparent', value: 0.7 },
             { path: 'environment.depth.belowTransducer', value: 7 },
-        ]);
-        await expect(page.locator('.hud-stack-tl .hud-value').first()).toBeVisible();
+        ];
+        // At least twice: a source is live from its second reading.
+        send(readings);
+        await expect(async () => {
+            send(readings);
+            await expect(page.locator('.hud-stack-tl .hud-value').first()).toHaveText(/\d/, { timeout: 1_000 });
+        }).toPass();
         await expectInReach(page, `${popup(POPUP.waypoint)} a, ${popup(POPUP.waypoint)} button`);
         const box = await page.locator(popup(POPUP.waypoint)).boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
