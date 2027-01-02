@@ -120,9 +120,7 @@
     width: 100%;
     cursor: pointer;
 }
-@media (hover: hover) {
-    .route-edit-list-header:hover { background: var(--fill-faint); }
-}
+@media (hover: hover) { .route-edit-list-header:hover { background: var(--fill-faint); } }
 .route-edit-list.labelled:not(.collapsed) { width: 290px; }
 /* Only the header chip, so the chart and cards show. */
 .route-edit-list.collapsed {
@@ -163,9 +161,7 @@
     padding: 4px 10px;
     font-variant-numeric: tabular-nums;
 }
-@media (hover: hover) {
-    .route-edit-wp-row:hover { background: var(--route-edit-row-hover); }
-}
+@media (hover: hover) { .route-edit-wp-row:hover { background: var(--route-edit-row-hover); } }
 /* Virtualized: each row exactly RowHeight (RouteEditPanel.razor). */
 #route-edit-list-items .route-edit-wp-row {
     box-sizing: border-box;
@@ -219,7 +215,6 @@
 
 /* The remove button stays 44px. */
 @media (any-pointer: coarse) {
-    .route-edit-list { font-size: var(--text-sm); }
     .route-edit-wp-row { padding: 6px 10px; }
     /* It toggles the list, so it is a touch target. */
     .route-edit-list-header { min-height: 44px; }

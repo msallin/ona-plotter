@@ -100,11 +100,7 @@
     font-weight: 500;
     white-space: nowrap;
 }
-@media (hover: hover) {
-    .wind-polar-key-link:hover {
-        text-decoration: underline;
-    }
-}
+@media (hover: hover) { .wind-polar-key-link:hover { text-decoration: underline; } }
 
 /* Small tactical badges (SailSteer VMG bar, WindRose chips). */
 .instrument-badge {

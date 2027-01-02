@@ -88,15 +88,10 @@
     cursor: pointer;
     margin-left: 8px;
 }
-@media (hover: hover) {
-    .update-available-chip:hover,
-    .auth-warning-chip:hover {
-        filter: brightness(1.1);
-    }
-}
+@media (hover: hover) { .update-available-chip:hover, .auth-warning-chip:hover { filter: brightness(1.1); } }
 @media (any-pointer: coarse) {
     .update-available-chip,
-    .auth-warning-chip { min-height: 44px; padding: 10px 16px; font-size: var(--text-sm); }
+    .auth-warning-chip { min-height: 44px; padding: 10px 16px; }
 }
 
 /* Compact only; outranks MainLayout.razor.css's scoped .topbar-icon-btn. */
@@ -219,11 +214,7 @@
 .topbar-search-row--active {
     background: rgba(var(--sk-accent-rgb), 0.15);
 }
-@media (hover: hover) {
-    .topbar-search-row:hover {
-        background: rgba(var(--sk-accent-rgb), 0.15);
-    }
-}
+@media (hover: hover) { .topbar-search-row:hover { background: rgba(var(--sk-accent-rgb), 0.15); } }
 .topbar-search-name {
     /* The HUD palette's ink. */
     color: var(--hud-ink);

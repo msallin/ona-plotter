@@ -146,7 +146,6 @@
     /* Share the row; three wrap on a phone. */
     .confirm-actions .map-btn { min-height: 48px; min-width: 110px; flex: 1 1 110px; }
     .confirm-dialog { padding: 22px 24px 20px; }
-    .confirm-msg { font-size: var(--text-lg); }
 }
 
 .colregs-card h6 {

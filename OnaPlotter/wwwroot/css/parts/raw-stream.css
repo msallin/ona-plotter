@@ -100,9 +100,7 @@
     content-visibility: auto;
     contain-intrinsic-size: auto 30px;
 }
-@media (hover: hover) {
-    .rawstream-entry:hover { background: var(--fill-faint); }
-}
+@media (hover: hover) { .rawstream-entry:hover { background: var(--fill-faint); } }
 .rawstream-entry.expanded { background: rgba(var(--sk-accent-rgb), 0.05); }
 .rawstream-row {
     display: grid;
@@ -203,13 +201,9 @@
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     user-select: none;
 }
-@media (hover: hover) {
-    .path-chip:hover {
-        border-color: var(--sk-text-muted);
-    }
-}
+@media (hover: hover) { .path-chip:hover { border-color: var(--sk-text-muted); } }
 @media (any-pointer: coarse) {
-    .path-chip { min-height: 44px; padding: 8px 14px; font-size: var(--text-sm); }
+    .path-chip { min-height: 44px; padding: 8px 14px; }
 }
 .path-chip.active {
     background: rgba(var(--sk-accent-rgb), 0.2);

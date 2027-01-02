@@ -94,9 +94,7 @@
     background: transparent;
 }
 .ona-popup-host a.ona-popup-close-button:focus { color: var(--panel-text); }
-@media (hover: hover) {
-    .ona-popup-host a.ona-popup-close-button:hover { color: var(--panel-text); }
-}
+@media (hover: hover) { .ona-popup-host a.ona-popup-close-button:hover { color: var(--panel-text); } }
 /* A column, not a row, for the cross: width costs less than height on a phone
    held sideways. */
 @media (any-pointer: coarse) {

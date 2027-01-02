@@ -132,9 +132,7 @@
     text-indent: 1px;
 }
 .ona-map-zoom a:focus { background-color: var(--btn-hover-bg); }
-@media (hover: hover) {
-    .ona-map-zoom a:hover { background-color: var(--btn-hover-bg); }
-}
+@media (hover: hover) { .ona-map-zoom a:hover { background-color: var(--btn-hover-bg); } }
 .ona-map-zoom a:last-child { border-bottom: none; }
 .ona-map-zoom a[aria-disabled="true"] {
     cursor: default;
@@ -166,9 +164,7 @@
     text-decoration: none;
 }
 .ona-map-attribution a:focus { text-decoration: underline; }
-@media (hover: hover) {
-    .ona-map-attribution a:hover { text-decoration: underline; }
-}
+@media (hover: hover) { .ona-map-attribution a:hover { text-decoration: underline; } }
 @media (max-width: 600px) {
     .ona-map-attribution { font-size: 8px; padding: 1px 4px; }
 }

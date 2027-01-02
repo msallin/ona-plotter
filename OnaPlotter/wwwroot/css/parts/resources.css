@@ -140,11 +140,7 @@
 .resources-tabs .nav-link.active {
     color: var(--sk-text);
 }
-@media (hover: hover) {
-    .resources-tabs .nav-link:hover {
-        color: var(--sk-text);
-    }
-}
+@media (hover: hover) { .resources-tabs .nav-link:hover { color: var(--sk-text); } }
 
 .resources-filter {
     margin: 0.75rem 0 0.5rem;
