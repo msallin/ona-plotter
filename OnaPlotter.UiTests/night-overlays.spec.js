@@ -14,7 +14,7 @@ import { serveRainRadarIndex } from './rainRadar.js';
 // Every layer shows this colour, so by day the chart is one flat colour.
 const DAY = [200, 204, 208];
 // At night: a seamark, and the rain radar at its half opacity over the base
-// chart, which is darker by the wash of app.css. A layer that is not dimmed
+// chart, which is darker by the wash of SlotColorFilters. A layer that is not dimmed
 // gives another colour.
 const NIGHT_SEAMARK = [141, 74, 50];
 const NIGHT_RAIN = [101, 53, 36];

@@ -400,7 +400,7 @@ test.describe('HUD while editing a route', () => {
 
             // Phone landscape has no free height on the right above
             // the edit bar; there the card draws over the waypoint list
-            // by design (app.css), so only the other controls must
+            // by design (hud.css), so only the other controls must
             // stay clear.
             // A compact map starts the list collapsed: open it, so the
             // sheet itself is checked, not just its header chip.
@@ -511,7 +511,7 @@ async function editStoredRoute(page) {
 
 // Floor of the open waypoint list's height on a compact map: the header
 // and one whole 44 px row with the list's borders and item padding,
-// --edit-list-floor in app.css (44 + 2 + 8 + 44).
+// --edit-list-floor in chart-chips.css (44 + 2 + 8 + 44).
 const LIST_FLOOR = '98px';
 
 /**
@@ -710,7 +710,7 @@ test.describe('Planning on a portrait phone', () => {
     // the lifted cards, so it holds at its floor, clear of the edit bar
     // and the anchor card. The autopilot card and the depth + SOG strip
     // draw over its one row and, with a tall alarm banner (how tall
-    // depends on the fonts), over the right end of the header (app.css),
+    // depends on the fonts), over the right end of the header (hud.css),
     // so the header takes the tap at its left end while collapsed and
     // at its centre once open.
     test.describe('375x667', () => {
@@ -966,7 +966,7 @@ test.describe('Alarm banner while editing a route or region', () => {
                     // The waypoint list starts below the banner, so its
                     // header (the only way to open it) takes a tap. On a
                     // landscape phone the autopilot card draws over the
-                    // list by design (Stby wins, see app.css).
+                    // list by design (Stby wins, see hud.css).
                     if (kind === 'Route' && vp.height > 440) {
                         await expectTappable(page.locator('.route-edit-list-header'), 'waypoint list header');
                     }
@@ -1321,7 +1321,7 @@ test.describe('Toasts and snooze chips below the alarm banner on an upright tabl
 // anchor card also keeps clear of the left corner cards (SOG / COG, and
 // depth, also in big type or expanded) wherever the room between the
 // corners allows. On a 667 px landscape phone it does not; there the
-// anchor card runs over the left corners by design (app.css), so only
+// anchor card runs over the left corners by design (hud.css), so only
 // the autopilot and anchor checks apply. A corner card the helm taps
 // open still draws over everything, the anchor card included. Portrait is
 // the control, where the corner stack already sits above the anchor card.
@@ -1386,7 +1386,7 @@ test.describe('Anchor drag beside the autopilot card', () => {
             // The whole card shows: its corners (inset past the
             // rounding) and centre hit the card, not a card over it.
             // A corner card the helm expanded draws over everything
-            // until tapped closed (app.css), so it may cover a corner
+            // until tapped closed (hud.css), so it may cover a corner
             // of the anchor card, never its centre.
             const covered = await card.evaluate(el => {
                 const r = el.getBoundingClientRect();
