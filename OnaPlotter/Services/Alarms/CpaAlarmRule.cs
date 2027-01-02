@@ -47,10 +47,11 @@ public sealed class CpaAlarmRule : IAlarmRule
     internal static string PublishPathFor(string targetKey) =>
         NotificationPaths.ForTarget(PublishRoot, PublishSuffix(targetKey));
 
-    /// <summary>Whether <paramref name="path"/> is the
-    /// <see cref="PublishPathFor"/> of the target, without building it.</summary>
-    internal static bool IsPublishPathFor(string path, string targetKey) =>
-        NotificationPaths.IsForTarget(path, PublishRoot, PublishSuffix(targetKey));
+    /// <summary>Whether <paramref name="published"/>, what follows
+    /// <see cref="PublishPrefix"/> in a path, is the target's, without building
+    /// its path.</summary>
+    internal static bool IsPublishSuffixOf(ReadOnlySpan<char> published, string targetKey) =>
+        NotificationPaths.IsSafeFormOf(published, PublishSuffix(targetKey));
 
     private static ReadOnlySpan<char> PublishSuffix(string targetKey)
     {

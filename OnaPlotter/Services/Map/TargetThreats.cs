@@ -120,11 +120,9 @@ public sealed class TargetThreats
                 n.Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Cpa.Threat.Warn, n.IsEmergency);
             if (n.Path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal))
             {
-                // Our own publication is the local judgement's echo. The
-                // helm snoozes a shared alarm's banner by its path.
-                if (!_published.IsOwnedPath(n.Path)
-                    && (n.IsEmergency || !_snoozes.IsSnoozed(n.Path)))
-                    _sharedAlarms.Add((n.Path, alarm));
+                // Our own publication is the local judgement's echo. A snooze
+                // of the banner is the boat's, and taken as one below.
+                if (!_published.IsOwnedPath(n.Path)) _sharedAlarms.Add((n.Path, alarm));
                 continue;
             }
             string key;
@@ -156,7 +154,8 @@ public sealed class TargetThreats
         _serverAlarms.TryGetValue(v.Context, out var alarm);
         foreach (var (path, shared) in _sharedAlarms)
         {
-            if (CpaAlarmRule.IsPublishPathFor(path, v.Context)) alarm = Merge(alarm, shared);
+            if (CpaAlarmRule.IsPublishSuffixOf(path.AsSpan(CpaAlarmRule.PublishPrefix.Length), v.Context))
+                alarm = Merge(alarm, shared);
         }
         return !v.IsBuddy || alarm.Emergency ? alarm : default;
     }

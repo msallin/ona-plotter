@@ -105,13 +105,16 @@ public sealed class TargetScene
     public void Shared(string state, bool acknowledged = false) =>
         Notifications.Apply(SharedPath, state, "CPA", status: new NotificationStatus(false, acknowledged, true, true));
 
-    /// <summary>The banner's severity for that shared alarm, null without
-    /// one.</summary>
-    internal AlarmSeverity? SharedBanner() =>
-        new ServerNotificationsAlarmRule(Notifications, NoopNotificationsApi.Instance, Published,
-                TestNotificationMonitor.Create())
-            .CheckMany(new AlarmEvaluationContext(Own, Ais.GetVessels(), Settings, Now, Snoozes.IsSnoozed))
-            .SingleOrDefault()?.Severity;
+    /// <summary>The banners of the server's alarms.</summary>
+    internal List<AlarmInfo> Banners()
+    {
+        var ctx = new AlarmEvaluationContext(Own, Ais.GetVessels(), Settings, Now, Snoozes.IsSnoozed);
+        var monitor = TestNotificationMonitor.Create();
+        var plugin = new CollisionAlertsAlarmRule(Notifications, NoopNotificationsApi.Instance, monitor,
+            new CpaThreatEvaluator(new MooredVesselTracker()));
+        var bridge = new ServerNotificationsAlarmRule(Notifications, NoopNotificationsApi.Instance, Published, monitor);
+        return [.. plugin.CheckMany(ctx), .. bridge.CheckMany(ctx)];
+    }
 
     public void SwitchOff(AlarmRuleId rule) => Settings.DisabledAlarmRulesSet.Add(rule.PersistedKey()!);
 

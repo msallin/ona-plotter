@@ -85,7 +85,10 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // visible. Without this skip the rule re-asserts the
             // alarm on every Evaluate tick and the snooze is a no-op
             // for server-emitted alarms.
-            if (ctx.SnoozeHolds(n, n.Path)) continue;
+            // Another plotter's CPA alarm for a tracked boat is that boat's:
+            // one snooze covers it with the other CPA sources.
+            var boat = SharedCpaBoat(n.Path, ctx);
+            if (ctx.SnoozeHolds(n, boat?.Context ?? n.Path)) continue;
             // Acknowledged on some plotter at this severity: handled.
             if (n.HiddenByAcknowledge) continue;
             // Skip our own publication echoes. AlarmPublisher POSTs
@@ -104,11 +107,14 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             // stays must be as hard to silence.
             if (shadowed is not null && shadowed.TryGetValue(n.Path, out var plugin)
                 && plugin.Severity >= n.Severity && (plugin.Emergency || !n.IsEmergency)) continue;
-            // Another plotter's CPA alarm for a boat the helm snoozed or a
-            // buddy here: the other plotter knows of neither.
-            if (SharedCpaBoat(n.Path, ctx) is { } boat
-                && (ctx.SnoozeHolds(n, boat.Context) || ctx.BuddyHolds(n, boat))) continue;
-            yield return BuildAlarmInfo(n, _api, _monitor);
+            // The other plotter doesn't know the buddies of this one.
+            if (ctx.BuddyHolds(n, boat)) continue;
+            var alarm = BuildAlarmInfo(n, _api, _monitor);
+            yield return boat is null ? alarm : alarm with
+            {
+                TargetKey = boat.Context,
+                TargetLabel = AisVesselPresentation.NameOf(boat) ?? "vessel",
+            };
         }
         if (otherCpa is null) yield break;
         foreach (var (alarm, _) in otherCpa.Values) yield return alarm;
@@ -120,9 +126,10 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     private static AisVessel? SharedCpaBoat(string path, AlarmEvaluationContext ctx)
     {
         if (!path.StartsWith(CpaAlarmRule.PublishPrefix, StringComparison.Ordinal)) return null;
+        var published = path.AsSpan(CpaAlarmRule.PublishPrefix.Length);
         foreach (var v in ctx.Vessels)
         {
-            if (CpaAlarmRule.IsPublishPathFor(path, v.Context)) return v;
+            if (CpaAlarmRule.IsPublishSuffixOf(published, v.Context)) return v;
         }
         return null;
     }
@@ -215,7 +222,8 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             n.TargetRef ?? CollisionAlertPaths.TargetRefFromPath(ClosestApproachPublishers.PathOfOtherPublisherKey(n.Path)));
 
     /// <summary>Builds the banner-facing AlarmInfo. The path becomes
-    /// the <see cref="AlarmInfo.TargetKey"/> so two notifications under
+    /// the <see cref="AlarmInfo.TargetKey"/> (but for a shared CPA alarm of a
+    /// tracked boat, see <see cref="CheckMany"/>) so two notifications under
     /// the same Title (DEPTH at belowTransducer + DEPTH at belowSurface)
     /// dedup as separate entries rather than overwriting each other.
     /// V2 server-side ack flows through here too: when the server
