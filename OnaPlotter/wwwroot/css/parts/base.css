@@ -19,8 +19,7 @@ html, body {
 .hud-stack,
 .confirm-dialog,
 .confirm-backdrop,
-.waypoint-dialog,
-.note-dialog,
+.map-dialog,
 .alarm-banner-stack,
 .toast-stack {
     touch-action: manipulation;

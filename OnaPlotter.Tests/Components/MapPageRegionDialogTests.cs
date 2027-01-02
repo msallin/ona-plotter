@@ -12,7 +12,7 @@ namespace OnaPlotter.Tests.Components;
 /// is in MapPageEditTests.</summary>
 public class MapPageRegionDialogTests
 {
-    private const string Dialog = ".waypoint-dialog";
+    private const string Dialog = ".map-dialog";
     private const string NotSavedYet = "What you changed while the region was being saved is not saved yet";
 
     private static async Task<(MapPageFixture Page, FakeResourceServer Regions)> OpenAsync(string title)

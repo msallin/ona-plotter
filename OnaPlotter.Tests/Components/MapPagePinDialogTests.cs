@@ -15,7 +15,7 @@ namespace OnaPlotter.Tests.Components;
 /// chart's context menu or the Layers panel to the server.</summary>
 public class MapPagePinDialogTests
 {
-    private const string Dialog = ".waypoint-dialog";
+    private const string Dialog = ".map-dialog";
 
     [Test]
     public async Task A_Waypoint_Is_Saved_As_Entered_Where_The_Chart_Was_Pressed()

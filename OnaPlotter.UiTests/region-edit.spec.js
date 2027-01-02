@@ -168,7 +168,7 @@ test.describe('Region editing', () => {
         await clickAt(page, IN_DRAWN, { button: 'right' });
         await page.locator('.ctx-menu-item', { hasText: 'Add region' }).click();
         await page.locator('.region-mode-toggle').getByText('Polygon').click();
-        await page.locator('.note-dialog button', { hasText: 'Start drawing' }).click();
+        await page.locator('.map-dialog button', { hasText: 'Start drawing' }).click();
         await expect(editBar(page)).toBeVisible();
         for (const [i, corner] of DRAWN.entries()) {
             await clickAt(page, corner);
