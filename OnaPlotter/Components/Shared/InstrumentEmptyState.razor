@@ -4,7 +4,7 @@
    the page's message for a live feed without its readings. *@
 
 <div class="instrument-empty-state" role="status">
-    <strong>@(!Connected ? "No SignalK feed" : Stale ? "SignalK feed stale" : LiveTitle)</strong>
+    <strong>@(!Connected ? "No Signal K feed" : Stale ? "Signal K feed stale" : LiveTitle)</strong>
     @(!Connected ? "Check the server URL or wait while the client reconnects."
         : Stale ? "Connected, but no message has arrived for several seconds."
         : LiveDetail)

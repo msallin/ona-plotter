@@ -162,7 +162,7 @@
             {
                 <a class="auth-warning-chip"
                    href="@SkAdminLoginUrl.Build(SkBaseUrl.BaseUrl, Nav.Uri)"
-                   title="Not signed in to the SK server: saves and edits will fail. Tap to sign in; you'll land back on this page."
+                   title="Not signed in to the Signal K server: saves and edits will fail. Tap to sign in; you'll land back on this page."
                    aria-label="Not logged in - sign in">
                     <span aria-hidden="true">⚠</span>
                     <span class="topbar-chip-label">Not logged in</span>
@@ -848,7 +848,7 @@
     private void MaybeShowFirstRunOfflineToast()
     {
         if (SignalkClient.IsConnected) return;
-        Toasts.Warning("SignalK server unreachable. Check the server URL in wwwroot/appsettings.json, or run OnaPlotter as a SignalK webapp.");
+        Toasts.Warning("Signal K server unreachable. Check the server URL in wwwroot/appsettings.json, or run OnaPlotter as a Signal K webapp.");
     }
 
     private async Task RunToastAction(Guid toast, string label, Func<Task> action)

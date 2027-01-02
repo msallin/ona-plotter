@@ -4,14 +4,14 @@ title: OnaPlotter
 
 # OnaPlotter
 
-A touch-first chartplotter webapp for [SignalK](https://signalk.org/).
+A touch-first chartplotter webapp for [Signal K](https://signalk.org/).
 One app for a helm touchscreen with keyboard and mouse, a tablet in the
 cockpit, or a phone in a jacket pocket: same data, responsive layout,
 large tap targets.
 
 ## Install
 
-Install **OnaPlotter** from the App Store in the SignalK server admin UI,
+Install **OnaPlotter** from the App Store in the Signal K server admin UI,
 or from the server's directory:
 
 ```sh
@@ -26,18 +26,18 @@ It also appears under *Webapps* in the admin UI.
 **[Open OnaPlotter](app/)** — the latest build, straight from this site.
 
 To connect it to your boat, open **Settings**, turn on **Standalone mode**
-and enter your SignalK server's URL. Two requirements on the server side:
+and enter your Signal K server's URL. Two requirements on the server side:
 
 - **HTTPS.** This page is served over HTTPS, so browsers only allow it to
-  talk to an `https://` / `wss://` SignalK server, not a plain
+  talk to an `https://` / `wss://` Signal K server, not a plain
   `http://boat.local:3000`. Installing from the App Store above has no
   such limit.
-- **CORS.** Allow the origin `https://msallin.github.io` in the SignalK
+- **CORS.** Allow the origin `https://msallin.github.io` in the Signal K
   server's security settings (*Allowed CORS origins*).
 
 ## Features
 
-- **Charts**: raster charts from your SignalK server, overzoomed past
+- **Charts**: raster charts from your Signal K server, overzoomed past
   their native max zoom; S-57 vector charts (see [below](#s-57-charts));
   OpenStreetMap as a raster or a vector base map,
   the latter down to the deepest zoom, with harbours, marinas, airports and
@@ -58,8 +58,8 @@ and enter your SignalK server's URL. Two requirements on the server side:
   while the radius isn't set, and a tide-aware grounding alarm.
 - **MOB** in one tap, and an alarm when an AIS SART, MOB or EPIRB beacon
   appears.
-- **Routes, waypoints, notes and regions**, stored as standard SignalK
-  resources so other SignalK apps see them too. A waypoint's position can be
+- **Routes, waypoints, notes and regions**, stored as standard Signal K
+  resources so other Signal K apps see them too. A waypoint's position can be
   typed or pasted as decimal degrees, decimal minutes or seconds
   (`47.6375, -3.5`, `47°38,25'N 3°30'W`, `N 47 38 15 W 3 30 0`); one that can
   be read in two ways is refused, not guessed. GPX import and export, with
@@ -89,7 +89,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Radar overlay** from Mayara with HUD controls, and its ARPA targets
   alongside AIS.
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
-  replay on the vector base map, passage stats, live SignalK path inventory.
+  replay on the vector base map, passage stats, live Signal K path inventory.
 - **Units**: every reading, entry and alarm text in the units of the server's
   preset (*Server*, *Settings*, *Unit Preferences* in its admin UI), your own if
   you are signed in, or in a set you pick on the device (*Settings*,
@@ -99,7 +99,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Alarms** for depth, CPA, wind shift, anchor drag, anchor not armed,
   hazardous regions, position lost, deadman, waypoint approach and weather
   warnings, stacked by severity (emergencies first) and time-to-event, merged
-  with server-side SignalK notifications, with where aboard they come from ("Highwater ·
+  with server-side Signal K notifications, with where aboard they come from ("Highwater ·
   Engine Room") when the server says so.
 - **Auto-advance** to the next waypoint of a route: by the server where it has
   the setting, for every plotter aboard, else by OnaPlotter.

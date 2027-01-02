@@ -1,5 +1,5 @@
 title: OnaPlotter
-description: Touch-first chartplotter webapp for SignalK
+description: Touch-first chartplotter webapp for Signal K
 theme: jekyll-theme-cayman
 # The engine contract is for contributors; it stays in the repository.
 exclude:

@@ -199,8 +199,8 @@ public sealed class RawStreamTests
     }
 
     [Test]
-    [Arguments(true, "Waiting for SignalK data...")]
-    [Arguments(false, "Not connected to the SignalK server")]
+    [Arguments(true, "Waiting for Signal K data...")]
+    [Arguments(false, "Not connected to the Signal K server")]
     public async Task An_Empty_Page_Says_Whether_Data_Can_Come(bool connected, string told)
     {
         await using var rig = Render(connected: connected);

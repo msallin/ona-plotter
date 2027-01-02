@@ -18,7 +18,7 @@
         <strong class="d-block">Paths</strong>
     </a>
     <small class="text-muted">
-        Which SignalK path powers each HUD / alarm. Handy when a field reads "--".
+        Which Signal K path powers each HUD / alarm. Handy when a field reads "--".
     </small>
 </SettingsCard>
 
@@ -51,9 +51,9 @@
         {
             // The build tells the line of this bundle from one sent before an update.
             if (await ErrorRelay.ReportAsync($"test log from Settings @ build {Build}"))
-                Toasts.Success("Test log sent. Check the SignalK server log for [onaplotter].");
+                Toasts.Success("Test log sent. Check the Signal K server log for [onaplotter].");
             else
-                Toasts.Error("Test log relay unavailable - is the SignalK plugin loaded?");
+                Toasts.Error("Test log relay unavailable - is the Signal K plugin loaded?");
         }
         finally
         {

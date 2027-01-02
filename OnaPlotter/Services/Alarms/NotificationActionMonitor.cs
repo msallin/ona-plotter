@@ -93,14 +93,14 @@ public sealed class NotificationActionMonitor : IDisposable
                 if (_lastPermissionToast is { } last && now - last < PermissionToastInterval) return;
                 _lastPermissionToast = now;
                 _toasts.Warning(
-                    $"SignalK refused to {Verb(action)} the alarm: this login can't change notifications. " +
+                    $"Signal K refused to {Verb(action)} the alarm: this login can't change notifications. " +
                     "It changed on this display only.");
                 return;
             case NotificationActionOutcome.NotManaged:
                 if (!ServerManagesNotifications) return;
                 ServerManagesNotifications = false;
                 _toasts.Warning(
-                    "SignalK notification management is turned off on the server. " +
+                    "Signal K notification management is turned off on the server. " +
                     "Dismiss and mute apply to this display only.");
                 return;
             case NotificationActionOutcome.Failed:

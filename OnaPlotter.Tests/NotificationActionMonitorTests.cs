@@ -167,7 +167,7 @@ public class NotificationActionMonitorTests
         monitor.Report(NotificationAction.Silence, "id-2", ApiResult.Fail("Unauthorized", 403));
         await Assert.That(toasts.Warnings.Count).IsEqualTo(1);
         await Assert.That(toasts.Warnings[0]).IsEqualTo(
-            "SignalK refused to acknowledge the alarm: this login can't change notifications. It changed on this display only.");
+            "Signal K refused to acknowledge the alarm: this login can't change notifications. It changed on this display only.");
 
         time.Advance(NotificationActionMonitor.PermissionToastInterval - TimeSpan.FromSeconds(1));
         monitor.Report(NotificationAction.Silence, "id-3", ApiResult.Fail(null, 401));
@@ -189,7 +189,7 @@ public class NotificationActionMonitorTests
         monitor.Report(NotificationAction.Silence, "id-2", ApiResult.Fail(null, 501));
         await Assert.That(monitor.ServerManagesNotifications).IsFalse();
         await Assert.That(toasts.Warnings.Single()).IsEqualTo(
-            "SignalK notification management is turned off on the server. Dismiss and mute apply to this display only.");
+            "Signal K notification management is turned off on the server. Dismiss and mute apply to this display only.");
     }
 
     [Test]

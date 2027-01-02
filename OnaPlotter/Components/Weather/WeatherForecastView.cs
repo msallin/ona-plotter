@@ -90,12 +90,12 @@ public sealed record WeatherForecastView(
         switch (availability)
         {
             case WeatherAvailability.NoProvider:
-                return Bare(WeatherCardState.NoProvider, "No weather provider plugin on the SignalK server.");
+                return Bare(WeatherCardState.NoProvider, "No weather provider plugin on the Signal K server.");
             case WeatherAvailability.NoWeatherApi:
-                return Bare(WeatherCardState.NoProvider, "The SignalK server has no Weather API (needs 2.10 or later).");
+                return Bare(WeatherCardState.NoProvider, "The Signal K server has no Weather API (needs 2.10 or later).");
         }
         if (failure == WeatherFailure.Auth)
-            return Bare(WeatherCardState.NeedsLogin, "Log in to SignalK to read the forecast.");
+            return Bare(WeatherCardState.NeedsLogin, "Log in to Signal K to read the forecast.");
         if (forecast is null)
         {
             return failure is null

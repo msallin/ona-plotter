@@ -159,7 +159,7 @@ public class HudWeatherCardTests
     }
 
     [Test]
-    [Arguments(WeatherFailure.Auth, "log in to SignalK")]
+    [Arguments(WeatherFailure.Auth, "log in to Signal K")]
     [Arguments(WeatherFailure.ProviderError, "unavailable")]
     public async Task WithoutAForecast_TheRowSaysWhy(WeatherFailure failure, string summary)
     {

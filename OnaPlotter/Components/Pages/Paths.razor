@@ -27,9 +27,9 @@
    two stand in one column. *@
 <div class="app-page">
     <header class="app-page-header">
-        <h1>SignalK data paths</h1>
+        <h1>Signal K data paths</h1>
         <p class="app-page-subtitle">
-            What OnaPlotter reads from SignalK, the latest value for each path,
+            What OnaPlotter reads from Signal K, the latest value for each path,
             and the plugin that typically publishes it. A green check means
             the path is live, a dash that there is no current value. This page
             does not check the rows with a question mark.
@@ -38,7 +38,7 @@
 
     <div class="mb-3" style="max-width:820px;">
         <input type="search" class="form-control" placeholder="Filter by path / feature / plugin..."
-               aria-label="Filter SignalK paths"
+               aria-label="Filter Signal K paths"
                @bind="filter" @bind:event="oninput" />
     </div>
 
@@ -470,7 +470,7 @@
             new PathGroup("Active course / routing",
             [
                 new(SkPaths.Navigation.Course.ActiveRouteHref, "Active route banner, route highlight",
-                    "SK v2 server core (<code>signalk-server</code> &gt;= 2.x)",
+                    "Signal K v2 server core (<code>signalk-server</code> &gt;= 2.x)",
                     GetValue: d => d.ActiveRouteHref is { Length: > 0 } href ? SignalKUrls.ExtractRouteId(href) : null),
                 new(SkPaths.Navigation.Course.CalcValues.Distance, "Next-waypoint HUD, APPROACH alarm judged by this plotter",
                     "<code>course-provider-plugin</code>",
@@ -491,10 +491,10 @@
                     "<code>course-provider-plugin</code>",
                     GetValue: d => Length(d.ActiveRouteDistanceRemaining)),
                 new(SkPaths.Navigation.Course.ArrivalCircle, "Chart arrival ring + APPROACH alarm threshold",
-                    "SK v2 Course API (<code>signalk-server</code> &gt;= 2.x). Required - no client-side fallback radius (chart ring + APPROACH alarm both stay dormant when absent)",
+                    "Signal K v2 Course API (<code>signalk-server</code> &gt;= 2.x). Required - no client-side fallback radius (chart ring + APPROACH alarm both stay dormant when absent)",
                     GetValue: d => Length(d.CourseArrivalCircleMeters)),
                 new(SkPaths.Navigation.Course.AutoAdvance, "Whether the server moves the route on, and Ona then does not",
-                    "SK v2 Course API, newer servers only. Absent: the auto-advance switch in Settings counts",
+                    "Signal K v2 Course API, newer servers only. Absent: the auto-advance switch in Settings counts",
                     GetValue: d => d.ServerAutoAdvance?.Raw),
             ]),
             new PathGroup("Autopilot",
@@ -619,7 +619,7 @@
                     "Lists the history providers. OnaPlotter asks for none by name: the default one answers",
                     "<code>signalk-server</code> core (provider registry)"),
             ]),
-            new PathGroup("Weather (SignalK Weather API, provider plugin REQUIRED)",
+            new PathGroup("Weather (Signal K Weather API, provider plugin REQUIRED)",
             [
                 new(SignalKUrls.WeatherProvidersPath,
                     "Finds the weather provider; nothing else is requested without one",

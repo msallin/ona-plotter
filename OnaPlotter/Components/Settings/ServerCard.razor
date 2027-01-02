@@ -28,7 +28,7 @@
     {
         <div class="mt-2">
             <label class="form-label small mb-1" for="standaloneUrlInput">
-                SignalK server URL
+                Signal K server URL
             </label>
             <input id="standaloneUrlInput"
                    class="form-control form-control-sm @(UrlInvalid ? "is-invalid" : "")"
@@ -57,7 +57,7 @@
 
 @if (AppSettings.StandaloneMode)
 {
-    <SettingsCard Wide="true" Title="SignalK sign-in">
+    <SettingsCard Wide="true" Title="Signal K sign-in">
         <div class="mt-2">
             @if (Tokens is { IsValid: true, ExpiresAtUtc: { } expiresAt })
             {
@@ -223,11 +223,11 @@
             {
                 _password = "";
                 _loginError = null;
-                Toasts.Success("Signed in to SignalK");
+                Toasts.Success("Signed in to Signal K");
             }
             else if (server == SignalKBaseUrl.BaseUrl)
             {
-                _loginError = "Sign-in failed. Check the username / password and that the SK server is reachable + CORS-enabled for this origin.";
+                _loginError = "Sign-in failed. Check the username / password and that the Signal K server is reachable + CORS-enabled for this origin.";
             }
         }
         catch (Exception ex)
@@ -250,7 +250,7 @@
             // Another user may sign in next.
             _password = "";
             _rememberPassword = false;
-            Toasts.Info("Signed out of SignalK");
+            Toasts.Info("Signed out of Signal K");
         }
         finally
         {

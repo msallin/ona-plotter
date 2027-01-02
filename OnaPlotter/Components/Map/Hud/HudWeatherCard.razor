@@ -76,7 +76,7 @@
     private static string StateLabel(WeatherCardState state) => state switch
     {
         WeatherCardState.Loading => "loading…",
-        WeatherCardState.NeedsLogin => "log in to SignalK",
+        WeatherCardState.NeedsLogin => "log in to Signal K",
         WeatherCardState.Empty => "no forecast",
         WeatherCardState.Unavailable or WeatherCardState.NoProvider or WeatherCardState.Ok => "unavailable",
     };

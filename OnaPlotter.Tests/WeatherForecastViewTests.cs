@@ -138,7 +138,7 @@ public class WeatherForecastViewTests
         var view = Build(WeatherAvailability.NoProvider);
 
         await Assert.That(view.State).IsEqualTo(WeatherCardState.NoProvider);
-        await Assert.That(view.Message).IsEqualTo("No weather provider plugin on the SignalK server.");
+        await Assert.That(view.Message).IsEqualTo("No weather provider plugin on the Signal K server.");
         await Assert.That((view.ShowWaves, view.ShowPrecip, view.Rows.Count)).IsEqualTo((false, false, 0));
         await Assert.That(Build(WeatherAvailability.NoWeatherApi).Message!).Contains("2.10");
     }
@@ -157,7 +157,7 @@ public class WeatherForecastViewTests
         var view = Build(forecast: Forecast(), failure: WeatherFailure.Auth);
 
         await Assert.That(view.State).IsEqualTo(WeatherCardState.NeedsLogin);
-        await Assert.That(view.Message).IsEqualTo("Log in to SignalK to read the forecast.");
+        await Assert.That(view.Message).IsEqualTo("Log in to Signal K to read the forecast.");
     }
 
     [Test]

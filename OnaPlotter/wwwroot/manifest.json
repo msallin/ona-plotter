@@ -1,7 +1,7 @@
 {
   "name": "OnaPlotter",
   "short_name": "OnaPlotter",
-  "description": "Web-based chartplotter for SignalK",
+  "description": "Web-based chartplotter for Signal K",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
