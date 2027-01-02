@@ -107,7 +107,7 @@
 /* Collapse button at the foot. */
 .nav-collapse-row {
     margin-top: auto;
-    border-top: 1px solid var(--hairline);
+    border-top: 1px solid var(--sk-sidebar-active-bg);
     padding: 0.4rem 0.75rem 0.6rem;
 }
 .nav-collapse-btn {
