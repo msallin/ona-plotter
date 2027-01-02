@@ -58,7 +58,7 @@
 }
 @media (any-pointer: coarse) {
     /* 44px, within the 3rem topbar. */
-    .alarm-log-btn { padding: 0 8px; height: 44px; min-height: 44px; }
+    .alarm-log-btn { padding: 0 8px; height: 44px; }
 }
 
 /* Accent filled, to stand out: the server has a newer version. */
@@ -113,10 +113,6 @@
     .topbar-icon-btn {
         min-height: 44px;
         min-width: 44px;
-        padding: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
     }
     .topbar-icon-btn svg {
         width: 18px;

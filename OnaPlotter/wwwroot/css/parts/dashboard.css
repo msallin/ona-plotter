@@ -78,10 +78,6 @@
     .dash-side { font-size: max(0.36em, 0.7rem); }
 }
 
-.dash-card-primary {
-    border: 1px solid var(--sk-border);
-}
-
 .dash-card-primary .card-body {
     padding: 1rem 0.5rem;
 }

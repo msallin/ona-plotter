@@ -89,7 +89,7 @@
     border: 1px solid var(--sk-border);
     border-radius: var(--radius-panel);
     padding: 4px 0;
-    font-family: var(--bs-font-monospace, monospace);
+    font-family: var(--bs-font-monospace);
     font-size: var(--text-sm);
     line-height: 1.35;
 }

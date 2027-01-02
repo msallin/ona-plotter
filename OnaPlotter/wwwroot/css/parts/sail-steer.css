@@ -83,7 +83,6 @@
 }
 .theme-effective-light .sailsteer-hdg-pill {
     fill: var(--sk-surface);
-    stroke: var(--sk-border);
 }
 /* The primary value. */
 .sailsteer-value-lg {

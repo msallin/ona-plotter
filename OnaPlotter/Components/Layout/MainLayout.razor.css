@@ -64,12 +64,12 @@ main {
     /* Sticky + z-index makes a stacking context: the topbar's tier caps its dropdown,
        under alarms, toasts and modals. */
     z-index: var(--z-topbar);
-    padding-left: 1rem !important;
-    padding-right: 1rem !important;
+    padding-left: 1rem;
+    padding-right: 1rem;
 }
 
-/* Compact devices, as in app.css: the navigation is a drawer, so the chart keeps
-   the width. The topbar is a size container so app.css can drop zoom; flex-start
+/* Compact devices, as in topbar.css: the navigation is a drawer, so the chart keeps
+   the width. The topbar is a size container so topbar.css can drop zoom; flex-start
    spills any overflow away from the dot and Notifications. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .sidebar {
@@ -92,8 +92,8 @@ main {
     }
     .top-row {
         justify-content: flex-start;
-        padding-left: 4px !important;
-        padding-right: 4px !important;
+        padding-left: 4px;
+        padding-right: 4px;
         gap: 4px;
         flex-wrap: nowrap;
         container: topbar / inline-size;
@@ -104,11 +104,11 @@ main {
 }
 
 article {
-    padding-left: 1rem !important;
-    padding-right: 1rem !important;
+    padding-left: 1rem;
+    padding-right: 1rem;
 }
 
-/* Glyph buttons: 2rem squares beside the 31px search input; app.css raises them to
+/* Glyph buttons: 2rem squares beside the 31px search input; topbar.css raises them to
    44px for touch and phones. */
 .topbar-icon-btn {
     display: inline-flex;

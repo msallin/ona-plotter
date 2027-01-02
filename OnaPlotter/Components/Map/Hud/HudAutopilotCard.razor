@@ -16,7 +16,7 @@
     @StaleBadges.Autopilot(Data)
     @if (AutopilotTarget.Heading(Data) is { } target)
     {
-        <div class="hud-value route-value @AutopilotTarget.HeadingCssClass(Data)" style="font-size:1.1rem;">
+        <div class="hud-value route-value @AutopilotTarget.HeadingCssClass(Data)">
             <DirectionValue Reading="target" />
         </div>
     }
@@ -83,7 +83,7 @@
     /// Stby.</summary>
     [Parameter] public bool Editing { get; set; }
 
-    // The mode whose button is held; app.css fills its bar meanwhile.
+    // The mode whose button is held; autopilot.css fills its bar meanwhile.
     private string? _holding;
     private CancellationTokenSource? _hold;
 
@@ -96,7 +96,7 @@
 
     /// <summary>Green only for a pilot that says live that it steers. One
     /// that is neither that nor idle (silent, off-line, or its last word
-    /// was that it steers) is "ap-unconfirmed"; app.css keeps both on
+    /// was that it steers) is "ap-unconfirmed"; autopilot.css keeps both on
     /// screen while a route is edited.</summary>
     private string StateClass =>
         AutopilotStates.IsSteering(Data.AutopilotState) ? "ap-engaged"

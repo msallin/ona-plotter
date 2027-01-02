@@ -10,7 +10,7 @@
 @inject TimeProvider Time
 
 <div class="map-dialog">
-    <div class="hud-label" style="margin-bottom:8px;">@Header</div>
+    <div class="hud-label">@Header</div>
     <input type="text" class="route-name-input" aria-label="@(Draft.IsWaypoint ? "Waypoint name" : "Note title")"
            placeholder="@(Draft.IsWaypoint ? "Name" : "Title")" @onpaste="OnPaste"
            @bind:get="Draft.Name" @bind:set="(string? text) => OnName(text!)" @bind:event="oninput" />

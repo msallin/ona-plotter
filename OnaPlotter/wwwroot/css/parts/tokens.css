@@ -663,22 +663,16 @@
    Canvas only: the chrome keeps its severity colours. */
 [data-chart-theme="dark"] {
     --sev-danger: #ff8f86;
-    --map-mob: var(--sev-danger);
-    --map-anchor-drag: var(--sev-danger);
 }
 
 [data-chart-theme="light"] {
     --sev-warn: #8a4b00;
     --sev-danger: #b00020;
-    --map-mob: var(--sev-danger);
-    --map-anchor-drag: var(--sev-danger);
 }
 
 [data-chart-theme="high-contrast"] {
     --sev-warn: #5a2e00;
     --sev-danger: #7f0012;
-    --map-mob: var(--sev-danger);
-    --map-anchor-drag: var(--sev-danger);
 }
 
 /* ===== Sizes by input, tier and mode ===== */

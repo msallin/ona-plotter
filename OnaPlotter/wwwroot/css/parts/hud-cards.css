@@ -130,17 +130,12 @@
 /* The label names the dial where it shows, the number where compact hides it. */
 .wind-label-aws { display: none; }
 
-.wind-dial g {
-    transform-origin: 0 0;
-    transform-box: view-box;
-    /* No transform transition: with a tick every second the compositor would never rest. */
-}
-
-/* view-box: the needle turns about the viewBox centre. */
+/* view-box: the needles turn about the viewBox centre. No transform transition:
+   with a tick every second the compositor would never rest. */
+.wind-dial g,
 .compass-rose {
     transform-box: view-box;
     transform-origin: 0 0;
-    /* No transform transition: a tween per tick keeps the compositor busy. */
 }
 
 /* ===== Race ===== */
@@ -230,7 +225,6 @@
 /* Label and value inline, as on the route card. */
 .anchor-info-row > div {
     display: flex;
-    flex-direction: row;
     align-items: baseline;
     gap: 4px;
     min-width: 0;
@@ -262,9 +256,9 @@
 @container map (max-width: 719px) or (max-height: 440px) {
     /* Compact HUD: cards keep their corners, text only; no dials, hero type, depth
        extras or position, to leave the chart its room. */
-    .hud-stack-tr .wind-dial,
+    .hud-stack-tr .hud-card .wind-dial,
     .hud-stack-br .hud-card .compass-dial {
-        display: none !important;
+        display: none;
     }
     .hud-stack-tr .wind-label-dial { display: none; }
     .hud-stack-tr .wind-label-aws { display: inline; }

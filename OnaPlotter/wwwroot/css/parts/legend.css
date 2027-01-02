@@ -26,6 +26,9 @@
     white-space: nowrap;
 }
 .legend-desc { color: var(--sk-text-muted); }
+/* The COLREGS roles, in the legend, the Layers panel and the popup. */
+.colregs-giveway { color: var(--sev-danger); }   /* we must keep clear */
+.colregs-standon { color: var(--sev-ok); }       /* we hold course */
 .legend-swatch {
     width: 22px;
     height: 22px;

@@ -135,9 +135,6 @@
         width: 1.2rem;
         height: 1.2rem;
     }
-    ::deep .nav-label {
-        font-size: var(--text-md);
-    }
     .nav-scrollable ::deep .nav-link,
     .page.sidebar-collapsed .nav-scrollable ::deep .nav-link {
         /* 44px. */

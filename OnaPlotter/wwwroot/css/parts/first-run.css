@@ -50,7 +50,7 @@
     border: 1px solid rgba(var(--ann-route-rgb), 0.5);
     border-radius: var(--radius-control);
     color: var(--panel-text);
-    font-family: var(--bs-font-monospace, monospace);
+    font-family: var(--bs-font-monospace);
     font-size: 0.82em;
 }
 .welcome-dismiss {

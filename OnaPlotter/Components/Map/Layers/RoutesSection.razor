@@ -10,7 +10,7 @@
              Items="Routes"
              ItemKey="r => r.Id">
     <RowTemplate Context="route">
-        <label style="display:flex; align-items:center; gap:8px; flex:1 1 10rem; min-width:0; cursor:pointer;">
+        <label class="check-label route-label">
             <input type="checkbox" checked="@Enabled.Contains(route.Id)"
                    @onchange="(e) => OnToggle.InvokeAsync((route, (bool)e.Value!))" />
             <div class="chart-item-body">

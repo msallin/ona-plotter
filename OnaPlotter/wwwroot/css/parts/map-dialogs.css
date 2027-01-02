@@ -82,7 +82,6 @@
 .map-dialog .route-name-input {
     display: block;
     width: 100%;
-    box-sizing: border-box;
 }
 .map-dialog .route-name-input + .route-name-input {
     margin-top: 8px;
@@ -137,7 +136,7 @@
     font-weight: 600;
 }
 @media (any-pointer: coarse) {
-    .position-entry .map-btn { min-width: 48px; min-height: 44px; }
+    .position-entry .map-btn { min-width: 48px; }
     /* Touch label size on a compact map too. */
     .map-dialog { --hud-font-label: 0.7rem; }
 }
@@ -189,14 +188,14 @@
     /* Emptied, not dropped: a free first row would take the radius heading. */
     .map-dialog:has(.region-mode-toggle) > .hud-label:first-child {
         height: 0;
-        margin: 0 !important;
+        margin: 0;
         overflow: hidden;
     }
 }
 
+.map-dialog > .hud-label:first-child { margin-bottom: 8px; }
 .map-dialog .route-edit-hazard { margin-bottom: 8px; }
 
-/* Styled like the name input. */
 .region-radius-chips {
     display: flex;
     flex-wrap: wrap;
