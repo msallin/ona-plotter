@@ -477,6 +477,7 @@
     --map-bearing-rgb: 34, 211, 238;
     --map-measure: #e2e8f0;
     --map-edit: #a78bfa;
+    --map-edit-ring: #ffffff;
     --map-distance-ring: #e2e8f0;
     --map-ais-trail: #e2e8f0;
     --map-passed: #a9b6c9;
@@ -551,6 +552,7 @@
     --map-bearing-rgb: 0, 90, 120;
     --map-measure: #0f172a;
     --map-edit: #5b21b6;
+    --map-edit-ring: #ffffff;
     --map-distance-ring: #1e293b;
     --map-ais-trail: #1e293b;
     --map-passed: #475569;
@@ -616,6 +618,7 @@
     --map-bearing-rgb: 0, 58, 85;
     --map-measure: #000000;
     --map-edit: #3b0f8c;
+    --map-edit-ring: #ffffff;
     --map-distance-ring: #000000;
     --map-ais-trail: #000000;
     --map-passed: #1e293b;
@@ -850,7 +853,7 @@
     --map-casing: transparent;
     --map-distance-ring-label: rgba(255, 130, 130, 0.85);
     --map-on-bearing: #1a0505;
-    --map-on-edit: #ffffff;
+    --map-on-edit: #ffdddd;
     --map-mob: var(--sev-danger);
     --map-anchor-drag: var(--sev-danger);
     --ann-route: #e09f3e;
@@ -864,7 +867,9 @@
     --map-danger: #c4453e;
     --map-radar: #b08d5a;
     --map-measure: #e2e8f0;
-    --map-edit: #a78bfa;
+    /* A route's points under edit: dim, apart from its line (--map-current). */
+    --map-edit: #b03a3a;
+    --map-edit-ring: #d08585;
     --map-distance-ring: #888888;
     --map-ais-trail: #94a3b8;
     --map-passed: #64748b;

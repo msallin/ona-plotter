@@ -12,7 +12,10 @@ internal static class EditLook
     /// <summary>The handles, the polygon and the ghost's ring.</summary>
     public const string HandleToken = "var(--map-edit, #a78bfa)";
 
-    /// <summary>A handle, its white edge included.</summary>
+    /// <summary>The handles' edge.</summary>
+    public const string HandleRingToken = "var(--map-edit-ring, #ffffff)";
+
+    /// <summary>A handle, its edge included.</summary>
     public const float HandlePx = 24;
 
     public const float DeltaWidthPx = 1.5f;
@@ -51,12 +54,12 @@ internal sealed class HandleSprites
     /// <summary>The handles' colour, as last <see cref="Ask">asked</see>.</summary>
     public Rgba Color { get; private set; }
 
-    /// <summary>Asks for the sprites in the handles' colour
-    /// (<see cref="EditLook.HandleToken"/>).</summary>
-    public void Ask(Rgba color)
+    /// <summary>Asks for the sprites in the handles' colour and edge
+    /// (<see cref="EditLook.HandleToken"/>, <see cref="EditLook.HandleRingToken"/>).</summary>
+    public void Ask(Rgba color, Rgba ring)
     {
         Color = color;
-        _disc.Ask(new SpriteSpec(SpriteShape.Circle, EditLook.HandlePx - EdgePx, EdgePx, color, Rgba.White));
+        _disc.Ask(new SpriteSpec(SpriteShape.Circle, EditLook.HandlePx - EdgePx, EdgePx, color, ring));
         _ghost.Ask(new SpriteSpec(SpriteShape.Circle, GhostPx, 0, color.WithOpacity(0.15), Rgba.Transparent));
     }
 

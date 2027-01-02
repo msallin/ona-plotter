@@ -178,7 +178,7 @@
     height: 20px;
     border-radius: 50%;
     background: var(--map-edit);
-    color: var(--sk-bg);
+    color: var(--map-on-edit);
     font-size: var(--text-xs);
     font-weight: 700;
     display: flex;

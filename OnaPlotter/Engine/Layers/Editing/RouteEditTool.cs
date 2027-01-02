@@ -20,7 +20,7 @@ internal sealed class RouteEditTool : EditTool
     private readonly TextCache<ShownDistance> _legs = new(EditTexts.Distance);
 
     public RouteEditTool(GlEngineHost host, GlyphAtlas glyphs, RouteEditSession route, int order)
-        : base(host, glyphs, route, SceneSlot.EditHandles, order, EditLook.RouteToken, EditLook.HandleToken)
+        : base(host, glyphs, route, SceneSlot.EditHandles, order, EditLook.RouteToken, EditLook.HandleToken, EditLook.HandleRingToken)
     {
         _route = route;
         _handles = new HandleSprites(host);
@@ -52,5 +52,5 @@ internal sealed class RouteEditTool : EditTool
 
     protected override void DrawHandle(RecordBuffer records, int index, WorldPoint at) => _handles.Draw(records, at);
 
-    protected override void AskSprites() => _handles.Ask(Colors[1]);
+    protected override void AskSprites() => _handles.Ask(Colors[1], Colors[2]);
 }
