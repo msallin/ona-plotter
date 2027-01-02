@@ -118,6 +118,42 @@ public class TargetThreatsTests
     }
 
     [Test]
+    [Arguments("warn", false, false, Cpa.Threat.Warn, AlarmSeverity.Warn)]
+    [Arguments("alarm", false, false, Cpa.Threat.Alarm, AlarmSeverity.Danger)]
+    [Arguments("emergency", false, false, Cpa.Threat.Alarm, AlarmSeverity.Danger)]
+    [Arguments("alarm", true, false, Cpa.Threat.None, null)]
+    [Arguments("emergency", true, false, Cpa.Threat.Alarm, AlarmSeverity.Danger)]
+    // A snoozed boat: no banner, and no more than a warning on the chart.
+    [Arguments("alarm", false, true, Cpa.Threat.Warn, null)]
+    [Arguments("emergency", false, true, Cpa.Threat.Alarm, AlarmSeverity.Danger)]
+    public async Task AnotherPlottersSharedAlarm_PaintsWhatTheBannerShows(
+        string state, bool isBuddy, bool isSnoozed, Cpa.Threat chart, AlarmSeverity? banner)
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Buddy(isBuddy);
+        scene.Shared(state);
+        if (isSnoozed) scene.Snooze();
+
+        await ShowsAsync(scene, chart);
+        await Assert.That(scene.SharedBanner()).IsEqualTo(banner);
+    }
+
+    [Test]
+    [Arguments("acknowledged")]
+    [Arguments("its banner snoozed")]
+    [Arguments("our own publication")]
+    public async Task ASharedAlarmWithoutABanner_PaintsNothing(string why)
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Shared("alarm", acknowledged: why == "acknowledged");
+        if (why == "its banner snoozed") scene.Snoozes.Snooze(TargetScene.SharedPath, scene.Now.AddMinutes(10));
+        if (why == "our own publication") scene.Published.Add(TargetScene.SharedPath);
+
+        await ShowsAsync(scene, Cpa.Threat.None);
+        await Assert.That(scene.SharedBanner()).IsNull();
+    }
+
+    [Test]
     public async Task AcknowledgedServerAlarms_ShowNothing()
     {
         var scene = new TargetScene(Cpa.Threat.None);

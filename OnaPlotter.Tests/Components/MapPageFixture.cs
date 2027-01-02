@@ -198,6 +198,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IMooredVesselTracker, MooredVesselTracker>();
         s.AddSingleton<ICpaThreatEvaluator, CpaThreatEvaluator>();
         s.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
+        s.AddSingleton<IPublishedAlarmTracker>(NoopPublishedAlarmTracker.Instance);
         s.AddSingleton<CollisionAlertsPauseService>();
 
         s.AddSingleton<IMarinePoiService, OverpassPoiService>();

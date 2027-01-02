@@ -389,17 +389,19 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task ABuddysHiddenPluginAlarm_DoesNotShadowASharedEmergency()
+    [Arguments(false)]
+    [Arguments(true)] // her plugin alarm is hidden
+    public async Task ASharedEmergency_IsNotShadowedByAPluginAlarm(bool isBuddy)
     {
         var store = new ServerNotificationStore(TestClock.New());
         store.Apply(PluginMmsiPath, "alarm", "m");
         store.Apply(BridgedMmsiPath, "emergency", "CPA");
-        var buddy = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567").With(v => v.IsBuddy = true);
+        var boat = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567").With(v => v.IsBuddy = isBuddy);
 
-        var alarm = NewRule(store).CheckMany(CtxWith() with { Vessels = [buddy] }).Single();
+        var alarm = NewRule(store).CheckMany(CtxWith() with { Vessels = [boat] }).Single();
 
-        await Assert.That((alarm.TargetKey, alarm.IsLifeSafety, alarm.Audible))
-            .IsEqualTo((BridgedMmsiPath, true, true));
+        await Assert.That((alarm.TargetKey, alarm.IsLifeSafety, alarm.Audible, alarm.Muteable))
+            .IsEqualTo((BridgedMmsiPath, true, true, false));
     }
 
     [Test]
