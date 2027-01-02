@@ -426,18 +426,23 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>Ticks or clears the checkbox row <paramref name="name"/> of
     /// the Layers panel's <paramref name="section"/>.</summary>
     public async Task ToggleLayerAsync(string section, string name, bool on) =>
-        await await InLayersAsync(section, name, "input[type=checkbox]", box => box.ChangeAsync(new() { Value = on }));
+        await await InLayersAsync(section, name, row => row.QuerySelector("input[type=checkbox]"), "checkbox",
+            box => box.ChangeAsync(new() { Value = on }));
 
-    /// <summary>Clicks the button titled <paramref name="title"/> in the row
+    /// <summary>Clicks the button that reads, or is titled,
+    /// <paramref name="label"/> in the row
     /// <paramref name="name"/> of the Layers panel's
     /// <paramref name="section"/>.</summary>
-    public async Task ClickInLayersAsync(string section, string name, string title) =>
-        await await InLayersAsync(section, name, $"button[title='{title}']", button => button.ClickAsync(new()));
+    public async Task ClickInLayersAsync(string section, string name, string label) =>
+        await await InLayersAsync(section, name,
+            row => row.QuerySelectorAll("button").FirstOrDefault(b => b.TextContent.Trim() == label || b.GetAttribute("title") == label),
+            label, button => button.ClickAsync(new()));
 
     /// <summary>Starts <paramref name="act"/> on what
-    /// <paramref name="selector"/> finds in a row of the Layers panel, once
+    /// <paramref name="find"/> finds in a row of the Layers panel, once
     /// it is there. The panel is opened with its section when closed.</summary>
-    private async Task<Task> InLayersAsync(string section, string name, string selector, Func<IElement, Task> act)
+    private async Task<Task> InLayersAsync(string section, string name, Func<IElement, IElement?> find, string what,
+        Func<IElement, Task> act)
     {
         if (Cut.FindAll(".chart-panel").Count == 0) await ClickAsync("Layers panel");
         await Cut.InvokeAsync(() =>
@@ -449,12 +454,12 @@ internal sealed class MapPageFixture : IAsyncDisposable
         Task? acted = null;
         await Until(() =>
         {
-            var found = Cut.FindAll(".chart-item").SingleOrDefault(r =>
-                r.QuerySelector(".chart-name")?.ChildNodes.Any(n => n is IText && n.TextContent.Trim() == name) == true)
-                ?.QuerySelector(selector);
+            var row = Cut.FindAll(".chart-item").SingleOrDefault(r =>
+                r.QuerySelector(".chart-name")?.ChildNodes.Any(n => n is IText && n.TextContent.Trim() == name) == true);
+            var found = row is null ? null : find(row);
             if (found is not null) acted = act(found);
             return found is not null;
-        }, $"'{selector}' of '{name}' in {section}");
+        }, $"'{what}' of '{name}' in {section}");
         return acted!;
     }
 

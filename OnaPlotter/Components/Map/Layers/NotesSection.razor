@@ -2,10 +2,9 @@
 @using OnaPlotter.Models
 @using OnaPlotter.Utilities
 
-@* Server-stored notes filtered to the current viewport. Each row
-   has Show (centre + popup), Navigate (to the note's lat/lon via
-   the SignalK course-destination PUT), Edit (opens the same
-   create-dialog with title + description pre-filled), and Delete.
+@* Server-stored notes filtered to the current viewport, each row with
+   its actions: Show centres and opens the popup, Edit opens the
+   create-dialog pre-filled.
    No global "Show" toggle: being in view is what makes a note
    relevant, and whoever has notes rarely wants them all hidden. *@
 
@@ -21,20 +20,11 @@
                 <div class="chart-desc">@PopupText.Truncate(n.Description!, 60)</div>
             }
         </div>
-        <div class="route-actions">
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnFocus.InvokeAsync(n)"
-                    title="Centre the chart on this note">Show</button>
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnNavigate.InvokeAsync(n)"
-                    title="Navigate to this note's position">Navigate</button>
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnEdit.InvokeAsync(n)"
-                    title="Edit title and description">Edit</button>
-            <button class="map-btn route-action-btn route-action-danger"
-                    @onclick="() => OnDelete.InvokeAsync(n)"
-                    title="Delete note">Delete</button>
-        </div>
+        <ItemActions Of="Note"
+                     OnNavigate="() => OnNavigate.InvokeAsync(n)"
+                     OnShow="() => OnFocus.InvokeAsync(n)"
+                     OnEdit="() => OnEdit.InvokeAsync(n)"
+                     OnDelete="() => OnDelete.InvokeAsync(n)" />
     </RowTemplate>
 </CrudSection>
 

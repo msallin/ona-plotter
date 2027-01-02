@@ -1,18 +1,9 @@
 /* Resources. */
 
-/* Sized so a rolling thumb doesn't hit Delete for View. */
-.resource-actions {
-    display: inline-flex;
-    gap: 6px;
+/* In a table's last column, on one line. */
+.resources-body .item-actions {
     justify-content: flex-end;
     flex-wrap: nowrap;
-}
-.resource-actions .btn {
-    min-height: 36px;
-    min-width: 56px;
-}
-@media (any-pointer: coarse) {
-    .resource-actions .btn { min-height: 44px; }
 }
 
 .resource-text-cell {

@@ -31,11 +31,8 @@
     {
         <div class="region-popup-meta"><span class="region-popup-k">Created:</span> @created</div>
     }
-    <div class="region-popup-actions">
-        <button class="region-edit-btn" type="button" @onclick="Edit" @onclick:stopPropagation>Edit</button>
-        <button class="resource-delete-btn" type="button"
-                @onclick="() => Host.Call(p => p.DeleteRegion(Popup.Id), WhatDelete)">Delete</button>
-    </div>
+    <ItemActions Of="Region" OnEdit="Edit"
+                 OnDelete="() => Host.Call(p => p.DeleteRegion(Popup.Id), WhatDelete)" />
 </div>
 
 @code {

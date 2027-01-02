@@ -469,6 +469,23 @@ public class ResourcesPageTests
         await Assert.That(Uri.UnescapeDataString(f.Uri)).EndsWith($"/map?{link}");
     }
 
+    // One order wherever a stored item's actions stand (ItemActions).
+    [Test]
+    [Arguments("Routes", "Show|Edit|Export|Delete")]
+    [Arguments("Waypoints", "Show|Edit|Share|Export|Delete")]
+    [Arguments("Notes", "Show|Edit|Share|Export|Delete")]
+    [Arguments("Regions", "Show|Edit|Export|Delete")]
+    public async Task ARowsActionsStandInTheAppsOrder(string tab, string actions)
+    {
+        using var f = OneOfEach();
+        var cut = await f.RenderAsync();
+        OpenTab(cut, tab);
+
+        var read = cut.FindAll("tbody .item-actions button").Select(b => b.TextContent.Trim());
+
+        await Assert.That(string.Join("|", read)).IsEqualTo(actions);
+    }
+
     [Test]
     [Arguments("Routes", "Passage|2|--")]
     [Arguments("Regions", "Shoal|3|Rocks")]

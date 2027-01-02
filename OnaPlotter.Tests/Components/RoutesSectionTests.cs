@@ -88,10 +88,10 @@ public class RoutesSectionTests
     }
 
     [Test]
-    [Arguments(0, "navigate r1")]
-    [Arguments(1, "points r1")]
-    [Arguments(2, "edit r1")]
-    public async Task ActionButtons_FireWithTheSameRoute(int button, string expected)
+    [Arguments("Navigate", "navigate r1")]
+    [Arguments("Points", "points r1")]
+    [Arguments("Edit", "edit r1")]
+    public async Task ActionButtons_FireWithTheSameRoute(string button, string expected)
     {
         using var ctx = new Bunit.BunitContext();
         var fired = new List<string>();
@@ -102,7 +102,7 @@ public class RoutesSectionTests
             .Add(x => x.OnEdit, r => fired.Add($"edit {r.Id}")));
 
         cut.Find(".section-toggle").Click();
-        cut.FindAll(".route-action-btn")[button].Click();
+        cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == button).Click();
 
         await Assert.That(fired).IsEquivalentTo(new[] { expected });
     }
@@ -118,7 +118,7 @@ public class RoutesSectionTests
             .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkRoute>(this, i => handed.Add(i.Id))));
         cut.Find(".section-toggle").Click();
 
-        await cut.Find("button[title='Delete route']").ClickAsync(new());
+        await cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == "Delete").ClickAsync(new());
 
         await Assert.That(string.Join(",", handed)).IsEqualTo("r1");
     }

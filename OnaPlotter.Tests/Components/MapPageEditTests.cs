@@ -67,8 +67,8 @@ public class MapPageEditTests
     }
 
     private static Task EditAsync(MapPageFixture page, string name) => name == Reef
-        ? page.ClickInLayersAsync("Regions", name, "Edit region")
-        : page.ClickInLayersAsync("Routes", name, "Edit route");
+        ? page.ClickInLayersAsync("Regions", name, "Edit")
+        : page.ClickInLayersAsync("Routes", name, "Edit");
 
     /// <summary>The route or region that <paramref name="name"/> is, on the
     /// server.</summary>
@@ -681,7 +681,7 @@ public class MapPageEditTests
         await Assert.That(page.Told).Contains(m => m.Contains("cannot be edited here"));
         await Assert.That(OpenName(page)).IsNull();
 
-        await page.ClickInLayersAsync("Regions", "Unreadable", "Zoom the chart to this region");
+        await page.ClickInLayersAsync("Regions", "Unreadable", "Show");
         await Assert.That(page.Told).Contains(m => m.Contains("has no outline to show on the chart"));
     }
 

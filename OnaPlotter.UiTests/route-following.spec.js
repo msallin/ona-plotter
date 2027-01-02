@@ -37,7 +37,7 @@ test('the list of the points makes one the next', async ({ page }) => {
     const { pointIndexPuts } = await mockRoute(page);
     await openChart(page);
     await expectActiveRoute(page);
-    await (await openActiveRoutePopup(page)).locator('.route-points-btn').click();
+    await (await openActiveRoutePopup(page)).getByRole('button', { name: 'Points', exact: true }).click();
 
     const list = page.getByRole('dialog', { name: 'Route points' });
     await expect(list.locator('.route-points-list .route-point-row')).toHaveCount(3);
@@ -105,7 +105,7 @@ test.describe('on a phone', () => {
         }, { timeout: 30_000, message: 'the popup of the active route' }).toBe(true);
 
         await expect(page.locator('.route-panel')).toBeHidden();
-        for (const button of await popup.locator('.route-popup-actions button').all()) {
+        for (const button of await popup.locator('.item-actions button').all()) {
             await button.click({ trial: true });
             expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(43.9);
         }
@@ -135,7 +135,7 @@ test.describe('on a phone', () => {
         const name = await row.locator('.chart-name').boundingBox();
         expect(name.width).toBeGreaterThan(150);
         expect(inside(name, panel)).toBe(true);
-        for (const button of await row.locator('.route-action-btn').all()) {
+        for (const button of await row.locator('.item-actions button').all()) {
             const box = await button.boundingBox();
             expect(inside(box, panel)).toBe(true);
             expect(box.y).toBeGreaterThanOrEqual(name.y + name.height);
@@ -177,12 +177,12 @@ test.describe('on a phone', () => {
         const row = page.locator('.chart-item', { hasText: 'Kieler Woche' });
         const panel = await page.locator('.chart-panel').boundingBox();
         expect(await row.locator('.chart-name').evaluate(e => e.getBoundingClientRect().right)).toBeLessThanOrEqual(panel.x + panel.width);
-        for (const button of await row.locator('.route-action-btn').all())
+        for (const button of await row.locator('.item-actions button').all())
             expect((await button.boundingBox()).x + (await button.boundingBox()).width).toBeLessThanOrEqual(panel.x + panel.width);
 
         await expect(async () => {
             fix();
-            await row.locator('.route-action-btn', { hasText: 'Points' }).click();
+            await row.getByRole('button', { name: 'Points', exact: true }).click();
             await expect(page.locator('.route-point-mark-nearest')).toHaveCount(1, { timeout: 500 });
         }).toPass();
         const list = page.locator('.route-points-list');
@@ -234,7 +234,7 @@ test.describe('on a phone', () => {
 
             await page.locator('.ctrl-btn', { hasText: 'Layers' }).click();
             await page.locator('.section-toggle', { hasText: 'Routes' }).click();
-            await page.locator('.route-action-btn', { hasText: 'Points' }).click();
+            await page.locator('.chart-panel').getByRole('button', { name: 'Points', exact: true }).click();
             const next = page.locator('.route-point-next');
             await expect(async () => {
                 sail();

@@ -92,7 +92,7 @@ test.describe('Editing on the chart', () => {
     /** Opens `name` in the editor from the Layers panel. */
     async function edit(page, section, name) {
         const row = await openLayersAt(page, section, name);
-        await row.locator(`button[title="Edit ${section === 'Routes' ? 'route' : 'region'}"]`).click();
+        await row.getByRole('button', { name: 'Edit', exact: true }).click();
         await expect(editBar(page)).toBeVisible();
         await centreOn(page, MIDDLE, ZOOM);
     }

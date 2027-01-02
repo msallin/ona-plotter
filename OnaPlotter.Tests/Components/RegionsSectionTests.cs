@@ -90,9 +90,7 @@ public class RegionsSectionTests
                     this, r => focused = r)));
             Expand(cut);
 
-            // First action button in the row is Show (rendered order:
-            // Show, Edit, Delete).
-            cut.FindAll("button.route-action-btn")[0].Click();
+            cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == "Show").Click();
 
             await Assert.That(focused).IsNotNull();
             await Assert.That(focused!.Id).IsEqualTo("r1");
@@ -110,7 +108,7 @@ public class RegionsSectionTests
             .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkRegion>(this, i => handed.Add(i.Id))));
         cut.Find(".section-toggle").Click();
 
-        await cut.Find("button[title='Delete region']").ClickAsync(new());
+        await cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == "Delete").ClickAsync(new());
 
         await Assert.That(string.Join(",", handed)).IsEqualTo("r1");
     }

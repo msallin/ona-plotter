@@ -13,16 +13,11 @@
         <div><span class="note-popup-meta-label">Position:</span> <code>@CoordinateText.Position(Popup.Lat, Popup.Lon, Host.PositionFormat)</code></div>
         <div><span class="note-popup-meta-label">Created:</span> @PopupText.CreatedLocal(Popup.CreatedAtIso, Time.LocalTimeZone)</div>
     </div>
-    <div class="note-popup-actions">
-        <button class="note-navigate-btn map-btn" type="button" title="Navigate to this note's position"
-                @onclick="() => Host.Call(p => p.NavigateToNoteById(Popup.Id), WhatNavigate)">Navigate</button>
-        <button class="note-edit-btn map-btn" type="button" title="Edit title and description"
-                @onclick="() => Host.Call(p => p.NoteEdit(Popup.Id), WhatEdit)">Edit</button>
-        <button class="note-share-btn map-btn" type="button" title="Share this note via system share or copy to clipboard"
-                @onclick="() => Host.Call(p => p.NoteShare(Popup.Id), WhatShare)">Share</button>
-        <button class="resource-delete-btn map-btn" type="button"
-                @onclick="() => Host.Call(p => p.DeleteNote(Popup.Id), WhatDelete)">Delete</button>
-    </div>
+    <ItemActions Of="Note"
+                 OnNavigate="() => Host.Call(p => p.NavigateToNoteById(Popup.Id), WhatNavigate)"
+                 OnEdit="() => Host.Call(p => p.NoteEdit(Popup.Id), WhatEdit)"
+                 OnShare="() => Host.Call(p => p.NoteShare(Popup.Id), WhatShare)"
+                 OnDelete="() => Host.Call(p => p.DeleteNote(Popup.Id), WhatDelete)" />
 </div>
 
 @code {

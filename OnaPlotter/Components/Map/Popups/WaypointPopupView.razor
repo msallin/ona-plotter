@@ -14,22 +14,11 @@
             <div><span class="note-popup-meta-label">Status:</span> <em>cleared MOB</em></div>
         }
     </div>
-    <div class="note-popup-actions">
-        <button class="waypoint-navigate-btn map-btn" type="button" title="Navigate to this waypoint"
-                @onclick="() => Host.Call(p => p.NavigateToWaypointById(Popup.Id), WhatNavigate)">Navigate</button>
-        @if (!Popup.ClearedMob)
-        {
-            <button class="waypoint-edit-btn map-btn" type="button" title="Edit name, position and description"
-                    @onclick="() => Host.Call(p => p.WaypointEdit(Popup.Id), WhatEdit)">Edit</button>
-        }
-        <button class="waypoint-share-btn map-btn" type="button" title="Share this waypoint via system share or copy to clipboard"
-                @onclick="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)">Share</button>
-        @if (!Popup.ClearedMob)
-        {
-            <button class="resource-delete-btn" type="button"
-                    @onclick="() => Host.Call(p => p.DeleteWaypoint(Popup.Id), WhatDelete)">Delete</button>
-        }
-    </div>
+    <ItemActions Of="Waypoint"
+                 OnNavigate="() => Host.Call(p => p.NavigateToWaypointById(Popup.Id), WhatNavigate)"
+                 OnEdit="@(Popup.ClearedMob ? default : EventCallback.Factory.Create(this, Edit))"
+                 OnShare="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)"
+                 OnDelete="@(Popup.ClearedMob ? default : EventCallback.Factory.Create(this, Delete))" />
 </div>
 
 @code {
@@ -39,6 +28,10 @@
     [Parameter, EditorRequired] public WaypointPopup Popup { get; set; } = null!;
 
     [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
+
+    private Task Edit() => Host.Call(p => p.WaypointEdit(Popup.Id), WhatEdit);
+
+    private Task Delete() => Host.Call(p => p.DeleteWaypoint(Popup.Id), WhatDelete);
 
     // The hover tooltip's form, so the two agree.
     private string Coords => CoordinateText.Position(Popup.Lat, Popup.Lon, Host.PositionFormat);

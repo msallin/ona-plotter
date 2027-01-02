@@ -54,10 +54,10 @@ public class MapPageBeforeChartTests
         switch (what)
         {
             case "a waypoint of the Layers panel":
-                await page.ClickInLayersAsync("Waypoints", "Buoy", "Centre the chart on this waypoint");
+                await page.ClickInLayersAsync("Waypoints", "Buoy", "Show");
                 break;
             case "a note of the Layers panel":
-                await page.ClickInLayersAsync("Notes", "Reef", "Centre the chart on this note");
+                await page.ClickInLayersAsync("Notes", "Reef", "Show");
                 break;
             case "a vessel of the Layers panel":
                 await page.ClickAsync("Layers panel");
@@ -149,7 +149,7 @@ public class MapPageBeforeChartTests
         course.Store("r1", 47.0, 47.1);
         await using var page = await OpenAsync(engine, course);
 
-        await page.ClickInLayersAsync("Routes", "Route r1", "Navigate this route");
+        await page.ClickInLayersAsync("Routes", "Route r1", "Navigate");
 
         await Assert.That(course.ActiveId).IsEqualTo("r1");
         await Assert.That(page.Told).IsEquivalentTo(["Navigating route 'Route r1'"]);

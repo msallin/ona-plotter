@@ -49,11 +49,9 @@ public class ThemeContrastTests
         (".map-btn", ".map-btn", "--panel-bg-strong", Text),
         (".map-btn.active", ".map-btn.active", "--panel-bg-strong", Text),
         (".route-wp-tooltip", ".route-wp-tooltip", "--map-empty", Text),
-        (".route-action-danger", ".route-action-danger", "--panel-bg-strong", Text),
         (".region-popup-hazard", ".region-popup-hazard", "--panel-bg-strong", Text),
         (".route-edit-wp-remove:hover", ".route-edit-wp-remove:hover", "--panel-bg-strong", Text),
         (".anchor-edit-sub.anchor-edit-moving", null, "--panel-bg-strong", Text),
-        (".mob-popup-share-btn", null, "--panel-bg-strong", Text),
         (".ctx-menu-danger", null, "--panel-bg-strong", Text),
         (".btn-outline-danger", null, "--sk-surface", Text),
         (".rawstream-source", null, "--sk-surface", Text),
@@ -134,7 +132,7 @@ public class ThemeContrastTests
             foreach (var (name, value) in AppCss.Declarations(kind))
                 if (name.StartsWith("--", StringComparison.Ordinal))
                     tokens[name] = value;
-            foreach (string surface in new[] { "--panel-bg-strong", "--sk-surface" })
+            foreach (string surface in new[] { "--panel-bg-strong", "--sk-surface", "--route-popup-bg" })
             foreach (var (state, ink, fill) in new[] { ("rest", "--btn-ink", "--btn-bg"), ("hovered", "--btn-hover-ink", "--btn-hover-bg") })
             {
                 var ground = Color(tokens, $"var({surface})");

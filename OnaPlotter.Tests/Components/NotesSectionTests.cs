@@ -98,9 +98,10 @@ public class NotesSectionTests
             .Add(x => x.OnEdit, As("edit")));
         Expand(cut);
 
-        cut.Find("button[title^='Centre the chart']").Click();
-        cut.Find("button[title^='Navigate to this note']").Click();
-        cut.Find("button[title^='Edit title']").Click();
+        void Press(string text) => cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == text).Click();
+        Press("Show");
+        Press("Navigate");
+        Press("Edit");
 
         await Assert.That(string.Join(",", reported)).IsEqualTo("focus n1 Kelp,go n1 Kelp,edit n1 Kelp");
     }
@@ -116,7 +117,7 @@ public class NotesSectionTests
             .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkNote>(this, i => handed.Add(i.Id))));
         cut.Find(".section-toggle").Click();
 
-        await cut.Find("button[title='Delete note']").ClickAsync(new());
+        await cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == "Delete").ClickAsync(new());
 
         await Assert.That(string.Join(",", handed)).IsEqualTo("n1");
     }

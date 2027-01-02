@@ -208,7 +208,6 @@ public class HudRouteCardTests
         // would eat vertical space on the helm screen.
         using var ctx = Context();
         var cut = Render(ctx, Snap());
-        await Assert.That(cut.FindAll(".route-stop-btn").Count).IsEqualTo(0);
         await Assert.That(cut.Markup).DoesNotContain("Stop navigation");
     }
 

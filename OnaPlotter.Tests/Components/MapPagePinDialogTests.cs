@@ -221,9 +221,9 @@ public class MapPagePinDialogTests
     }
 
     [Test]
-    [Arguments("waypoints", "Waypoints", "name", "Edit name, position and description", "Waypoint description",
+    [Arguments("waypoints", "Waypoints", "name", "Edit", "Waypoint description",
         """{"name":"Dock","description":"Shallow","feature":{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[8,47]}}}""")]
-    [Arguments("notes", "Notes", "title", "Edit title and description", "Note description",
+    [Arguments("notes", "Notes", "title", "Edit", "Note description",
         """{"title":"Dock","description":"Shallow","position":{"latitude":47,"longitude":8}}""")]
     public async Task An_Edit_Writes_Only_What_Was_Changed(
         string type, string section, string nameField, string edit, string label, string stored)
@@ -253,7 +253,7 @@ public class MapPagePinDialogTests
         var server = page.Kept("waypoints");
         server.Server["w1"] = JsonNode.Parse(StoredDock)!;
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Waypoints", "Dock", "Edit name, position and description");
+        await page.ClickInLayersAsync("Waypoints", "Dock", "Edit");
         return (page, server);
     }
 
@@ -435,7 +435,7 @@ public class MapPagePinDialogTests
         clipboard.Setup<bool>("canReadText").SetResult(true);
         var read = clipboard.Setup<string>("readText");
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Waypoints", "Dock", "Edit name, position and description");
+        await page.ClickInLayersAsync("Waypoints", "Dock", "Edit");
         await page.Until(() => page.Cut.FindAll(".position-paste").Count == 1);
 
         var late = page.ClickAsync("Paste", Dialog);
@@ -666,7 +666,7 @@ public class MapPagePinDialogTests
         notes.Server["n1"] = JsonNode.Parse(
             """{"title":"Dock","description":"Shallow","position":{"latitude":47.5,"longitude":8.5},"mimeType":"text/plain"}""")!;
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Notes", "Dock", "Edit title and description");
+        await page.ClickInLayersAsync("Notes", "Dock", "Edit");
         notes.Server.Remove("n1");
         await EnterAsync(page, "Note title", "Pier");
 
@@ -691,7 +691,7 @@ public class MapPagePinDialogTests
         var waypoints = page.Kept("waypoints");
         waypoints.Server["w1"] = Buoy("{}");
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Waypoints", "Buoy", "Edit name, position and description");
+        await page.ClickInLayersAsync("Waypoints", "Buoy", "Edit");
         await EnterAsync(page, "Waypoint name", "Mark");
         waypoints.Server["w1"] = Buoy("""{"isMob":true}""");
         await page.ClickAsync("Save", Dialog);
@@ -702,14 +702,15 @@ public class MapPagePinDialogTests
             page.Resources.HandleResourceDelta("waypoints", "w1", JsonSerializer.SerializeToElement(waypoint));
         await page.Cut.InvokeAsync(() => Receive(Buoy("{}")));
         page.Confirmations.WhileAsked = () => Receive(Buoy("""{"isMob":true}"""));
-        await page.ClickInLayersAsync("Waypoints", "Buoy", "Delete waypoint");
+        await page.ClickInLayersAsync("Waypoints", "Buoy", "Delete");
 
         await Assert.That(page.Confirmations.CallCount).IsEqualTo(1);
         await Assert.That(page.Told).Contains(m => m.StartsWith("MOB waypoint 'Buoy' cannot be deleted"));
         await Assert.That(waypoints.Writes).IsEqualTo(0);
         // Its row stays, without the buttons for either.
-        await page.Until(() => page.Cut.FindAll("button[title='Edit name, position and description'], button[title='Delete waypoint']").Count == 0);
-        await Assert.That(page.Cut.FindAll("button[title='Centre the chart on this waypoint']")).Count().IsEqualTo(1);
+        string[] Row() => [.. page.Cut.FindAll(".chart-item .item-actions button").Select(b => b.TextContent.Trim())];
+        await page.Until(() => !Row().Contains("Edit") && !Row().Contains("Delete"));
+        await Assert.That(Row()).Contains("Show");
     }
 
     [Test]
@@ -743,12 +744,12 @@ public class MapPagePinDialogTests
         await page.ClickAsync("Layers panel");
         await page.Cut.InvokeAsync(() => page.Cut.FindAll(".section-toggle")
             .Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == "Waypoints")).ClickAsync(new()));
-        const string edit = "button[title='Edit name, position and description']";
-        await page.Until(() => page.Cut.FindAll(edit).Count == 1);
+        IElement[] Edits() => [.. page.Cut.FindAll(".chart-item .item-actions button").Where(b => b.TextContent.Trim() == "Edit")];
+        await page.Until(() => Edits().Length == 1);
 
         await page.Cut.InvokeAsync(() =>
         {
-            var button = page.Cut.Find(edit);
+            var button = Edits()[0];
             page.Resources.HandleResourceDelta("waypoints", "w1", JsonDocument.Parse("null").RootElement);
             return button.ClickAsync(new());
         });

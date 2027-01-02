@@ -175,7 +175,7 @@ test.describe('Waypoints, notes and circles', () => {
         await page.goto('map');
         await waitForMapReady(page);
         await openLayersAt(page, 'Waypoints', 'Dock');
-        await page.getByTitle('Edit name, position and description').click();
+        await page.locator('.chart-panel').getByRole('button', { name: 'Edit', exact: true }).click();
         const dialog = page.locator('.waypoint-dialog');
         await dialog.getByLabel('Longitude').fill('7 51 E');
         await save(dialog).click();

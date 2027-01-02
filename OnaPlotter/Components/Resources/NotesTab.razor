@@ -20,20 +20,12 @@
                 @(n.Description ?? "")
             </td>
             <td class="text-end">
-                <div class="resource-actions" role="group" aria-label="Note actions">
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => OpenOnMap(n.Id, edit: false)">Show</button>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => Rename(n)">Edit</button>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => Export(n)"
-                            title="Export (asks GPX or GeoJSON)">Export</button>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => Share(n)"
-                            title="Share via system share or copy GeoJSON to clipboard">Share</button>
-                    <button class="btn btn-sm btn-outline-danger"
-                            @onclick="() => Delete(n)">Delete</button>
-                </div>
+                <ItemActions Of="Note"
+                             OnShow="() => OpenOnMap(n.Id, edit: false)"
+                             OnEdit="() => Rename(n)"
+                             OnShare="() => Share(n)"
+                             OnExport="() => Export(n)" ExportTitle="Export as GPX or GeoJSON"
+                             OnDelete="() => Delete(n)" />
             </td>
         </tr>
     }

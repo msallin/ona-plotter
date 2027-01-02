@@ -46,15 +46,10 @@
                 <div class="chart-desc">@PopupText.Truncate(r.Description!, 60)</div>
             }
         </div>
-        <button class="map-btn route-action-btn"
-                @onclick="() => OnFocus.InvokeAsync(r)"
-                title="Zoom the chart to this region">Show</button>
-        <button class="map-btn route-action-btn"
-                @onclick="() => OnEdit.InvokeAsync(r)"
-                title="Edit region">Edit</button>
-        <button class="map-btn route-action-btn route-action-danger"
-                @onclick="() => OnDelete.InvokeAsync(r)"
-                title="Delete region">Delete</button>
+        <ItemActions Of="Region"
+                     OnShow="() => OnFocus.InvokeAsync(r)"
+                     OnEdit="() => OnEdit.InvokeAsync(r)"
+                     OnDelete="() => OnDelete.InvokeAsync(r)" />
     </RowTemplate>
 </CrudSection>
 

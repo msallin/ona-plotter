@@ -198,6 +198,12 @@
     --btn-hover-bg: var(--sev-warn-bg);
 }
 
+/* A stored item's actions (ItemActions.razor). */
+.item-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
 @media (any-pointer: coarse) {
     .map-btn {
         min-height: 44px;

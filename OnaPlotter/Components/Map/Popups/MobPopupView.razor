@@ -23,10 +23,10 @@
             }
         </tbody>
     </table>
-    <div class="mob-popup-actions">
-        <button class="mob-popup-show-btn" type="button" data-ona-mob-show="1" title="Centre the chart on this position"
+    <div class="item-actions" role="group" aria-label="MOB actions">
+        <button class="map-btn map-btn-sm" type="button" data-ona-mob-show="1" title="Centre the chart on this position"
                 @onclick="() => Host.ShowPosition(Popup.Lat, Popup.Lon, ShowMinZoom)">Show</button>
-        <button class="mob-popup-share-btn" type="button" data-ona-mob-share="1"
+        <button class="map-btn map-btn-sm" type="button" data-ona-mob-share="1"
                 @onclick="() => Host.Call(p => p.WaypointShare(Popup.Id), WhatShare)">Share</button>
     </div>
 </div>

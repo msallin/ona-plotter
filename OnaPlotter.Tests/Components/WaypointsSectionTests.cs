@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// bUnit tests for WaypointsSection. Like RoutesSection, the row
-/// has Show / Navigate / Edit / Delete actions; tests pin the wiring. The page asks
+/// has Navigate / Show / Edit / Delete actions; tests pin the wiring. The page asks
 /// before it edits or deletes.
 /// </summary>
 public class WaypointsSectionTests
@@ -34,7 +34,9 @@ public class WaypointsSectionTests
         cut.Find(".section-toggle").Click();
 
         var list = cut.FindComponent<Virtualize<SignalkWaypoint>>().Instance;
-        await Assert.That(list.ItemSize).IsEqualTo(56);
+        // The estimate is the least height of a row in the stylesheet.
+        await Assert.That(AppCss.Declarations(".chart-item.chart-item-virtual")["min-height"])
+            .IsEqualTo(FormattableString.Invariant($"{list.ItemSize}px"));
         await Assert.That(string.Join(",", cut.FindAll(".chart-item-virtual .chart-name").Select(n => n.TextContent)))
             .IsEqualTo("Alpha,Bravo");
     }
@@ -72,9 +74,9 @@ public class WaypointsSectionTests
     }
 
     [Test]
-    [Arguments("Navigate to this waypoint", "navigate w1 Harbor")]
-    [Arguments("Edit name, position and description", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
-    [Arguments("Centre the chart on this waypoint", "focus w1 Harbor")]
+    [Arguments("Navigate", "navigate w1 Harbor")]
+    [Arguments("Edit", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
+    [Arguments("Show", "focus w1 Harbor")]
     public async Task ActionButtons_FireWithTheSameWaypoint(string title, string expected)
     {
         using var ctx = new Bunit.BunitContext();
@@ -86,7 +88,7 @@ public class WaypointsSectionTests
             .Add(x => x.OnFocus, w => fired.Add($"focus {w.Id} {w.Name}")));
 
         cut.Find(".section-toggle").Click();
-        cut.Find($"button[title='{title}']").Click();
+        cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == title).Click();
 
         await Assert.That(fired).IsEquivalentTo(new[] { expected });
     }
@@ -102,7 +104,7 @@ public class WaypointsSectionTests
             .Add(x => x.OnDelete, EventCallback.Factory.Create<SignalkWaypoint>(this, i => handed.Add(i.Id))));
         cut.Find(".section-toggle").Click();
 
-        await cut.Find("button[title='Delete waypoint']").ClickAsync(new());
+        await cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == "Delete").ClickAsync(new());
 
         await Assert.That(string.Join(",", handed)).IsEqualTo("w1");
     }
