@@ -677,7 +677,7 @@ public class S57SoundingsTests
     {
         var rig = new S57Rig();
         rig.Add("second");
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo(Credit("meters"));
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(Credit("metres"));
 
         rig.Charts.SetUnits(UnitSystem.ImperialUs);
         await Assert.That(rig.Bridge.Attribution).IsEqualTo(Credit("feet"));

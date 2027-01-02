@@ -77,7 +77,7 @@ public class MapControlsTests
 
         // Laylines live under the Layers panel "Show ship lines"
         // master, so they don't affect the More dot. The dedicated
-        // Harbor-mode dot test below covers that surface.
+        // Harbour-mode dot test below covers that surface.
 
         // Measure on by itself must NOT light the dot (its bar button
         // shows the state directly).
@@ -96,7 +96,7 @@ public class MapControlsTests
         // The dynamic title makes the dot discoverable on hover
         // without opening the menu. The default catalogue lists
         // what's actually inside the menu (Legend / Night / Orient
-        // / Harbor). Active toggles get summarised in parens;
+        // / Harbour). Active toggles get summarised in parens;
         // Measure is excluded because it lives on the bar
         // permanently. Laylines are not in the catalogue; they live in
         // the Layers panel "Own ship" section.
@@ -104,28 +104,28 @@ public class MapControlsTests
 
         var off = Render(ctx);
         await Assert.That(off.Find(".ctrl-more-wrap > button").GetAttribute("title"))
-            .IsEqualTo("More: Legend, Night, Harbor, Orient");
+            .IsEqualTo("More: Legend, Night, Harbour, Orient");
 
         using var someCtx = new Bunit.BunitContext();
         var some = Render(someCtx, p => p
             .Add(x => x.NightMode, true)
             .Add(x => x.HarborMode, true));
         await Assert.That(some.Find(".ctrl-more-wrap > button").GetAttribute("title"))
-            .IsEqualTo("More (on: Night, Harbor)");
+            .IsEqualTo("More (on: Night, Harbour)");
 
         // Measure being on by itself should leave the title at the
         // default catalogue, not surface "(on: Measure)".
         using var measOnCtx = new Bunit.BunitContext();
         var measOn = Render(measOnCtx, p => p.Add(x => x.MeasureActive, true));
         await Assert.That(measOn.Find(".ctrl-more-wrap > button").GetAttribute("title"))
-            .IsEqualTo("More: Legend, Night, Harbor, Orient");
+            .IsEqualTo("More: Legend, Night, Harbour, Orient");
     }
 
-    // Harbor mode mutes alarms, so a forgotten one must show on the bar
+    // Harbour mode mutes alarms, so a forgotten one must show on the bar
     // without opening the menu. A pause of the server's alarms outlives the
-    // reload that ends Harbor mode, or was set from another app.
+    // reload that ends Harbour mode, or was set from another app.
     [Test]
-    [Arguments(true, false, "More (on: Harbor)")]
+    [Arguments(true, false, "More (on: Harbour)")]
     [Arguments(false, true, "More (on: server alarms paused)")]
     public async Task More_Button_Dot_Lights_While_Alarms_Are_Muted(bool harbor, bool paused, string title)
     {
@@ -136,10 +136,10 @@ public class MapControlsTests
     }
 
     [Test]
-    [Arguments(false, false, "Harbor")]
-    [Arguments(true, false, "Harbor (on)")]
-    [Arguments(false, true, "Harbor (server alarms paused)")]
-    [Arguments(true, true, "Harbor (on, server alarms paused)")]
+    [Arguments(false, false, "Harbour")]
+    [Arguments(true, false, "Harbour (on)")]
+    [Arguments(false, true, "Harbour (server alarms paused)")]
+    [Arguments(true, true, "Harbour (on, server alarms paused)")]
     public async Task HarborRow_Label_ShowsHarborModeAndServerPause(bool harbor, bool paused, string expected)
     {
         using var ctx = new Bunit.BunitContext();
@@ -158,7 +158,7 @@ public class MapControlsTests
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, p => p.Add(x => x.MoreMenuOpen, true));
         cut.Render(p => p.Add(x => x.ServerAlarmsPaused, true));
-        await Assert.That(cut.Find(".ctrl-harbor-label").TextContent).IsEqualTo("Harbor (server alarms paused)");
+        await Assert.That(cut.Find(".ctrl-harbor-label").TextContent).IsEqualTo("Harbour (server alarms paused)");
     }
 
     [Test]
@@ -193,7 +193,7 @@ public class MapControlsTests
     [Arguments("Race", "race")]
     [Arguments("Legend", "legend")]
     [Arguments("Night", "night")]
-    [Arguments("Harbor", "harbor")]
+    [Arguments("Harbour", "harbor")]
     [Arguments("Orient (N\u2191)", "orient")]
     [Arguments("Tips / shortcuts", "shortcuts")]
     public async Task A_More_Menu_Row_Does_Its_Action_And_Closes_The_Menu(string row, string action)

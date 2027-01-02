@@ -5,30 +5,30 @@ namespace OnaPlotter.Services.Alarms;
 
 /// <summary>
 /// Pauses and resumes the server's Collision Alerts plugin alongside
-/// Harbor mode, tells the helm when the plugin's pause changes under
+/// Harbour mode, tells the helm when the plugin's pause changes under
 /// them, and says why the plugin is quiet for the map's quiet chip.
 /// <list type="bullet">
-/// <item>Harbor mode on, with the plugin in use and active (then, or as
-/// soon as it turns active while Harbor mode is on): PUT
-/// <c>paused = 1</c>, once per Harbor mode session, so the plugin stops
+/// <item>Harbour mode on, with the plugin in use and active (then, or as
+/// soon as it turns active while Harbour mode is on): PUT
+/// <c>paused = 1</c>, once per Harbour mode session, so the plugin stops
 /// alarming on every moored hull as the local CPA rule does. The pause
 /// is the server's, so it silences the plugin on every display aboard.
 /// A refused PUT leaves the plugin's alarms on and says so; one without
 /// an answer may have paused them, so it counts as a pause to undo.</item>
-/// <item>Harbor mode off: resume the plugin, but only a pause this
+/// <item>Harbour mode off: resume the plugin, but only a pause this
 /// plotter set, or may have set, in this session. A pause found on startup (someone paused
-/// it from another app, or Harbor mode was reset by a reload) is left
+/// it from another app, or Harbour mode was reset by a reload) is left
 /// alone and stays visible through <see cref="Paused"/>.</item>
 /// <item>The plugin resumes by itself when its pause runs out; while
-/// Harbor mode is still on the helm is told (unless Harbor mode is about
+/// Harbour mode is still on the helm is told (unless Harbour mode is about
 /// to pause it itself because the pause that ran out was set
 /// elsewhere).</item>
-/// <item>Harbor mode off by any route (including the flow taking it
+/// <item>Harbour mode off by any route (including the flow taking it
 /// back after a failed chart update) undoes this plotter's pause, once.</item>
 /// </list>
 /// Safety: while the plugin is paused <see cref="ICollisionAlertSource.CoversTarget"/>
 /// covers nothing, so the local CPA rule judges every boat (itself
-/// suppressed while Harbor mode is on). Never throws into the UI.
+/// suppressed while Harbour mode is on). Never throws into the UI.
 /// </summary>
 public sealed class CollisionAlertsPauseService
 {
@@ -38,7 +38,7 @@ public sealed class CollisionAlertsPauseService
         "Couldn't pause the server's collision alarms (server error). They stay on.";
     internal const string PauseUnansweredMessage =
         "No answer to pausing the server's collision alarms. "
-        + "They may be paused until Harbor mode is switched off.";
+        + "They may be paused until Harbour mode is switched off.";
     internal const string ResumeDeniedMessage =
         "Couldn't resume the server's collision alarms (login with write permission). "
         + "They resume by themselves when the plugin's pause runs out.";
@@ -58,7 +58,7 @@ public sealed class CollisionAlertsPauseService
         Unanswered,
     }
     internal const string ResumedWhileHarborMessage =
-        "Server collision alarms resumed; Harbor mode still hides moored targets.";
+        "Server collision alarms resumed; Harbour mode still hides moored targets.";
 
     private readonly ICollisionAlertSource _source;
     private readonly ICollisionAlertsApi _api;
@@ -67,12 +67,12 @@ public sealed class CollisionAlertsPauseService
     private readonly IToastService _toasts;
     private readonly ILogger<CollisionAlertsPauseService> _log;
 
-    /// <summary>This plotter paused the plugin for Harbor mode, or may have
+    /// <summary>This plotter paused the plugin for Harbour mode, or may have
     /// (<see cref="PutOutcome.Unanswered"/>), and has not seen it resume
     /// since.</summary>
     private bool _pausedByHarbor;
 
-    /// <summary>A pause was already tried in this Harbor mode session
+    /// <summary>A pause was already tried in this Harbour mode session
     /// (whatever the outcome), so the plugin turning active later does not
     /// try again, and a pause that ran out is not renewed.</summary>
     private bool _harborPauseTried;
@@ -132,7 +132,7 @@ public sealed class CollisionAlertsPauseService
     /// heartbeat reported, and that heartbeat is no longer fresh.</summary>
     public bool ShownQuietIsStale => ShownQuiet != CollisionAlertsQuiet.None && _source.QuietIsStale;
 
-    /// <summary>Harbor mode just turned on or off on this plotter.</summary>
+    /// <summary>Harbour mode just turned on or off on this plotter.</summary>
     public async Task HarborModeChangedAsync(bool on)
     {
         await _gate.WaitAsync();
@@ -150,7 +150,7 @@ public sealed class CollisionAlertsPauseService
     {
         if (on)
         {
-            // A data or settings event since Harbor mode turned on may
+            // A data or settings event since Harbour mode turned on may
             // already have triggered the pause (Observe); it is tried once.
             await TryPauseForHarborAsync();
             return;
@@ -158,13 +158,13 @@ public sealed class CollisionAlertsPauseService
         await ResumeForHarborOffAsync();
     }
 
-    /// <summary>Undoes this plotter's Harbor pause once Harbor mode is off,
+    /// <summary>Undoes this plotter's Harbour pause once Harbour mode is off,
     /// at most once: whichever of the flow's call and <see cref="Observe"/>
     /// gets here first sends it. Runs inside <see cref="_gate"/>.</summary>
     private async Task ResumeForHarborOffAsync()
     {
         if (_settings.HarborMode) return;
-        // The next Harbor mode session may pause again.
+        // The next Harbour mode session may pause again.
         _harborPauseTried = false;
         if (!_pausedByHarbor) return;
         _pausedByHarbor = false;
@@ -176,8 +176,8 @@ public sealed class CollisionAlertsPauseService
         if (outcome != PutOutcome.Ok) _toasts.Warning(ResumeMessage(outcome));
     }
 
-    /// <summary>Harbor mode is off but this plotter's pause stands: the
-    /// flow took Harbor mode back (its chart update failed) after the
+    /// <summary>Harbour mode is off but this plotter's pause stands: the
+    /// flow took Harbour mode back (its chart update failed) after the
     /// pause had gone out, or never got to report the change.</summary>
     private async Task ResumeLateForHarborOffAsync()
     {
@@ -192,7 +192,7 @@ public sealed class CollisionAlertsPauseService
         }
     }
 
-    /// <summary>Pauses the plugin for Harbor mode, at most once per Harbor
+    /// <summary>Pauses the plugin for Harbour mode, at most once per Harbour
     /// mode session, and only a plugin that is in use and visibly at
     /// work: pausing one that is already quiet, or that this plotter
     /// ignores, would only change what other apps aboard show. Runs
@@ -204,13 +204,13 @@ public sealed class CollisionAlertsPauseService
         _harborPauseTried = true;
         var outcome = await PutAsync(paused: true);
         _pausedByHarbor = outcome is PutOutcome.Ok or PutOutcome.Unanswered;
-        // With Harbor mode off again the resume follows, and reports itself.
+        // With Harbour mode off again the resume follows, and reports itself.
         bool isUndoneNext = outcome == PutOutcome.Unanswered && !_settings.HarborMode;
         if (outcome != PutOutcome.Ok && !isUndoneNext) _toasts.Warning(PauseMessage(outcome));
     }
 
-    /// <summary>The plugin turned active while Harbor mode was already on
-    /// (it was idle or not yet seen when Harbor mode started).</summary>
+    /// <summary>The plugin turned active while Harbour mode was already on
+    /// (it was idle or not yet seen when Harbour mode started).</summary>
     private async Task PauseLateForHarborAsync()
     {
         await _gate.WaitAsync();
@@ -273,7 +273,7 @@ public sealed class CollisionAlertsPauseService
 
     private void Observe()
     {
-        // Harbor mode is on and has not tried its pause yet: it will, as
+        // Harbour mode is on and has not tried its pause yet: it will, as
         // soon as the plugin is active. Read before the pause below sets
         // the flag. Cheap flag checks first: Presence walks the AIS targets.
         bool harborPausePending = _settings.HarborMode && !_harborPauseTried && _source.Enabled;
@@ -295,7 +295,7 @@ public sealed class CollisionAlertsPauseService
         if (resumed)
         {
             _pausedByHarbor = false;
-            // Not when Harbor mode is about to pause the plugin itself (a
+            // Not when Harbour mode is about to pause the plugin itself (a
             // pause set elsewhere ran out before this session tried one):
             // the alarms are not really back.
             if (_settings.HarborMode && !harborPausePending) _toasts.Info(ResumedWhileHarborMessage);

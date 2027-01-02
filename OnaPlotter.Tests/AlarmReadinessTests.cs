@@ -157,7 +157,7 @@ public class AlarmReadinessTests
     {
         await Assert.That(For(AlarmRuleId.AnchorTide)?.Text).IsEqualTo("Not working: no tide data, no depth.");
         await Assert.That(For(AlarmRuleId.AnchorTide, data: WithTide(("environment.depth.belowTransducer", 4.0)))?.Text)
-            .IsEqualTo("Not working: no boat draft.");
+            .IsEqualTo("Not working: no boat draught.");
     }
 
     // The boat's instrument already allows for the draft, so nothing is missing.
@@ -187,7 +187,7 @@ public class AlarmReadinessTests
     {
         var data = WithTide(("environment.depth.belowTransducer", 4.0));
         data.Apply("design.draft.current", 0.0);
-        await Assert.That(For(AlarmRuleId.AnchorTide, data: data)?.Text).IsEqualTo("Not working: no boat draft.");
+        await Assert.That(For(AlarmRuleId.AnchorTide, data: data)?.Text).IsEqualTo("Not working: no boat draught.");
         data.Apply("design.draft.current", 1.9);
         await Assert.That(For(AlarmRuleId.AnchorTide, data: data)).IsNull();
     }

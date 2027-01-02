@@ -5,8 +5,8 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins the Harbor-mode AIS filter that AisLayerController delegates to:
-/// Harbor mode drops the moored and forgets the vessels that are gone.
+/// Pins the Harbour-mode AIS filter that AisLayerController delegates to:
+/// Harbour mode drops the moored and forgets the vessels that are gone.
 /// </summary>
 public class HarborAisFilterTests
 {
@@ -24,7 +24,7 @@ public class HarborAisFilterTests
     {
         var vessels = new[]
         {
-            V("a", sogMs: 0.1),                     // would be moored under harbor mode
+            V("a", sogMs: 0.1),                     // would be moored under harbour mode
             V("b", sogMs: 5.0),                      // moving
             V("c", sogMs: null),                     // unknown speed
         };

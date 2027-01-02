@@ -31,7 +31,7 @@ public static class SettingDefaults
     // fetches nothing above its maxZoom and would leave the screen grey.
     public const bool ChartUpscaleEnabled = true;
     public const bool VectorBaseSwitch = false;
-    // Never stored: a forgotten Harbor mode must not ride into open water.
+    // Never stored: a forgotten Harbour mode must not ride into open water.
     public const bool HarborMode = false;
     public const bool SidebarCollapsed = false;
     public const bool CpaWarnAudible = false;

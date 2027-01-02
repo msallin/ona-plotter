@@ -6,11 +6,11 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins <see cref="CollisionAlertsPauseService"/>: Harbor mode pauses the
+/// Pins <see cref="CollisionAlertsPauseService"/>: Harbour mode pauses the
 /// server's Collision Alerts plugin only while it is in use and active,
 /// resumes only a pause this plotter set, never resumes a pause found on
 /// startup, toasts every failure and tells the helm when the plugin resumes
-/// under Harbor mode.
+/// under Harbour mode.
 /// </summary>
 public class CollisionAlertsPauseServiceTests
 {
@@ -84,7 +84,7 @@ public class CollisionAlertsPauseServiceTests
         }
     }
 
-    // --- Harbor on ----------------------------------------------------
+    // --- Harbour on ----------------------------------------------------
 
     [Test]
     public async Task HarborOn_PluginActive_Pauses()
@@ -157,7 +157,7 @@ public class CollisionAlertsPauseServiceTests
         r.Api.Result = ApiResult.Fail("timed out", status);
         await r.HarborAsync(true);
         await Assert.That(r.Toasts.Warnings.Single())
-            .IsEqualTo("No answer to pausing the server's collision alarms. They may be paused until Harbor mode is switched off.");
+            .IsEqualTo("No answer to pausing the server's collision alarms. They may be paused until Harbour mode is switched off.");
 
         r.Api.Result = ApiResult.Ok;
         await r.HarborAsync(false);
@@ -174,7 +174,7 @@ public class CollisionAlertsPauseServiceTests
         await Assert.That(r.Toasts.Warnings).IsEquivalentTo(new[] { CollisionAlertsPauseService.PauseUnansweredMessage });
     }
 
-    // --- Harbor off ---------------------------------------------------
+    // --- Harbour off ---------------------------------------------------
 
     [Test]
     [Arguments(null, 1)]
@@ -217,7 +217,7 @@ public class CollisionAlertsPauseServiceTests
     [Test]
     public async Task PauseFoundOnStartup_HarborOff_NeverAutoResumes()
     {
-        // Harbor mode resets on reload while the server stays paused, or
+        // Harbour mode resets on reload while the server stays paused, or
         // another app (KIP) paused it: visible, never undone silently.
         var r = new Rig();
         r.Client.Data.Apply("navigation.collisionAlerts.paused", 1.0);
@@ -237,7 +237,7 @@ public class CollisionAlertsPauseServiceTests
     [Arguments(false)]
     public async Task QuickOnOff_WhilePauseInFlight_ResumesAfterIt(bool answered)
     {
-        // Harbor on and straight off again before the server answered:
+        // Harbour on and straight off again before the server answered:
         // the resume goes out after the pause, never before or not at all.
         var r = new Rig();
         var hold = new TaskCompletionSource<ApiResult>();
@@ -254,12 +254,12 @@ public class CollisionAlertsPauseServiceTests
         await Assert.That(r.Toasts.Shown).IsEmpty();
     }
 
-    // --- plugin turns active while Harbor mode is on -----------------
+    // --- plugin turns active while Harbour mode is on -----------------
 
     [Test]
     public async Task PluginTurnsActiveDuringHarbor_PausesOnce()
     {
-        // No traffic in range when Harbor mode started (plugin idle); the
+        // No traffic in range when Harbour mode started (plugin idle); the
         // first boat it reports makes it active: pause then.
         var r = new Rig();
         r.Source.Presence = CollisionAlertsPresence.Stale;
@@ -326,7 +326,7 @@ public class CollisionAlertsPauseServiceTests
         await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false, true }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
-    // --- Harbor mode rolled back by the page --------------------------
+    // --- Harbour mode rolled back by the page --------------------------
 
     [Test]
     [Arguments(true)]
@@ -334,7 +334,7 @@ public class CollisionAlertsPauseServiceTests
     public async Task HarborRolledBack_ResumesOnce(bool dataEventFirst)
     {
         // The pause went out, then the chart update failed and the page
-        // turned Harbor mode back off. Whichever comes first resumes, a
+        // turned Harbour mode back off. Whichever comes first resumes, a
         // data event or the page's own call; the other sends nothing more.
         var r = new Rig();
         await r.HarborAsync(true);
@@ -375,8 +375,8 @@ public class CollisionAlertsPauseServiceTests
     [Test]
     public async Task OutsidePauseRunsOut_DuringHarbor_RepausesWithoutResumedToast()
     {
-        // Another app paused the plugin, Harbor mode came on meanwhile
-        // (nothing to pause). When that pause runs out, Harbor mode pauses
+        // Another app paused the plugin, Harbour mode came on meanwhile
+        // (nothing to pause). When that pause runs out, Harbour mode pauses
         // the plugin itself: "alarms resumed" would be wrong.
         var r = new Rig();
         r.Paused(1);
@@ -401,7 +401,7 @@ public class CollisionAlertsPauseServiceTests
         r.Paused(1);
         r.Paused(0);
         await Assert.That(r.Toasts.Shown.Single(t => t.Level == ToastLevel.Info).Message)
-            .IsEqualTo("Server collision alarms resumed; Harbor mode still hides moored targets.");
+            .IsEqualTo("Server collision alarms resumed; Harbour mode still hides moored targets.");
     }
 
     [Test]
@@ -549,7 +549,7 @@ public class CollisionAlertsPauseServiceTests
     [Test]
     public async Task HarborOn_ViaSettingsEvent_PausesOnlyOnce()
     {
-        // In the app, turning Harbor mode on raises OnSettingsChanged
+        // In the app, turning Harbour mode on raises OnSettingsChanged
         // (Observe) before the page calls HarborModeChangedAsync.
         var r = new Rig();
         _ = r.Service;
@@ -562,8 +562,8 @@ public class CollisionAlertsPauseServiceTests
     [Test]
     public async Task HarborOn_ViaSettingsEvent_ThenRolledBack_ResumesOnce()
     {
-        // Harbor mode on raises OnSettingsChanged and the pause goes out at
-        // once; the chart update then fails and the page turns Harbor mode
+        // Harbour mode on raises OnSettingsChanged and the pause goes out at
+        // once; the chart update then fails and the page turns Harbour mode
         // back off (another settings event) and reports it. One resume.
         var r = new Rig();
         _ = r.Service;

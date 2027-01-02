@@ -463,7 +463,7 @@ GPS fix; the chart and the lists read `GetVessels()`. AIS base stations go to
   plugin: they change together.
 - Acknowledged notifications stay in `ServerNotificationStore`; consumers must
   skip them.
-- Harbor mode is switched only through `HarborModeFlow`. It never filters
+- Harbour mode is switched only through `HarborModeFlow`. It never filters
   `CollisionAlertsAlarmRule`, and undoes only a plugin pause of its own.
 
 **Instrument readings go stale per path** (`InstrumentReadings`, thresholds in

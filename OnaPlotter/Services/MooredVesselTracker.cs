@@ -5,7 +5,7 @@ namespace OnaPlotter.Services;
 
 /// <summary>
 /// Tells which AIS vessels are moored. A moored vessel is judged for CPA on
-/// harbour limits, never exempted from it, and Harbor mode hides it.
+/// harbour limits, never exempted from it, and Harbour mode hides it.
 /// <para>
 /// The first that applies decides:
 /// <list type="number">

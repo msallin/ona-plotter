@@ -75,13 +75,13 @@ public sealed class CpaAlarmRule : IAlarmRule
     /// snooze applies to that target alone.</summary>
     public IEnumerable<AlarmInfo> CheckMany(AlarmEvaluationContext ctx)
     {
-        // Harbor mode bundle: while the helm is entering / leaving a
+        // Harbour mode bundle: while the helm is entering / leaving a
         // busy harbour, every other vessel is a "near miss" so the
         // klaxon would fire continuously and the helm would silence
         // it - defeating the alarm. Suppressing the rule entirely
         // (the chart chip follows) lets the helm focus on the chart +
         // immediate obstacles. Reset to false on every page reload so a
-        // forgotten Harbor mode never silently rides into open water.
+        // forgotten Harbour mode never silently rides into open water.
         if (ctx.Settings.HarborMode) yield break;
 
         var data = ctx.Data;

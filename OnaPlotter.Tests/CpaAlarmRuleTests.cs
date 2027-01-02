@@ -109,7 +109,7 @@ public class CpaAlarmRuleTests
     [Test]
     public async Task Silent_WhenHarborModeActive()
     {
-        // Harbor mode bundle: helm entering / leaving a busy port
+        // Harbour mode bundle: helm entering / leaving a busy port
         // suppresses every CPA alarm at the rule level. The
         // chart hides its collision overlays too, but the
         // audio alarm comes through here - pinning that the rule

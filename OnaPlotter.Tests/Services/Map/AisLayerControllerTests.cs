@@ -12,7 +12,7 @@ namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
 /// Pins the contract of <see cref="AisLayerController"/>:
-/// the payload the chart gets, harbor-mode filter pass-through, and the
+/// the payload the chart gets, harbour-mode filter pass-through, and the
 /// "no map yet" guard. The detailed CPA / COLREGS / palette /
 /// harbour math has its own dedicated test suites.
 /// </summary>
@@ -502,7 +502,7 @@ public class AisLayerControllerTests
     [Test]
     public async Task HarborMode_KeepsAMooredBoatThePluginAlarmsOn()
     {
-        // The banner sounds for the plugin's alarm whatever Harbor mode
+        // The banner sounds for the plugin's alarm whatever Harbour mode
         // hides; the hull must stay on the chart. Other moored boats go.
         var time = TestClock.New();
         var store = TestAis.Store(time);
@@ -699,7 +699,7 @@ public class AisLayerControllerTests
         svc.Push(new NavigationData(TestClock.New()));
         time.Advance(TimeSpan.FromSeconds(75));      // past the moored dwell
 
-        // Harbor mode takes the moored boat off the chart, until it is off.
+        // Harbour mode takes the moored boat off the chart, until it is off.
         SeedVessel(store, boat, 47.001, 8.0, sog: 0.05);
         svc.Push(new NavigationData(TestClock.New()));
         settings.HarborMode = false;

@@ -197,12 +197,12 @@ public sealed class AppSettingsService : IAppSettings
     public bool AtonsVisible => Of(s_atonsVisible).Value;
     private static readonly Declaration<bool> s_atonsVisible = Setting.Bool(SettingKeys.AtonsVisible, SettingDefaults.AtonsVisible);
     /// <summary>AIS vessel name labels (per-target tooltips on the chart).
-    /// Independent of <see cref="HarborMode"/>: harbor mode
+    /// Independent of <see cref="HarborMode"/>: harbour mode
     /// also suppresses labels for as long as it's on, but the helm-set
     /// AisLabelsVisible flag is the persistent preference. Effective
     /// rule: labels render only when <c>AisLabelsVisible AND
     /// !HarborMode</c>, except a distress beacon's, which always
-    /// renders. Toggling harbor mode off does NOT silently
+    /// renders. Toggling harbour mode off does NOT silently
     /// resurrect labels the helm previously hid via this setting.</summary>
     public bool AisLabelsVisible => Of(s_aisLabelsVisible).Value;
     private static readonly Declaration<bool> s_aisLabelsVisible = Setting.Bool(SettingKeys.AisLabelsVisible, SettingDefaults.AisLabelsVisible);
@@ -239,7 +239,7 @@ public sealed class AppSettingsService : IAppSettings
     private static readonly Declaration<string> s_vectorBaseTileUrl = Setting.Text(SettingKeys.VectorBaseTileUrl, SettingDefaults.VectorBaseTileUrl);
     /// <summary>In-memory only - never persisted, never restored.
     /// See IAppSettings.HarborMode for the rationale (a forgotten
-    /// Harbor mode silently riding into open water is the worst-case
+    /// Harbour mode silently riding into open water is the worst-case
     /// scenario, so every fresh visit starts with collision alarms
     /// armed).</summary>
     public bool HarborMode { get; private set; } = SettingDefaults.HarborMode;
@@ -776,8 +776,8 @@ public sealed class AppSettingsService : IAppSettings
 
     public Task SetHarborModeAsync(bool value)
     {
-        // No persistence: Harbor mode is in-memory only. See
-        // IAppSettings.HarborMode docstring - a forgotten Harbor
+        // No persistence: Harbour mode is in-memory only. See
+        // IAppSettings.HarborMode docstring - a forgotten Harbour
         // mode silently riding into open water is the worst-case
         // scenario, so every fresh visit starts with collision
         // alarms armed.

@@ -9,18 +9,18 @@ public class UnitTests
     {
         // One of the unit's own reference values each, computed by hand.
         yield return () => (Unit.Knots, "kn", "knots", 10, 19.4384);
-        yield return () => (Unit.MetersPerSecond, "m/s", "meters per second", 10, 10);
-        yield return () => (Unit.KilometersPerHour, "km/h", "kilometers per hour", 10, 36);
+        yield return () => (Unit.MetersPerSecond, "m/s", "metres per second", 10, 10);
+        yield return () => (Unit.KilometersPerHour, "km/h", "kilometres per hour", 10, 36);
         yield return () => (Unit.MilesPerHour, "mph", "miles per hour", 4.4704, 10);
-        yield return () => (Unit.Meters, "m", "meters", 3, 3);
+        yield return () => (Unit.Meters, "m", "metres", 3, 3);
         yield return () => (Unit.Feet, "ft", "feet", 3.048, 10);
         yield return () => (Unit.Fathoms, "fm", "fathoms", 18.288, 10);
         yield return () => (Unit.NauticalMiles, "nm", "nautical miles", 18520, 10);
-        yield return () => (Unit.Kilometers, "km", "kilometers", 10_000, 10);
+        yield return () => (Unit.Kilometers, "km", "kilometres", 10_000, 10);
         yield return () => (Unit.Miles, "mi", "miles", 16_093.44, 10);
         yield return () => (Unit.Hectopascals, "hPa", "hectopascals", 101_325, 1013.25);
         yield return () => (Unit.InchesOfMercury, "inHg", "inches of mercury", 101_325, 29.9212);
-        yield return () => (Unit.MillimetersOfMercury, "mmHg", "millimeters of mercury", 101_325, 760);
+        yield return () => (Unit.MillimetersOfMercury, "mmHg", "millimetres of mercury", 101_325, 760);
     }
 
     [Test]

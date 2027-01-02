@@ -3,16 +3,16 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// The Harbor-mode filter of the chart's targets, kept out of
+/// The Harbour-mode filter of the chart's targets, kept out of
 /// <see cref="AisLayerController"/> so the moored rule is testable by itself.
 /// <para>Hiding is all the moored classification does here. Outside
-/// Harbor mode a moored hull is still judged for CPA, on harbour limits
+/// Harbour mode a moored hull is still judged for CPA, on harbour limits
 /// (<see cref="Utilities.CpaLimitSelector"/>), never exempted.</para>
 /// </summary>
 public static class HarborAisFilter
 {
     /// <summary>
-    /// The vessels to show on the chart: all of them outside Harbor mode.
+    /// The vessels to show on the chart: all of them outside Harbour mode.
     /// In it, those the tracker classifies as moored are dropped, except a
     /// distress beacon (<see cref="AisVessel.IsDistressBeacon"/>: a drifting
     /// SART reads as moored, and its position is the rescue) and what

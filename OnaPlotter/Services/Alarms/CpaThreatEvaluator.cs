@@ -118,7 +118,7 @@ public interface ICpaThreatEvaluator
 /// <see cref="SlowReportConfirmAge"/> old: a dead-reckoned slow boat must
 /// not sound the klaxon on a COG guess.</item>
 /// </list>
-/// State not refreshed for <see cref="StateExpiry"/> (Harbor mode, the
+/// State not refreshed for <see cref="StateExpiry"/> (Harbour mode, the
 /// rule switched off, the chart closed) is discarded on the next
 /// evaluation, so an old band never resurfaces.
 /// </remarks>

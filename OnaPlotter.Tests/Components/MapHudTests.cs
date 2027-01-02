@@ -946,8 +946,8 @@ public class MapHudTests
     [Test]
     [Arguments("environment.tide.heightNow", "No tide data")]
     [Arguments("environment.tide.heightLow", "No low water ahead")]
-    [Arguments("environment.depth.belowTransducer", "No depth on SignalK")]
-    [Arguments("design.draft.current", "No boat draft on SignalK")]
+    [Arguments("environment.depth.belowTransducer", "No depth on Signal K")]
+    [Arguments("design.draft.current", "No boat draught on Signal K")]
     [Arguments(null, null)]
     public async Task AnchorCard_SaysWhatAnchorTideLacks(string? lacking, string? hint)
     {

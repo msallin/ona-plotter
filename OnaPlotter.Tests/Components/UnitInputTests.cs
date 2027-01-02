@@ -129,7 +129,7 @@ public class UnitInputTests
         using var rig = new Rig(Depth, UnitSystem.NauticalMetric, stored: 2.5);
         await Assert.That(rig.Text).IsEqualTo("2.5");
         await Assert.That(rig.Symbol).IsEqualTo("m");
-        await Assert.That(rig.Input.GetAttribute("aria-label")).IsEqualTo("depth alarm in meters");
+        await Assert.That(rig.Input.GetAttribute("aria-label")).IsEqualTo("depth alarm in metres");
 
         rig.Enter("3.25");
         await Assert.That(rig.Stored).IsEqualTo(3.25);

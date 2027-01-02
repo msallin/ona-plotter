@@ -206,7 +206,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// <summary>
     /// Settings changed. Re-render the cache + schedule fetch ONLY
     /// when the enabled categories actually changed; an unrelated
-    /// setting flip (font size, harbor mode, night mode, ...) is a
+    /// setting flip (font size, harbour mode, night mode, ...) is a
     /// no-op here. Called from <see cref="IAppSettings.OnSettingsChanged"/>.
     /// </summary>
     public async Task OnSettingsChangedAsync()

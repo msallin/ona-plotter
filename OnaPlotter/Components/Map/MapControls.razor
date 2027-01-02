@@ -6,7 +6,7 @@
 
    Layout: More (overflow) is leftmost, then navigation (Follow / Centre),
    safety (Anchor / Stop / MOB), view (Fit), create (Add / Measure / Race) and
-   finally Layers. Toggles used less (Legend / Night / Harbor / Orient) live in
+   finally Layers. Toggles used less (Legend / Night / Harbour / Orient) live in
    the More menu; its button shows a dot while one of them is on, so an "on"
    state doesn't hide behind a closed menu. *@
 
@@ -18,7 +18,7 @@
 <div class="map-controls @(MoreMenuOpen || FabMenuOpen ? "menu-open" : "")">
     @* Overflow menu anchor. Shows a dot badge when any contained
        toggle is currently active so the helm can tell at a glance
-       that Night or Harbor mode is on without opening the menu. *@
+       that Night or Harbour mode is on without opening the menu. *@
     <div class="ctrl-more-wrap">
         <button class="ctrl-btn @(MoreMenuOpen ? "active" : "") @(AnyMoreItemActive ? "ctrl-btn-dot" : "")"
                 @onclick="OnToggleMore"
@@ -144,17 +144,17 @@
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Moon)</span>
                     <span>Night@(ShowKeyboardHints ? " (N)" : "")</span>
                 </button>
-                @* Harbor mode: a single switch that bundles AIS / collision
+                @* Harbour mode: a single switch that bundles AIS / collision
                    suppressions for entering a busy port - moored vessels
                    hidden, name labels off, this plotter's CPA alarm and its
                    colours on the chart off. Resets to OFF
                    on every page reload (in-memory only) so a forgotten
-                   Harbor mode never silently rides into open water. It also
+                   Harbour mode never silently rides into open water. It also
                    pauses the server's Collision Alerts plugin; the label
                    says when the plugin is paused, whoever paused it. *@
                 <button class="ctrl-more-item @(HarborMode ? "ctrl-more-active" : "")"
                         @onclick="() => Select(OnToggleHarborMode)"
-                        title="Harbor mode - hide moored vessels and names, mute the CPA alarm (resets on reload)">
+                        title="Harbour mode - hide moored vessels and names, mute the CPA alarm (resets on reload)">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Harbor)</span>
                     <span class="ctrl-harbor-label">@HarborLabel(HarborMode, ServerAlarmsPaused)</span>
                 </button>
@@ -381,7 +381,7 @@
     [Parameter] public bool RouteNavigating { get; set; }
     [Parameter] public bool HarborMode { get; set; }
     /// <summary>The server's Collision Alerts plugin reports its alarms
-    /// paused (<c>navigation.collisionAlerts.paused</c> = 1), by Harbor
+    /// paused (<c>navigation.collisionAlerts.paused</c> = 1), by Harbour
     /// mode or by another app.</summary>
     [Parameter] public bool ServerAlarmsPaused { get; set; }
     [Parameter] public bool MeasureActive { get; set; }
@@ -461,33 +461,33 @@
         gate.Allows(destructive) ? act.InvokeAsync() : Task.CompletedTask;
 
     // Dot indicator on the More button when any of its contents is on,
-    // so Night / Harbor being active is visible without opening the
+    // so Night / Harbour being active is visible without opening the
     // menu. Measure is not counted: what it draws shows on the chart.
-    // Harbor mode IS in the list - the helm needs to see at a glance
-    // "alarms are suppressed" so a forgotten Harbor mode doesn't ride
+    // Harbour mode IS in the list - the helm needs to see at a glance
+    // "alarms are suppressed" so a forgotten Harbour mode doesn't ride
     // into open water.
     // A paused server plugin is in the list for the same reason: its
     // collision alarms are off, and the pause outlives a reload that
-    // resets Harbor mode.
+    // resets Harbour mode.
     private bool AnyMoreItemActive => NightMode || HarborMode || ServerAlarmsPaused;
 
-    /// <summary>The Harbor row's label:
+    /// <summary>The Harbour row's label:
     /// <code>
-    /// off, running -> "Harbor"
-    /// on,  running -> "Harbor (on)"
-    /// off, paused  -> "Harbor (server alarms paused)"
-    /// on,  paused  -> "Harbor (on, server alarms paused)"
+    /// off, running -> "Harbour"
+    /// on,  running -> "Harbour (on)"
+    /// off, paused  -> "Harbour (server alarms paused)"
+    /// on,  paused  -> "Harbour (on, server alarms paused)"
     /// </code></summary>
     internal static string HarborLabel(bool harborMode, bool serverPaused) => (harborMode, serverPaused) switch
     {
-        (false, false) => "Harbor",
-        (true, false) => "Harbor (on)",
-        (false, true) => "Harbor (server alarms paused)",
-        (true, true) => "Harbor (on, server alarms paused)",
+        (false, false) => "Harbour",
+        (true, false) => "Harbour (on)",
+        (false, true) => "Harbour (server alarms paused)",
+        (true, true) => "Harbour (on, server alarms paused)",
     };
 
     // Dynamic tooltip: when items are active it reads "More (on:
-    // Night, Harbor)" so the dot badge's meaning is discoverable on
+    // Night, Harbour)" so the dot badge's meaning is discoverable on
     // hover / keyboard focus without opening the menu.
     private string MoreButtonTitle
     {
@@ -495,10 +495,10 @@
         {
             var on = new List<string>(3);
             if (NightMode) on.Add("Night");
-            if (HarborMode) on.Add("Harbor");
+            if (HarborMode) on.Add("Harbour");
             if (ServerAlarmsPaused) on.Add("server alarms paused");
             return on.Count == 0
-                ? "More: Legend, Night, Harbor, Orient"
+                ? "More: Legend, Night, Harbour, Orient"
                 : "More (on: " + string.Join(", ", on) + ")";
         }
     }

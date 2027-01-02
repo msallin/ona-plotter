@@ -166,7 +166,7 @@ public class MapPageBeforeChartTests
         var engine = new TaskCompletionSource();
         await using var page = await OpenAsync(engine);
         await page.ClickElementAsync(".ctrl-btn[title^='More']");
-        await page.ClickElementAsync(".ctrl-more-item[title^='Harbor mode']");
+        await page.ClickElementAsync(".ctrl-more-item[title^='Harbour mode']");
         await Assert.That(page.Settings.HarborMode).IsTrue();
 
         await page.ClickElementAsync(".harbor-chip");

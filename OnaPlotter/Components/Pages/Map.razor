@@ -400,15 +400,15 @@
          || QuickBarCharts.Count > 0)
     {
         <div class="chart-quick-bar">
-            @* Harbor mode mutes the CPA alarm. A dot on More is too easy
+            @* Harbour mode mutes the CPA alarm. A dot on More is too easy
                to miss in sunlight or for a guest, so while it is on it
-               shows as a persistent chip here; tapping it turns Harbor
+               shows as a persistent chip here; tapping it turns Harbour
                mode off. *@
             @if (Settings.HarborMode)
             {
                 <button class="harbor-chip" @onclick="ToggleHarborMode"
-                        title="Harbor mode is on: CPA alarm muted, moored vessels and names hidden. Tap to turn off.">
-                    <span class="harbor-chip-label">Harbor</span>
+                        title="Harbour mode is on: CPA alarm muted, moored vessels and names hidden. Tap to turn off.">
+                    <span class="harbor-chip-label">Harbour</span>
                     <span class="harbor-chip-detail">CPA muted</span>
                 </button>
             }
@@ -1067,7 +1067,7 @@
     }
 
     // Fire-and-forget on the settings-changed event, which fires for
-    // ANY setting (font size, night mode, harbor mode, ...). The
+    // ANY setting (font size, night mode, harbour mode, ...). The
     // display-settings controller sends only what changed since its last
     // push. CPA / TCPA threshold changes don't need a push - the chip
     // classifier runs C# side and the next AIS tick picks up the new

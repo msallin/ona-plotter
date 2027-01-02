@@ -60,6 +60,6 @@ alternatives and requirements.
 - Documentation: https://msallin.github.io/ona-plotter/
 - Source and issues: https://github.com/msallin/ona-plotter
 
-## License
+## Licence
 
 MIT

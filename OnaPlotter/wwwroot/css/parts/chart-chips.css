@@ -66,7 +66,7 @@
     }
 }
 
-/* Leads the row in Harbor mode, warning-filled: the CPA alarm is muted. */
+/* Leads the row in Harbour mode, warning-filled: the CPA alarm is muted. */
 .harbor-chip {
     appearance: none;
     font: inherit;
@@ -89,7 +89,7 @@
 @media (any-pointer: coarse) {
     .harbor-chip { min-height: 44px; padding: 10px 14px; font-size: 0.8rem; }
 }
-/* Status lines in the Harbor chip's frame (collision alerts, rotation fallback,
+/* Status lines in the Harbour chip's frame (collision alerts, rotation fallback,
    chart notice); only a paused plugin's is a button. They scroll with the chips. */
 .collision-quiet-headline { font-weight: 700; }
 div.collision-quiet-chip,

@@ -31,9 +31,9 @@ Work through this list once per boat. Each step says why it matters.
       alarms, but each plotter dismisses them on its own.
 - [ ] **OnaPlotter's login has read/write access** (*Security → Users*).
       Dismissing a plugin alarm in OnaPlotter also acknowledges it on the
-      server, and Harbor mode pauses the plugin; both are writes. With a
+      server, and Harbour mode pauses the plugin; both are writes. With a
       read-only login the banner still works, but a dismiss stays on that
-      one plotter and Harbor mode leaves the plugin's alarms on.
+      one plotter and Harbour mode leaves the plugin's alarms on.
 
 ## 2. The plugin
 
@@ -63,7 +63,7 @@ Work through this list once per boat. Each step says why it matters.
 - [ ] **"When you are at anchor"**: keep *Alarms as usual*. With *No
       alarms*, a boat dragging onto you raises nothing either (see below).
 - [ ] **No silent regions for now.** Leave "When you are inside any of
-      these regions" empty and use OnaPlotter's **Harbor mode** when
+      these regions" empty and use OnaPlotter's **Harbour mode** when
       entering a marina instead.
 
 **Why the last three, for now.** The plugin (version 0.10.1) does not yet
@@ -137,7 +137,7 @@ explains:
   and the chip that says when the plugin is quiet;
 - [SK Derived Data's alarms](collision-detection.md#sk-derived-data-publishes-on-the-same-paths)
   beside the plugin's;
-- [Harbor mode](collision-detection.md#harbor-mode-and-the-plugin), which
+- [Harbour mode](collision-detection.md#harbour-mode-and-the-plugin), which
   pauses the plugin for every display aboard;
 - [dismiss, snooze and warnings](collision-detection.md#banner-buttons)
   for both sources;

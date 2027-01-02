@@ -18,7 +18,7 @@
 //     padding); Big HUD keeps its larger sizes; tablet and desktop
 //     sizes unchanged.
 //   - "Overview, TCL2405, Arc" cut mid-letter -> chips are not flex
-//     containers and a long name ends in an ellipsis; Harbor's label is
+//     containers and a long name ends in an ellipsis; Harbour's label is
 //     whole; the Collision Alerts quiet chip ellipsizes its headline.
 //   - "AW/TW 13.6 kn" with no dial -> the label reads AWS.
 //   - "101 °" vs "077°T" -> COG / BRG / HDG read "<n>°T".
@@ -184,8 +184,8 @@ async function expectNoOverlayOverlaps(page) {
     }
 }
 
-/** Switches Harbor mode in the More menu, which closes the menu: turned on,
- * the Harbor chip joins the band. Returns the size of the menu's row. */
+/** Switches Harbour mode in the More menu, which closes the menu: turned on,
+ * the Harbour chip joins the band. Returns the size of the menu's row. */
 async function switchHarborMode(page, on) {
     await page.locator('.map-controls .ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
     const item = page.locator('.ctrl-more-item:has(.ctrl-harbor-label)');
@@ -413,7 +413,7 @@ async function expectMapReadsRight(page, c) {
         for (const ch of chips) expect(ch.height, `${ch.text} chip 44 px tall`).toBeGreaterThanOrEqual(44);
     }
     // Chips scale down with the phone HUD type; Big type keeps its
-    // own (chart chips 0.92rem, the Harbor chip the coarse 0.8rem).
+    // own (chart chips 0.92rem, the Harbour chip the coarse 0.8rem).
     if (compact) {
         for (const ch of chips) {
             const harborFrame = ch.cls.split(' ').includes('harbor-chip');
@@ -481,7 +481,7 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
         expect(headline.cls).toContain('collision-quiet-headline');
         expect(headline.overflows && headline.textOverflow === 'ellipsis', 'headline ends in an ellipsis').toBe(true);
         expect(detail.shown, 'detail left to the title').toBe(false);
-        // Same frame and size as the Harbor and chart chips.
+        // Same frame and size as the Harbour and chart chips.
         expect([chip.font, chip.padding], 'quiet chip type and padding').toEqual(['12px', '10px']);
         expect(chip.height, 'quiet chip 44 px tall').toBeGreaterThanOrEqual(44);
 
@@ -498,7 +498,7 @@ test.describe('Collision Alerts quiet chip [phone-320]', () => {
 });
 
 // Head-up without a true heading shows north up and says so with the
-// rotation fallback chip, which wears the Harbor chip's frame: on a
+// rotation fallback chip, which wears the Harbour chip's frame: on a
 // 384 px phone its "North up" label stays whole, the detail may
 // ellipsize, and it takes the compact chip size in a 44 px box.
 test.describe('rotation fallback chip [phone-384]', () => {

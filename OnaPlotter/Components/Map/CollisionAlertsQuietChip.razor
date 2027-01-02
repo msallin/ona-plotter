@@ -1,7 +1,7 @@
 @* Map chip saying the server's Collision Alerts plugin raises no alarms
    right now, why, and what this plotter's own CPA alarm does meanwhile.
    While the plugin is quiet it covers no boat (ICollisionAlertSource), so
-   the local CPA rule judges every boat unless Harbor mode mutes it or the
+   the local CPA rule judges every boat unless Harbour mode mutes it or the
    helm switched CPA off; the second line says which. A paused plugin can
    be resumed from here; the other reasons (silent region, moored, at
    anchor) are the plugin's own settings and are only shown. *@
@@ -41,7 +41,7 @@
     /// heartbeat is no longer fresh: the headline says so.</summary>
     [Parameter] public bool Stale { get; set; }
 
-    /// <summary>Harbor mode is on: this plotter's CPA alarm is muted.</summary>
+    /// <summary>Harbour mode is on: this plotter's CPA alarm is muted.</summary>
     [Parameter] public bool HarborMode { get; set; }
 
     /// <summary>The helm switched this plotter's CPA alarm off.</summary>
@@ -73,11 +73,11 @@
 
     /// <summary>Second line: what this plotter's CPA alarm does while the
     /// plugin is quiet. It judges every boat then, unless switched off or
-    /// muted by Harbor mode.</summary>
+    /// muted by Harbour mode.</summary>
     internal static string LocalLine(bool harborMode, bool localCpaOff)
     {
         if (localCpaOff) return "this plotter's CPA alarm is switched off";
-        if (harborMode) return "this plotter's CPA alarm is muted (Harbor mode)";
+        if (harborMode) return "this plotter's CPA alarm is muted (Harbour mode)";
         return "this plotter's CPA alarm is active";
     }
 

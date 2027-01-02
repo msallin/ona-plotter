@@ -43,7 +43,7 @@ public class RelativePlotModelTests
     private static RelativePlotOwnShip? FromFrame(NavigationData d) =>
         RelativePlotOwnShip.From(d, new MapFrameBuilder(TestClock.New()).Build(d).Rotation);
 
-    /// <summary>The position <paramref name="meters"/> from own boat on
+    /// <summary>The position <paramref name="metres"/> from own boat on
     /// true bearing <paramref name="bearingDeg"/>.</summary>
     private static (double Lat, double Lon) At(double bearingDeg, double meters, double lat = OwnLat, double lon = OwnLon) =>
         GeoMath.DestPoint(lat, lon, Rad(bearingDeg), meters);

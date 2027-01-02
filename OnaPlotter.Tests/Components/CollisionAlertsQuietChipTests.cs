@@ -54,7 +54,7 @@ public class CollisionAlertsQuietChipTests
 
     [Test]
     [Arguments(false, false, "this plotter's CPA alarm is active")]
-    [Arguments(true, false, "this plotter's CPA alarm is muted (Harbor mode)")]
+    [Arguments(true, false, "this plotter's CPA alarm is muted (Harbour mode)")]
     [Arguments(false, true, "this plotter's CPA alarm is switched off")]
     [Arguments(true, true, "this plotter's CPA alarm is switched off")]
     public async Task LocalLine_SaysWhatThisPlotterDoes(bool harbor, bool cpaOff, string expected)
@@ -113,7 +113,7 @@ public class CollisionAlertsQuietChipTests
         await Assert.That(cut.FindAll("button").Count).IsEqualTo(0);
         await Assert.That(cut.Find(".collision-quiet-chip").GetAttribute("role")).IsEqualTo("status");
         await Assert.That(cut.Find(".harbor-chip-detail").TextContent)
-            .IsEqualTo("this plotter's CPA alarm is muted (Harbor mode)");
+            .IsEqualTo("this plotter's CPA alarm is muted (Harbour mode)");
     }
 
     [Test]

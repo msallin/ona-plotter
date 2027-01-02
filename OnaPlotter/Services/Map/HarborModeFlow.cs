@@ -4,20 +4,20 @@ using OnaPlotter.Services.Alarms;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// Switches Harbor mode, the helm's "entering or leaving a busy port", in
+/// Switches Harbour mode, the helm's "entering or leaving a busy port", in
 /// all its places: the setting (mutes the CPA alarm, hides moored vessels),
 /// the chart (name labels) and the server's Collision Alerts plugin.
 /// <para>Safety: a switch the chart refuses must not leave the alarms muted,
-/// whichever way it went. Harbor mode is then off and the helm told.</para>
+/// whichever way it went. Harbour mode is then off and the helm told.</para>
 /// </summary>
 public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseService pause,
     IToastService toasts, ILogger<HarborModeFlow> logger)
 {
     internal const string ChartRefusedMessage =
-        "The chart did not follow the Harbor switch. Harbor mode is off.";
+        "The chart did not follow the Harbour switch. Harbour mode is off.";
 
-    /// <summary>Switches Harbor mode on or off.</summary>
-    /// <param name="on">Whether Harbor mode is wanted.</param>
+    /// <summary>Switches Harbour mode on or off.</summary>
+    /// <param name="on">Whether Harbour mode is wanted.</param>
     /// <param name="chart">The chart to switch; null before there is one,
     /// which takes the setting when it starts.</param>
     /// <param name="onApplied">Runs once the chart has the switch, before
@@ -53,7 +53,7 @@ public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseSe
         }
         catch (Exception ex)
         {
-            logger.LogHandledError("[map] the Harbor switch failed", ex);
+            logger.LogHandledError("[map] the Harbour switch failed", ex);
             return false;
         }
     }

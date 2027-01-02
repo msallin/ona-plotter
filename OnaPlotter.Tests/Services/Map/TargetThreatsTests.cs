@@ -102,7 +102,7 @@ public class TargetThreatsTests
         await ShowsAsync(scene, Cpa.Threat.Alarm);
     }
 
-    /// <summary>Harbor mode or the CPA switch: the local rule raises
+    /// <summary>Harbour mode or the CPA switch: the local rule raises
     /// nothing.</summary>
     private static TargetScene LocalAlarmsOff(Cpa.Threat local, bool harborMode)
     {
