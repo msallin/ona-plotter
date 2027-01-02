@@ -13,7 +13,8 @@ namespace OnaPlotter.Services;
 /// not been sent when the helm asks for something is given up, and looked at again
 /// afterwards (<see cref="IsHelmAtIt"/>).</item>
 /// <item>A Stop waits for nothing. What was asked for before it and has not been
-/// sent is not sent any more.</item>
+/// sent is not sent any more, and what was sent before it is forgotten, whatever
+/// becomes of the Stop: it may have cleared the course.</item>
 /// <item>What the server has confirmed of this plotter's is no course of somebody
 /// else's, however late the stream tells it (<see cref="IsSetByAnother"/>).
 /// Once the stream tells another destination, the same one set again is the
@@ -50,10 +51,10 @@ public sealed class CourseQueue
     public async Task<ApiResult> StopAsync()
     {
         Stops++;
-        var cleared = await _course.ClearAsync();
-        // Set again from now on, what was sent before is somebody else's.
-        if (cleared.Success) _untold.Clear();
-        return cleared;
+        // As it is sent, not as it is answered: the answer can be lost, or come
+        // after a course sent since.
+        _untold.Clear();
+        return await _course.ClearAsync();
     }
 
     /// <summary>Runs a request of the helm's, with all it asks before, once those

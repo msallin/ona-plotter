@@ -44,6 +44,10 @@ internal sealed class CourseServer : HttpMessageHandler
     /// <summary>What a request waits for before it is carried out.</summary>
     public Func<string, Task>? Hold { get; set; }
 
+    /// <summary>What the answer to a request waits for once it is carried
+    /// out.</summary>
+    public Func<string, Task>? HoldAnswer { get; set; }
+
     /// <summary>The stream is behind: it tells nothing of the course until it is
     /// set back.</summary>
     public bool IsStreamBehind
@@ -229,6 +233,7 @@ internal sealed class CourseServer : HttpMessageHandler
             };
             answer = new(done ? HttpStatusCode.OK : HttpStatusCode.BadRequest) { Content = new StringContent("{}") };
         }
+        if (HoldAnswer is { } holdAnswer) await holdAnswer(name);
         if (Unanswered.Any(u => name.StartsWith(u, StringComparison.Ordinal))) throw new HttpRequestException("no answer");
         return answer;
 
