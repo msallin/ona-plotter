@@ -280,6 +280,9 @@
 /* Compact: the banner is at the bottom, so the chips stay under the topbar. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .snooze-chips.snooze-chips-below-banner { top: calc(var(--below-topbar) + 4px); }
+    /* A low chart's dialog reaches up to them, and a tap meant for it would end
+       a snooze. */
+    .page-map.page-map-bottom-panel .snooze-chips { z-index: calc(var(--z-popup) - 1); }
 }
 @media (any-pointer: coarse) {
     .snooze-chip { min-height: var(--hud-touch-min); min-width: var(--hud-touch-min); padding: 6px 12px; font-size: 0.78rem; }

@@ -1087,6 +1087,54 @@ test.describe('Alarm banner while a chart dialog is open', () => {
     });
 });
 
+// On a low chart an open dialog reaches up to where the chips of snoozed alarms
+// are. The dialog has the taps there, and the chips are back once it is closed.
+test.describe('Snooze chips while a chart dialog is open', () => {
+    const vp = { name: 'phone-landscape-low', width: 844, height: 300 };
+    test.use({ viewport: { width: vp.width, height: vp.height }, hasTouch: true, isMobile: true });
+
+    test('the dialog is over the chips, and its buttons line up with its fields', async ({ page }) => {
+        const alarms = ['Engine temperature high', 'Engine oil pressure low'];
+        await openMap(page, vp, buildDelta({
+            depth: 12,
+            extra: alarms.map((message, i) => ({
+                path: `notifications.propulsion.main.sensor${i}`, value: { state: 'alarm', method: ['visual'], message },
+            })),
+        }));
+        const chips = page.locator('.snooze-chip');
+        for (let i = 0; i < alarms.length; i++) {
+            await page.locator('.alarm-banner-stack .alarm-snooze', { hasText: 'Snooze' }).first().click();
+            await expect(chips).toHaveCount(i + 1);
+        }
+        await expectTappable(chips.last(), 'chip');
+
+        await chooseAdd(page, 'Region');
+        const dialog = page.locator('.waypoint-dialog');
+        await expect(dialog).toBeVisible();
+        // What takes a tap in the middle of each piece of a chip that the dialog shares.
+        const onTop = await chips.evaluateAll(els => {
+            const box = document.querySelector('.waypoint-dialog').getBoundingClientRect();
+            return els.map(el => el.getBoundingClientRect()).flatMap(r => {
+                const [left, right] = [Math.max(r.left, box.left), Math.min(r.right, box.right)];
+                const [top, bottom] = [Math.max(r.top, box.top), Math.min(r.bottom, box.bottom)];
+                if (right - left < 4 || bottom - top < 4) return [];
+                const at = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+                return [at?.closest('.waypoint-dialog, .snooze-chip')?.classList[0]];
+            });
+        });
+        expect(onTop.length, 'chips that reach into the dialog').toBeGreaterThan(0);
+        expect(new Set(onTop)).toEqual(new Set(['waypoint-dialog']));
+
+        const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+        const left = async locator => (await locator.boundingBox()).x;
+        expect(await left(cancel)).toBeCloseTo(await left(dialog.getByLabel('Region title')), 0);
+
+        await cancel.click();
+        await expect(dialog).toHaveCount(0);
+        await expectTappable(chips.last(), 'chip after the dialog');
+    });
+});
+
 // During an anchor-drag alarm a phone's banner would sit on the bottom
 // band, over the anchor alarm card (the tap that opens the set-radius
 // panel) and then over the panel itself. While the card is up the
