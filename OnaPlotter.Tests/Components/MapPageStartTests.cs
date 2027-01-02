@@ -193,7 +193,7 @@ public class MapPageStartTests
     [Arguments("SetFollow", "Follow the boat")]
     [Arguments("SetMapOrientation", "Turn the chart")]
     [Arguments("SetShipLinesVisible", "Show the ship lines")]
-    [Arguments("SetHarborMode", "Show harbor mode")]
+    [Arguments("SetHarborMode", "Show Harbour mode")]
     [Arguments("SetMarinePoisVisible", "Show the marine POIs")]
     [Arguments("AddWaypointMarker", null)]
     [Arguments("UpdateRoute", null)]

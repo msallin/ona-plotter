@@ -143,7 +143,7 @@
 
 /* ===== Menus ===== */
 
-/* The Add menu's "target: map centre" caption; the rest is .ctrl-more-menu. */
+/* The Add menu's "target: chart centre" caption; the rest is .ctrl-more-menu. */
 .map-fab-hint {
     display: block;
     padding: 4px 12px 2px;
