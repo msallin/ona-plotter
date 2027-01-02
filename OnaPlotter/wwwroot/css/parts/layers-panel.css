@@ -302,7 +302,9 @@ html:fullscreen .chart-panel {
     cursor: pointer;
     user-select: none;
 }
-.section-toggle:hover { color: var(--sk-text); }
+@media (hover: hover) {
+    .section-toggle:hover { color: var(--sk-text); }
+}
 /* A fat target, or folding feels unreliable. */
 @media (any-pointer: coarse) {
     .section-header { font-size: 0.85rem; padding-right: 4px; }
@@ -332,7 +334,9 @@ html:fullscreen .chart-panel {
     color: var(--sk-text-muted);
     opacity: 0.85;
 }
-.section-header-toggle:hover { opacity: 1; color: var(--sk-text); }
+@media (hover: hover) {
+    .section-header-toggle:hover { opacity: 1; color: var(--sk-text); }
+}
 @media (any-pointer: coarse) {
     .section-header-toggle { font-size: 0.75rem; gap: 14px; min-height: 44px; }
     .section-header-toggle input[type="checkbox"] { width: 28px; height: 28px; }
@@ -404,7 +408,9 @@ html:fullscreen .chart-panel {
     content-visibility: auto;
     contain-intrinsic-size: auto 52px;
 }
-.vessel-row:hover { background: var(--sk-surface-hover); }
+@media (hover: hover) {
+    .vessel-row:hover { background: var(--sk-surface-hover); }
+}
 .vessel-row.vessel-danger { border-left: 3px solid var(--sev-danger); padding-left: 5px; }
 .vessel-row.vessel-warn   { border-left: 3px solid var(--sev-warn); padding-left: 5px; }
 .vessel-row.vessel-buddy  { border-left: 3px solid var(--map-buddy); padding-left: 5px; }

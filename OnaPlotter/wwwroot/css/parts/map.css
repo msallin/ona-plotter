@@ -131,8 +131,10 @@
     text-decoration: none;
     text-indent: 1px;
 }
-.ona-map-zoom a:hover,
 .ona-map-zoom a:focus { background-color: var(--btn-hover-bg); }
+@media (hover: hover) {
+    .ona-map-zoom a:hover { background-color: var(--btn-hover-bg); }
+}
 .ona-map-zoom a:last-child { border-bottom: none; }
 .ona-map-zoom a[aria-disabled="true"] {
     cursor: default;
@@ -160,20 +162,31 @@
     border-radius: 3px 0 0 0;
     transition: opacity 180ms ease, color 180ms ease, background-color 180ms ease;
 }
-.ona-map-attribution:hover,
 .ona-map-attribution:focus-within {
     background: rgba(10, 12, 18, 0.75);
     color: rgba(255, 255, 255, 0.85);
+}
+@media (hover: hover) {
+    .ona-map-attribution:hover {
+        background: rgba(10, 12, 18, 0.75);
+        color: rgba(255, 255, 255, 0.85);
+    }
 }
 .ona-map-attribution a {
     color: rgba(255, 255, 255, 0.65);
     text-decoration: none;
 }
-.ona-map-attribution a:hover,
 .ona-map-attribution a:focus { text-decoration: underline; }
-.ona-map-attribution:hover a,
+@media (hover: hover) {
+    .ona-map-attribution a:hover { text-decoration: underline; }
+}
 .ona-map-attribution:focus-within a {
     color: rgba(255, 255, 255, 0.95);
+}
+@media (hover: hover) {
+    .ona-map-attribution:hover a {
+        color: rgba(255, 255, 255, 0.95);
+    }
 }
 @media (max-width: 600px) {
     .ona-map-attribution { font-size: 8px; padding: 1px 4px; }

@@ -179,8 +179,10 @@
     border-color: var(--panel-border);
     color: var(--panel-text);
 }
-.alarm-log-active-item .alarm-log-active-actions > button:hover {
-    background: var(--hud-btn-bg-hover);
+@media (hover: hover) {
+    .alarm-log-active-item .alarm-log-active-actions > button:hover {
+        background: var(--hud-btn-bg-hover);
+    }
 }
 .alarm-log-active-item .alarm-log-active-actions > .alarm-action-danger {
     border-color: var(--sev-danger);

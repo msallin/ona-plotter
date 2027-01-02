@@ -17,11 +17,17 @@
     cursor: pointer;
     touch-action: manipulation;
 }
-.route-wp-step-btn:hover:not(:disabled),
 .route-wp-step-btn:focus-visible {
     background: var(--sk-surface-hover);
     border-color: var(--sk-accent-dim);
     outline: none;
+}
+@media (hover: hover) {
+    .route-wp-step-btn:hover:not(:disabled) {
+        background: var(--sk-surface-hover);
+        border-color: var(--sk-accent-dim);
+        outline: none;
+    }
 }
 .route-wp-step-btn:disabled {
     opacity: 0.35;

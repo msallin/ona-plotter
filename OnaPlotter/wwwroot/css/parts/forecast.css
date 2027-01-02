@@ -203,9 +203,11 @@
     white-space: nowrap;
     touch-action: manipulation;
 }
-.forecast-bar-btn:hover:not(:disabled) {
-    background: var(--hud-btn-bg-hover);
-    border-color: var(--hud-btn-border-hover);
+@media (hover: hover) {
+    .forecast-bar-btn:hover:not(:disabled) {
+        background: var(--hud-btn-bg-hover);
+        border-color: var(--hud-btn-border-hover);
+    }
 }
 .forecast-bar-btn.active {
     border-color: var(--sk-accent);

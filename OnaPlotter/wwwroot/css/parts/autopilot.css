@@ -101,9 +101,11 @@
     border-color: rgba(255, 100, 100, 0.25);
     background: rgba(30, 5, 5, 0.7);
 }
-.night-mode-global .ap-mode-btn:hover {
-    border-color: rgba(255, 100, 100, 0.5);
-    color: #ffd4d4;
+@media (hover: hover) {
+    .night-mode-global .ap-mode-btn:hover {
+        border-color: rgba(255, 100, 100, 0.5);
+        color: #ffd4d4;
+    }
 }
 .night-mode-global .ap-mode-btn.active {
     background: rgba(200, 60, 60, 0.3);

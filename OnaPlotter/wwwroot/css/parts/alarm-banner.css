@@ -196,8 +196,10 @@
     cursor: pointer;
     white-space: nowrap;
 }
-.alarm-snooze:hover,
-.alarm-action:hover { background: rgba(0, 0, 0, 0.5); }
+@media (hover: hover) {
+    .alarm-snooze:hover,
+    .alarm-action:hover { background: rgba(0, 0, 0, 0.5); }
+}
 /* Next WP reads as "do it", against Snooze's "silence". */
 .alarm-action {
     background: rgba(255, 255, 255, 0.15);
@@ -220,7 +222,9 @@
     text-align: center;
     margin-top: 2px;
 }
-.alarm-overflow:hover { background: var(--sk-surface-hover); }
+@media (hover: hover) {
+    .alarm-overflow:hover { background: var(--sk-surface-hover); }
+}
 /* Only compact collapses the stack to one banner and needs this count. */
 .alarm-overflow-compact { display: none; }
 @media (any-pointer: coarse) {
@@ -272,7 +276,9 @@
     font-size: 0.72rem;
     cursor: pointer;
 }
-.snooze-chip:hover { background: rgba(48, 48, 56, 0.95); }
+@media (hover: hover) {
+    .snooze-chip:hover { background: rgba(48, 48, 56, 0.95); }
+}
 .snooze-chip-label { font-weight: 500; }
 .snooze-chip-time { color: #94a3b8; font-variant-numeric: tabular-nums; }
 .snooze-chip-close { color: #94a3b8; font-size: 0.9em; margin-left: 2px; }

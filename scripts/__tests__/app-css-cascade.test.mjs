@@ -27,7 +27,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { appCssParts } from '../app-css.mjs';
 import {
     parseRules, findCascadeLosses, specificity, compareSpecificity, propertiesOverlap, lastCompound,
@@ -124,6 +124,22 @@ test('app.css: Delete keeps its danger colours while it is hovered', () => {
     const kind = danger.find(r => r.selector === '.map-btn-danger');
     for (const token of ['--btn-hover-bg', '--btn-hover-border', '--btn-hover-ink'])
         assert.ok(kind.decls.some(d => d.prop === token), token);
+});
+
+// The stylesheets of components, which Blazor bundles beside app.css.
+function scopedRules() {
+    const components = new URL('../../OnaPlotter/Components/', import.meta.url);
+    return readdirSync(components, { recursive: true }).filter(f => f.endsWith('.razor.css'))
+        .flatMap(f => parseRules(readFileSync(new URL(f, components), 'utf8')).map(r => ({ ...r, line: `${f}:${r.line}` })));
+}
+
+test('app.css: a hover look is only for a device that can hover', () => {
+    // A touch screen keeps :hover on what was tapped last.
+    const unguarded = [...appCssRules(), ...scopedRules()].filter(r => r.selector.includes(':hover')
+        // An armed button keeps its armed colours: its state, not a hover look.
+        && !r.selector.includes('-confirming')
+        && !r.context.includes('@media (hover: hover)'));
+    assert.deepEqual(unguarded.map(r => `${r.line} ${r.selector}`), []);
 });
 
 test('app.css: a touch size follows any pointer, not the primary one', () => {
