@@ -100,10 +100,10 @@
 
     /* Z-index tiers, lowest first; use these or a small calc() off one. The
        alarm tier is never covered by topbar or map chrome; modals cover all. */
-    --z-map-layer: 10;
     --z-hud: 500;
     --z-quick-bar: 700;
     --z-controls: 800;
+    /* The chart's dialogs and context menu; its popups sit just over the quick bar. */
     --z-popup: 850;
     --z-topbar: 1050;
     --z-alarm: 1100;
