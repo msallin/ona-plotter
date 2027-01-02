@@ -40,7 +40,7 @@
                            @onclick="ShowColregs" @onclick:preventDefault @onclick:stopPropagation>?</a></td>
                     <td class="ais-popup-colregs-cell">@if (!string.IsNullOrEmpty(v.ColregsRole))
                         {
-                            <div class="ais-popup-colregs-role @(v.ColregsGiveWay ? "ais-popup-colregs-give-way" : "ais-popup-colregs-stand-on")">@v.ColregsRole</div>
+                            <div class="ais-popup-colregs-role @(v.ColregsGiveWay ? "colregs-giveway" : "colregs-standon")">@v.ColregsRole</div>
                         }<div class="ais-popup-colregs-label">@v.ColregsLabel</div></td>
                 </tr>
             }

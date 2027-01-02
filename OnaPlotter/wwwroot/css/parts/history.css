@@ -147,9 +147,9 @@
 .history-trip-table thead th {
     position: sticky;
     top: 0;
+    /* Opaque, or rows bleed under the sticky header. */
     background: var(--sk-surface);
     z-index: 1;
-    /* Opaque, or rows bleed under the sticky header. */
 }
 
 @media (any-pointer: coarse) {

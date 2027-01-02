@@ -222,7 +222,6 @@
 /* Panel ink: it names what is on, in sunlight too. */
 .ctrl-more-item.ctrl-more-active {
     background: rgba(var(--sk-accent-rgb), 0.18);
-    color: var(--panel-text);
     font-weight: 600;
 }
 /* Anchor down without an alarm radius. */
@@ -316,7 +315,6 @@
     padding: 10px 14px;
     font-size: var(--text-lg);
 }
-.page.page-big-type .ctrl-btn .ctrl-lbl { font-size: var(--text-lg); }
 /* Compact: 72px a button would clip MOB. */
 @container map (max-width: 719px) or (max-height: 440px) {
     .page.page-big-type .ctrl-btn { min-width: 56px; }

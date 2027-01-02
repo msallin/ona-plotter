@@ -165,7 +165,6 @@
 /* The time of the forecasts, last in .hud-stack-bc; its width capped at a thumb's
    travel over 48 hours. */
 .forecast-bar {
-    box-sizing: border-box;
     width: 460px;
     max-width: 100%;
     border-left: 3px solid transparent;

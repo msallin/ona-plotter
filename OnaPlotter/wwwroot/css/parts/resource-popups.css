@@ -4,15 +4,11 @@
    vanish on one theme; Delete stays quiet until hovered. */
 .resource-popup { --popup-accent: var(--ann-note); }
 .region-popup { --popup-accent: var(--ann-region); }
-.resource-popup .ona-popup-content-wrapper {
-    border-radius: var(--radius-panel);
-    border: 1px solid var(--popup-accent);
-}
+.route-popup { --popup-accent: var(--route-popup-border); }
 .resource-popup-inner { padding: 2px 4px; min-width: 180px; }
 .resource-popup-title { font-weight: 600; color: var(--popup-accent); margin-bottom: 4px; }
 
 .resource-popup-body {
-    color: var(--panel-text);
     font-size: var(--text-md);
     line-height: 1.35;
     margin-bottom: 8px;
@@ -42,7 +38,6 @@
 }
 /* Area, coordinates, created; keys dimmer than values. */
 .region-popup-meta {
-    color: var(--panel-text);
     font-size: var(--text-sm);
     line-height: 1.3;
     margin-bottom: 2px;
@@ -56,9 +51,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: var(--sev-danger);
-    background: var(--sev-danger-bg);
-    border: 1px solid rgba(var(--sev-danger-rgb), 0.45);
+    border-width: 1px;
+    border-style: solid;
     padding: 1px 6px;
     border-radius: var(--radius-control);
     font-weight: 600;
@@ -77,8 +71,6 @@
 .route-popup .ona-popup-content-wrapper {
     background: var(--route-popup-bg);
     color: var(--route-popup-fg);
-    border-radius: var(--radius-panel);
-    border: 1px solid var(--route-popup-border);
 }
 .route-popup .ona-popup-tip { background: var(--route-popup-bg); }
 .route-popup-body { padding: 2px 4px; }

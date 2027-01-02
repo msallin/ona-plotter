@@ -28,7 +28,7 @@ public class ThemeContrastTests
         (".ap-mode-btn.active", ".ap-mode-btn.active", "--hud-card-bg", Text),
         // No surface of its own on the wide stack: it lies on the chart, whose palest ground is white.
         (".alarm-overflow", ".alarm-overflow", "#ffffff", Text),
-        (".ctrl-more-item.ctrl-more-active", ".ctrl-more-item.ctrl-more-active", "--panel-bg-strong", Text),
+        (".ctrl-more-item", ".ctrl-more-item.ctrl-more-active", "--panel-bg-strong", Text),
         (".ctrl-more-ico", ".ctrl-more-item.ctrl-more-active", "--panel-bg-strong", Graphic),
         (".chart-rendering-dot", null, "--panel-bg", Graphic),
         (".polar-plot-legend", null, "--sk-surface", Text),
@@ -56,7 +56,7 @@ public class ThemeContrastTests
         (".alarm-readiness-blocked", null, "--sk-surface", Text),
         ("a", null, "--sk-bg", Text),
         ("a", null, "--sk-surface", Text),
-        (".ona-popup-host a", null, "--panel-bg-strong", Text),
+        ("a", null, "--panel-bg-strong", Text),
         (".paths-plugin code", null, "--sk-surface", Text),
         // The accent as text.
         (".forecast-bar-later .forecast-bar-time", null, "--hud-card-bg", Text),

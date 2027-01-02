@@ -111,7 +111,7 @@
     background: var(--sev-danger-bg);
     border-color: var(--sev-danger);
     color: var(--sev-danger);
-    font-family: var(--bs-font-monospace, monospace);
+    font-family: var(--bs-font-monospace);
     word-break: break-word;
 }
 
@@ -153,6 +153,7 @@
     border-radius: 2px;
 }
 
+.polar-help > summary { user-select: none; }
 .polar-sample {
     margin-top: 4px;
     padding: 6px 8px;

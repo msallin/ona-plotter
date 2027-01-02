@@ -43,7 +43,7 @@
 .paths-row-warn .paths-live,
 .paths-row-warn .paths-value { color: var(--sev-warn); font-weight: 700; }
 .paths-path {
-    font-family: var(--bs-font-monospace, monospace);
+    font-family: var(--bs-font-monospace);
     color: var(--sk-text);
     font-size: var(--text-sm);
     word-break: break-all;
@@ -55,7 +55,7 @@
     padding: 0;
 }
 .paths-value {
-    font-family: var(--bs-font-monospace, monospace);
+    font-family: var(--bs-font-monospace);
     font-size: var(--text-sm);
     color: var(--sev-ok);
     font-variant-numeric: tabular-nums;

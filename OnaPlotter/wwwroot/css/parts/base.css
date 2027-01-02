@@ -13,7 +13,6 @@ html, body {
 
 /* iOS Safari ignores user-scalable=no; touch-action: manipulation stops the
    pinch and double-tap zoom on tap surfaces. */
-.nav-scrollable,
 .chart-panel,
 .chart-quick-bar,
 .hud-stack,
@@ -43,11 +42,6 @@ html {
         height: 100%;
         overflow: hidden;
     }
-}
-
-/* Fullscreen keeps the topbar: it holds the only button that ends it. */
-:fullscreen {
-    overscroll-behavior: none;
 }
 
 a {
@@ -94,9 +88,6 @@ code {
 
 /* Inputs always show focus, buttons only for keyboard focus (no halo after a
    tap). Outline, not box-shadow: it survives an overflow:hidden parent. */
-.form-check-input:focus {
-    box-shadow: 0 0 0 0.1rem var(--sk-bg), 0 0 0 0.25rem var(--sk-accent);
-}
 .map-btn:focus-visible, .ctrl-btn:focus-visible,
 .chart-quick-chip:focus-visible,
 .section-toggle:focus-visible, [role="button"]:focus-visible {

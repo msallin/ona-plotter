@@ -1,6 +1,5 @@
 /* The radar card; its buttons are the autopilot card's, resized. */
 
-/* Buttons as on the autopilot card. */
 .radar-hud-panel { min-width: 160px; text-align: center; }
 
 /* Only with more than one radar; a field by controls.css. */

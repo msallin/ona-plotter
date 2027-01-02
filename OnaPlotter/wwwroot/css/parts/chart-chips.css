@@ -17,23 +17,36 @@
     min-width: 12rem;
 }
 
-/* Off is dim and hollow; a glow would blend with sunlit tiles. */
-.chart-quick-chip {
+/* What the chart's chips and the Harbour chip's frame share. */
+.chart-quick-chip,
+.harbor-chip {
     /* Drops Safari's native button look. */
     appearance: none;
     font: inherit;
-    box-sizing: border-box;
-    line-height: 1.2;
     margin: 0;
     padding: 4px 12px;
     font-size: var(--text-xs);
     border-radius: var(--radius-pill);
+    cursor: pointer;
+    white-space: nowrap;
+}
+/* No display: flex, which would stop the text ellipsizing. */
+@media (any-pointer: coarse) {
+    .chart-quick-chip,
+    .harbor-chip {
+        min-height: 44px;
+        padding: 10px 14px;
+        font-size: var(--text-sm);
+    }
+}
+
+/* Off is dim and hollow; a glow would blend with sunlit tiles. */
+.chart-quick-chip {
+    line-height: 1.2;
     border: 1px solid var(--chip-border);
     background: var(--chip-bg);
     color: var(--chip-ink);
     box-shadow: var(--chip-shadow);
-    cursor: pointer;
-    white-space: nowrap;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     -webkit-touch-callout: none;
 }
@@ -54,38 +67,18 @@
     font-weight: 700;
 }
 
-/* No display: flex, which would stop the text ellipsizing. */
-@media (any-pointer: coarse) {
-    .chart-quick-chip {
-        min-height: 44px;
-        padding: 10px 14px;
-        font-size: var(--text-sm);
-    }
-}
-
 /* Leads the row in Harbour mode, warning-filled: the CPA alarm is muted. */
 .harbor-chip {
-    appearance: none;
-    font: inherit;
-    margin: 0;
-    padding: 4px 12px;
-    border-radius: var(--radius-pill);
     border: 2px solid var(--sev-warn);
     background: var(--alarm-warn-bg);
     color: var(--alarm-warn-fg);
-    font-size: var(--text-xs);
     font-weight: 700;
-    white-space: nowrap;
-    cursor: pointer;
     display: inline-flex;
     align-items: center;
     gap: 6px;
 }
 .harbor-chip-label { text-transform: uppercase; letter-spacing: 0.06em; }
 .harbor-chip-detail { font-weight: 500; }
-@media (any-pointer: coarse) {
-    .harbor-chip { min-height: 44px; padding: 10px 14px; font-size: var(--text-sm); }
-}
 /* Status lines in the Harbour chip's frame (collision alerts, rotation fallback,
    chart notice); only a paused plugin's is a button. They scroll with the chips. */
 .collision-quiet-headline { font-weight: 700; }
@@ -178,5 +171,4 @@ div.chart-notice-chip { cursor: default; }
 .page.page-big-type .chart-quick-chip {
     font-size: var(--text-lg);
     padding: 6px 14px;
-    border-radius: var(--radius-pill);
 }

@@ -164,7 +164,6 @@
 @media (hover: hover) { .route-edit-wp-row:hover { background: var(--route-edit-row-hover); } }
 /* Virtualized: each row exactly RowHeight (RouteEditPanel.razor). */
 #route-edit-list-items .route-edit-wp-row {
-    box-sizing: border-box;
     height: 44px;
 }
 

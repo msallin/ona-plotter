@@ -5,7 +5,6 @@
     /* html's padding already keeps the bar and MOB clear of the home indicator. */
     height: var(--content-height);
     width: 100%;
-    border-radius: 0;
     /* Clip: a hidden box still scrolls when focus goes past its edge. hidden is
        for engines without clip. */
     overflow: hidden;

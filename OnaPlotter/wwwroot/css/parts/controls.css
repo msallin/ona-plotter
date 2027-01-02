@@ -11,7 +11,6 @@
     gap: 4px;
     line-height: 1.2;
     min-height: 32px;
-    box-sizing: border-box;
     background: var(--btn-bg);
     border: 1px solid var(--btn-border);
     border-radius: var(--radius-control);
@@ -287,7 +286,10 @@ kbd {
     background-color: var(--sk-accent);
     border-color: var(--sk-accent);
 }
-.form-check-input:focus { border-color: var(--sk-accent); }
+.form-check-input:focus {
+    border-color: var(--sk-accent);
+    box-shadow: 0 0 0 0.1rem var(--sk-bg), 0 0 0 0.25rem var(--sk-accent);
+}
 .form-switch .form-check-input {
     --switch-knob: var(--field-border);
     border-color: var(--field-border);
@@ -430,10 +432,13 @@ input[type="checkbox"]:not([role="switch"]) {
 .radar-status-standby  { background: transparent; color: var(--sk-text-muted); border-color: currentColor; }
 .radar-status-transmit { background: var(--sev-ok-bg); color: var(--sev-ok); border-color: currentColor; }
 .status-chip-warn,
+.hud-stale-badge,
 .radar-status-warming,
 .radar-status-preparing,
 .radar-status-nodata { background: var(--sev-warn-bg);   color: var(--sev-warn);   border-color: rgba(var(--sev-warn-rgb), 0.45); }
 .status-chip-danger,
+.hud-dead-badge,
+.region-popup-hazard,
 .radar-status-off,
 .radar-status-nohdg  { background: var(--sev-danger-bg); color: var(--sev-danger); border-color: rgba(var(--sev-danger-rgb), 0.45); }
 

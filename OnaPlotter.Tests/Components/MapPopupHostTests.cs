@@ -228,7 +228,7 @@ public class MapPopupHostTests
         }), Identity(buddy: true), null));
 
         await Assert.That(rig.Text(".ais-popup-colregs-role")).IsEqualTo("Give way");
-        await Assert.That(box.QuerySelector(".ais-popup-colregs-give-way")).IsNotNull();
+        await Assert.That(box.QuerySelector(".colregs-giveway")).IsNotNull();
         box.QuerySelector(".ais-popup-buddy")!.Click();
         rig.Cut.Find(".ais-popup-snooze").Click();
         rig.Cut.Find(".ais-popup-colregs-help").Click();

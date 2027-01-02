@@ -112,13 +112,11 @@
 .confirm-msg {
     font-size: var(--text-lg);
     line-height: 1.4;
-    color: var(--sk-text);
 }
 /* 44px for a thumb, with a mouse too. */
 .confirm-input {
     appearance: none;
     width: 100%;
-    box-sizing: border-box;
     padding: 10px 12px;
     font: inherit;
     min-height: 44px;

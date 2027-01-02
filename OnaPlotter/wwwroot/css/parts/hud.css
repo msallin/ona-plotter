@@ -134,16 +134,10 @@
     letter-spacing: 0.04em;
     padding: 1px 5px;
     border-radius: var(--radius-panel);
-    color: var(--sev-warn);
-    background: var(--sev-warn-bg);
-    border: 1px solid rgba(var(--sev-warn-rgb), 0.45);
+    border-width: 1px;
+    border-style: solid;
     text-transform: uppercase;
     line-height: 1.1;
-}
-.hud-dead-badge {
-    color: var(--sev-danger);
-    background: var(--sev-danger-bg);
-    border-color: rgba(var(--sev-danger-rgb), 0.45);
 }
 .hud-value-dead,
 .dash-stale {

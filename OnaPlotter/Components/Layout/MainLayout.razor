@@ -38,10 +38,10 @@
 
     <main id="main-content">
         @* data-status-chips + topbar-search-active feed the phone-width
-           priority rules in app.css: the zoom pair yields its seat when
+           priority rules in topbar.css: the zoom pair yields its seat when
            the status chips (Retry / Update / Not logged in) or the
            expanded search need the width. *@
-        <div class="top-row px-4 @(_searchExpanded ? "topbar-search-active" : "")"
+        <div class="top-row @(_searchExpanded ? "topbar-search-active" : "")"
              data-status-chips="@StatusChipCount">
             @* Compact devices only (CSS): opens the navigation drawer
                that replaces the sidebar rail on phones. *@
@@ -242,7 +242,7 @@
             <AlarmLog Active="Alarms.AllActiveAlarms" History="Alarms.DismissedHistory" OnClose="() => alarmLogOpen = false" />
         }
 
-        <article class="content px-4">
+        <article class="content">
             @Body
         </article>
 
@@ -484,7 +484,7 @@
     private bool _isHistoryRoute;
     private bool IsMapRoute => _isMapRoute;
 
-    // Route + mode classes on .page. app.css keys the full-bleed article
+    // Route + mode classes on .page. map.css keys the full-bleed article
     // (page-map / page-history) and Big-screen chrome (page-big-type:
     // control bar, toasts, alarm banner) off these instead of
     // descendant :has() queries that re-match on every DOM change.
@@ -619,7 +619,7 @@
 
     /// <summary>Number of conditional status chips in the topbar
     /// (Retry, Update available, Not logged in). Drives the phone-width
-    /// priority rules in app.css that drop the zoom pair when the chips
+    /// priority rules in topbar.css that drop the zoom pair when the chips
     /// need its width.</summary>
     private int StatusChipCount =>
         (SignalkClient.IsConnected ? 0 : 1)

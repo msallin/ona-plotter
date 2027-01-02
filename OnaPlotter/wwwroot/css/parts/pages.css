@@ -32,18 +32,9 @@
     /* Without it Bootstrap's .card colour gives black on black. */
     color: var(--sk-text);
     border: 1px solid var(--sk-border);
-}
-
-/* Lifts white cards off the page in sun; none on dark, where it costs GPU for
-   nothing. */
-.card {
+    /* Lifts white cards off the page in sun; none on dark, where it costs GPU
+       for nothing. */
     box-shadow: var(--chip-shadow);
-}
-
-.night-mode-global .card {
-    background: var(--sk-surface);
-    border-color: var(--sk-border);
-    color: var(--sk-text);
 }
 
 /* Bootstrap's weight 300 reads wispy in sun; 500 matches .hud-value. */
