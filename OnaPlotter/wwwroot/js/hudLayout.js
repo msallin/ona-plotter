@@ -35,7 +35,7 @@
 //     the compact tier, Big screen mode, a font swap) and whenever the
 //     map's width changes; both are observed.
 // This module only measures and publishes those sizes as custom
-// properties on .map-container; every layout decision stays in app.css.
+// properties on .map-container; every layout decision stays in the CSS.
 // It also tells C# where the HUD lies over the chart: when asked, for a camera
 // fit (measureOverlays), and each time it changes, for a chart that follows the
 // boat (observeOverlays). C# FreeArea decides what is free.
@@ -114,7 +114,7 @@ export function anchorRightOffset(containerRight, buttonRight) {
 
 // The control bar and the Layers button in it, and the property the
 // button's offset is published as (absent while there is no button;
-// app.css then falls back to the map edge).
+// layers-panel.css then falls back to the map edge).
 const CONTROL_BAR = ':scope > .map-controls';
 const LAYERS_BUTTON = '.ctrl-btn-layers';
 const LAYERS_PROP = '--layers-btn-right';

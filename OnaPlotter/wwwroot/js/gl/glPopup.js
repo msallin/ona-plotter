@@ -8,7 +8,7 @@
 //   - the bands the HUD covers at the chart's top and bottom edges, one per
 //     element (the corner card stacks, the control bar), are measured
 //     whenever one of them, a card or the chart resizes, and whenever the
-//     container's children or style change: app.css moves the stacks below
+//     container's children or style change: hud.css moves the stacks below
 //     the quick-chip bar and above each other, by the sizes hudLayout.js
 //     publishes on that style. Which elements those are is looked up again
 //     only when the children of the container or of a stack change. C# is
@@ -30,11 +30,11 @@ import { readHudBox } from '../hudBoxes.js';
 /** The box attribute: its id, the one C# places it by. */
 const ANCHOR = 'data-ona-anchor';
 
-/** Set on a box once placed: until then it is hidden (app.css). */
+/** Set on a box once placed: until then it is hidden (popups.css). */
 const PLACED = 'data-ona-placed';
 
 /** How a popup sits, space separated: `below` its anchor, its `tip-hidden`;
- *  empty when above it (app.css). */
+ *  empty when above it (popups.css). */
 const SIDE = 'data-ona-side';
 
 /** The popup host MapPopupHost renders, in the map's upright viewport. */
@@ -220,7 +220,7 @@ function findHud(w) {
 // left and right, and how far it reaches in from its edge; all 0 for one not
 // shown or empty. True when one changed.
 function measureHud(w) {
-    // Not the host: it has no box while it is empty (app.css).
+    // Not the host: it has no box while it is empty (popups.css).
     const chart = w.viewport.getBoundingClientRect();
     const box = w.hudBox;
     let changed = false;

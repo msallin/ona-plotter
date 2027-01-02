@@ -1,7 +1,7 @@
 // The DOM around the chart's canvas: zoom buttons, attribution and the
 // hover tooltip. C# decides content and state; this module only builds
-// the elements and places the tooltip at the pointer. app.css styles them
-// (.ona-map-tooltip, .ona-map-attribution, .ona-map-zoom).
+// the elements and places the tooltip at the pointer. map.css and popups.css style
+// them (.ona-map-tooltip, .ona-map-attribution, .ona-map-zoom).
 //
 // The elements carry the data-ona-* chrome hooks of the DOM hook contract
 // (OnaPlotter.UiTests/README.md, "DOM hooks"; names from domHookKinds.js):

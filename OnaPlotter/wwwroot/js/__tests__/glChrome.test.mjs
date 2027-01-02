@@ -187,7 +187,7 @@ test('a chrome without zoom buttons is torn down cleanly', () => {
     assert.equal(container.children.length, 0);
 });
 
-test('the parts carry the classes app.css styles', () => {
+test('the parts carry the classes the stylesheet styles', () => {
     const container = new El('div');
     createChrome(container, { createElement: (tag) => new El(tag) }, () => {}, {}).setZoomButtons(true, true);
     const [tooltip, controls] = container.children;

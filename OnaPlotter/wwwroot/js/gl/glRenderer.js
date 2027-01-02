@@ -559,7 +559,7 @@ export function createGlRenderer(env, net) {
             return classes.contains(EFFECTIVE_LIGHT_CLASS) ? 1 : 0;
         },
 
-        /** The canvas takes this look's colour tokens (app.css). */
+        /** The canvas takes this look's colour tokens (tokens.css). */
         setChartTheme(theme) {
             canvas.setAttribute('data-chart-theme', theme);
             takeChartColors();
@@ -571,7 +571,7 @@ export function createGlRenderer(env, net) {
             takeChartColors();
         },
 
-        /** Whether the system asks for less motion (app.css's reduced-motion rules). */
+        /** Whether the system asks for less motion (reduced-motion.css). */
         prefersReducedMotion() {
             return reducedMotion.matches;
         },

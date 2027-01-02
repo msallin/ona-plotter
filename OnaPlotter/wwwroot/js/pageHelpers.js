@@ -101,7 +101,7 @@
     });
 
     // Layout tier of the map an element sits in, from the --map-tier token
-    // app.css publishes on the map's children: "compact" on a compact map, ""
+    // hud.css publishes on the map's children: "compact" on a compact map, ""
     // otherwise. RouteEditPanel reads it once to pick the waypoint list's
     // default, so no breakpoint is repeated in C#.
     window.mapLayoutTier = function (el) {

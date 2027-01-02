@@ -1,5 +1,5 @@
-// Tests for themeClasses.js: app.css keys the chart's background and --sk-bg
-// on no class that PALETTE_CLASSES lacks.
+// Tests for themeClasses.js: the stylesheet keys the chart's background and
+// --sk-bg on no class that PALETTE_CLASSES lacks.
 // Run with: node --test OnaPlotter/wwwroot/js/themeClasses.test.js
 
 import { describe, it } from 'node:test';
@@ -31,7 +31,7 @@ function backgroundClasses(css) {
 }
 
 describe('PALETTE_CLASSES', () => {
-    it('holds every class app.css keys the chart background or --sk-bg on', () => {
+    it('holds every class the stylesheet keys the chart background or --sk-bg on', () => {
         const classes = backgroundClasses(appCssText());
 
         // Not vacuous: one that only sets --sk-bg's value, one on the chart.
