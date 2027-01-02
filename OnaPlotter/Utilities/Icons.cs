@@ -37,6 +37,8 @@ public static class Icons
     private const string PathPlus = "<line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/>";
     private const string PathMinus = "<line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/>";
     private const string PathMenu = "<line x1=\"4\" y1=\"6\" x2=\"20\" y2=\"6\"/><line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\"/><line x1=\"4\" y1=\"18\" x2=\"20\" y2=\"18\"/>";
+    // The one mark of what folds: to the right while closed, turned down by CSS.
+    private const string PathFold = "<polyline points=\"9,6 15,12 9,18\"/>";
     private const string PathX = "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/>";
     private const string PathFullscreenEnter = "<path d=\"M3 8V5a2 2 0 0 1 2-2h3\"/><path d=\"M16 3h3a2 2 0 0 1 2 2v3\"/><path d=\"M21 16v3a2 2 0 0 1-2 2h-3\"/><path d=\"M8 21H5a2 2 0 0 1-2-2v-3\"/>";
     private const string PathFullscreenExit = "<path d=\"M8 3v4a1 1 0 0 1-1 1H3\"/><path d=\"M21 8h-4a1 1 0 0 1-1-1V3\"/><path d=\"M3 16h4a1 1 0 0 1 1 1v4\"/><path d=\"M16 21v-4a1 1 0 0 1 1-1h4\"/>";
@@ -82,7 +84,9 @@ public static class Icons
     private static string Render(string innerPath, int size) =>
         $"<svg width=\"{size}\" height=\"{size}\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">{innerPath}</svg>";
 
-    // Icons at 20 px. Paste is 16 px, for the dialog's button.
+    // Icons at 20 px. Paste is 16 px, for the dialog's button; Fold 14 px,
+    // beside small text.
+    public static readonly string Fold = Render(PathFold, 14);
     public static readonly string Paste = Render(PathPaste, 16);
     public static readonly string Follow = Render(PathFollow, 20);
     public static readonly string Compass = Render(PathCompass, 20);

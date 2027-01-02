@@ -121,11 +121,6 @@
     cursor: pointer;
 }
 .route-edit-list-header:hover { background: rgba(255, 255, 255, 0.03); }
-.route-edit-list-chevron {
-    flex: 0 0 auto;
-    font-size: 0.85rem;
-    line-height: 1;
-}
 .route-edit-list.labelled:not(.collapsed) { width: 290px; }
 /* Only the header chip, so the chart and cards show. */
 .route-edit-list.collapsed {

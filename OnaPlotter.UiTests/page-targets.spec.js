@@ -244,6 +244,8 @@ test('the controls of the pages beside the chart are touch-sized', async ({ page
     await expect(page.locator('.path-chip').first()).toBeVisible();
     send([{ path: 'environment.depth.belowTransducer', value: 4.2 }]);
     await expect(page.locator('.rawstream-row').first()).toBeVisible();
+    await page.locator('.rawstream-row').first().press('Enter');
+    await expect(page.locator('.rawstream-row').first()).toHaveAttribute('aria-expanded', 'true');
     await expectPage(page, 80);
 });
 

@@ -37,7 +37,8 @@
                 {
                     <button type="button" class="route-points-passed" aria-expanded="@(_showsPassed ? "true" : "false")"
                             @onclick="TogglePassed">
-                        @(_showsPassed ? "▾" : "▸") @(passed == 1 ? "1 waypoint passed" : $"{passed} waypoints passed")
+                        <span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span>
+                        @(passed == 1 ? "1 waypoint passed" : $"{passed} waypoints passed")
                     </button>
                 }
                 <Virtualize Items="_visible" ItemSize="RowHeight" Context="row">

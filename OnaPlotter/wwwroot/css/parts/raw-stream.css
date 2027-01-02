@@ -111,9 +111,16 @@
     padding: 4px 10px;
     cursor: pointer;
     user-select: none;
+    /* A button, for the keys that press one. */
+    width: 100%;
+    background: transparent;
+    border: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
 }
 .rawstream-time   { color: var(--sk-text-muted); font-size: 0.72rem; }
-.rawstream-chev   { color: var(--sk-text-muted); font-size: 0.8rem; }
+.rawstream-chev   { color: var(--sk-text-muted); align-self: center; }
 .rawstream-context{
     color: var(--sk-accent);
     font-size: 0.72rem;

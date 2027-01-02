@@ -6,7 +6,7 @@
     <summary class="dashboard-section-summary"
              @onclick:preventDefault @onclick="() => OnToggle.InvokeAsync(Section)">
         <span class="page-section-header">@Title @TitleDetail</span>
-        <span class="dashboard-section-chevron">@(Open ? "▾" : "▸")</span>
+        <span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span>
     </summary>
     @if (Open)
     {

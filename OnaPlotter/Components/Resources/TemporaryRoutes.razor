@@ -10,7 +10,7 @@
 @if (Routes.Count > 0)
 {
     <details class="temporary-routes">
-        <summary>Temporary routes (@Routes.Count)</summary>
+        <summary><span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span>Temporary routes (@Routes.Count)</summary>
         <p class="text-muted">Stored while they are followed, and removed some time after. Keep one to have it with your own.</p>
         <ResourceTable Columns="Columns" IsEmpty="false" EmptyMessage="">
             @foreach (var route in Routes)

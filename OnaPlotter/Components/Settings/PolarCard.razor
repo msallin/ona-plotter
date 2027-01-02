@@ -50,7 +50,7 @@
     <details class="mt-2" style="font-size:0.78rem; color:var(--sk-text-muted);"
              open="@(_helpOpen ? "open" : null)"
              @ontoggle="() => _helpOpen = !_helpOpen">
-        <summary style="cursor:pointer; user-select:none;">What's a polar &mdash; and a sample</summary>
+        <summary style="cursor:pointer; user-select:none;"><span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span> What's a polar &mdash; and a sample</summary>
         <div style="padding-top:6px; line-height:1.5;">
             A polar is a table of your boat's target boat speed (BSP)
             at each combination of true wind angle (TWA) and true

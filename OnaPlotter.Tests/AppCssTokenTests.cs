@@ -119,6 +119,33 @@ public class AppCssTokenTests
     }
 
     [Test]
+    public async Task WhateverFolds_ShowsTheOneArrow()
+    {
+        // The triangles that say closed or open (the ones up and down of a
+        // tide or a move in a list are none), typed or escaped, and the markup
+        // of a <summary>.
+        var triangle = new Regex(@"[\u25B6\u25B8\u25BE]|\\u25B[68E]|&#x25B[68E];|&#96(?:54|56|62);", RegexOptions.IgnoreCase);
+        var summary = new Regex(@"<summary\b.*?</summary>", RegexOptions.Singleline);
+
+        var offenders = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(RepoFiles.PathOf("OnaPlotter", "Components"), "*.razor", SearchOption.AllDirectories))
+        {
+            string markup = AppCss.WithoutComments(File.ReadAllText(file));
+            offenders.AddRange(markup.Split('\n')
+                .Where(line => triangle.IsMatch(line))
+                .Select(line => $"{Path.GetFileName(file)}: {line.Trim()}"));
+            // A doc comment's <summary> starts its line with "///".
+            offenders.AddRange(summary.Matches(Regex.Replace(markup, @"(?m)^\s*///.*$", ""))
+                .Where(m => !m.Value.Contains("fold-arrow", StringComparison.Ordinal))
+                .Select(m => $"{Path.GetFileName(file)}: a <summary> without the arrow"));
+        }
+        if (triangle.IsMatch(AppCss.Text))
+            offenders.Add("app.css draws a triangle of its own");
+
+        await Assert.That(offenders).IsEmpty();
+    }
+
+    [Test]
     public async Task LightTokenBlock_AppliesToSystemThemeOnlyOnALightOs()
     {
         // A bare ":root.theme-system" would paint the light palette onto
