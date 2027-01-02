@@ -197,8 +197,10 @@
 .anchor-panel-tappable {
     cursor: pointer;
 }
-.anchor-panel-tappable:hover {
-    border-color: rgba(var(--sev-warn-rgb), 0.55);
+@media (hover: hover) {
+    .anchor-panel-tappable:hover {
+        border-color: rgba(var(--sev-warn-rgb), 0.55);
+    }
 }
 
 /* Inline with the title, so its absence doesn't change the card's height. Amber

@@ -120,7 +120,9 @@
     width: 100%;
     cursor: pointer;
 }
-.route-edit-list-header:hover { background: rgba(255, 255, 255, 0.03); }
+@media (hover: hover) {
+    .route-edit-list-header:hover { background: rgba(255, 255, 255, 0.03); }
+}
 .route-edit-list.labelled:not(.collapsed) { width: 290px; }
 /* Only the header chip, so the chart and cards show. */
 .route-edit-list.collapsed {
@@ -161,7 +163,9 @@
     padding: 4px 10px;
     font-variant-numeric: tabular-nums;
 }
-.route-edit-wp-row:hover { background: var(--route-edit-row-hover); }
+@media (hover: hover) {
+    .route-edit-wp-row:hover { background: var(--route-edit-row-hover); }
+}
 /* Virtualized: each row exactly RowHeight (RouteEditPanel.razor). */
 #route-edit-list-items .route-edit-wp-row {
     box-sizing: border-box;

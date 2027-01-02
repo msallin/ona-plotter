@@ -43,9 +43,11 @@
     user-select: none;
     -webkit-user-select: none;
 }
-.dashboard-section-summary:hover .page-section-header,
-.dashboard-section-summary:hover .fold-arrow {
-    color: var(--sk-text);
+@media (hover: hover) {
+    .dashboard-section-summary:hover .page-section-header,
+    .dashboard-section-summary:hover .fold-arrow {
+        color: var(--sk-text);
+    }
 }
 .dashboard-section-summary .fold-arrow { color: var(--sk-text-muted); }
 

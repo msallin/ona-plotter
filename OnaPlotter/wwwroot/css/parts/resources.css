@@ -137,9 +137,13 @@
 .resources-tabs .nav-link {
     color: var(--sk-text-muted);
 }
-.resources-tabs .nav-link:hover,
 .resources-tabs .nav-link.active {
     color: var(--sk-text);
+}
+@media (hover: hover) {
+    .resources-tabs .nav-link:hover {
+        color: var(--sk-text);
+    }
 }
 
 .resources-filter {
@@ -170,9 +174,11 @@
     color: var(--sk-text-muted);
     border-color: transparent;
 }
-.night-mode-global .resources-tabs .nav-link:hover {
-    color: var(--sk-text);
-    border-color: var(--sk-border) var(--sk-border) transparent;
+@media (hover: hover) {
+    .night-mode-global .resources-tabs .nav-link:hover {
+        color: var(--sk-text);
+        border-color: var(--sk-border) var(--sk-border) transparent;
+    }
 }
 .night-mode-global .resources-tabs .nav-link.active {
     color: var(--sk-text);

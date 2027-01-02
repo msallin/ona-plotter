@@ -50,9 +50,11 @@
     -webkit-user-select: none;
 }
 
-::deep .nav-link:hover {
-    background-color: var(--sk-sidebar-hover-bg);
-    color: var(--sk-sidebar-text-active);
+@media (hover: hover) {
+    ::deep .nav-link:hover {
+        background-color: var(--sk-sidebar-hover-bg);
+        color: var(--sk-sidebar-text-active);
+    }
 }
 
 ::deep .nav-link.active {
