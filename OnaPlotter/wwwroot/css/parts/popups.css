@@ -317,6 +317,9 @@
     white-space: normal;
 }
 
+/* Under what a popup says about its item. */
+.ona-popup .item-actions { margin-top: 8px; }
+
 /* ===== Man overboard ===== */
 
 /* Themed by tokens, like the AIS popup. */
@@ -344,40 +347,6 @@
     font-size: 11px;
     font-weight: 600;
 }
-.mob-popup-actions {
-    display: flex;
-    gap: 8px;
-    margin-top: 8px;
-}
-.mob-popup-show-btn,
-.mob-popup-share-btn {
-    flex: 1;
-    background: transparent;
-    border: 1px solid rgba(148, 163, 184, 0.4);
-    border-radius: 4px;
-    padding: 5px 10px;
-    font-size: 12px;
-    font-weight: 600;
-    cursor: pointer;
-}
-.mob-popup-show-btn {
-    color: var(--sev-danger);
-    border-color: rgba(var(--sev-danger-rgb), 0.55);
-}
-.mob-popup-show-btn:hover {
-    background: var(--sev-danger-bg);
-    border-color: var(--sev-danger);
-}
-.mob-popup-share-btn {
-    color: var(--sk-cyan);
-    border-color: currentColor;
-}
-.mob-popup-share-btn:hover { background: var(--sk-surface-hover); }
-@media (any-pointer: coarse) {
-    .mob-popup-show-btn,
-    .mob-popup-share-btn { min-height: var(--hud-touch-min); }
-}
-
 /* ===== Marine services ===== */
 
 /* OSM POI popup: title, category, rows, source link. */

@@ -342,7 +342,7 @@ public class MapPageResourcesTests
             """{"name":" ","feature":{"type":"Feature","properties":{},"geometry":{"type":"MultiPolygon","coordinates":[[[[8,47],[8.1,47],[8.1,47.1],[8,47]]]]}}}""")!;
         regions.Refuse = System.Net.HttpStatusCode.Forbidden;
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Regions", "(untitled)", "Edit region");
+        await page.ClickInLayersAsync("Regions", "(untitled)", "Edit");
 
         await page.Cut.InvokeAsync(() => page.Cut.Find(".route-edit-hazard input").ChangeAsync(new() { Value = true }));
         await page.ClickAsync("Save", ".route-edit-bar");
@@ -359,7 +359,7 @@ public class MapPageResourcesTests
         await page.Cut.InvokeAsync(() => page.Cut.Find(".section-header-toggle input").ChangeAsync(new() { Value = false }));
         await Assert.That(await page.Cut.InvokeAsync(Shown)).IsFalse();
 
-        await page.ClickInLayersAsync("Regions", "Reef", "Zoom the chart to this region");
+        await page.ClickInLayersAsync("Regions", "Reef", "Show");
 
         await Assert.That(page.CallsFor("g1").TakeLast(2)).IsEquivalentTo(["AddRegion", "FocusRegion"]);
         await OpenAsync(page, "Regions");

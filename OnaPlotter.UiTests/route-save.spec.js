@@ -86,7 +86,7 @@ test.describe('Saving a route', () => {
 
     /** Presses Edit of `name` in the Layers panel. */
     const startEdit = async (page, name) =>
-        (await openLayersAt(page, 'Routes', name)).locator('button[title^="Edit r"]').click();
+        (await openLayersAt(page, 'Routes', name)).getByRole('button', { name: 'Edit', exact: true }).click();
 
     /** Opens `name` in the editor and gives it the name `renamed`. */
     async function rename(page, name, renamed) {

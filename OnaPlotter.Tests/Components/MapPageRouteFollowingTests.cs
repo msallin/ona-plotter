@@ -588,7 +588,7 @@ public class MapPageRouteFollowingTests
     {
         await using var page = await OpenAsync();
 
-        await page.ClickInLayersAsync("Routes", "Route r1", "List the points, and navigate from any of them");
+        await page.ClickInLayersAsync("Routes", "Route r1", "Points");
 
         await page.Until(() => page.Cut.FindComponents<OnaPlotter.Components.Map.RoutePointsSheet>().Count == 1);
         await Assert.That(page.Cut.FindComponent<OnaPlotter.Components.Map.RoutePointsSheet>().Instance.Title).IsEqualTo("Route r1");

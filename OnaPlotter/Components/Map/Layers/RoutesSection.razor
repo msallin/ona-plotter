@@ -1,7 +1,7 @@
 @using OnaPlotter.Models
 
 @* Routes the user (or GPX import) has stored on the SignalK server, with
-   visibility toggles and Navigate / Points / Edit / Delete per route. Empty guard +
+   visibility toggles and each route's actions. Empty guard +
    header + foreach scaffolding lives in CrudSection<TItem>; this file
    only describes the per-row affordances. *@
 
@@ -21,20 +21,11 @@
                 }
             </div>
         </label>
-        <div class="route-actions">
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnNavigate.InvokeAsync(route)"
-                    title="Navigate this route">Navigate</button>
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnPoints.InvokeAsync(route)"
-                    title="List the points, and navigate from any of them">Points</button>
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnEdit.InvokeAsync(route)"
-                    title="Edit route">Edit</button>
-            <button class="map-btn route-action-btn route-action-danger"
-                    @onclick="() => OnDelete.InvokeAsync(route)"
-                    title="Delete route">Delete</button>
-        </div>
+        <ItemActions Of="Route"
+                     OnNavigate="() => OnNavigate.InvokeAsync(route)"
+                     OnPoints="() => OnPoints.InvokeAsync(route)"
+                     OnEdit="() => OnEdit.InvokeAsync(route)"
+                     OnDelete="() => OnDelete.InvokeAsync(route)" />
     </RowTemplate>
 </CrudSection>
 

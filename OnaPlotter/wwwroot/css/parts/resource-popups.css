@@ -41,51 +41,6 @@
     font-weight: 500;
     margin-right: 4px;
 }
-/* Wraps on a narrow popup. */
-.note-popup-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
-}
-.note-popup-actions .map-btn {
-    font-size: 0.72rem;
-    padding: 3px 10px;
-    min-width: 0;
-}
-@media (any-pointer: coarse) {
-    .note-popup-actions .map-btn {
-        min-height: var(--hud-touch-min);
-        padding: 8px 14px;
-        font-size: 0.85rem;
-    }
-}
-.resource-delete-btn,
-.region-edit-btn {
-    background: transparent;
-    color: var(--sk-text-muted);
-    border: 1px solid rgba(var(--sev-danger-rgb), 0.4);
-    padding: 3px 10px;
-    font-size: 0.72rem;
-    border-radius: 4px;
-    cursor: pointer;
-}
-.resource-delete-btn:hover {
-    background: var(--sev-danger-bg);
-    color: var(--sev-danger);
-    border-color: var(--sev-danger);
-}
-.region-edit-btn { border-color: rgba(var(--sk-accent-rgb), 0.45); }
-.region-edit-btn:hover {
-    background: rgba(var(--sk-accent-rgb), 0.15);
-    color: var(--sk-text);
-    border-color: var(--sk-accent);
-}
-@media (any-pointer: coarse) {
-    .resource-delete-btn,
-    .region-edit-btn { min-height: 44px; padding: 11px 18px; font-size: 0.85rem; }
-}
-
 /* Area, coordinates, created; keys dimmer than values. */
 .region-popup-meta {
     color: var(--panel-text);
@@ -117,12 +72,6 @@
     color: var(--sev-danger);
 }
 
-.region-popup-actions {
-    display: flex;
-    gap: 6px;
-    margin-top: 6px;
-}
-
 /* ===== Routes ===== */
 
 /* The route's amber, per theme by --route-popup-* tokens. */
@@ -140,54 +89,4 @@
     font-size: 0.75rem;
     margin-bottom: 8px;
     font-variant-numeric: tabular-nums;
-}
-.route-popup-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.route-navigate-btn,
-.route-stop-btn,
-.route-points-btn,
-.route-edit-btn,
-.route-delete-btn {
-    background: transparent;
-    white-space: nowrap;
-    /* Muted ink, legible on the dark and the cream card. */
-    color: var(--sk-text-muted);
-    padding: 3px 10px;
-    font-size: 0.72rem;
-    border-radius: 4px;
-    cursor: pointer;
-    border: 1px solid rgba(148, 163, 184, 0.35);
-}
-/* Sized alike, so the buttons are one height. */
-.route-navigate-btn,
-.route-stop-btn {
-    /* The popup's own ink: amber on cream is not read in sunlight. */
-    color: var(--route-popup-title);
-    border-color: rgba(var(--ann-route-rgb), 0.55);
-}
-.route-navigate-btn:hover,
-.route-stop-btn:hover {
-    background: rgba(var(--ann-route-rgb), 0.18);
-    color: var(--route-popup-fg);
-    border-color: var(--ann-route);
-}
-.route-points-btn,
-.route-edit-btn { border-color: rgba(var(--sk-accent-rgb), 0.45); color: rgba(var(--sk-accent-rgb), 0.95); }
-.night-mode-global :is(.route-points-btn, .route-edit-btn) { color: var(--route-popup-fg); }
-.route-points-btn:hover,
-.route-edit-btn:hover {
-    background: rgba(var(--sk-accent-rgb), 0.15);
-    border-color: rgba(var(--sk-accent-rgb), 0.8);
-}
-.route-delete-btn { border-color: rgba(var(--sev-danger-rgb), 0.4); }
-.route-delete-btn:hover {
-    background: var(--sev-danger-bg);
-    color: var(--sev-danger);
-    border-color: var(--sev-danger);
-}
-@media (any-pointer: coarse) {
-    .route-navigate-btn,
-    .route-stop-btn,
-    .route-points-btn,
-    .route-edit-btn,
-    .route-delete-btn { min-height: 44px; padding: 11px 16px; font-size: 0.85rem; }
 }

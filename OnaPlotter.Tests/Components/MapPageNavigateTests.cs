@@ -66,11 +66,11 @@ public class MapPageNavigateTests
 
     // The Layers panel lists what the server keeps, also what has no place.
     [Test]
-    [Arguments("Waypoints", "Lost buoy", "Centre the chart on this waypoint")]
-    [Arguments("Waypoints", "Half a place", "Centre the chart on this waypoint")]
-    [Arguments("Waypoints", "Lost buoy", "Navigate to this waypoint")]
-    [Arguments("Notes", "Lost reef", "Centre the chart on this note")]
-    [Arguments("Notes", "Lost reef", @"Navigate to this note\'s position")]
+    [Arguments("Waypoints", "Lost buoy", "Show")]
+    [Arguments("Waypoints", "Half a place", "Show")]
+    [Arguments("Waypoints", "Lost buoy", "Navigate")]
+    [Arguments("Notes", "Lost reef", "Show")]
+    [Arguments("Notes", "Lost reef", @"Navigate")]
     public async Task What_Has_No_Position_Cannot_Be_Gone_To_And_The_Helm_Is_Told(string section, string name, string button)
     {
         List<string> sent = [];

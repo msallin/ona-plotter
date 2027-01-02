@@ -103,7 +103,7 @@ public class MapPageSaveTests
         await page.ClickAsync("Layers panel");
         var regions = page.Cut.FindAll(".section-toggle").Single(h => h.TextContent.Contains("Regions"));
         if (regions.GetAttribute("aria-expanded") == "false") await regions.ClickAsync(new());
-        await page.Cut.Find("button[title='Edit region']").ClickAsync(new());
+        await page.ClickInLayersAsync("Regions", "Reef", "Edit");
         await NameAsync(page, "Reef, big");
         page.Regions.Regions.Clear();
 

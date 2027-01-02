@@ -1,7 +1,7 @@
 @using OnaPlotter.Models
 
-@* Server-stored waypoints. Each row has Navigate (set as active destination),
-   Edit (opens the same dialog as Create), and Delete. *@
+@* Server-stored waypoints, each row with its actions. Edit opens the same
+   dialog as Create. *@
 
 <CrudSection TItem="SignalkWaypoint"
              Title="Waypoints"
@@ -12,34 +12,19 @@
         <div class="chart-item-body">
             <div class="chart-name">@wp.DisplayName</div>
         </div>
-        <div class="route-actions">
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnFocus.InvokeAsync(wp)"
-                    title="Centre the chart on this waypoint">Show</button>
-            <button class="map-btn route-action-btn"
-                    @onclick="() => OnNavigate.InvokeAsync(wp)"
-                    title="Navigate to this waypoint">Navigate</button>
-            @* MOB waypoints: Edit + Delete hidden so the helm can't
-               accidentally strip isMob/isActive/mobAlarmId or kill the
-               persistent-history pin during an active rescue. Pruning a
-               MOB entry is intentionally a Resources-page operation
-               (manage-history surface). The handlers also refuse on wp.IsMob as defense-in-depth. *@
-            @if (!wp.IsMob)
-            {
-                <button class="map-btn route-action-btn"
-                        @onclick="() => OnEdit.InvokeAsync(wp)"
-                        title="Edit name, position and description">Edit</button>
-                <button class="map-btn route-action-btn route-action-danger"
-                        @onclick="() => OnDelete.InvokeAsync(wp)"
-                        title="Delete waypoint">Delete</button>
-            }
-        </div>
+        @* A MOB's pin is persistent history: pruning one is done on Resources,
+           so neither Edit nor Delete here. The page refuses both as well. *@
+        <ItemActions Of="Waypoint"
+                     OnNavigate="() => OnNavigate.InvokeAsync(wp)"
+                     OnShow="() => OnFocus.InvokeAsync(wp)"
+                     OnEdit="@(wp.IsMob ? default : EventCallback.Factory.Create(this, () => OnEdit.InvokeAsync(wp)))"
+                     OnDelete="@(wp.IsMob ? default : EventCallback.Factory.Create(this, () => OnDelete.InvokeAsync(wp)))" />
     </RowTemplate>
 </CrudSection>
 
 @code {
     // A helm has hundreds of waypoints: only the rows in view are rendered.
-    private const float RowHeight = 56;
+    private const float RowHeight = 73;
 
     [Parameter, EditorRequired] public IReadOnlyList<SignalkWaypoint> Waypoints { get; set; } = [];
     /// <summary>Center the map on the waypoint's lat/lon and open its

@@ -144,7 +144,7 @@ test.describe('Notes and regions on the chart', () => {
         const show = async (section, row) => {
             await layers.click();
             await page.locator('.chart-panel .section-toggle', { hasText: section }).click();
-            await page.locator('.chart-panel .chart-item', { hasText: row }).locator('.route-action-btn', { hasText: 'Show' }).click();
+            await page.locator('.chart-panel .chart-item', { hasText: row }).getByRole('button', { name: 'Show', exact: true }).click();
         };
         await show('Regions', 'Harbour limits');
         const harbour = page.locator(`${popup(POPUP.region)}[data-ona-placed]`);
@@ -282,8 +282,11 @@ test.describe('Notes and waypoints on a narrow phone', () => {
             expect((await row.locator('.chart-name').boundingBox()).width, `${section} name`).toBeGreaterThanOrEqual(90);
             for (const button of await row.getByRole('button').all()) {
                 const at = await button.boundingBox();
-                expect(at.x + at.width, `${section} ${await button.textContent()}`).toBeLessThanOrEqual(edge.x + edge.width);
-                expect(at.height).toBeGreaterThanOrEqual(44);
+                const what = `${section} ${await button.textContent()}`;
+                expect(at.x, what).toBeGreaterThanOrEqual(edge.x);
+                expect(at.x + at.width, what).toBeLessThanOrEqual(edge.x + edge.width);
+                expect(at.width, what).toBeGreaterThanOrEqual(44);
+                expect(at.height, what).toBeGreaterThanOrEqual(44);
             }
             await toggle.click();
         }

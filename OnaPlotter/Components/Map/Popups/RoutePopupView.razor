@@ -8,30 +8,28 @@
 <div class="route-popup-body">
     <div class="route-popup-title">@PopupText.RouteTitle(Popup)</div>
     <div class="route-popup-meta">@Popup.WaypointCount WP &middot; @Units.Distance.Text(Popup.TotalMeters) @Units.Distance.Symbol@(Popup.Active ? " · active" : "")@(_isTemporary ? " · temporary" : "")</div>
-    <div class="route-popup-actions">
-        @if (Popup.Active)
-        {
-            <button class="route-stop-btn" type="button" @onclick="Stop">Stop navigation</button>
-        }
-        else
-        {
-            <button class="route-navigate-btn" type="button" title="Navigate this route from WP 1"
-                    @onclick="Navigate">Navigate</button>
-            @* It says where: near a crossing or on the way back of a round trip
-               the nearest leg need not be the one the helm means. *@
-            <button class="route-navigate-btn" type="button" @onclick="NavigateFromNearest" disabled="@(_nearest is null)"
-                    title="@(_nearest is null ? "No position" : "Navigate from the nearest leg's waypoint, straight from the boat")">
-                @(_nearest is { } at ? $"Navigate from WP {at.Index + 1}" : "Navigate from nearest")
-            </button>
-        }
-        <button class="route-points-btn" type="button" @onclick="ShowPoints">Points</button>
-        <button class="route-edit-btn" type="button" @onclick="Edit">Edit</button>
-        @if (!Popup.Active)
-        {
-            <button class="route-delete-btn" type="button"
-                    @onclick="() => Host.Call(p => p.DeleteRouteById(Popup.Id, _isTemporary), WhatDelete)">Delete</button>
-        }
-    </div>
+    <ItemActions Of="Route"
+                 OnNavigate="@(Popup.Active ? default : EventCallback.Factory.Create(this, Navigate))"
+                 OnPoints="ShowPoints" OnEdit="Edit"
+                 OnDelete="@(Popup.Active ? default : EventCallback.Factory.Create(this, Delete))">
+        <Lead>
+            @if (Popup.Active)
+            {
+                <button type="button" class="map-btn map-btn-sm" @onclick="Stop">Stop navigation</button>
+            }
+        </Lead>
+        <ChildContent>
+            @if (!Popup.Active)
+            {
+                @* It says where: near a crossing or on the way back of a round
+                   trip the nearest leg need not be the one the helm means. *@
+                <button type="button" class="map-btn map-btn-sm" @onclick="NavigateFromNearest" disabled="@(_nearest is null)"
+                        title="@(_nearest is null ? "No position" : "Navigate from the nearest leg's waypoint, straight from the boat")">
+                    @(_nearest is { } at ? $"Navigate from WP {at.Index + 1}" : "Navigate from nearest")
+                </button>
+            }
+        </ChildContent>
+    </ItemActions>
 </div>
 
 @code {
@@ -59,6 +57,8 @@
     }
 
     private Task Navigate() => Start(p => p.NavigateRouteById(Popup.Id));
+
+    private Task Delete() => Host.Call(p => p.DeleteRouteById(Popup.Id, _isTemporary), WhatDelete);
 
     private Task NavigateFromNearest() =>
         _nearest is { } at ? Start(p => p.StartRouteAt(at)) : Task.CompletedTask;

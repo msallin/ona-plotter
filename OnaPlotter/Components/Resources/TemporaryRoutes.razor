@@ -19,9 +19,9 @@
                     <td>@ShortId.NameOr(route.Name, route.Id)</td>
                     <td>@Format.WithUnit(route.Distance, Units.Distance)</td>
                     <td class="text-end">
-                        <div class="resource-actions" role="group" aria-label="Temporary route actions">
-                            <button class="btn btn-sm btn-outline-secondary" @onclick="() => OnKeep.InvokeAsync(route)">Keep</button>
-                            <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(route)">Delete</button>
+                        <div class="item-actions" role="group" aria-label="Temporary route actions">
+                            <button type="button" class="map-btn map-btn-sm" @onclick="() => OnKeep.InvokeAsync(route)">Keep</button>
+                            <button type="button" class="map-btn map-btn-sm map-btn-danger" @onclick="() => DeleteAsync(route)">Delete</button>
                         </div>
                     </td>
                 </tr>

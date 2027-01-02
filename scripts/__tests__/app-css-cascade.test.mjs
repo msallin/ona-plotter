@@ -67,8 +67,6 @@ const ALLOWED_PAIRS = new Map([
 const COMPONENT_RULES = new Map([
     ['.history-trip-detail-header .map-btn', 'the one-glyph close button'],
     ['.anchor-edit-chips > .map-btn', 'a chip row that must fit its panel; the 44 px height stays'],
-    ['.note-popup-actions .map-btn', 'the popup\'s buttons share one row and may shrink'],
-    ['.resource-actions .btn', 'wider than a thumb needs, so that Delete stays clear of its neighbour'],
     ['.polar-plot svg', 'a drawing, not an icon'],
     ['.sailsteer-container svg', 'a drawing, not an icon'],
 ]);
@@ -121,13 +119,15 @@ test('app.css: a focused name input shows its accent border in every theme', () 
 });
 
 test('app.css: Delete keeps its danger colours while it is hovered', () => {
-    const rules = appCssRules();
-    const danger = rules.find(r => r.selector === '.map-btn.route-action-danger');
-    const hovered = rules.filter(r => /^\.map-btn(:where\(.*\))?:hover$/.test(r.selector));
-    assert.ok(hovered.length > 0);
-    const beatsDanger = hovered.filter(r => r.decls.some(d => danger.decls.some(own => propertiesOverlap(d.prop, own.prop)))
-        && (compareSpecificity(specificity(r.selector), specificity(danger.selector)) || r.order - danger.order) > 0);
-    assert.deepEqual(beatsDanger.map(r => r.selector), []);
+    // The kind sets the tokens the hover rule reads; a rule that painted it
+    // directly would win or lose against that rule by chance.
+    const danger = appCssRules().filter(r => lastCompound(r.selector).includes('.map-btn-danger'));
+    assert.ok(danger.length > 0);
+    const painting = danger.filter(r => r.decls.some(d => /^(color|background|border)/.test(d.prop)));
+    assert.deepEqual(painting.map(r => `${r.line} ${r.selector}`), []);
+    const kind = danger.find(r => r.selector === '.map-btn-danger');
+    for (const token of ['--btn-hover-bg', '--btn-hover-border', '--btn-hover-ink'])
+        assert.ok(kind.decls.some(d => d.prop === token), token);
 });
 
 test('app.css: a touch size follows any pointer, not the primary one', () => {
@@ -208,9 +208,9 @@ test('allow: a component rule beats a generic override, not one for the componen
     const css = `
 @media (pointer: coarse) {
     .map-btn { padding: 10px; }
-    .note-popup-actions .map-btn { padding: 12px; }
+    .history-trip-detail-header .map-btn { padding: 12px; }
 }
-.note-popup-actions .map-btn { padding: 6px; }`;
+.history-trip-detail-header .map-btn { padding: 6px; }`;
     assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.override.value), ['12px']);
 });
 

@@ -54,7 +54,7 @@ async function switchForecast(page, name, on) {
 }
 
 async function editRoute(page) {
-    await (await openLayersAt(page, 'Routes', ROUTE.name)).locator('button[title^="Edit r"]').click();
+    await (await openLayersAt(page, 'Routes', ROUTE.name)).getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(editBar(page)).toBeVisible();
 }
 

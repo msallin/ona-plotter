@@ -18,17 +18,11 @@
             <td>@CountWaypoints(r)</td>
             <td>@Format.WithUnit(r.Distance, Units.Distance)</td>
             <td class="text-end">
-                <div class="resource-actions" role="group" aria-label="Route actions">
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => OpenOnMap(r.Id, edit: false)">Show</button>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => OpenOnMap(r.Id, edit: true)">Edit</button>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => Export(r)"
-                            title="Export (asks GPX or GeoJSON)">Export</button>
-                    <button class="btn btn-sm btn-outline-danger"
-                            @onclick="() => Delete(r)">Delete</button>
-                </div>
+                <ItemActions Of="Route"
+                             OnShow="() => OpenOnMap(r.Id, edit: false)"
+                             OnEdit="() => OpenOnMap(r.Id, edit: true)"
+                             OnExport="() => Export(r)" ExportTitle="Export as GPX or GeoJSON"
+                             OnDelete="() => Delete(r)" />
             </td>
         </tr>
     }

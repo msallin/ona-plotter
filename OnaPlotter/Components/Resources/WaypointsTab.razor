@@ -17,26 +17,15 @@
             <td>@w.DisplayName</td>
             <td>@CoordinateText.Position(w.Latitude, w.Longitude, Settings.PositionFormat)</td>
             <td class="text-end">
-                <div class="resource-actions" role="group" aria-label="Waypoint actions">
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => OpenOnMap(w.Id, edit: false)">Show</button>
-                    @* No Edit on a MOB waypoint: the pin stays as raised, the
-                       record every plotter correlates with the MOB alarm.
-                       Rename refuses for the same reason. *@
-                    @if (!w.IsMob)
-                    {
-                        <button class="btn btn-sm btn-outline-secondary"
-                                @onclick="() => Rename(w)">Edit</button>
-                    }
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => Export(w)"
-                            title="Export (asks GPX or GeoJSON)">Export</button>
-                    <button class="btn btn-sm btn-outline-secondary"
-                            @onclick="() => Share(w)"
-                            title="Share via system share or copy GeoJSON to clipboard">Share</button>
-                    <button class="btn btn-sm btn-outline-danger"
-                            @onclick="() => Delete(w)">Delete</button>
-                </div>
+                @* No Edit on a MOB waypoint: the pin stays as raised, the
+                   record every plotter correlates with the MOB alarm.
+                   Rename refuses for the same reason. *@
+                <ItemActions Of="Waypoint"
+                             OnShow="() => OpenOnMap(w.Id, edit: false)"
+                             OnEdit="@(w.IsMob ? default : EventCallback.Factory.Create(this, () => Rename(w)))"
+                             OnShare="() => Share(w)"
+                             OnExport="() => Export(w)" ExportTitle="Export as GPX or GeoJSON"
+                             OnDelete="() => Delete(w)" />
             </td>
         </tr>
     }

@@ -166,38 +166,11 @@ html:fullscreen .chart-panel {
     border-bottom: 1px solid rgba(255,255,255,0.05);
 }
 
-/* 44px on touch: hitting Delete for Edit is expensive. */
-.route-action-btn {
-    font-size: 0.68rem;
-    padding: 3px 8px;
-    min-width: 0;
-    /* A long name must not squash the buttons. */
-    flex-shrink: 0;
-}
-@media (any-pointer: coarse) {
-    .route-action-btn {
-        font-size: 0.78rem;
-        padding: 10px 12px;
-        min-height: 44px;
-        min-width: 44px;
-    }
-}
-/* Delete buttons; the second selector outranks a hovered .map-btn. */
-.route-action-danger,
-.map-btn.route-action-danger {
-    color: var(--sev-danger);
-    border-color: rgba(var(--sev-danger-rgb), 0.5);
-    background: var(--sev-danger-bg);
-}
-.route-action-danger:hover {
-    border-color: var(--sev-danger);
-}
-
 .chart-item:last-child { border-bottom: none; }
 
-/* A windowed list's row: at least room for a 44px button. Rows differ: one whose
-   buttons don't fit beside the name is taller. */
-.chart-item.chart-item-virtual { min-height: 56px; padding-block: 6px; }
+/* A windowed list's row, as tall as one with its buttons under its name. Rows
+   differ: with touch targets they are taller. */
+.chart-item.chart-item-virtual { min-height: 73px; padding-block: 6px; }
 
 @media (any-pointer: coarse) {
     .chart-item { padding: 12px 4px; gap: 14px; min-height: 56px; font-size: 0.9rem; }
@@ -275,11 +248,10 @@ html:fullscreen .chart-panel {
 
 /* Buttons go under a name that would get less than 6rem beside them: on a phone,
    and on a 1024px touchscreen too (a 382px panel). */
-.chart-item:has(> .route-actions) { flex-wrap: wrap; }
-.chart-item:has(> .route-actions) > .chart-item-body { flex-basis: 6rem; }
-.route-actions {
-    display: flex;
-    gap: 6px;
+.chart-item:has(> .item-actions) { flex-wrap: wrap; }
+.chart-item:has(> .item-actions) > .chart-item-body { flex-basis: 6rem; }
+.chart-item > .item-actions {
+    justify-content: flex-end;
     margin-left: auto;
 }
 

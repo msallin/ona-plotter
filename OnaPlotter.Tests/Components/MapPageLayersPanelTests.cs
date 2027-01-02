@@ -442,10 +442,10 @@ public class MapPageLayersPanelTests
     }
 
     [Test]
-    [Arguments("Notes", "Shop", "Delete note", "notes")]
-    [Arguments("Regions", "Reef", "Delete region", "regions")]
-    [Arguments("Routes", "Harbour", "Delete route", "routes")]
-    [Arguments("Waypoints", "Buoy", "Delete waypoint", "waypoints")]
+    [Arguments("Notes", "Shop", "Delete", "notes")]
+    [Arguments("Regions", "Reef", "Delete", "regions")]
+    [Arguments("Routes", "Harbour", "Delete", "routes")]
+    [Arguments("Waypoints", "Buoy", "Delete", "waypoints")]
     public async Task Delete_In_A_Row_Asks_And_Then_Deletes_It_On_The_Server(string section, string name, string button, string type)
     {
         await using var page = new MapPageFixture(keepsResources: true);
@@ -491,8 +491,8 @@ public class MapPageLayersPanelTests
 
     // The next fix would take the chart back to the boat.
     [Test]
-    [Arguments("Notes", "Shop", "Centre the chart on this note", "PanTo")]
-    [Arguments("Regions", "Reef", "Zoom the chart to this region", "FocusRegion")]
+    [Arguments("Notes", "Shop", "Show", "PanTo")]
+    [Arguments("Regions", "Reef", "Show", "FocusRegion")]
     public async Task What_Is_Focused_From_The_Panel_Is_Left_In_View(string section, string name, string button, string shows)
     {
         await using var page = new MapPageFixture(keepsResources: true);

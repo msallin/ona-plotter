@@ -1,0 +1,64 @@
+@* What the helm can do with a stored item, in one order everywhere: its popup,
+   its row in Layers and on Resources. An action without a handler is left out. *@
+
+<div class="item-actions" role="group" aria-label="@(Of) actions">
+    @Lead
+    @if (OnNavigate.HasDelegate)
+    {
+        <button type="button" class="map-btn map-btn-sm" @onclick="OnNavigate">Navigate</button>
+    }
+    @ChildContent
+    @if (OnShow.HasDelegate)
+    {
+        <button type="button" class="map-btn map-btn-sm" @onclick="OnShow">Show</button>
+    }
+    @if (OnPoints.HasDelegate)
+    {
+        <button type="button" class="map-btn map-btn-sm" title="List the points, and navigate from any of them"
+                @onclick="OnPoints">Points</button>
+    }
+    @if (OnEdit.HasDelegate)
+    {
+        <button type="button" class="map-btn map-btn-sm" @onclick="OnEdit">Edit</button>
+    }
+    @if (OnShare.HasDelegate)
+    {
+        <button type="button" class="map-btn map-btn-sm" @onclick="OnShare">Share</button>
+    }
+    @if (OnExport.HasDelegate)
+    {
+        <button type="button" class="map-btn map-btn-sm" title="@ExportTitle" @onclick="OnExport">Export</button>
+    }
+    @if (OnDelete.HasDelegate)
+    {
+        <button type="button" class="map-btn map-btn-sm map-btn-danger" @onclick="OnDelete">Delete</button>
+    }
+</div>
+
+@code {
+    /// <summary>What the item is, as the group of its actions is named:
+    /// "Waypoint".</summary>
+    [Parameter, EditorRequired] public string Of { get; set; } = "";
+
+    /// <summary>What stands before Navigate.</summary>
+    [Parameter] public RenderFragment? Lead { get; set; }
+
+    [Parameter] public EventCallback OnNavigate { get; set; }
+
+    /// <summary>What stands after Navigate: other ways to navigate.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    [Parameter] public EventCallback OnShow { get; set; }
+
+    [Parameter] public EventCallback OnPoints { get; set; }
+
+    [Parameter] public EventCallback OnEdit { get; set; }
+
+    [Parameter] public EventCallback OnShare { get; set; }
+
+    [Parameter] public EventCallback OnExport { get; set; }
+
+    [Parameter] public string? ExportTitle { get; set; }
+
+    [Parameter] public EventCallback OnDelete { get; set; }
+}

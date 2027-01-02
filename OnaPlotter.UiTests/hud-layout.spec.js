@@ -505,7 +505,7 @@ async function expectQuickChips(page) {
 async function editStoredRoute(page) {
     await layersButton(page).click();
     await page.locator('.chart-panel .section-toggle', { hasText: 'Routes' }).click();
-    await page.locator('.chart-panel .route-action-btn', { hasText: 'Edit' }).click();
+    await page.locator('.chart-panel').getByRole('button', { name: 'Edit', exact: true }).click();
     await expect(page.locator('.route-edit-bar')).toBeVisible();
 }
 
