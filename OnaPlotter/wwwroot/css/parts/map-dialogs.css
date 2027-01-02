@@ -1,6 +1,6 @@
 /* The waypoint, note and region dialogs over the chart. */
 
-.waypoint-dialog {
+.map-dialog {
     position: absolute;
     top: 50%;
     left: 50%;
@@ -14,8 +14,8 @@
     padding: 16px 20px 0;
     /* A focused field is not left under that row. */
     scroll-padding-bottom: 70px;
-    min-width: min(220px, calc(100cqi - 2 * var(--hud-edge)));
-    max-width: calc(100cqi - 2 * var(--hud-edge));
+    min-width: min(300px, calc(100cqi - 2 * var(--hud-edge)));
+    max-width: min(460px, calc(100cqi - 2 * var(--hud-edge)));
     /* A landscape phone with the keyboard up leaves about 300px. */
     max-height: calc(100cqb - 2 * var(--hud-edge));
     overflow-y: auto;
@@ -26,14 +26,13 @@
    (alarm-banner.css), and the dialog keeps to the room below it, so that all of
    it is in reach. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
-    .page-map.page-map-bottom-panel .waypoint-dialog {
+    .page-map.page-map-bottom-panel .map-dialog {
         top: calc(50% + var(--alarm-banner-h, 0px) / 2);
         max-height: calc(100cqb - 2 * var(--hud-edge) - var(--alarm-banner-h, 0px));
     }
 }
 
-/* Wider, for the description. */
-.note-dialog { min-width: 300px; max-width: min(92vw, 460px); }
+/* Taller than the name: the description. */
 .note-dialog-body {
     margin-top: 8px;
     resize: vertical;
@@ -80,12 +79,12 @@
 }
 
 /* Dialog fields stack; the edit bar's fixed width would share a row. */
-.waypoint-dialog .route-name-input {
+.map-dialog .route-name-input {
     display: block;
     width: 100%;
     box-sizing: border-box;
 }
-.waypoint-dialog .route-name-input + .route-name-input {
+.map-dialog .route-name-input + .route-name-input {
     margin-top: 8px;
 }
 
@@ -119,7 +118,7 @@
     font-variant-numeric: tabular-nums;
 }
 /* Thicker too: at night the focus ring is as red. */
-.waypoint-dialog .route-name-input.is-invalid {
+.map-dialog .route-name-input.is-invalid {
     border-color: var(--sev-danger);
     box-shadow: 0 0 0 1px var(--sev-danger);
 }
@@ -140,11 +139,11 @@
 @media (any-pointer: coarse) {
     .position-entry .map-btn { min-width: 48px; min-height: 44px; }
     /* Touch label size on a compact map too. */
-    .waypoint-dialog { --hud-font-label: 0.7rem; }
+    .map-dialog { --hud-font-label: 0.7rem; }
 }
 /* Landscape phone: side by side, so position and Save show together. */
 @container map (max-height: 440px) and (min-width: 560px) {
-    .waypoint-dialog:has(.position-entry) {
+    .map-dialog:has(.position-entry) {
         width: 500px;
         max-width: calc(100cqi - 2 * var(--hud-edge));
         padding-top: 10px;
@@ -162,7 +161,7 @@
     }
     .dialog-actions { padding-block: 6px 8px; }
     /* The region's too: shape beside hazard, name beside description. */
-    .note-dialog:has(.region-mode-toggle) {
+    .map-dialog:has(.region-mode-toggle) {
         display: grid;
         grid-template-columns: 1fr 1fr;
         column-gap: 8px;
@@ -170,11 +169,11 @@
         max-width: calc(100cqi - 2 * var(--hud-edge));
         padding-top: 10px;
     }
-    .note-dialog:has(.region-mode-toggle) > * { grid-column: 1 / -1; }
-    .note-dialog > .region-mode-toggle { grid-area: 2 / 1; }
-    .note-dialog:has(.region-mode-toggle) > .route-edit-hazard { grid-area: 2 / 2; margin-top: 0; align-self: start; }
-    .note-dialog:has(.region-mode-toggle) > input { grid-area: 3 / 1; }
-    .waypoint-dialog:has(.region-mode-toggle) > textarea.route-name-input {
+    .map-dialog:has(.region-mode-toggle) > * { grid-column: 1 / -1; }
+    .map-dialog > .region-mode-toggle { grid-area: 2 / 1; }
+    .map-dialog:has(.region-mode-toggle) > .route-edit-hazard { grid-area: 2 / 2; margin-top: 0; align-self: start; }
+    .map-dialog:has(.region-mode-toggle) > input { grid-area: 3 / 1; }
+    .map-dialog:has(.region-mode-toggle) > textarea.route-name-input {
         grid-area: 3 / 2;
         height: 44px;
         min-height: 44px;
@@ -188,14 +187,14 @@
    the shape and Hazard have it, not the heading. */
 @container map (max-height: 280px) and (min-width: 560px) {
     /* Emptied, not dropped: a free first row would take the radius heading. */
-    .note-dialog:has(.region-mode-toggle) > .hud-label:first-child {
+    .map-dialog:has(.region-mode-toggle) > .hud-label:first-child {
         height: 0;
         margin: 0 !important;
         overflow: hidden;
     }
 }
 
-.waypoint-dialog .route-edit-hazard { margin-bottom: 8px; }
+.map-dialog .route-edit-hazard { margin-bottom: 8px; }
 
 /* Styled like the name input. */
 .region-radius-chips {

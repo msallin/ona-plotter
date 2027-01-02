@@ -186,7 +186,7 @@ test.describe('Notes and regions on the chart', () => {
         expect(await showing(250)).toBe(0);
         await loseAndRestoreContext(page);
         await expect.poll(() => showing(100), { message: 'the 100 m circle after a context loss' }).toBeGreaterThanOrEqual(20);
-        await page.locator('.note-dialog button', { hasText: 'Cancel' }).click();
+        await page.locator('.map-dialog button', { hasText: 'Cancel' }).click();
         await expect.poll(() => showing(100), { message: 'the preview gone with the dialog' }).toBe(0);
     });
 });

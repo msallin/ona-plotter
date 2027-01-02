@@ -289,12 +289,12 @@ test('the dialogs, panels and edit bars of the chart are touch-sized', async ({ 
         await page.mouse.click(box.x + box.width / 2, box.y + box.height * 0.4, { button: 'right' });
         await page.locator('.ctx-menu-item', { hasText: item }).click();
     };
-    const dialog = page.locator('.waypoint-dialog');
+    const dialog = page.locator('.map-dialog');
     const cancel = () => dialog.getByRole('button', { name: 'Cancel' }).click();
 
     for (const [item, atLeast] of [['Add waypoint', 10], ['Add note', 4], ['Add region', 12]]) {
         await choose(item);
-        await expectTargets(page, '.waypoint-dialog', atLeast);
+        await expectTargets(page, '.map-dialog', atLeast);
         await cancel();
         await expect(dialog).toHaveCount(0);
     }

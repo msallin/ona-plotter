@@ -49,7 +49,7 @@ test.describe('Waypoints, notes and circles', () => {
         ]) {
             await clickAt(page, place, { button: 'right' });
             await page.locator('.ctx-menu-item', { hasText: item }).click();
-            const dialog = page.locator('.note-dialog');
+            const dialog = page.locator('.map-dialog');
             await dialog.locator('input[type="text"]').first().fill('Wreck');
             await dialog.getByRole('button', { name: 'Save', exact: true }).click();
             await expect(dialog).toHaveCount(0);
@@ -69,7 +69,7 @@ test.describe('Waypoints, notes and circles', () => {
         await centreOn(page, BOAT, ZOOM);
         await clickAt(page, at(48.003, 7.846), { button: 'right' });
         await page.locator('.ctx-menu-item', { hasText: 'Add waypoint' }).click();
-        return page.locator('.waypoint-dialog');
+        return page.locator('.map-dialog');
     }
 
     const save = dialog => dialog.getByRole('button', { name: 'Save', exact: true });
@@ -176,7 +176,7 @@ test.describe('Waypoints, notes and circles', () => {
         await waitForMapReady(page);
         await openLayersAt(page, 'Waypoints', 'Dock');
         await page.locator('.chart-panel').getByRole('button', { name: 'Edit', exact: true }).click();
-        const dialog = page.locator('.waypoint-dialog');
+        const dialog = page.locator('.map-dialog');
         await dialog.getByLabel('Longitude').fill('7 51 E');
         await save(dialog).click();
         await expect(dialog).toHaveCount(0);
@@ -202,13 +202,22 @@ test.describe('Waypoints, notes and circles', () => {
             }
         });
 
+        test('a dialog keeps its margin from the edges of the smallest phone', async ({ page }) => {
+            const dialog = await createWaypoint(page);
+            await page.setViewportSize({ width: 320, height: 568 });
+            // 12px is --hud-edge, on a chart as wide as the screen.
+            const box = await dialog.boundingBox();
+            expect(box.x).toBeGreaterThanOrEqual(12);
+            expect(box.x + box.width).toBeLessThanOrEqual(308);
+        });
+
         test('the buttons of a dialog that scrolls stay at its foot', async ({ page }) => {
             await page.goto('map');
             await waitForMapReady(page);
             await centreOn(page, BOAT, ZOOM);
             await clickAt(page, at(48.003, 7.846), { button: 'right' });
             await page.locator('.ctx-menu-item', { hasText: 'Add region' }).click();
-            const dialog = page.locator('.waypoint-dialog');
+            const dialog = page.locator('.map-dialog');
             for (const viewport of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 320, height: 568 }]) {
                 await page.setViewportSize(viewport);
                 for (const name of ['Save', 'Cancel']) {

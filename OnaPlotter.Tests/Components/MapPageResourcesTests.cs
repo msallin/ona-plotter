@@ -334,19 +334,19 @@ public class MapPageResourcesTests
         await page.Cut.InvokeAsync(() => page.Cut.Instance.WaypointEdit(WaypointId));
 
         Task Describe(string text) => page.Cut.InvokeAsync(() =>
-            page.Cut.Find(".waypoint-dialog textarea").InputAsync(new() { Value = text }));
+            page.Cut.Find(".map-dialog textarea").InputAsync(new() { Value = text }));
         var answer = new TaskCompletionSource();
         page.Kept("waypoints").Gate = answer.Task;
 
         await Describe("Sand");
-        var saving = page.ClickAsync("Save", ".waypoint-dialog");
+        var saving = page.ClickAsync("Save", ".map-dialog");
         // More is entered while the save is under way, so the dialog stays.
         await Describe("Sand, 3 m");
         answer.SetResult();
         await saving;
 
         await Assert.That(page.Told).Contains("Saved waypoint '22222222'");
-        await Assert.That(page.Cut.Find(".waypoint-dialog input").GetAttribute("value")).IsEqualTo(" ");
+        await Assert.That(page.Cut.Find(".map-dialog input").GetAttribute("value")).IsEqualTo(" ");
         await Assert.That(page.Kept("waypoints").Server[WaypointId]!["name"]!.GetValue<string>()).IsEqualTo(" ");
     }
 

@@ -85,7 +85,7 @@ public class MapPagePopupActionTests
 
         await Assert.That(page.Toasts.Active.Select(t => (t.Message, t.Level))).IsEquivalentTo([(told, ToastLevel.Warning)]);
         await Assert.That(sent).IsEqualTo(0);
-        await Assert.That(page.Cut.FindAll(".waypoint-dialog, .route-edit-bar")).IsEmpty();
+        await Assert.That(page.Cut.FindAll(".map-dialog, .route-edit-bar")).IsEmpty();
     }
 
     // Popups, Layers and links all come through here, so each asks once.
@@ -156,8 +156,8 @@ public class MapPagePopupActionTests
     }
 
     [Test]
-    [Arguments("edit waypoint", ".waypoint-dialog")]
-    [Arguments("edit note", ".waypoint-dialog")]
+    [Arguments("edit waypoint", ".map-dialog")]
+    [Arguments("edit note", ".map-dialog")]
     [Arguments("edit region", ".route-edit-bar")]
     public async Task The_Edit_Is_Open_As_Soon_As_The_Popup_Asks_For_It(string action, string opened)
     {

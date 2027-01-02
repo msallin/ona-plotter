@@ -135,7 +135,7 @@ test.describe('without a session', () => {
             await clickAt(page, PLACE, { button: 'right' });
             await page.locator('.ctx-menu-item', { hasText: 'Add waypoint' }).click();
             await page.getByLabel('Waypoint name').fill(name);
-            await page.locator('.waypoint-dialog').getByRole('button', { name: 'Save', exact: true }).click();
+            await page.locator('.map-dialog').getByRole('button', { name: 'Save', exact: true }).click();
         };
         const namesOnServer = async () => Object.values((await readState(serverApi)).waypoints).map(w => w.name);
 

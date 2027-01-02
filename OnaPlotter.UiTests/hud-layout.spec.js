@@ -1060,7 +1060,7 @@ test.describe('Alarm banner while a chart dialog is open', () => {
 
             await page.evaluate(() => { window.guards.length = 0; });
             await chooseAdd(page, 'Region');
-            const dialog = page.locator('.waypoint-dialog');
+            const dialog = page.locator('.map-dialog');
             await expect(dialog).toBeVisible();
             await expect.poll(() => page.evaluate(() => window.guards), { message: 'guard after opening' }).toContain('alarm-settle-7');
             expect(await underTopbar(), 'banner under the topbar with the dialog up').toBe(true);
@@ -1109,21 +1109,21 @@ test.describe('Snooze chips while a chart dialog is open', () => {
         await expectTappable(chips.last(), 'chip');
 
         await chooseAdd(page, 'Region');
-        const dialog = page.locator('.waypoint-dialog');
+        const dialog = page.locator('.map-dialog');
         await expect(dialog).toBeVisible();
         // What takes a tap in the middle of each piece of a chip that the dialog shares.
         const onTop = await chips.evaluateAll(els => {
-            const box = document.querySelector('.waypoint-dialog').getBoundingClientRect();
+            const box = document.querySelector('.map-dialog').getBoundingClientRect();
             return els.map(el => el.getBoundingClientRect()).flatMap(r => {
                 const [left, right] = [Math.max(r.left, box.left), Math.min(r.right, box.right)];
                 const [top, bottom] = [Math.max(r.top, box.top), Math.min(r.bottom, box.bottom)];
                 if (right - left < 4 || bottom - top < 4) return [];
                 const at = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-                return [at?.closest('.waypoint-dialog, .snooze-chip')?.classList[0]];
+                return [at?.closest('.map-dialog, .snooze-chip')?.classList[0]];
             });
         });
         expect(onTop.length, 'chips that reach into the dialog').toBeGreaterThan(0);
-        expect(new Set(onTop)).toEqual(new Set(['waypoint-dialog']));
+        expect(new Set(onTop)).toEqual(new Set(['map-dialog']));
 
         const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
         const left = async locator => (await locator.boundingBox()).x;
