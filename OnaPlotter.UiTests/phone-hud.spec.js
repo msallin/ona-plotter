@@ -64,7 +64,7 @@ const SIZES = {
 };
 
 // One app start per scene: its cases share the device, the theme and the type size.
-// width < 720 or height <= 440 is the compact map tier (app.css).
+// width < 720 or height <= 440 is the compact map tier.
 const SCENES = [
     {
         name: 'phone', touch: true, mobile: true, cases: [

@@ -23,7 +23,7 @@ const Z = 14;
 // The four tiles compared.
 const SQUARE = 2 * TILE_SIZE;
 const NIGHT = 'brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)';
-// What app.css multiplies into the tiles at night, below that filter.
+// What SlotColorFilters multiplies into the tiles at night, below that filter.
 const NIGHT_WASH = '#b05a40';
 // The browser rounds to 8 bits between filter functions; the chart's chain
 // does not (ColorChainTests: within 3.5 / 255 of Chromium's).
