@@ -61,6 +61,14 @@ public sealed class RawStreamTests
     }
 
     [Test]
+    public async Task The_Page_Is_Headed_As_The_Others_Are()
+    {
+        await using var rig = Render();
+
+        await Assert.That(rig.Page.Find("h1").TextContent).IsEqualTo("Data stream");
+    }
+
+    [Test]
     public async Task A_Burst_Is_Drawn_In_One_Go_With_Its_Last_Delta()
     {
         await using var rig = Render();

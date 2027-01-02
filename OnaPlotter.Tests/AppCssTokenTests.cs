@@ -146,6 +146,18 @@ public class AppCssTokenTests
     }
 
     [Test]
+    public async Task APageTitle_IsSizedByOneRule()
+    {
+        // "h1", ".app-page-header h1", "h1.mb-0"; and a class that is a page's title.
+        var sizing = AppCss.Rules
+            .Where(r => Regex.IsMatch(r.Selector, @"(?<![\w.-])h1\b|title\b.*h[12]\b|\.rawstream-title"))
+            .Where(r => Regex.IsMatch(r.Body, @"(?<![\w-])font(?:-size)?\s*:"))
+            .Select(r => r.Selector);
+
+        await Assert.That(sizing).IsEquivalentTo(["h1"]);
+    }
+
+    [Test]
     public async Task LightTokenBlock_AppliesToSystemThemeOnlyOnALightOs()
     {
         // A bare ":root.theme-system" would paint the light palette onto
