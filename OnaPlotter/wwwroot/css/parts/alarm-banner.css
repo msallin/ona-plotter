@@ -19,7 +19,7 @@
     border-radius: 0 0 8px 8px;
 }
 .alarm-banner-stack > .alarm-banner:first-child {
-    box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+    box-shadow: var(--panel-shadow);
 }
 .alarm-banner {
     padding: 10px 16px;
@@ -187,7 +187,7 @@
 }
 .alarm-snooze,
 .alarm-action {
-    background: rgba(0, 0, 0, 0.3);
+    background: var(--alarm-action-bg);
     border: 1px solid currentColor;
     color: inherit;
     padding: 4px 12px;
@@ -198,11 +198,11 @@
 }
 @media (hover: hover) {
     .alarm-snooze:hover,
-    .alarm-action:hover { background: rgba(0, 0, 0, 0.5); }
+    .alarm-action:hover { background: var(--scrim); }
 }
 /* Next WP reads as "do it", against Snooze's "silence". */
 .alarm-action {
-    background: rgba(255, 255, 255, 0.15);
+    background: transparent;
     font-weight: 600;
 }
 @media (any-pointer: coarse) {
@@ -270,18 +270,19 @@
     gap: 6px;
     padding: 3px 10px;
     border-radius: 999px;
-    background: rgba(32, 32, 40, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    color: #cbd5e1;
+    /* A panel over the chart, opaque enough for any tile. */
+    background: var(--panel-bg-strong);
+    border: 1px solid var(--panel-border);
+    color: var(--panel-text);
     font-size: 0.72rem;
     cursor: pointer;
 }
 @media (hover: hover) {
-    .snooze-chip:hover { background: rgba(48, 48, 56, 0.95); }
+    .snooze-chip:hover { border-color: var(--panel-text-muted); }
 }
 .snooze-chip-label { font-weight: 500; }
-.snooze-chip-time { color: #94a3b8; font-variant-numeric: tabular-nums; }
-.snooze-chip-close { color: #94a3b8; font-size: 0.9em; margin-left: 2px; }
+.snooze-chip-time { color: var(--panel-text-muted); font-variant-numeric: tabular-nums; }
+.snooze-chip-close { color: var(--panel-text-muted); font-size: 0.9em; margin-left: 2px; }
 
 /* Compact: the banner is at the bottom, so the chips stay under the topbar. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {

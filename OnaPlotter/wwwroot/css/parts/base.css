@@ -75,6 +75,11 @@ h2 {
     color: var(--sk-text);
 }
 
+/* Bootstrap's pink would be a colour of no look. */
+code {
+    color: inherit;
+}
+
 /* The browser's blue glares at night. */
 ::selection {
     background-color: rgba(var(--sk-accent-rgb), 0.3);

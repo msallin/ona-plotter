@@ -78,7 +78,7 @@
     pointer-events: auto;
     transform: rotate(45deg);
     background: var(--panel-bg-strong);
-    box-shadow: 0 3px 14px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--panel-shadow);
 }
 .ona-popup-host a.ona-popup-close-button {
     position: absolute;
@@ -89,13 +89,13 @@
     width: var(--popup-cross);
     height: var(--popup-cross);
     font: 16px/var(--popup-cross) Tahoma, Verdana, sans-serif;
-    color: #757575;
+    color: var(--panel-text-muted);
     text-decoration: none;
     background: transparent;
 }
-.ona-popup-host a.ona-popup-close-button:focus { color: #585858; }
+.ona-popup-host a.ona-popup-close-button:focus { color: var(--panel-text); }
 @media (hover: hover) {
-    .ona-popup-host a.ona-popup-close-button:hover { color: #585858; }
+    .ona-popup-host a.ona-popup-close-button:hover { color: var(--panel-text); }
 }
 /* A column, not a row, for the cross: width costs less than height on a phone
    held sideways. */

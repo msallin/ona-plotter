@@ -74,8 +74,8 @@
     padding: 4px 12px;
     border-radius: 14px;
     border: 2px solid var(--sev-warn);
-    background: rgba(var(--sev-warn-rgb), 0.9);
-    color: #1f2937;
+    background: var(--alarm-warn-bg);
+    color: var(--alarm-warn-fg);
     font-size: 0.72rem;
     font-weight: 700;
     white-space: nowrap;

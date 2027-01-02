@@ -149,44 +149,25 @@
     }
 }
 
-/* ODbL wants the OSM / OpenSeaMap credit visible: faint until hovered. */
+/* ODbL wants the OSM / OpenSeaMap credit visible. */
 .ona-map-attribution {
     position: absolute;
     right: 0;
     bottom: 0;
-    background: rgba(10, 12, 18, 0.4);
-    color: rgba(255, 255, 255, 0.4);
+    background: var(--panel-bg);
+    color: var(--panel-text-muted);
     font-size: 9px;
     padding: 1px 5px;
     line-height: 1.2;
     border-radius: 3px 0 0 0;
-    transition: opacity 180ms ease, color 180ms ease, background-color 180ms ease;
-}
-.ona-map-attribution:focus-within {
-    background: rgba(10, 12, 18, 0.75);
-    color: rgba(255, 255, 255, 0.85);
-}
-@media (hover: hover) {
-    .ona-map-attribution:hover {
-        background: rgba(10, 12, 18, 0.75);
-        color: rgba(255, 255, 255, 0.85);
-    }
 }
 .ona-map-attribution a {
-    color: rgba(255, 255, 255, 0.65);
+    color: inherit;
     text-decoration: none;
 }
 .ona-map-attribution a:focus { text-decoration: underline; }
 @media (hover: hover) {
     .ona-map-attribution a:hover { text-decoration: underline; }
-}
-.ona-map-attribution:focus-within a {
-    color: rgba(255, 255, 255, 0.95);
-}
-@media (hover: hover) {
-    .ona-map-attribution:hover a {
-        color: rgba(255, 255, 255, 0.95);
-    }
 }
 @media (max-width: 600px) {
     .ona-map-attribution { font-size: 8px; padding: 1px 4px; }
