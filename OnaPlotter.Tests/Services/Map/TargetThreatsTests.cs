@@ -135,22 +135,66 @@ public class TargetThreatsTests
         if (isSnoozed) scene.Snooze();
 
         await ShowsAsync(scene, chart);
-        await Assert.That(scene.SharedBanner()).IsEqualTo(banner);
+        await Assert.That(scene.Banners().SingleOrDefault()?.Severity).IsEqualTo(banner);
     }
 
     [Test]
     [Arguments("acknowledged")]
-    [Arguments("its banner snoozed")]
     [Arguments("our own publication")]
     public async Task ASharedAlarmWithoutABanner_PaintsNothing(string why)
     {
         var scene = new TargetScene(Cpa.Threat.None);
         scene.Shared("alarm", acknowledged: why == "acknowledged");
-        if (why == "its banner snoozed") scene.Snoozes.Snooze(TargetScene.SharedPath, scene.Now.AddMinutes(10));
         if (why == "our own publication") scene.Published.Add(TargetScene.SharedPath);
 
         await ShowsAsync(scene, Cpa.Threat.None);
-        await Assert.That(scene.SharedBanner()).IsNull();
+        await Assert.That(scene.Banners()).IsEmpty();
+    }
+
+    [Test]
+    public async Task SnoozingTheSharedBanner_SnoozesTheBoat()
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Shared("alarm");
+
+        scene.Snoozes.Snooze(scene.Banners().Single().TargetKey!, scene.Now.AddMinutes(10));
+
+        await ShowsAsync(scene, Cpa.Threat.Warn);
+        await Assert.That(scene.Banners()).IsEmpty();
+    }
+
+    [Test]
+    [Arguments("warn", "warn", 1, Cpa.Threat.Warn)]
+    [Arguments("alarm", "warn", 1, Cpa.Threat.Alarm)]
+    [Arguments("alarm", "alarm", 1, Cpa.Threat.Alarm)]
+    [Arguments("warn", "alarm", 2, Cpa.Threat.Alarm)]
+    [Arguments("alarm", "emergency", 2, Cpa.Threat.Alarm)]
+    [Arguments("emergency", "emergency", 1, Cpa.Threat.Alarm)]
+    public async Task APluginAlarmAndASharedOne_PaintTheWorstBannerShowing(
+        string plugin, string shared, int banners, Cpa.Threat chart)
+    {
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Plugin(plugin);
+        scene.Shared(shared);
+
+        await ShowsAsync(scene, chart);
+        var showing = scene.Banners();
+        await Assert.That(showing.Count).IsEqualTo(banners);
+        await Assert.That(showing.Max(a => a.Severity))
+            .IsEqualTo(chart == Cpa.Threat.Alarm ? AlarmSeverity.Danger : AlarmSeverity.Warn);
+    }
+
+    [Test]
+    public async Task OurOwnPublicationForAnotherBoat_LeavesASharedAlarmAlone()
+    {
+        const string other = "notifications.security.collision.urn_mrn_imo_mmsi_222";
+        var scene = new TargetScene(Cpa.Threat.None);
+        scene.Published.Add(other);
+        scene.Notifications.Apply(other, "alarm", "CPA");
+        scene.Shared("alarm");
+
+        await ShowsAsync(scene, Cpa.Threat.Alarm);
+        await Assert.That(scene.Banners().Single().TargetKey).IsEqualTo(scene.Target);
     }
 
     [Test]

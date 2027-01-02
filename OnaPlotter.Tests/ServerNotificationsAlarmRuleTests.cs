@@ -401,7 +401,22 @@ public class ServerNotificationsAlarmRuleTests
         var alarm = NewRule(store).CheckMany(CtxWith() with { Vessels = [boat] }).Single();
 
         await Assert.That((alarm.TargetKey, alarm.IsLifeSafety, alarm.Audible, alarm.Muteable))
-            .IsEqualTo((BridgedMmsiPath, true, true, false));
+            .IsEqualTo(("vessels.urn:mrn:imo:mmsi:211234567", true, true, false));
+    }
+
+    [Test]
+    public async Task ASharedCpaAlarm_IsKeyedByItsBoatWhenTracked_ElseByItsPath()
+    {
+        // The key is what a snooze is stored under.
+        var store = new ServerNotificationStore(TestClock.New());
+        store.Apply(BridgedMmsiPath, "alarm", "CPA");
+        var boat = TestAis.Vessel("vessels.urn:mrn:imo:mmsi:211234567").With(v => v.Name = "ALPHA");
+
+        var tracked = NewRule(store).CheckMany(CtxWith() with { Vessels = [boat] }).Single();
+        var untracked = NewRule(store).CheckMany(CtxWith()).Single();
+
+        await Assert.That((tracked.TargetKey, tracked.TargetLabel)).IsEqualTo((boat.Context, "ALPHA"));
+        await Assert.That(untracked.TargetKey).IsEqualTo(BridgedMmsiPath);
     }
 
     [Test]
