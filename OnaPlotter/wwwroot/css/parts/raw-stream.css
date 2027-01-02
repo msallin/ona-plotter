@@ -105,7 +105,7 @@
 .rawstream-row {
     display: grid;
     /* The source column shows that repeated paths come from different sources. */
-    grid-template-columns: 70px 14px 60px 90px 1fr 2fr;
+    grid-template-columns: max-content 14px 60px 90px 1fr 2fr;
     gap: 8px;
     align-items: baseline;
     padding: 4px 10px;
@@ -171,7 +171,7 @@
 
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .rawstream-row {
-        grid-template-columns: 52px 14px 1fr;
+        grid-template-columns: max-content 14px 1fr;
         grid-template-rows: auto auto auto auto;
         grid-template-areas:
             "time chev context"
