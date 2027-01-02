@@ -159,7 +159,7 @@ async function expectHistoryControlsInView(page, at, { listOpen = false } = {}) 
     expect.soft(outside, `${at}: history controls outside the map`).toEqual([]);
     // The credit is the map's licence: nothing lies on it.
     const covered = await page.evaluate(() => {
-        const credit = document.querySelector('.history-body .ona-map-attribution').getBoundingClientRect();
+        const credit = document.querySelector('.history-body [data-ona-attribution]').getBoundingClientRect();
         const controls = document.querySelector('.history-controls').getBoundingClientRect();
         const width = Math.min(credit.right, controls.right) - Math.max(credit.left, controls.left);
         const height = Math.min(credit.bottom, controls.bottom) - Math.max(credit.top, controls.top);
