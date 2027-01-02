@@ -182,17 +182,6 @@
 .history-trip-row {
     cursor: pointer;
 }
-.history-text-sm {
-    font-size: var(--text-md);
-}
-.history-muted-sm {
-    font-size: var(--text-md);
-    color: var(--sk-text-muted);
-}
-.history-muted-xs {
-    font-size: var(--text-sm);
-    color: var(--sk-text-muted);
-}
 .history-charts-item {
     font-size: var(--text-md);
     padding: 0.25rem 0;
@@ -334,3 +323,5 @@
     }
     .history-trip-table .map-btn { min-height: 44px; padding: 6px 12px; font-size: var(--text-md); }
 }
+
+.history-trip-detail h3 { font-size: var(--text-lg); }

@@ -56,8 +56,7 @@
             </button>
             @* On at first: a week at anchor would hide the passages under its
                swinging. *@
-            <label class="check-label"
-                   style="font-size:0.85rem; color:var(--sk-text-muted);"
+            <label class="check-label text-note"
                    title="Each stay is a single dot at its middle fix; uncheck for the full dashed-grey track">
                 <input type="checkbox" @bind="mapStationaryAsDot" @bind:after="RerenderMapSegments" />
                 Stationary as dot

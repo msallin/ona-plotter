@@ -90,6 +90,14 @@
     .metric-xl { font-size: var(--figure-sm); line-height: 1; }
 }
 
+/* A note under or beside what it explains. */
+.text-note {
+    font-size: var(--text-md);
+    color: var(--sk-text-muted);
+}
+
+.app-page .alert { font-size: var(--text-md); }
+
 .empty-state {
     padding: 2rem 1rem;
     text-align: center;

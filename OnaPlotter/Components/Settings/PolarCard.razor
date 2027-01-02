@@ -25,7 +25,7 @@
     }
     else if (_error is null)
     {
-        <p class="text-muted" style="font-size:0.8rem;">
+        <p class="text-note">
             Your boat's target speeds, from a CSV file.
         </p>
     }
@@ -40,14 +40,14 @@
                 <text>The loaded polar is kept.</text>
             }
         </p>
-        <p class="text-muted" style="font-size:0.8rem;">
+        <p class="text-note">
             Format: first column = TWA (degrees), header row = TWS (knots), cells = target speed (knots).
             The header row's separator (tab, semicolon or comma) holds for every row. Decimals must use '.'.
         </p>
     }
     @* Bound, so that a render does not close what the helm opened. Any value
        of `open`, "False" too, keeps it open: null drops the attribute. *@
-    <details class="mt-2" style="font-size:0.78rem; color:var(--sk-text-muted);"
+    <details class="mt-2 text-note"
              open="@(_helpOpen ? "open" : null)"
              @ontoggle="() => _helpOpen = !_helpOpen">
         <summary style="cursor:pointer; user-select:none;"><span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span> What's a polar &mdash; and a sample</summary>

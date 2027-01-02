@@ -148,3 +148,9 @@
     .confirm-dialog { padding: 22px 24px 20px; }
     .confirm-msg { font-size: var(--text-lg); }
 }
+
+.colregs-card h6 {
+    margin-top: 0.75rem;
+    font-size: var(--text-md);
+}
+.colregs-full { font-size: var(--text-sm); }

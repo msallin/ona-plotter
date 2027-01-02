@@ -7,7 +7,7 @@
 <Backdrop Class="shortcuts-overlay" OnTap="OnDismiss">
     <div class="shortcuts-card legend-card colregs-card" @onclick:stopPropagation>
         <h5>COLREGS — quick reference</h5>
-        <p class="text-muted" style="font-size: 0.85rem; margin-bottom: 0.75rem;">
+        <p class="text-note" style="margin-bottom: 0.75rem;">
             Who turns when two vessels approach each other. OnaPlotter names the
             encounter and your duty on the AIS popup, in the vessel list and in the
             CPA banner.
@@ -36,7 +36,7 @@
             </li>
         </ul>
 
-        <h6 style="margin-top: 0.75rem; font-size: 0.85rem;">Roles</h6>
+        <h6>Roles</h6>
         <ul class="legend-list colregs-list">
             <li>
                 <span class="legend-name" style="color: var(--sev-danger);">Give way</span>
@@ -50,7 +50,7 @@
 
         <div style="margin-top: 0.75rem; display: flex; justify-content: space-between; align-items: center;">
             <a href="help/colregs" target="_blank" rel="noopener"
-               style="font-size: 0.8rem; color: var(--sk-accent);">
+               class="colregs-full">
                 Full reference &rarr;
             </a>
             <button class="map-btn" @onclick="OnDismiss">Close</button>

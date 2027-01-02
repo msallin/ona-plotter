@@ -51,14 +51,14 @@
        point every few minutes. *@
     <div class="card mb-3">
         <div class="card-body py-2 history-filters">
-            <label class="form-label mb-1" style="font-size:0.85rem;" for="stats-resolution">Sampling resolution</label>
+            <label class="form-label mb-1" for="stats-resolution">Sampling resolution</label>
             <select id="stats-resolution" class="form-select form-select-sm" @bind="State.Resolution">
                 @foreach (var (value, label) in TrackChoices.Resolutions)
                 {
                     <option value="@value">@label</option>
                 }
             </select>
-            <small class="d-block mt-1" style="color:var(--sk-text-muted); font-size:0.8rem;">
+            <small class="d-block mt-1 text-note">
                 Coarser resolution = faster fetch + lighter on the server.
                 For year-long totals 5-15 minutes is plenty; for "what
                 exactly happened today?" pick 30 s.
@@ -174,7 +174,7 @@
 
         @* What the totals are worth: 12 nm in a week of which a third is known is
            not 12 nm in a week. *@
-        <div class="text-muted" style="font-size:0.85rem;">
+        <div class="text-note">
             Data coverage: @t.CoveragePercent.ToString("F0", CultureInfo.InvariantCulture) %
             &mdash;
             <span title="Time the boat was moving (above the segmenter's SOG threshold)">
@@ -190,7 +190,7 @@
            nowhere", so say what makes a trip. *@
         @if (t.TripCount == 0 && t.CoveragePercent >= 50)
         {
-            <div class="alert alert-info mt-2 py-2" style="font-size:0.85rem;">
+            <div class="alert alert-info mt-2 py-2">
                 Zero trips with @t.CoveragePercent.ToString("F0", CultureInfo.InvariantCulture) % coverage:
                 the boat did not stay above the moving threshold of
                 <code>@Units.Speed.Brief(TrackSegmenter.MovingThresholdMs) @Units.Speed.Symbol</code>

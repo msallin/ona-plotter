@@ -138,7 +138,7 @@ public class AppCssTokenTests
         // The HUD's and the instruments' cards have a scale of their own, tuned
         // per tier, and the alarm banner is read from the helm.
         string[] ownScale = ["hud.css", "hud-cards.css", "route-card.css", "autopilot.css", "radar-card.css",
-            "dashboard.css", "sail-steer.css", "alarm-banner.css"];
+            "dashboard.css", "sail-steer.css", "alarm-banner.css", "HudAutopilotCard.razor"];
         // 16 px: a field on touch, which iOS zooms into below. The rest: the
         // map's credit, the popup's cross, the zoom glyphs, a hidden label, and
         // a button without Bootstrap's size.
@@ -147,7 +147,7 @@ public class AppCssTokenTests
             "font: bold 22px/30px \"Lucida Console\", Monaco, monospace", "font: inherit", "font-size: inherit"];
 
         var offenders = StylesOutsideTheTokenFile()
-            .Where(s => !ownScale.Contains(s.File) && s.File.EndsWith(".css", StringComparison.Ordinal))
+            .Where(s => !ownScale.Contains(s.File))
             .SelectMany(s => Regex.Matches(s.Css, @"(?<![\w-])font(?:-size)?\s*:\s*(?<value>[^;{}]+?)\s*(?=[;}]|$)")
                 .Where(d => !Regex.IsMatch(d.Groups["value"].Value, @"^(var\(--(text|figure)-[\w-]+\)|var\(--hud-font[\w-]*\)|[\d.]+em)$"))
                 .Where(d => !asWritten.Contains(d.Value.Trim()))
