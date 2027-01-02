@@ -296,7 +296,7 @@ public partial class Map
         Attempt("Turn the chart", () => Layers.View.SetMapOrientation(mapOrientation));
         Attempt("Show the ship lines", () => Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
         ShowForecasts();
-        Attempt("Show harbor mode", () => Layers.Ais.SetHarborMode(Settings.HarborMode));
+        Attempt("Show Harbour mode", () => Layers.Ais.SetHarborMode(Settings.HarborMode));
         Settings.OnSettingsChanged += HandleSettingsChanged;
         // Every other setting the chart shows. Before the first push of the
         // AtoNs, so that hidden ones never flash.

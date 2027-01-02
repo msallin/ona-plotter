@@ -326,7 +326,7 @@ public partial class Map
             return;
         }
         chartPanelOpen = false;
-        // If the user hid regions via the Show toggle, clicking Show
+        // If the user hid regions via the "On chart" toggle, clicking Show
         // on a region row should still land them at it. Un-hide first
         // so the polygon is actually on the map when the bounds-fit
         // runs; otherwise Show is a silent no-op which is confusing.
