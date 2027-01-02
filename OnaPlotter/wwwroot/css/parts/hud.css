@@ -353,13 +353,13 @@ button.hud-card-progress {
     bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px));
 }
 /* Short map: the autopilot card draws over the waypoint list, as Stby must take the
-   tap. An open Layers panel or More / Add flyout stays on top. */
+   tap. An open Layers panel or More / Add flyout stays on top, a popup does not. */
 .map-container.editing > .hud-stack.hud-stack-br {
     bottom: calc(var(--panel-bottom) + var(--edit-bar-h, 0px) + var(--bc-stack-h, 0px));
     z-index: calc(var(--z-controls) + 20);
 }
 .map-container.editing:has(> .chart-panel) > .hud-stack.hud-stack-br {
-    z-index: var(--z-hud);
+    z-index: calc(var(--z-quick-bar) + 2);
 }
 /* While editing, a read-only depth and SOG strip replaces the corner cards. */
 .hud-safety-strip {
