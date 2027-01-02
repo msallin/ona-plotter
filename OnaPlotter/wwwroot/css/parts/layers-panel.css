@@ -309,13 +309,6 @@ html:fullscreen .chart-panel {
     .section-toggle { min-height: 48px; padding: 12px 0 12px 4px; }
 }
 
-.toggle-arrow {
-    font-size: 0.6rem;
-    width: 10px;
-    text-align: center;
-    opacity: 0.5;
-}
-
 .section-count {
     font-size: 0.65rem;
     opacity: 0.5;

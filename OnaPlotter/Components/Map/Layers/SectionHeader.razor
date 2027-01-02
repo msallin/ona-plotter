@@ -4,7 +4,7 @@
 
 <div class="chart-panel-header section-header">
     <button type="button" class="section-toggle" aria-expanded="@(Expanded ? "true" : "false")" @onclick="OnToggle">
-        <span class="toggle-arrow">@(Expanded ? "v" : ">")</span>
+        <span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span>
         @Title
         @if (Count is not null)
         {

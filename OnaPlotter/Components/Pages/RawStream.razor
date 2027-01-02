@@ -47,6 +47,7 @@
        and made only once it is open. *@
     <details class="rawstream-filter" @ontoggle="OnFilterToggle">
         <summary>
+            <span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span>
             <span>Path filter</span>
             <span class="rawstream-filter-count">
                 @(selectedPaths.Count == 0 ? "(none)" : $"({selectedPaths.Count} selected)")
@@ -101,14 +102,15 @@
             {
                 bool expanded = allExpanded || expandedRows.Contains(entry);
                 <div class="rawstream-entry @(expanded ? "expanded" : "")" @key="entry">
-                    <div class="rawstream-row" onmousedown="" @onclick="() => ToggleExpanded(entry)">
+                    <button type="button" class="rawstream-row" aria-expanded="@(expanded ? "true" : "false")"
+                            @onclick="() => ToggleExpanded(entry)">
                         <span class="rawstream-time">@entry.TimeLabel</span>
-                        <span class="rawstream-chev">@(expanded ? "\u25BE" : "\u25B8")</span>
+                        <span class="fold-arrow rawstream-chev" aria-hidden="true">@((MarkupString)Icons.Fold)</span>
                         <span class="rawstream-context" title="@entry.Context">@entry.ContextLabel</span>
                         <span class="rawstream-source" title="@entry.Source">@entry.SourceLabel</span>
                         <span class="rawstream-path">@entry.Path</span>
                         <span class="rawstream-value">@entry.ValueSummary</span>
-                    </div>
+                    </button>
                     @if (expanded)
                     {
                         <pre class="rawstream-json">@entry.PrettyJson</pre>

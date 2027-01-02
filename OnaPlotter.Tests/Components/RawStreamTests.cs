@@ -98,7 +98,12 @@ public sealed class RawStreamTests
         await rig.SendAsync(Position, """{"latitude":47.5,"longitude":8.5}""");
         await Assert.That(rig.Page.FindAll(".rawstream-json").Count).IsEqualTo(0);
 
-        await rig.Page.Find(".rawstream-row").ClickAsync(new());
+        // A button, so that Enter and Space press it.
+        var row = () => rig.Page.Find("button.rawstream-row");
+        await Assert.That(row().GetAttribute("aria-expanded")).IsEqualTo("false");
+
+        await row().ClickAsync(new());
+        await Assert.That(row().GetAttribute("aria-expanded")).IsEqualTo("true");
         string[] formatted = ["{", "  \"path\": \"navigation.course.nextPoint.position\",", "  \"value\": {", "    \"latitude\": 47.5,",
             "    \"longitude\": 8.5", "  }", "}"];
         await Assert.That(rig.Page.Find(".rawstream-json").TextContent.ReplaceLineEndings("\n")).IsEqualTo(string.Join('\n', formatted));

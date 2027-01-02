@@ -435,3 +435,10 @@ input[type="checkbox"]:not([role="switch"]) {
 .status-chip-danger,
 .radar-status-off,
 .radar-status-nohdg  { background: var(--sev-danger-bg); color: var(--sev-danger); border-color: rgba(var(--sev-danger-rgb), 0.45); }
+
+/* Points right when closed, down when open. */
+.fold-arrow { display: inline-flex; flex: none; color: inherit; vertical-align: middle; transition: transform 0.15s ease; }
+[aria-expanded="true"] > .fold-arrow,
+details[open] > summary > .fold-arrow { transform: rotate(90deg); }
+summary:has(> .fold-arrow) { list-style: none; }
+summary:has(> .fold-arrow)::-webkit-details-marker { display: none; }

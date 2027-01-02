@@ -43,17 +43,11 @@
     user-select: none;
     -webkit-user-select: none;
 }
-.dashboard-section-summary::-webkit-details-marker { display: none; }
-.dashboard-section-summary::marker { content: ""; }
 .dashboard-section-summary:hover .page-section-header,
-.dashboard-section-summary:hover .dashboard-section-chevron {
+.dashboard-section-summary:hover .fold-arrow {
     color: var(--sk-text);
 }
-.dashboard-section-chevron {
-    color: var(--sk-text-muted);
-    font-size: 0.7rem;
-    line-height: 1;
-}
+.dashboard-section-summary .fold-arrow { color: var(--sk-text-muted); }
 
 .dash-unit {
     font-size: 0.42em;

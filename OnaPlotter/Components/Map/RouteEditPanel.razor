@@ -41,7 +41,7 @@
                 aria-expanded="@(!IsCollapsed ? "true" : "false")"
                 aria-controls="@(IsCollapsed ? null : "route-edit-list-items")"
                 title="@(IsCollapsed ? "Show waypoints" : "Hide waypoints")">
-            <span class="route-edit-list-chevron">@(IsCollapsed ? "▸" : "▾")</span>
+            <span class="fold-arrow" aria-hidden="true">@((MarkupString)Icons.Fold)</span>
             <span>Waypoints</span>
             <span class="route-edit-list-count">@Coords.Length</span>
         </button>

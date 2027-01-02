@@ -40,7 +40,8 @@
 
     /* No transitions on panels; the chart's motion is the engine's. */
     .chart-quick-chip,
-    .ctrl-btn {
+    .ctrl-btn,
+    .fold-arrow {
         transition: none !important;
     }
 }
