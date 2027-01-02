@@ -6,7 +6,7 @@
     position: absolute;
     inset: 0;
     z-index: var(--z-modal);
-    background: rgba(0, 0, 0, 0.5);
+    background: var(--scrim);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -47,8 +47,8 @@
 
 .shortcuts-grid kbd {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    background: rgba(255,255,255,0.08);
-    border: 1px solid rgba(255,255,255,0.12);
+    background: var(--fill-faint);
+    border: 1px solid var(--hairline);
     border-radius: 4px;
     padding: 2px 8px;
     min-width: 28px;
@@ -69,7 +69,7 @@
 .shortcuts-hint {
     margin-top: 16px;
     padding-top: 12px;
-    border-top: 1px solid rgba(255,255,255,0.08);
+    border-top: 1px solid var(--hairline);
     font-size: 0.75rem;
     color: var(--sk-text-muted);
     line-height: 1.5;
@@ -81,7 +81,7 @@
 .confirm-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(0, 0, 0, 0.55);
+    background: var(--scrim);
     z-index: var(--z-modal);
 }
 .confirm-dialog {
@@ -99,7 +99,7 @@
     color: var(--sk-text);
     border: 1px solid var(--sk-border);
     border-radius: 12px;
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+    box-shadow: var(--panel-shadow);
     display: flex;
     flex-direction: column;
     gap: 14px;

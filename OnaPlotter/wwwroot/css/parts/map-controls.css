@@ -147,7 +147,7 @@
 .map-fab-hint {
     display: block;
     padding: 4px 12px 2px;
-    color: #64748b;
+    color: var(--panel-text-muted);
     font-size: 0.7rem;
     font-style: italic;
 }
@@ -261,7 +261,7 @@
 .ctrl-more-overflow { display: none !important; }
 .ctrl-more-sep {
     height: 1px;
-    background: rgba(255, 255, 255, 0.08);
+    background: var(--hairline);
     margin: 4px 0;
 }
 

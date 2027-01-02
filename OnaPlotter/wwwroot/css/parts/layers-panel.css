@@ -151,7 +151,7 @@ html:fullscreen .chart-panel {
     cursor: pointer;
     font-size: 0.82rem;
     color: var(--sk-text);
-    border-bottom: 1px solid rgba(255,255,255,0.05);
+    border-bottom: 1px solid var(--hairline);
 }
 
 .chart-item:last-child { border-bottom: none; }
@@ -208,7 +208,7 @@ html:fullscreen .chart-panel {
     padding: 5px 0;
     font-size: 0.82rem;
     color: var(--sk-text-muted);
-    border-bottom: 1px solid rgba(255,255,255,0.05);
+    border-bottom: 1px solid var(--hairline);
 }
 .chart-saved-item:last-child { border-bottom: none; }
 
@@ -424,9 +424,6 @@ html:fullscreen .chart-panel {
 
 /* ===== Night and Big screen ===== */
 
-.night-mode-global .chart-panel {
-    background: rgba(30, 5, 5, 0.92);
-}
 
 /* Wider, with readable headers. */
 .page.page-big-type .chart-panel { --layers-panel-max-w: 30rem; font-size: 1.05rem; }

@@ -101,7 +101,7 @@
     contain-intrinsic-size: auto 30px;
 }
 @media (hover: hover) {
-    .rawstream-entry:hover { background: rgba(255,255,255,0.03); }
+    .rawstream-entry:hover { background: var(--fill-faint); }
 }
 .rawstream-entry.expanded { background: rgba(var(--sk-accent-rgb), 0.05); }
 .rawstream-row {

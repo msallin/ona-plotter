@@ -37,11 +37,8 @@
 /* Swatches stand on deep water, as the chart's theme may differ from the panel's. */
 .legend-list:not(.legend-s57) li {
     background: linear-gradient(90deg,
-        transparent 4px, var(--legend-ground, transparent) 4px 34px, transparent 34px);
+        transparent 4px, var(--map-legend-ground) 4px 34px, transparent 34px);
 }
-.legend-list[data-chart-theme="dark"] { --legend-ground: #0a0f13; }
-.legend-list[data-chart-theme="light"] { --legend-ground: #f4fafd; }
-.legend-list[data-chart-theme="high-contrast"] { --legend-ground: #ffffff; }
 /* Flat swatches from the chart's --map-* tokens, so a colour changes in one place. */
 .legend-own        { background: var(--map-own); }
 /* Dashed, like the COG vector. */
@@ -152,7 +149,7 @@
 }
 .legend-active-wp {
     background: var(--map-bearing);
-    border: 2px solid #fff;
+    border: 2px solid var(--legend-ring);
     border-radius: 50%;
 }
 /* The alarm circle, in the chart's colour. */
@@ -163,7 +160,7 @@
 }
 .legend-mob {
     background: var(--map-mob);
-    border: 2px solid #fff;
+    border: 2px solid var(--legend-ring);
     border-radius: 50%;
 }
 /* The ruler's dashed line. */
