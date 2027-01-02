@@ -196,15 +196,17 @@ button.hud-card-progress {
 }
 
 /* Amber: something to do, but quiet. */
-.rule-dormant-hint {
-    margin-top: 6px;
+.hud-hint-warn {
     padding: 4px 8px;
-    font-size: 0.7rem;
+    font-size: 0.8rem;
     color: var(--sev-warn);
     background: var(--sev-warn-bg);
-    border-left: 3px solid var(--sev-warn);
     border-radius: var(--radius-control);
     line-height: 1.3;
+}
+.rule-dormant-hint {
+    margin-top: 6px;
+    border-left: 3px solid var(--sev-warn);
 }
 
 /* ===== Stacks ===== */
