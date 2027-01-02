@@ -313,7 +313,7 @@ html:fullscreen .chart-panel {
 
 .section-count {
     font-size: var(--text-xs);
-    opacity: 0.5;
+    color: var(--panel-text-muted);
     margin-left: auto;
 }
 

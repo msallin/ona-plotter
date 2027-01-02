@@ -51,6 +51,12 @@ public class ThemeContrastTests
         (".anchor-edit-sub.anchor-edit-moving", null, "--panel-bg-strong", Text),
         (".ctx-menu-danger", null, "--panel-bg-strong", Text),
         (".rawstream-source", null, "--sk-surface", Text),
+        ("a", null, "--sk-bg", Text),
+        ("a", null, "--sk-surface", Text),
+        (".paths-plugin code", null, "--sk-surface", Text),
+        (".paths-row.paths-row-missing > *", null, "--sk-surface", Text),
+        (".section-count", null, "--panel-bg", Text),
+        (".build-stamp-time", null, "--sk-bg", Text),
         (".route-edit-wp-badge", ".route-edit-wp-badge", "--panel-bg-strong", Text),
         // Chips and the credit lie on the chart, whose palest ground is white.
         (".snooze-chip", ".snooze-chip", "#ffffff", Text),

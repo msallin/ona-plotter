@@ -282,7 +282,7 @@
 
 @if (Data.LastReceivedUtc is DateTime lastRx)
 {
-    <p class="text-note" style="opacity: 0.5;">Last update: @lastRx.ToLocalTime().ToString("HH:mm:ss")</p>
+    <p class="text-note">Last update: @lastRx.ToLocalTime().ToString("HH:mm:ss")</p>
 }
 
 @code {

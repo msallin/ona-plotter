@@ -37,7 +37,8 @@
 .paths-row-live .paths-live { color: var(--sev-ok); font-weight: 700; }
 .paths-row-missing .paths-live,
 .paths-row-unchecked .paths-live { color: var(--sk-text-muted); }
-.paths-row-missing > * { opacity: 0.7; }
+.paths-row.paths-row-missing > *,
+.paths-row-missing .paths-plugin code { color: var(--sk-text-muted); }
 /* A path that should be set but isn't (anchor radius while not armed). */
 .paths-row-warn .paths-live,
 .paths-row-warn .paths-value { color: var(--sev-warn); font-weight: 700; }
@@ -49,7 +50,7 @@
 }
 .paths-plugin code {
     font-size: var(--text-sm);
-    color: var(--sk-accent);
+    color: var(--sk-link);
     background: transparent;
     padding: 0;
 }

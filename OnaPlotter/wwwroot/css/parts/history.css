@@ -71,6 +71,10 @@
     overflow-y: auto;
     box-shadow: var(--panel-shadow);
 }
+/* A phone's width: the chart list ends under the zoom buttons. */
+@media (max-width: 600px) {
+    .history-controls:has(.history-charts-panel) { max-height: calc(100% - 126px); }
+}
 /* A phone held sideways: the slider beside the chart buttons, as there is no
    height for a row of its own. */
 @media (max-height: 500px) {
