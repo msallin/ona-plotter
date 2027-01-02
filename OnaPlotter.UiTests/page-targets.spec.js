@@ -308,14 +308,20 @@ test('the dialogs, panels and edit bars of the chart are touch-sized', async ({ 
     await expectTargets(page, '.route-edit-bar', 6);
 });
 
-test('every action of a resource is in reach on a phone and a tablet', async ({ page }) => {
+for (const sidebar of ['folded', 'open']) test(`every action of a resource is in reach on a phone and a tablet, the sidebar ${sidebar}`, async ({ page }) => {
+    await page.addInitScript(folded => localStorage.setItem('ona.sidebarCollapsed.v1', folded), String(sidebar === 'folded'));
     const name = 'Anchorage north of the island with the long name';
+    const word = name.replaceAll(' ', '_');
     const description = 'Good holding in sand, open to the north west. '.repeat(4).trim();
+    const area = { type: 'Polygon', coordinates: [[[10.1, 54.3], [10.2, 54.3], [10.2, 54.4], [10.1, 54.3]]] };
+    const feature = geometry => ({ type: 'Feature', properties: {}, geometry });
+    // One of each with a name that wraps, and one with a name that is one word.
+    const two = make => ({ a1: make(name), b1: make(word) });
     await serveResources(page, {
-        routes: { r1: { name, feature: { type: 'Feature', properties: {}, geometry: line } } },
-        waypoints: { w1: { name, feature: { type: 'Feature', properties: {}, geometry: point } } },
-        notes: { n1: { title: name, description, position: BOAT } },
-        regions: { g1: { name, description, feature: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[10.1, 54.3], [10.2, 54.3], [10.2, 54.4], [10.1, 54.3]]] } } } },
+        routes: two(n => ({ name: n, feature: feature(line) })),
+        waypoints: two(n => ({ name: n, feature: feature(point) })),
+        notes: two(n => ({ title: n, description, position: BOAT })),
+        regions: two(n => ({ name: n, description, feature: feature(area) })),
     });
     await page.goto('resources');
     // And either side of where a table's rows become cards.
@@ -329,7 +335,7 @@ test('every action of a resource is in reach on a phone and a tablet', async ({ 
             await page.locator('.resources-tabs .nav-link', { hasText: tab }).click();
             const table = page.locator('.resources-body .table-responsive').first();
             const buttons = table.locator('tbody button');
-            await expect(table.getByRole('button', { name: 'Delete' })).toHaveCount(1);
+            await expect(table.getByRole('button', { name: 'Delete' })).toHaveCount(2);
             await buttons.last().scrollIntoViewIfNeeded();
             const at = `${tab} at ${viewport.name}`;
             expect.soft(await table.evaluate(el => el.scrollWidth - el.clientWidth), `${at}: the table scrolls sideways by px`).toBe(0);
@@ -337,6 +343,11 @@ test('every action of a resource is in reach on a phone and a tablet', async ({ 
                 .filter(([, r]) => r.left < 0 || r.right > width)
                 .map(([text, r]) => `${text} at ${Math.round(r.left)}..${Math.round(r.right)} px`), viewport.width);
             expect.soft(outside, `${at}: actions off the screen`).toEqual([]);
+            if (viewport.width >= 768 && ['Routes', 'Waypoints'].includes(tab)) {
+                const lines = await table.locator('tbody .item-actions').evaluateAll(all =>
+                    all.map(row => new Set([...row.querySelectorAll('button')].map(b => Math.round(b.getBoundingClientRect().top))).size));
+                expect.soft(lines, `${at}: lines the actions take`).toEqual([1, 1]);
+            }
         }
     }
 });

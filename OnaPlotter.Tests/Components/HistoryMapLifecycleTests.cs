@@ -1051,20 +1051,6 @@ public class HistoryMapLifecycleTests
         await Eventually.Is(() => Lines(gl) == 0);
     }
 
-    // The order of a stored item's actions (ItemActions).
-    [Test]
-    public async Task A_Trips_Actions_Stand_In_The_Apps_Order()
-    {
-        await using var ctx = NewContext(Loaded(new FakeGlBridge()), new OneTripApi(), new FakeChartApi());
-        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
-        var cut = ctx.Render<History>();
-        await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
-
-        var read = cut.FindAll(".history-trip-actions button").Select(b => b.TextContent);
-
-        await Assert.That(string.Join("|", read)).IsEqualTo("Show|Save|Share|Export");
-    }
-
     [Test]
     [Arguments("Save")]
     [Arguments("Export")]

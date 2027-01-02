@@ -183,9 +183,12 @@
     font-size: 1rem;
 }
 
-/* Compact: each row of a table is a card, not a wide row scrolled sideways. A
-   cell with a bare value names it in data-label. */
-@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+.table-responsive,
+.history-table-scroll { container: cards / inline-size; }
+/* Too narrow for the columns, on a phone or beside an open sidebar: each row is a
+   card, not a wide row scrolled sideways. A cell with a bare value names it in
+   data-label. */
+@container cards (max-width: 640px) {
     /* Off screen, not gone: the columns keep their names for a screen reader. */
     .stacked-table thead {
         position: absolute;

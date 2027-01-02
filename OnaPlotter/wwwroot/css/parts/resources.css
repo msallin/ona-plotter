@@ -6,6 +6,12 @@
     flex-wrap: nowrap;
 }
 
+/* A long word breaks rather than push the actions out of sight. */
+.resources-body td:first-child {
+    min-width: 8rem;
+    overflow-wrap: anywhere;
+}
+
 /* A description takes what the other columns leave, and is cut off there. */
 .resource-text-cell {
     width: 100%;
@@ -15,19 +21,19 @@
     white-space: nowrap;
 }
 
-/* Too narrow for the actions on one line: they stand in rows. */
-@media (max-width: 1023px) {
-    .resources-body .item-actions {
+/* Beside a description there is no room for the actions on one line. */
+@container cards (max-width: 990px) {
+    .resources-body .resource-text-cell ~ td .item-actions {
         flex-wrap: wrap;
         min-width: 11rem;
     }
 }
 
 /* A resource's card: its name, what is known of it, its actions below over
-   the full width. The tier of .stacked-table (pages.css). */
-@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+   the full width. The width of .stacked-table's cards (pages.css). */
+@container cards (max-width: 640px) {
     .resources-body .stacked-table tbody tr > td { color: var(--sk-text-muted); justify-content: flex-start; }
-    .resources-body .stacked-table tbody tr > td:first-child { color: var(--sk-text); font-weight: 600; overflow-wrap: anywhere; }
+    .resources-body .stacked-table tbody tr > td:first-child { color: var(--sk-text); font-weight: 600; }
     /* One line, cut off with an ellipsis: a flex box does not draw one. */
     .resources-body .stacked-table tbody tr > td.resource-text-cell { display: block; max-width: none; }
     .resources-body .stacked-table .item-actions {

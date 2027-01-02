@@ -323,8 +323,8 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* Compact: a trip's values stand in two columns (.stacked-table). */
-@media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
+/* As a card, a trip's values stand in two columns (.stacked-table). */
+@container cards (max-width: 640px) {
     .history-trip-table.stacked-table tr.history-trip-row { grid-template-columns: 1fr 1fr; }
     .history-trip-table.stacked-table tr.history-trip-row > td { text-align: right; }
     .history-trip-table.stacked-table tr.history-trip-row > td::before { text-align: left; }
