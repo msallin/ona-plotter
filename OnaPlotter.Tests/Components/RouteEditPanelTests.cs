@@ -123,12 +123,12 @@ public class RouteEditPanelTests
         var cut = ctx.Render<RouteEditPanel>(p => p
             .Add(x => x.OnSave, EventCallback.Factory.Create(this, () => fires++)));
 
-        // Save is the primary action - carries the .active class
+        // Save is the main action
         // (helm-flagged: Save & navigate is hidden when editing the active
         // route, and Save is the obvious commit verb in every flow).
         var save = cut.FindAll("button.map-btn")
             .First(b => b.TextContent.Trim() == "Save");
-        await Assert.That(save.GetAttribute("class") ?? "").Contains("active");
+        await Assert.That(save.GetAttribute("class") ?? "").Contains("map-btn-main");
         save.Click();
 
         await Assert.That(fires).IsEqualTo(1);

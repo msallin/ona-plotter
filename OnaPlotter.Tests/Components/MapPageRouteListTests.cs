@@ -202,7 +202,7 @@ public class MapPageRouteListTests
         await ChooseAsync(page, 2);
 
         await page.Until(() => reveal.Invocations.Count == 1);
-        await Assert.That(page.Cut.FindAll($"{Card} .route-points-foot button.active")).Count().IsEqualTo(1);
+        await Assert.That(page.Cut.FindAll($"{Card} .route-points-foot button.map-btn-main")).Count().IsEqualTo(1);
     }
 
     /// <summary>Its distances have four digits, or its hours three.</summary>

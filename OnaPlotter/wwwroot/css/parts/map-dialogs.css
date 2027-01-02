@@ -219,11 +219,3 @@
 }
 
 .region-mode-toggle { margin-bottom: 10px; }
-/* Forced colours drop the fill that marks the chosen radius. */
-@media (forced-colors: active) {
-    .region-radius-chips .map-btn.active {
-        forced-color-adjust: none;
-        background: Highlight;
-        color: HighlightText;
-    }
-}

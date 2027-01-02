@@ -631,4 +631,18 @@ public class AnchorEditPanelTests
         cut.Find(".anchor-edit-set").Click();
         await Assert.That(sent.Single()).IsEqualTo(50);
     }
+
+    /// <summary>A mode that is on is tinted; the button that does the thing is filled.</summary>
+    [Test]
+    [Arguments(false, ".anchor-edit-drop")]
+    [Arguments(true, ".anchor-edit-set")]
+    public async Task The_Main_Action_Is_Filled_And_Not_A_Toggle(bool anchorDown, string action)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = anchorDown ? RenderSetRadius(ctx) : RenderDrop(ctx);
+
+        var button = cut.Find(action);
+        await Assert.That(button.ClassList).Contains("map-btn-main");
+        await Assert.That(button.ClassList).DoesNotContain("active");
+    }
 }
