@@ -100,6 +100,25 @@ public class AppCssTokenTests
     }
 
     [Test]
+    public async Task BootstrapsButtons_AreNeitherInTheMarkupNorInTheStyles()
+    {
+        // Whole words: "map-btn" and "ap-btn" are other classes.
+        static bool IsBootstraps(string word) => word == "btn" || word.StartsWith("btn-", StringComparison.Ordinal);
+
+        var markup = Directory.EnumerateFiles(RepoFiles.PathOf("OnaPlotter", "Components"), "*.razor", SearchOption.AllDirectories)
+            .Where(file => Regex.Matches(AppCss.WithoutComments(File.ReadAllText(file)), @"class=(""|')((?:@\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|(?!\1).)*)\1")
+                .Any(m => Regex.Matches(m.Groups[2].Value, @"[\w-]+").Any(word => IsBootstraps(word.Value))))
+            .Select(Path.GetFileName)
+            .ToList();
+        var styled = AppCss.Rules.Select(r => r.Selector)
+            .Where(selector => Regex.Matches(selector, @"\.([\w-]+)").Any(m => IsBootstraps(m.Groups[1].Value)))
+            .ToList();
+
+        await Assert.That(markup).IsEmpty();
+        await Assert.That(styled).IsEmpty();
+    }
+
+    [Test]
     public async Task LightTokenBlock_AppliesToSystemThemeOnlyOnALightOs()
     {
         // A bare ":root.theme-system" would paint the light palette onto

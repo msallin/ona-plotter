@@ -14,7 +14,7 @@
  *
  * Only code counts: comments are dropped before the words are read, so a
  * comment that says "row" or "active" keeps no rule. Classes assembled at
- * runtime from fragments (e.g. "btn-" + kind) are invisible to the
+ * runtime from fragments (e.g. "alert-" + kind) are invisible to the
  * extractor; add a pattern to `safelist` when you introduce one.
  */
 
@@ -58,7 +58,7 @@ export default {
         ],
         variables: ['--bs-font-monospace'],
     },
-    // Component names that are also ordinary words in the C# the
-    // extractor reads; the app has its own components.
-    blocklist: [/^\.?(accordion|carousel|modal|navbar|popover|toast)/],
+    // Component names that are also ordinary words in the code the
+    // extractor reads; the app has its own components and buttons.
+    blocklist: [/^\.?(accordion|btn|carousel|modal|navbar|popover|toast)/],
 };

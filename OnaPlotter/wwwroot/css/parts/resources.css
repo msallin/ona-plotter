@@ -77,7 +77,6 @@
         font-size: 0.78rem;
     }
     .active-route-pin-name { max-width: 12rem; }
-    .active-route-pin-actions .btn { padding: 0.25rem 0.55rem; font-size: 0.72rem; }
 }
 
 /* Quieter than .badge.bg-secondary, which reads as noise by the active tab. */
