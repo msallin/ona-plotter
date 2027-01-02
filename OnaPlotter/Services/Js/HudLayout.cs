@@ -7,7 +7,7 @@ namespace OnaPlotter.Services.Js;
 /// <summary>
 /// The chart page's HUD measuring: <c>js/hudLayout.js</c> publishes the
 /// sizes of the HUD stacks, the edit bar and the Layers button on the
-/// page's <c>.map-container</c>, and app.css lays the overlays out by them. It
+/// page's <c>.map-container</c>, and hud.css lays the overlays out by them. It
 /// also tells what part of the chart the HUD leaves free, for a camera fit, and
 /// reports where the HUD lies each time that changes, for a chart that follows
 /// the boat.
@@ -23,7 +23,7 @@ namespace OnaPlotter.Services.Js;
 /// </summary>
 /// <param name="js">Imports the module.</param>
 /// <param name="logger">Where a failure is reported; the HUD then keeps
-/// its unmeasured layout (app.css's fallbacks), and a fit takes the whole
+/// its unmeasured layout (hud.css's fallbacks), and a fit takes the whole
 /// chart.</param>
 /// <param name="onBoxes">Told when <see cref="Boxes"/> changed.</param>
 /// <param name="time">Paces the repeats of a failed start of the

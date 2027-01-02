@@ -20,7 +20,7 @@ public static class ContextMenuPlacement
     /// <c>left:min(120px, 100cqi - var(--ctx-width, 0px));top:100px;--ctx-room:calc(100cqb - 100px - var(--panel-bottom) - 8px)</c>;
     /// (120, 600, 800) ->
     /// <c>left:...;bottom:200px;--ctx-room:calc(600px - var(--hud-edge))</c>.
-    /// <c>--ctx-width</c> is the width app.css keeps for the menu on a short
+    /// <c>--ctx-width</c> is the width context-menu.css keeps for the menu on a short
     /// map.</para>
     /// </summary>
     public static string Style(double x, double y, double mapHeight)

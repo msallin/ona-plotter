@@ -437,7 +437,7 @@
                 @* Full chart name is rendered here on every viewport;
                    the phone breakpoint clips the visible label with
                    max-width + text-overflow: ellipsis (see
-                   .chart-quick-chip rules in app.css) so desktop /
+                   .chart-quick-chip rules in chart-chips.css) so desktop /
                    iPad still read the full name in the chip while
                    a 390-wide phone gets a tidy "Bahamas No…" form.
                    Shortening in C# would clip on desktop too, hiding
@@ -554,7 +554,7 @@
     private readonly MapReadyHook _mapReady = new();
     // The page's element the map engine draws in.
     private const string MapElementId = "mapDiv";
-    // Measures the page's HUD for app.css (js/hudLayout.js).
+    // Measures the page's HUD for hud.css (js/hudLayout.js).
     private HudLayout _hudLayout = null!;
     private bool follow;
     // Follow is off, and comes back by itself after a while.

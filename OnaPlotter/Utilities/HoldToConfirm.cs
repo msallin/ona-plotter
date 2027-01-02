@@ -10,7 +10,7 @@ public static class HoldToConfirm
     /// short enough that a meant press feels quick.</summary>
     public const int Ms = 600;
 
-    /// <summary>For the <c>style</c> of an element that is held: app.css
+    /// <summary>For the <c>style</c> of an element that is held: controls.css
     /// fills its bar in this time.</summary>
     public static string Style { get; } = $"--hold-ms: {Ms}ms";
 }

@@ -30,7 +30,7 @@
 @if (Coords is { Length: > 0 })
 {
     @* .collapsible: only the route list toggles, so only it gets the
-       taller expanded sheet on compact maps (app.css). *@
+       taller expanded sheet on compact maps (route-edit.css). *@
     @* .labelled: of a virtual list only the rows in view set the width, which
        would change while scrolling past names of other lengths. *@
     <div class="route-edit-list collapsible @(IsCollapsed ? "collapsed" : "") @(PointLabels is null ? "" : "labelled")"
@@ -103,12 +103,12 @@
        ends meets nothing that acts at once. *@
     @if (Saving)
     {
-        <button class="map-btn route-edit-way-out" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
+        <button class="map-btn" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnStopWaiting" disabled="@(!IsSaveSlow)"
                 title="Go on without the server's answer; the route may be saved or not"><span>Stop waiting</span></button>
     }
     else
     {
-        <button class="map-btn route-edit-way-out" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnCancel"><span>Cancel</span></button>
+        <button class="map-btn" data-widest="Stop waiting" data-idle="Cancel" @onclick="OnCancel"><span>Cancel</span></button>
     }
     @* Undo: takes the last change back, a removed waypoint as well as a drag
        that slipped. A glyph on a compact map, as Reverse. *@
@@ -196,7 +196,7 @@
     // The rows' indices, what the virtual list runs over.
     private int[] _indices = [];
 
-    // As in app.css (#route-edit-list-items): a row, and the list's padding
+    // As in route-edit.css (#route-edit-list-items): a row, and the list's padding
     // above and below them.
     private const int RowHeight = 44;
     private const int ListPadding = 4;
@@ -300,7 +300,7 @@
     }
 
     /// <summary>True when the map this panel sits in is on the compact
-    /// tier. app.css publishes the tier as the --map-tier token; the
+    /// tier. hud.css publishes the tier as the --map-tier token; the
     /// threshold lives only there. Any interop failure reads as the
     /// wide tier, which only leaves the list expanded.</summary>
     // The synchronous call is marked unsafe for trimming whatever its result;

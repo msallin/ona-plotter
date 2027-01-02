@@ -20,7 +20,7 @@
         {
             <div class="units-server small text-muted mt-2" role="status">
                 @ServerText
-                <strong class="units-now">@Symbols(Preferences.Current)</strong>
+                <strong>@Symbols(Preferences.Current)</strong>
             </div>
             <button type="button" class="map-btn mt-2" disabled="@_asking"
                     @onclick="AskAgainAsync">@(_asking ? "Asking..." : "Ask the server again")</button>

@@ -31,7 +31,7 @@
     }
     @if (Total > 1)
     {
-        @* A phone shows the top alarm only (app.css), so it counts all behind it. *@
+        @* A phone shows the top alarm only (alarm-banner.css), so it counts all behind it. *@
         <button class="alarm-overflow alarm-overflow-compact" @onclick="OnShowAll" title="@ShowAllTitle">
             +@(Total - 1) more (tap to open)
         </button>

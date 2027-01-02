@@ -22,7 +22,7 @@
     </div>
     @if (Active.Count > 0)
     {
-        <div class="alarm-log-section alarm-log-active">
+        <div class="alarm-log-active">
             <div class="alarm-log-section-title">Active</div>
             <ul class="alarm-log-list">
                 @foreach (var a in Active)
@@ -42,7 +42,7 @@
     }
     @if (History.Count > 0)
     {
-        <div class="alarm-log-section alarm-log-recent">
+        <div class="alarm-log-recent">
             @if (Active.Count > 0)
             {
                 <div class="alarm-log-section-title">Recent</div>
@@ -67,7 +67,7 @@
     }
     else if (Active.Count > 0)
     {
-        <div class="alarm-log-empty alarm-log-empty-recent">No recent notifications.</div>
+        <div class="alarm-log-empty">No recent notifications.</div>
     }
     else
     {

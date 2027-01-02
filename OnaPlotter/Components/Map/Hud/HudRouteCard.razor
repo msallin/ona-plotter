@@ -9,7 +9,7 @@
      - Six metrics (DTW / BRG / XTE / VMG / TTG / ETA) live in a
        single horizontal flex row on wide maps. A compact map hides
        the per-leg TTG / ETA and keeps the other four, as a 2x2 grid
-       on a narrow map (app.css, compact route card). XTE shows on
+       on a narrow map (route-card.css, compact route card). XTE shows on
        every tier.
      - Stop Navigation lives in MapControls, next to Anchor (same
        safety-toggle grouping; route + anchor are already mutually
@@ -114,7 +114,7 @@
             @if (Snapshot.RouteDistanceRemaining is not null || Snapshot.RouteTimeToGo is not null)
             {
                 <div class="route-total-row">
-                    @* "Total" on a compact map (app.css), so the footer
+                    @* "Total" on a compact map (route-card.css), so the footer
                        keeps one line with an overnight "ETA dd.MM HH:mm". *@
                     <span class="route-total-label"><span class="route-total-label-long">Route total</span><span class="route-total-label-short">Total</span></span>
                     @{
@@ -164,7 +164,7 @@
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
     /// <summary>What makes the metrics wider than "nm", "kn" and "HH:mm" do;
-    /// app.css then lets them go to a second row.</summary>
+    /// route-card.css then lets them go to a second row.</summary>
     private string RoomClasses
     {
         get
