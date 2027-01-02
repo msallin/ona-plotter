@@ -306,6 +306,23 @@ public class MapPageResourcesTests
         await Assert.That(files.Invocations["shareOrCopy"].Single().Arguments[0]).IsEqualTo(title);
     }
 
+    [Test]
+    [Arguments("Waypoints", "22222222", "22222222")]
+    [Arguments("Notes", "(untitled)", "33333333")]
+    public async Task A_Row_In_Layers_Shares_Its_Item(string section, string row, string title)
+    {
+        BunitJSModuleInterop files = null!;
+        await using var page = await WithoutNamesAsync(p =>
+        {
+            files = p.JSInterop.SetupModule("./js/platform/fileTransfer.js");
+            files.Setup<string>("shareOrCopy", _ => true).SetResult("copied");
+        });
+
+        await page.ClickInLayersAsync(section, row, "Share");
+
+        await Assert.That(files.Invocations["shareOrCopy"].Single().Arguments[0]).IsEqualTo(title);
+    }
+
     // The name field stays as blank as the server has the name.
     [Test]
     public async Task A_Save_Of_A_Waypoint_Without_A_Name_Says_Its_Short_Id()

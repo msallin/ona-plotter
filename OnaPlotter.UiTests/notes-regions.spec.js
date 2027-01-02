@@ -195,7 +195,7 @@ test.describe('Layers panel on a phone', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
     test('a long waypoint list renders only the rows in view and scrolls to its last', async ({ page }) => {
-        // The second is a MOB's, whose row has two buttons and not four.
+        // The second is a MOB's, whose row has three buttons and not five.
         const waypoints = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`wp-${i}`, {
             name: `Mark ${i}`,
             feature: { type: 'Feature', properties: { isMob: i === 1 }, geometry: { type: 'Point', coordinates: [BOAT.longitude, BOAT.latitude] } },
@@ -216,8 +216,8 @@ test.describe('Layers panel on a phone', () => {
         expect(await rows.count()).toBeLessThan(100);
         // Rows with the same buttons are as tall as each other.
         const sizes = await rows.evaluateAll(els => els.map(el => [el.querySelectorAll('button').length, el.getBoundingClientRect().height]));
-        expect(new Set(sizes.map(([buttons]) => buttons))).toEqual(new Set([2, 4]));
-        expect(new Set(sizes.filter(([buttons]) => buttons === 4).map(([, height]) => height)).size).toBe(1);
+        expect(new Set(sizes.map(([buttons]) => buttons))).toEqual(new Set([3, 5]));
+        expect(new Set(sizes.filter(([buttons]) => buttons === 5).map(([, height]) => height)).size).toBe(1);
         expect(Math.min(...sizes.map(([, height]) => height))).toBeGreaterThanOrEqual(56);
 
         const last = panel.locator('.chart-item-virtual', { hasText: 'Mark 299' });

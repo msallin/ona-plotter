@@ -89,6 +89,7 @@ public class RoutesSectionTests
 
     [Test]
     [Arguments("Navigate", "navigate r1")]
+    [Arguments("Show", "show r1")]
     [Arguments("Points", "points r1")]
     [Arguments("Edit", "edit r1")]
     public async Task ActionButtons_FireWithTheSameRoute(string button, string expected)
@@ -98,6 +99,7 @@ public class RoutesSectionTests
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("r1", "R1") })
             .Add(x => x.OnNavigate, r => fired.Add($"navigate {r.Id}"))
+            .Add(x => x.OnFocus, r => fired.Add($"show {r.Id}"))
             .Add(x => x.OnPoints, r => fired.Add($"points {r.Id}"))
             .Add(x => x.OnEdit, r => fired.Add($"edit {r.Id}")));
 

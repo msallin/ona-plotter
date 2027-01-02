@@ -24,6 +24,7 @@
                      OnNavigate="() => OnNavigate.InvokeAsync(n)"
                      OnShow="() => OnFocus.InvokeAsync(n)"
                      OnEdit="() => OnEdit.InvokeAsync(n)"
+                     OnShare="() => OnShare.InvokeAsync(n)"
                      OnDelete="() => OnDelete.InvokeAsync(n)" />
     </RowTemplate>
 </CrudSection>
@@ -43,5 +44,7 @@
     /// single-field prompt so the helm can edit the description in
     /// the same surface.</summary>
     [Parameter] public EventCallback<SignalkNote> OnEdit { get; set; }
+    /// <summary>As the waypoint rows' share, in the tap.</summary>
+    [Parameter] public EventCallback<SignalkNote> OnShare { get; set; }
     [Parameter] public EventCallback<SignalkNote> OnDelete { get; set; }
 }

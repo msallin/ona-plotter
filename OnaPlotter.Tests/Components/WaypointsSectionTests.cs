@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// bUnit tests for WaypointsSection. Like RoutesSection, the row
-/// has Navigate / Show / Edit / Delete actions; tests pin the wiring. The page asks
+/// has Navigate / Show / Edit / Share / Delete actions; tests pin the wiring. The page asks
 /// before it edits or deletes.
 /// </summary>
 public class WaypointsSectionTests
@@ -77,6 +77,7 @@ public class WaypointsSectionTests
     [Arguments("Navigate", "navigate w1 Harbor")]
     [Arguments("Edit", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
     [Arguments("Show", "focus w1 Harbor")]
+    [Arguments("Share", "share w1 Harbor")]
     public async Task ActionButtons_FireWithTheSameWaypoint(string title, string expected)
     {
         using var ctx = new Bunit.BunitContext();
@@ -85,12 +86,27 @@ public class WaypointsSectionTests
             .Add(x => x.Waypoints, new[] { Wp("w1", "Harbor") })
             .Add(x => x.OnNavigate, w => fired.Add($"navigate {w.Id} {w.Name}"))
             .Add(x => x.OnEdit, w => fired.Add($"edit {w.Id} {w.Name}"))
-            .Add(x => x.OnFocus, w => fired.Add($"focus {w.Id} {w.Name}")));
+            .Add(x => x.OnFocus, w => fired.Add($"focus {w.Id} {w.Name}"))
+            .Add(x => x.OnShare, w => fired.Add($"share {w.Id} {w.Name}")));
 
         cut.Find(".section-toggle").Click();
         cut.FindAll(".item-actions button").Single(b => b.TextContent.Trim() == title).Click();
 
         await Assert.That(fired).IsEquivalentTo(new[] { expected });
+    }
+
+    // A MOB's pin is history: it is steered to, looked at and handed on.
+    [Test]
+    public async Task A_Mobs_Row_Has_No_Edit_And_No_Delete()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var mob = Wp("m1", "MOB");
+        mob.IsMob = true;
+        var cut = ctx.Render<WaypointsSection>(p => p.Add(x => x.Waypoints, new[] { mob }));
+        cut.Find(".section-toggle").Click();
+
+        await Assert.That(string.Join("|", cut.FindAll(".item-actions button").Select(b => b.TextContent.Trim())))
+            .IsEqualTo("Navigate|Show|Share");
     }
 
     // The page asks, for its popups as well.
