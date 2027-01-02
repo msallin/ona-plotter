@@ -95,7 +95,6 @@
     margin-top: 6px;
     font-size: 0.75rem;
     color: var(--sk-text-muted);
-    font-variant-numeric: tabular-nums;
     flex-wrap: nowrap;
     white-space: nowrap;
 }
