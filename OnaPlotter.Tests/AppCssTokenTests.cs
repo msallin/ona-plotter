@@ -1,3 +1,4 @@
+using System.Drawing;
 using System.Text.RegularExpressions;
 
 namespace OnaPlotter.Tests;
@@ -75,18 +76,69 @@ public class AppCssTokenTests
         await Assert.That(missing).IsEmpty();
     }
 
-    // A colour written out: "#ef4444", "#fff", "rgba(0, 0, 0, 0.5)", "white"
-    // as (part of) a value. "rgba(var(--sk-accent-rgb), 0.5)" and the system
-    // colours of forced colours are none, nor is "var(--sk-red)".
+    // A colour written out: "#ef4444", "#fff", "rgba(0, 0, 0, 0.5)",
+    // "oklch(...)", or a named colour as (part of) a value.
+    // "rgba(var(--sk-accent-rgb), 0.5)" and the system colours of forced
+    // colours are none, nor is "var(--sk-red)".
     private static readonly Regex FixedColour = new(
         @"#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])"
-        + @"|\b(?:rgb|hsl)a?\(\s*[0-9.]"
-        + @"|(?<![-\w.#])(?:white|black|red|green|blue|yellow|orange|purple|gray|grey|silver|maroon|navy|teal|lime|aqua|fuchsia|olive)(?![-\w(])",
+        + @"|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch)a?\(\s*(?:[0-9.]|from\b)"
+        + @"|(?<![-\w.#])(?:" + string.Join('|', NamedColours()) + @")(?![-\w(])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    // CSS spells every "gray" as "grey" too.
+    private static IEnumerable<string> NamedColours() => Enum.GetValues<KnownColor>()
+        .Where(c => c != KnownColor.Transparent && !Color.FromKnownColor(c).IsSystemColor)
+        .Select(c => c.ToString())
+        .SelectMany(name => new[] { name, name.Replace("Gray", "Grey", StringComparison.Ordinal) })
+        .Distinct();
+
+    // The value of a style attribute, of an element or a component, quoted as in
+    // markup or in a C# string, past the quotes inside an "@(...)".
+    private static readonly Regex StyleAttribute = new(
+        @"style\s*=\s*(?<quote>\\?[""'])(?<css>(?:@\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|(?!\k<quote>).)*)\k<quote>",
+        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    private static IEnumerable<string> InlineStyles(string source) =>
+        StyleAttribute.Matches(source).Select(m => m.Groups["css"].Value);
+
+    private static IEnumerable<string> FixedColoursIn(string css) =>
+        ColourDeclaration.Matches(Regex.Replace(css, @"url\([^)]*\)", ""))
+            .Where(d => FixedColour.IsMatch(d.Groups["value"].Value))
+            .Select(d => d.Value.Trim());
+
+    [Test]
+    [Arguments("color: #fff")]
+    [Arguments("color: rgb(1, 2, 3)")]
+    [Arguments("color: pink")]
+    [Arguments("color: crimson")]
+    [Arguments("color: cyan")]
+    [Arguments("background: lightgrey")]
+    [Arguments("color: oklch(0.7 0.1 200)")]
+    [Arguments("color: oklab(0.7 0.1 0.1)")]
+    [Arguments("color: lch(50% 40 20)")]
+    [Arguments("color: lab(50% 40 20)")]
+    [Arguments("color: hwb(90 10% 10%)")]
+    public async Task TheColourGuard_Catches(string css) => await Assert.That(FixedColoursIn(css)).IsNotEmpty();
+
+    [Test]
+    [Arguments("""<div style="color: red">""")]
+    [Arguments("""<NumberInput Style="color: red" />""")]
+    [Arguments("""<div style="@(on ? "color: red" : "")">""")]
+    [Arguments("""sb.Append("<path style=\"fill: red;\" />");""")]
+    public async Task TheColourGuard_ReadsTheStyle_Of(string source) =>
+        await Assert.That(InlineStyles(source).SelectMany(FixedColoursIn)).IsNotEmpty();
 
     // "color: #fff" -> property "color", value "#fff". A selector's colon
     // ("a:hover") ends in "{" and not in ";" or "}".
     private static readonly Regex ColourDeclaration = new(@"(?<![\w-])(?<name>[\w-]+)\s*:\s*(?<value>[^;{}]+)(?=[;}]|$)", RegexOptions.Compiled);
+
+    // The app's own sources, without what a build leaves beside them.
+    private static IEnumerable<string> SourceFiles(string pattern) =>
+        new[] { "Components", "Engine", "Models", "Services", "Utilities" }
+            .Select(folder => RepoFiles.PathOf("OnaPlotter", folder))
+            .Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories));
 
     private static IEnumerable<(string File, string Css)> StylesOutsideTheTokenFile()
     {
@@ -96,21 +148,20 @@ public class AppCssTokenTests
                      .Where(f => Path.GetFileName(f) != "tokens.css")
                      .Concat(Directory.EnumerateFiles(components, "*.razor.css", SearchOption.AllDirectories)))
             yield return (Path.GetFileName(file), AppCss.WithoutComments(File.ReadAllText(file)));
-        // style="...", whatever stands between the quotes.
-        foreach (string file in Directory.EnumerateFiles(components, "*.razor", SearchOption.AllDirectories))
-            foreach (Match style in Regex.Matches(AppCss.WithoutComments(File.ReadAllText(file)), "style=\"(?<css>[^\"]*)\""))
-                yield return (Path.GetFileName(file), style.Groups["css"].Value);
+        // Style attributes, in markup and in what C# builds.
+        foreach (string file in SourceFiles("*.razor").Concat(SourceFiles("*.cs")))
+            foreach (string css in InlineStyles(AppCss.WithoutComments(File.ReadAllText(file))))
+                yield return (Path.GetFileName(file), css);
     }
 
     [Test]
     public async Task Colours_AreWrittenInTheTokenFileOnly()
     {
         var literals = StylesOutsideTheTokenFile()
-            .SelectMany(s => ColourDeclaration.Matches(Regex.Replace(s.Css, @"url\([^)]*\)", ""))
+            .SelectMany(s => FixedColoursIn(s.Css)
                 // The boot screen is dark in every look, so its spinner takes the dark accent.
-                .Where(d => !(s.File == "boot.css" && d.Groups["name"].Value.StartsWith("--sk-accent", StringComparison.Ordinal)))
-                .Where(d => FixedColour.IsMatch(d.Groups["value"].Value))
-                .Select(d => $"{s.File}: {d.Value.Trim()}"))
+                .Where(d => !(s.File == "boot.css" && d.StartsWith("--sk-accent", StringComparison.Ordinal)))
+                .Select(d => $"{s.File}: {d}"))
             .ToList();
 
         await Assert.That(literals).IsEmpty().Because("the light, high-contrast and night looks each have their own value");
