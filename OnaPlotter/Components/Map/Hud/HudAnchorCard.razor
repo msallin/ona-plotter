@@ -21,7 +21,7 @@
         <div class="hud-card-title">
             <span class="hud-card-name">Anchor watch</span>
         </div>
-        <div class="anchor-incomplete-hint" role="status" aria-live="polite">
+        <div class="hud-hint-warn anchor-incomplete-hint" role="status" aria-live="polite">
             &#9888; Anchor alarm NOT active - set radius
         </div>
     </div>
@@ -67,14 +67,14 @@ else if (Snapshot.Visible)
             </div>
             @if (Snapshot.PluginSilent)
             {
-                <div class="rule-dormant-hint anchor-plugin-silent" role="status" aria-live="polite"
+                <div class="hud-hint-warn rule-dormant-hint anchor-plugin-silent" role="status" aria-live="polite"
                      title="The anchor plugin on the Signal K server sends no distance. This plotter measures by its own GPS position. Check the plugin on the server.">
                     &#9888; Anchor plugin silent - the server's anchor alarm may not work
                 </div>
             }
             @if (Snapshot.DormantReason is not null)
             {
-                <div class="rule-dormant-hint" role="status" aria-live="polite"
+                <div class="hud-hint-warn rule-dormant-hint" role="status" aria-live="polite"
                      title="ANCHOR TIDE cannot warn until this is there">
                     &#9888; @Snapshot.DormantReason
                 </div>

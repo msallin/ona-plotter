@@ -216,13 +216,7 @@
 }
 .anchor-incomplete-hint {
     margin-top: 4px;
-    padding: 4px 8px;
-    font-size: 0.8rem;
     font-weight: 600;
-    color: var(--sev-warn);
-    background: var(--sev-warn-bg);
-    border-radius: var(--radius-control);
-    line-height: 1.3;
 }
 
 /* As .route-info-row: one line. */
